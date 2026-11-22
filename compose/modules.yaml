@@ -40,9 +40,22 @@
 #                    http://localhost:${KN_DEV_ALERTING_PORT:-8093}: the cases read it as
 #                    KN_ALERTING_URL, the upstream of the module fixture's proxy. No gate overlay
 #                    runs it yet (spec p6/11 adds the Phase 6 gate overlays).
+#   kn-support       Built the same way at KN_DEV_SUPPORT_REF (default its latest tag), on
+#                    http://localhost:${KN_DEV_SUPPORT_PORT:-8094}: the cases read it as
+#                    KN_SUPPORT_URL. Its inbound mail cases need the Phase 6 test overlay's MinIO
+#                    (spec p6/05 C27): it reads SES mail from the bucket `ses-inbound` at
+#                    http://minio:9000 and uploads attachments to kn-files' upload links, signed for
+#                    store.localhost:${KN_DEV_MINIO_PORT:-9000}, the name the Phase 6 test overlay
+#                    gives MinIO on the stack's network (so only the default port 9000 works there).
+#                    It fetches the SNS fixture's signing certificate and subscription confirmations
+#                    at sns-fixture:8444 (this machine, as for `kn` in compose.p5.test.yaml) and
+#                    trusts it through its own copy of compose/test-ca-bundle.test-only.pem.
+#                    KN_SUPPORT_INSECURE_HTTP admits MinIO's plain HTTP; KN_SUPPORT_EGRESS_ALLOWED_HOSTS
+#                    lets those three names resolve to private addresses. Without the Phase 6 overlay
+#                    it still starts; its inbound cases skip.
 #
 # How the stack reaches a module service: through the module fixture's proxy (spec p4/10 C35), at
-# /kn-billing, /kn-alerting and /conformance-stub, so core trusts no new CA, name or egress entry.
+# /kn-billing, /kn-alerting, /kn-support and /conformance-stub, so core trusts no new CA, name or egress entry.
 # KN_MODULE_BASE_URL is that proxied base.
 #
 # How a module service reaches the stack: it verifies calls against the platform's module issuer,
@@ -77,6 +90,9 @@ x-billing-build: &billing-build
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-alerting-build: &alerting-build
   context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_REF:-v0.2.0}
+  secrets: [github_token, GIT_AUTH_TOKEN]
+x-support-build: &support-build
+  context: https://github.com/kelta-io/kn-support.git#${KN_DEV_SUPPORT_REF:-v0.1.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-stub-build: &stub-build
   context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.3}
@@ -143,6 +159,41 @@ services:
       timeout: 3s
       retries: 30
 
+  kn-support:
+    image: kelta-next/kn-support:dev
+    profiles: [tenant-modules]
+    build: *support-build
+    environment:
+      KN_MODULE_BASE_URL: https://module-fixture:8443/kn-support
+      KN_MODULE_ISSUER: ${KN_DEV_MODULES_PLATFORM_ORIGIN:-http://localhost:${KN_DEV_HTTP_PORT:-8080}}/api/modules
+      KN_MODULE_JWKS_URL: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}/api/modules/.well-known/jwks.json
+      KN_MODULE_API_BASE: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}
+      KN_SUPPORT_STATE_DIR: /var/lib/kn-support
+      # TEST ONLY (spec p6/05 C27): MinIO's plain HTTP, the SNS fixture and the store's link host.
+      KN_SUPPORT_INSECURE_HTTP: "true"
+      KN_SUPPORT_S3_HOSTS: minio:9000
+      KN_SUPPORT_FILES_HOSTS: store.localhost:${KN_DEV_MINIO_PORT:-9000}
+      KN_SUPPORT_SNS_CERT_HOSTS: sns-fixture:8444
+      KN_SUPPORT_SNS_CERT_SUBJECTS: sns-fixture
+      KN_SUPPORT_EGRESS_ALLOWED_HOSTS: minio:9000,store.localhost:${KN_DEV_MINIO_PORT:-9000},sns-fixture:8444
+      KN_TLS_EXTRA_CA_FILE: /etc/kn/test-ca-bundle.test-only.pem
+    configs:
+      - source: support-test-ca-bundle
+        target: /etc/kn/test-ca-bundle.test-only.pem
+        mode: 0444
+    extra_hosts:
+      - "sns-fixture:host-gateway"
+    volumes:
+      - kn-support-state:/var/lib/kn-support
+    ports:
+      - 127.0.0.1:${KN_DEV_SUPPORT_PORT:-8094}:8080
+    healthcheck:
+      # As kn-billing's: kn-module's probe listener, `/livez` (spec p4/10 C8).
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   kn-module-stub:
     image: kelta-next/kn-module-stub:dev
     profiles: [modules]
@@ -198,6 +249,13 @@ volumes:
   # kn-module's install stores (spec p4/10 C21, p4/12 C22).
   kn-billing-state:
   kn-alerting-state:
+  kn-support-state:
   kn-module-stub-state:
   kn-module-stub-conformance-state:
   kn-billing-conformance-state:
+
+configs:
+  # kn-support's copy of the test CA bundle (compose.p4.test.yaml's `test-ca-bundle` for `kn`):
+  # it trusts the SNS fixture's CA in it (spec p6/05 C27, p5/13 Annex B).
+  support-test-ca-bundle:
+    file: ./test-ca-bundle.test-only.pem

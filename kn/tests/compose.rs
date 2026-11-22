@@ -137,6 +137,8 @@ const CONFORMANCE_MODULES: [(&str, &str); 2] = [
 const KIT: (&str, &str) = ("kn-conformance", "KN_CONFORMANCE_IMAGE");
 /// Spec p6/01 C15: kn-alerting, profile `tenant-modules`, and its loopback port.
 const ALERTING: (&str, &str) = ("kn-alerting", "127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}:8080");
+/// Spec p6/05 C27: kn-support, profile `tenant-modules`, and its loopback port.
+const SUPPORT: (&str, &str) = ("kn-support", "127.0.0.1:${KN_DEV_SUPPORT_PORT:-8094}:8080");
 const KIT_ISSUER: &str = "http://kn-conformance:9000/api/modules";
 /// Spec p4/15 C6: kn-notify's conformance replica and what it alone runs on, in the split gate
 /// overlay only; the variable that points it at the kit's keys; its own database and NATS.
@@ -1486,6 +1488,13 @@ fn only_the_phase_three_test_overlays_trust_the_stand_ins_ca() {
             assert!(!includes(&file).contains(&STAND_IN_FILE.to_owned()), "{name}");
             continue;
         }
+        if name == MODULES_FILE {
+            // Spec p6/05 C27: kn-support trusts the test bundle (for the SNS fixture's CA), the
+            // one module service that sets it.
+            assert_eq!(set_on(&ca), ["kn-support"], "{name}");
+            assert!(!includes(&file).contains(&STAND_IN_FILE.to_owned()), "{name}");
+            continue;
+        }
         let named = mentions_of(&file, STAND_IN_CA)
             .into_iter()
             .chain(mentions_of(&file, "ca.test-only.pem"))
@@ -1741,7 +1750,8 @@ fn only_phase_five_test_stacks_run_the_relay_stand_in() {
 }
 
 /// Spec p5/13 Annex B: only the all-in-one Phase 5 test overlay resolves `sns-fixture`, on `kn`
-/// (whose kn-notify fetches from it), and no file names it otherwise; its CA permits that one
+/// (whose kn-notify fetches from it), and compose/modules.yaml's kn-support (spec p6/05 C27), and
+/// no file names it otherwise; its CA permits that one
 /// name, and no CA key is committed beside it.
 #[test]
 fn only_the_phase_five_test_overlay_resolves_the_sns_fixture() {
@@ -1752,6 +1762,32 @@ fn only_the_phase_five_test_overlay_resolves_the_sns_fixture() {
             assert_eq!(
                 named,
                 [("services.kn.extra_hosts.0".to_owned(), SNS_HOST_ENTRY.to_owned())],
+                "{name}"
+            );
+        } else if name == MODULES_FILE {
+            // Spec p6/05 C27: kn-support fetches the fixture's certificate as `kn` does, so its
+            // test configuration names the fixture's host, subject and host entry, and nothing else
+            // in the file does.
+            assert_eq!(
+                named,
+                [
+                    (
+                        "services.kn-support.environment.KN_SUPPORT_SNS_CERT_HOSTS".to_owned(),
+                        "sns-fixture:8444".to_owned()
+                    ),
+                    (
+                        "services.kn-support.environment.KN_SUPPORT_SNS_CERT_SUBJECTS".to_owned(),
+                        "sns-fixture".to_owned()
+                    ),
+                    (
+                        "services.kn-support.environment.KN_SUPPORT_EGRESS_ALLOWED_HOSTS".to_owned(),
+                        "minio:9000,store.localhost:${KN_DEV_MINIO_PORT:-9000},sns-fixture:8444".to_owned()
+                    ),
+                    (
+                        "services.kn-support.extra_hosts.0".to_owned(),
+                        SNS_HOST_ENTRY.to_owned()
+                    ),
+                ],
                 "{name}"
             );
         } else {
@@ -1971,8 +2007,26 @@ fn only_the_phase_four_test_overlays_add_the_module_fixture() {
                         "https://module-fixture:8443/kn-alerting".to_owned()
                     ),
                     (
+                        "services.kn-support.environment.KN_MODULE_BASE_URL".to_owned(),
+                        "https://module-fixture:8443/kn-support".to_owned()
+                    ),
+                    (
                         "services.kn-module-stub.environment.KN_MODULE_BASE_URL".to_owned(),
                         "https://module-fixture:8443/conformance-stub".to_owned()
+                    ),
+                    // Spec p6/05 C27: kn-support alone trusts the bundle, for the SNS fixture's
+                    // CA in it; no module resolves the fixture.
+                    (
+                        "services.kn-support.environment.KN_TLS_EXTRA_CA_FILE".to_owned(),
+                        "/etc/kn/test-ca-bundle.test-only.pem".to_owned()
+                    ),
+                    (
+                        "services.kn-support.configs.0.target".to_owned(),
+                        "/etc/kn/test-ca-bundle.test-only.pem".to_owned()
+                    ),
+                    (
+                        "configs.support-test-ca-bundle.file".to_owned(),
+                        "./test-ca-bundle.test-only.pem".to_owned()
                     )
                 ],
                 "{name}"
@@ -2097,6 +2151,7 @@ fn only_the_p4_test_overlays_run_the_module_services() {
             "kn-conformance",
             "kn-module-stub",
             "kn-module-stub-conformance",
+            "kn-support",
             STRIPE_MOCK
         ],
         "{MODULES_FILE}"
@@ -2209,6 +2264,47 @@ fn only_the_p4_test_overlays_run_the_module_services() {
         env(&modules, ALERTING.0, "KN_MODULE_BASE_URL"),
         "https://module-fixture:8443/kn-alerting",
         "{MODULES_FILE}: the stack reaches kn-alerting through the fixture's proxy"
+    );
+    assert_eq!(
+        profiles(SUPPORT.0),
+        serde_json::json!(["tenant-modules"]),
+        "{MODULES_FILE}: {}",
+        SUPPORT.0
+    );
+    assert_eq!(
+        modules["services"][SUPPORT.0]["ports"],
+        serde_json::json!([SUPPORT.1]),
+        "{MODULES_FILE}: kn-support's own port is on loopback"
+    );
+    assert_eq!(
+        env(&modules, SUPPORT.0, "KN_MODULE_BASE_URL"),
+        "https://module-fixture:8443/kn-support",
+        "{MODULES_FILE}: the stack reaches kn-support through the fixture's proxy"
+    );
+    // Its test configuration (spec p6/05 C27): MinIO's plain HTTP, the SNS fixture's certificate
+    // host and subject, and the test CA bundle that trusts it.
+    for (name, value) in [
+        ("KN_SUPPORT_INSECURE_HTTP", "true"),
+        ("KN_SUPPORT_S3_HOSTS", "minio:9000"),
+        ("KN_SUPPORT_SNS_CERT_HOSTS", "sns-fixture:8444"),
+        ("KN_SUPPORT_SNS_CERT_SUBJECTS", "sns-fixture"),
+        ("KN_TLS_EXTRA_CA_FILE", "/etc/kn/test-ca-bundle.test-only.pem"),
+    ] {
+        assert_eq!(
+            env(&modules, SUPPORT.0, name),
+            value,
+            "{MODULES_FILE}: kn-support {name}"
+        );
+    }
+    assert_eq!(
+        modules["configs"]["support-test-ca-bundle"]["file"],
+        serde_json::json!("./test-ca-bundle.test-only.pem"),
+        "{MODULES_FILE}: kn-support trusts the test CA bundle"
+    );
+    assert_eq!(
+        modules["services"][SUPPORT.0]["extra_hosts"],
+        serde_json::json!(["sns-fixture:host-gateway"]),
+        "{MODULES_FILE}: kn-support reaches the SNS fixture on this machine"
     );
     assert!(
         modules["services"][KIT.0].get("ports").is_none(),

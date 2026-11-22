@@ -1,0 +1,30 @@
+From: {{FROM_NAME}} <{{FROM}}>
+To: {{TO}}
+Subject: {{SUBJECT}}
+Message-ID: <{{MESSAGE_ID}}>
+Date: Sun, 22 Nov 2026 10:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="rel-1"
+
+--rel-1
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>body { color: red }</style><script>steal()</script></head>
+<body onload="steal()"><p onclick="steal()" style="x" class="c" id="i">Hello <b>reader</b></p>
+<a href="javascript:steal()">bad link</a>
+<a href="jav&#x09;ascript:steal()">encoded bad link</a>
+<a href="https://example.com/ok">good link</a>
+<img src="https://tracker.example.com/pixel.png" alt="pixel">
+<img src="http://tracker.example.com/second.png">
+<img src="cid:logo@example.net" alt="logo">
+<iframe src="https://example.com/frame"></iframe>
+<!-- a comment -->
+</body></html>
+--rel-1
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: <logo@example.net>
+Content-Disposition: inline
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAACAAFUok9dAAAAAElFTkSuQmCC
+--rel-1--
