@@ -8,8 +8,9 @@
  */
 import type { FormulaEnvironment } from '@kn/formula';
 import type { ApiClient, ViewDefinitionComponentNode, ViewDefinitionNode, ViewDefinitionTextNode } from '@kn/sdk';
-import { ApiProvider, useApi } from '@kn/sdk/react';
+import { ApiProvider, recordKeys, useApi } from '@kn/sdk/react';
 import { Button, Dialog, ErrorMessage, Skeleton, Tabs, type ToastTone, toast, useT } from '@kn/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Component,
   createContext,
@@ -30,6 +31,7 @@ import { type SectionTab, type SectionTabRegister, SectionTabs } from '../record
 import { isUserToken } from '../userToken.ts';
 import { compatible, contractProblems, isBinding } from './check.ts';
 import {
+  type ActionFailure,
   type ActionFailureCode,
   type InertAction,
   type ToastSeverity,
@@ -258,6 +260,15 @@ function NodeList({ nodes }: { readonly nodes: readonly ViewDefinitionNode[] }):
   return nodes.map((node) => <NodeView key={node.id} node={node} />);
 }
 
+/** A failure's own copy (the tenant's text, else its fallback naming it), else its code's. */
+function failureTitle(controller: ViewController, failure: ActionFailure, t: ReturnType<typeof useT>): string {
+  const own = failure.message;
+  if (own === undefined) {
+    return t(FAILURE_MESSAGES[failure.code]);
+  }
+  return controller.message(own.key) ?? t(own.fallback, own.values);
+}
+
 function ActionFailureNotice({ nodeId }: { readonly nodeId: string }): ReactNode {
   const { controller } = useRuntime();
   const t = useT();
@@ -267,7 +278,7 @@ function ActionFailureNotice({ nodeId }: { readonly nodeId: string }): ReactNode
   }
   return (
     <div data-code={failure.code}>
-      <ErrorMessage testId={`view-node-${nodeId}-error`} title={t(FAILURE_MESSAGES[failure.code])}>
+      <ErrorMessage testId={`view-node-${nodeId}-error`} title={failureTitle(controller, failure, t)}>
         <div className="flex gap-2">
           {failure.retryable ? (
             <Button variant="secondary" size="sm" onClick={() => void controller.retryAction(nodeId)}>
@@ -701,6 +712,7 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
   const { preview } = props;
   const [client] = useState(() => (preview === undefined ? api : readOnlyClient(api, preview.onInert)));
   const { navigation } = useBlocks();
+  const queries = useQueryClient();
   const latest = useRef({ navigation, message: props.message });
   useLayoutEffect(() => {
     latest.current = { navigation, message: props.message };
@@ -733,6 +745,8 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
         formulaEnvironment: props.formulaEnvironment ?? defaultEnvironment,
         adapters: props.adapters,
         confirm: (prompt) => confirm.current(prompt),
+        // Every record read under this tenant: a module's call may have changed any of them.
+        reread: () => void queries.invalidateQueries({ queryKey: [...recordKeys.all(client.slug), 'records'] }),
         inert: preview?.onInert,
       }),
   );

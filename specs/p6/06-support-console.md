@@ -161,6 +161,24 @@ Spec p6/05's collections keep every field; this slice adds these (spec p6/05 §5
 | C17 | **The console pages**, seeded views of area `app` (spec p2/29), each route needing `KN_SUPPORT__AGENT` (`ui-routes` `permission`), with a menu item **Support** in the app navigation for the same permission:<br>- **`kn-support.inbox`** (`/m/kn-support/inbox`): `kn.page-header` and a `kn.record-list` of `kn_support_threads` with `views: true` (saved views and the filter builder, so an agent saves "Assigned to me"), columns `subject`, `requesterEmail`, `mailbox`, `status`, `assignee`, `awaitingReply`, `lastMessageAt`, default sort `-lastMessageAt`, and filters status (Open = `open` and `waiting`, the default; Closed = `resolved`, `closed`, `archived`; Spam; All), unassigned (`assignee` empty) and mailbox; row detail `kn-support.thread`.<br>- **`kn-support.thread`** (`/m/kn-support/threads/:id`): `kn.record-detail` of the thread (subject, requester, mailbox, status, assignee, `needsReply`, `awaitingReply`, the times of C2); buttons **Claim**, **Assign** (a dialog with a user lookup; shown to managers), **Status** (a dialog with the six statuses) and **Reply** (a dialog with a multi-line body field and **Send**), each a `kn.button` whose click invokes its action through C15; a `kn.related-list` of the thread's messages, oldest first, columns `direction`, `fromAddress`, `snippet`, `receivedAt`, `sentAt`, `deliveryStatus`, row detail `kn-support.message`.<br>- **`kn-support.message`** (`/m/kn-support/messages/:id`): `kn.record-detail` of the message (from, to, cc, reply-to, subject, the verdicts, `bulk`, `bounce`, `autoSubmitted`, `unattended`, `attachmentsDropped`, `htmlDropped`, `author`, `deliveryStatus`), `kn-support.mail-body` bound to `bodyHtml` and `blockedImages` (shown when `bodyHtml` is not empty), `bodyText` as plain text, and `kn-files.attachments` for the message (spec p6/04 C15: downloads are attachments; agents hold no edit, so no upload or delete shows).<br><br>Spec p6/05 C21's setup tab **Threads** links to the inbox. Copy: `module.kn-support.console.*`. | yes | R1, R2, R14. README design call 9: every page is a seeded view the tenant can change in the builder. R14 is kn-files' (spec p6/04 R9) |
 | C18 | **Deadlines** (rule 8): records and port calls through `kn-module`'s client, each the least of its own deadline and the action's time left; the `kn-notify.send` call 10000 ms; `GET /api/users/{id}` 5000 ms. No retry inside an action: the caller's repeat with the same `idempotencyKey` is the retry (C11 step 2). Logs and spans carry the thread id, the action, the outcome and the error name, never an address, subject, body or header value. | no | Rule 8; rule 5's spirit for mail content |
 
+**C15 as built** (kn-sdk-web, the details the row leaves open):
+
+- `ViewAdapters.module` is a `ViewModuleAdapter`, `(operation) => handler`: the controller asks it
+  for any key whose first segment is not first-party, so no table lists module operations.
+  `flow` and `service` stay fixed tables.
+- A module call's failures are never `retryable` (no Retry button): a repeat is the user's own
+  click, a new call with a new `idempotencyKey`. `collection` or `id` alone refuses the run before
+  any request, as `VIEW_ACTION_FAILED`. An answer that is neither `outcome: output` nor
+  `outcome: error` with an error `name` is `VIEW_ACTION_FAILED`.
+- "The page's sources and lists read again": the view's sources abandon any read in flight and
+  read again, and the host invalidates every record query of the tenant (`['kn', slug,
+  'records']`), so `kn.record-detail`, `kn.record-list` and `kn.related-list` read again too.
+- The generic message is `@kn/blocks`' `blocks.view.moduleError` ("That action was refused:
+  {name}"), the error name as text.
+- No view component writes user input into view state yet: a dialog's fields reach `parameters`
+  only through `$state` bindings (`input: {body: {$state: "replyBody"}}`) once a component writes
+  that state, which C17 needs (Assign, Status, Reply).
+
 ## 4. Not ported
 
 | What | Why | Evidence |

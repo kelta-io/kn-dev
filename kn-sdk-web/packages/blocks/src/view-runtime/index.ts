@@ -9,16 +9,21 @@ export {
 } from './check.ts';
 export {
   type ActionFailure,
+  type ActionFailureMessage,
   ADAPTER_CANCELLED,
   type InertAction,
   type ToastSeverity,
+  ViewActionRefusal,
   type ViewAdapter,
   type ViewAdapterContext,
   type ViewAdapters,
+  type ViewAdapterTable,
   type ViewConfirmPrompt,
+  type ViewModuleAdapter,
 } from './controller.ts';
 export { createFlowAdapter, FLOW_LAUNCH, FLOW_LAUNCH_PROMPT } from './flow.ts';
 export type { FormulaLoader } from './formula.ts';
+export { createModuleAdapter, MODULE_ERROR_MESSAGE } from './module.ts';
 export {
   createViewRegistry,
   VIEW_COMPONENT_KEYS,

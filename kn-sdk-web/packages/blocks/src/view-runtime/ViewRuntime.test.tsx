@@ -22,8 +22,9 @@ import type { FakeServer } from '../testing/fakeServer.ts';
 import { sampleServer } from '../testing/harness.tsx';
 import { renderBlock } from '../testing/render.tsx';
 import { structureProblems } from './check.ts';
-import type { ViewAdapters } from './controller.ts';
+import { ViewActionRefusal, type ViewAdapters } from './controller.ts';
 import { createFlowAdapter } from './flow.ts';
+import { MODULE_ERROR_MESSAGE } from './module.ts';
 import { createViewRegistry, VIEW_COMPONENT_KEYS, type ViewRegistryEntry } from './registry.tsx';
 import { type AdmittedView, admittedView, readView, viewRenderProblems } from './render.ts';
 import { createViewState } from './state.ts';
@@ -901,6 +902,41 @@ describe('actions', () => {
     expect(screen.queryByTestId('view-node-go-error')).not.toBeInTheDocument();
   });
 
+  it("a module action's refusal shows the module's copy, else names the error (kn-dev spec p6/06 C15)", async () => {
+    const { server } = scripted();
+    const refused = (name: string) => () =>
+      Promise.reject(
+        new ViewActionRefusal({
+          code: 'VIEW_ACTION_FAILED',
+          retryable: false,
+          message: { key: `module.kn-sample.errors.${name}`, fallback: MODULE_ERROR_MESSAGE, values: { name } },
+        }),
+      );
+    const adapters: ViewAdapters = {
+      module: (operation) => (operation === 'kn-sample.known' ? refused('Sample.Known') : refused('Sample.Other')),
+    };
+    const message = (key: string) =>
+      key === 'module.kn-sample.errors.Sample.Known' ? 'That one is closed' : undefined;
+    mount(
+      view({
+        actions: {
+          known: { kind: 'invoke', adapter: 'module', operation: 'kn-sample.known' },
+          other: { kind: 'invoke', adapter: 'module', operation: 'kn-sample.other' },
+        },
+        nodes: [button('a', 'Known', ['known']), button('b', 'Other', ['other'])],
+      }),
+      server,
+      { adapters, message },
+    );
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Known' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    await settled();
+    expect(screen.getByTestId('view-node-a-error')).toHaveTextContent('That one is closed');
+    expect(screen.getByTestId('view-node-b-error')).toHaveTextContent('That action was refused: Sample.Other');
+    expect(within(screen.getByTestId('view-node-a-error')).queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('navigates by route name, and opens and closes a dialog', async () => {
     const { server } = scripted();
     const { navigate } = mount(
@@ -1269,7 +1305,7 @@ describe('preview', () => {
     const definition = {
       actions: {
         go: { kind: 'navigate', routeId: 'app.records', params: {} },
-        call: { kind: 'invoke', adapter: 'module', operation: 'run', input: {} },
+        call: { kind: 'invoke', adapter: 'module', operation: 'kn-sample.run', input: {} },
         send: { kind: 'submitForm', nodeId: 'nothing' },
       },
       nodes: [button('a', 'Go', ['go']), button('b', 'Call', ['call']), button('c', 'Send', ['send'])],
@@ -1279,7 +1315,7 @@ describe('preview', () => {
         view={view(definition)}
         routeParams={{}}
         principalKey="p"
-        adapters={{ module: { run: invoke } }}
+        adapters={{ module: () => invoke }}
         preview={{ onInert }}
       />,
     );

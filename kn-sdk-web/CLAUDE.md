@@ -167,8 +167,17 @@ too) installs them as pnpm git dependencies at a release tag of the mirror
   `userId` (none: empty, no read), takes relationship ids in `rowParams`, and holds its collection on
   `BlocksProvider`'s `realtime` wherever it renders. Timeline rows may title entries with
   `titleMessage`/`titleVariant` and add `detailField` (`entryTitle`, `@kn/ui`'s `useMessages`).
-- View adapters get `(input, {client, confirm})`; `ADAPTER_CANCELLED` ends an event quietly.
-  `createFlowAdapter()` is `flow.launch` (read, confirm, launch); the shell registers it.
+- View adapters get `(input, {client, confirm, reread})`; `ADAPTER_CANCELLED` ends an event
+  quietly, a `ViewActionRefusal` rejects with its own `ActionFailure` (code, `retryable`, optional
+  `message` copy), and `reread()` reads the view's sources and the host's record queries again.
+  `flow` and `service` are fixed tables; `module` is a `ViewModuleAdapter`, `(operation) =>
+  handler`, asked for any operation whose first key segment is not `kn`, `shell` or `core`.
+  `createFlowAdapter()` is `flow.launch` (read, confirm, launch). `createModuleAdapter()`
+  (kn-dev spec p6/06 C15) calls a direct action `<moduleId>.<key>` with
+  `POST /api/module-action-calls`: input `collection` + `id` form `record` (one alone refuses the
+  run), the rest are `parameters`, a fresh `idempotencyKey` each run; `outcome: output` rereads,
+  `outcome: error` shows `module.<moduleId>.errors.<name>` else `blocks.view.moduleError`; `404`
+  is `VIEW_ADAPTER_UNAVAILABLE`, else `VIEW_ACTION_FAILED`, never retryable. The shell registers both.
 - The view runtime never imports a descriptor or a catalog. `compiled.json` carries the
   validation keywords of each `view`-placed component, under `props`, so no `propsSchema` or
   description reaches a chunk (K7, B9). A new `view` component needs its descriptor placement, an

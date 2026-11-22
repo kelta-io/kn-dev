@@ -64,6 +64,11 @@ export interface ViewAdapterContext {
   readonly client: ApiClient;
   /** Asks the user; true to go on. False when they cancel or the view goes away. */
   confirm(prompt: ViewConfirmPrompt): Promise<boolean>;
+  /**
+   * The page's sources and lists read again (kn-dev spec p6/06 C15): an adapter whose call changed
+   * records calls it, so the change shows without a reload.
+   */
+  reread(): void;
 }
 
 /** An adapter's run that the user stopped: the event's action list ends there, with no error. */
@@ -75,9 +80,33 @@ export const ADAPTER_CANCELLED = 'cancelled';
  * quietly; any other value is success.
  */
 export type ViewAdapter = (input: Readonly<Record<string, unknown>>, context: ViewAdapterContext) => Promise<unknown>;
-export type ViewAdapters = Readonly<
-  Partial<Record<'module' | 'service' | 'flow', Readonly<Record<string, ViewAdapter>>>>
->;
+/** A fixed table of operations, by operation key. */
+export type ViewAdapterTable = Readonly<Record<string, ViewAdapter>>;
+/**
+ * The `module` adapter (kn-dev spec p6/06 C15): asked for any operation of the key grammar whose
+ * first segment is not first-party, since every installed module brings its own operations.
+ * `undefined` is an operation it does not run.
+ */
+export type ViewModuleAdapter = (operation: string) => ViewAdapter | undefined;
+export interface ViewAdapters {
+  readonly module?: ViewModuleAdapter | undefined;
+  readonly service?: ViewAdapterTable | undefined;
+  readonly flow?: ViewAdapterTable | undefined;
+}
+
+/** The first segments of first-party keys: never a module's operation. */
+const FIRST_PARTY = new Set(['kn', 'shell', 'core']);
+
+/**
+ * An adapter's failure with its own code and copy (kn-dev spec p6/06 C15). Any other rejection is
+ * `VIEW_ACTION_FAILED`, which the user may retry.
+ */
+export class ViewActionRefusal extends Error {
+  override readonly name = 'ViewActionRefusal';
+  constructor(readonly failure: ActionFailure) {
+    super(failure.code);
+  }
+}
 
 export type ToastSeverity = 'info' | 'success' | 'warning' | 'error';
 
@@ -92,6 +121,8 @@ export interface ViewPorts {
   readonly adapters?: ViewAdapters | undefined;
   /** Asks the user for an adapter; without it an adapter that asks gets false. */
   readonly confirm?: ((prompt: ViewConfirmPrompt) => Promise<boolean>) | undefined;
+  /** The host's lists read again: called with the view's own `reread` (kn-dev spec p6/06 C15). */
+  readonly reread?: (() => void) | undefined;
   /** Preview (spec p2/35 R15): a navigation, submit or invoke does not run, and this is told instead. */
   readonly inert?: ((action: InertAction) => void) | undefined;
 }
@@ -109,6 +140,18 @@ export interface ActionFailure {
   readonly code: ActionFailureCode;
   /** A remote action may be tried again, by the user only. */
   readonly retryable: boolean;
+  /** The copy shown instead of the code's own; absent shows the code's. */
+  readonly message?: ActionFailureMessage | undefined;
+}
+
+/**
+ * A failure's own copy: `key` is a `ui-messages` key read like a `$message`; with no text for it,
+ * the `@kn/blocks` message `fallback` filled with `values` (data shown as text).
+ */
+export interface ActionFailureMessage {
+  readonly key: string;
+  readonly fallback: string;
+  readonly values: Readonly<Record<string, string>>;
 }
 
 type ReadSpec =
@@ -401,6 +444,33 @@ export class ViewController {
       entry.blocked = 'pending';
       this.changed();
     }
+  }
+
+  /**
+   * Every source reads again, and the host's lists too (kn-dev spec p6/06 C15): an adapter's call
+   * changed records. A read in flight is abandoned, since it may have started before the change.
+   */
+  reread(): void {
+    if (!this.live) {
+      return;
+    }
+    for (const read of this.reads.values()) {
+      this.abandon(read);
+    }
+    this.reads.clear();
+    for (const entry of this.entries.values()) {
+      if (entry.key !== null) {
+        entry.key = null;
+        entry.blocked = 'pending';
+      }
+    }
+    this.ports.reread?.();
+    this.changed();
+  }
+
+  /** The text of a `ui-messages` key, as a `$message` reads it; undefined when there is none. */
+  message(key: string, values: Readonly<Record<string, unknown>> = {}): string | undefined {
+    return this.ports.message(key, values);
   }
 
   /** Control sources plus every held source and its dependency closure. */
@@ -811,9 +881,7 @@ export class ViewController {
           this.ports.inert('invoke');
           return null;
         }
-        const adapter = this.ports.adapters?.[action.adapter];
-        const handler =
-          adapter !== undefined && Object.hasOwn(adapter, action.operation) ? adapter[action.operation] : undefined;
+        const handler = this.handlerOf(action);
         if (handler === undefined) {
           return { code: 'VIEW_ADAPTER_UNAVAILABLE', retryable: false };
         }
@@ -824,15 +892,37 @@ export class ViewController {
         const context: ViewAdapterContext = {
           client: this.ports.client,
           confirm: (prompt) => this.ports.confirm?.(prompt) ?? Promise.resolve(false),
+          reread: () => {
+            if (generation === this.generation) {
+              this.reread();
+            }
+          },
         };
         try {
           return (await handler(input, context)) === ADAPTER_CANCELLED ? 'stop' : null;
-        } catch {
+        } catch (error) {
+          if (generation !== this.generation) {
+            return null;
+          }
           // Never retried here: an ambiguous answer may mean the effect happened.
-          return generation === this.generation ? { code: 'VIEW_ACTION_FAILED', retryable: true } : null;
+          return error instanceof ViewActionRefusal ? error.failure : { code: 'VIEW_ACTION_FAILED', retryable: true };
         }
       }
     }
+  }
+
+  /**
+   * The handler of an `invoke`: a fixed table's entry, or for `module` the adapter's answer for
+   * any operation whose first segment is not first-party (kn-dev spec p6/06 C15).
+   */
+  private handlerOf(action: Extract<ViewDefinitionAction, { kind: 'invoke' }>): ViewAdapter | undefined {
+    const adapters = this.ports.adapters;
+    if (action.adapter === 'module') {
+      const first = action.operation.split('.', 1)[0] as string;
+      return FIRST_PARTY.has(first) ? undefined : adapters?.module?.(action.operation);
+    }
+    const table = adapters?.[action.adapter];
+    return table !== undefined && Object.hasOwn(table, action.operation) ? table[action.operation] : undefined;
   }
 }
 

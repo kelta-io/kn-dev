@@ -27,6 +27,7 @@ export const blocksMessages: Messages = {
   'blocks.view.actionFailed': 'That action did not complete',
   'blocks.view.actionUnresolved': 'That action cannot run right now',
   'blocks.view.adapterUnavailable': 'That capability is not available',
+  'blocks.view.moduleError': 'That action was refused: {name}',
   'blocks.view.previewInert': 'Preview: this action does not run',
   'blocks.schemaForm.none': 'None',
   'blocks.schemaForm.add': 'Add {label}',
