@@ -518,11 +518,7 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
 /// `stateRefProblems` reports the same codes at the same pointer.
 fn check_state_ref(writes: &str, entry: &str, at: &str, walk: &mut Walk<'_>) {
     let Some(schema) = walk.state.get(entry).copied() else {
-        walk.reference(
-            "VIEW_STATE_UNRESOLVED",
-            at,
-            "The state entry is not declared",
-        );
+        walk.reference("VIEW_STATE_UNRESOLVED", at, "The state entry is not declared");
         return;
     };
     let types: Vec<&str> = match schema.get("type") {
