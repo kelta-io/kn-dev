@@ -590,11 +590,11 @@ fn no_raw_profile_read_for_delegated() {
 }
 
 /// Kn-dev spec p5/15 C7 (c): the types each delegated refusal covers are one constant, which the
-/// record gate, the config plan and the types list read. `setting-values` is refused on every
-/// path; the profile-proof types only on the record routes.
+/// record gate, the config plan and the types list read. `setting-values` and `apis` (kn-dev spec
+/// p6/10 C15) are refused on every path; the profile-proof types only on the record routes.
 #[test]
 fn one_refused_types_constant() {
-    assert_eq!(REFUSED_TYPES, &["setting-values"]);
+    assert_eq!(REFUSED_TYPES, &["setting-values", "apis"]);
     assert_eq!(PROFILE_PROOF_TYPES, &["ui-views", "ui-slot-assignments"]);
     for name in REFUSED_TYPES.iter().chain(PROFILE_PROOF_TYPES) {
         assert!(record_route_refuses(name), "{name}");

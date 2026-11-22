@@ -2729,7 +2729,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
-    assert_eq!(entries.len(), 21);
+    assert_eq!(entries.len(), 22);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2751,7 +2751,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        34
+        35
     );
 }
 

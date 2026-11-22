@@ -68,6 +68,7 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("sandbox-provision", false),
         ("sandbox-limits", false),
         ("sandbox-lifecycle", false),
+        ("api-tools", false),
         ("testing", false),
     ];
     let all = PlatformWriter::all();

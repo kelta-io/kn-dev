@@ -39,10 +39,12 @@ use crate::field_access::{FieldTable, ProfileFields};
 pub const API_ACCESS: &str = "API_ACCESS";
 
 /// Types a delegated caller never writes, on any path (kn-dev spec p5/15 C7 (a), (c)): the
-/// settings writer's proofs read the caller's own profile. The record gate refuses them, a config
-/// plan reports their steps `unwritable` with reason `delegated`, and the types list serves them
+/// settings writer's proofs read the caller's own profile, and an `apis` item names where a
+/// tenant's data goes out (kn-dev spec p6/10 C15: who may send data out is a person's decision,
+/// as `MANAGE_EGRESS` is never delegation-grantable). The record gate refuses them, a config plan
+/// reports their steps `unwritable` with reason `delegated`, and the types list serves them
 /// `writable: false`.
-pub const REFUSED_TYPES: &[&str] = &[kn_settings::SETTING_VALUES];
+pub const REFUSED_TYPES: &[&str] = &[kn_settings::SETTING_VALUES, core_metadata::apis::COLLECTION];
 
 /// Types whose record-route writer proves on the caller's own profile, so the record gate refuses
 /// a delegated write of them (C11; kn-dev spec p5/15 C7 (b)). A config apply decides their checks

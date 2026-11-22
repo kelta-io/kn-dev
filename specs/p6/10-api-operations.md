@@ -315,6 +315,15 @@ made while building; the rules it touches are named.
   never its secret), so naming one needs `VIEW_CREDENTIALS` besides `MANAGE_WORKFLOWS`, as an
   `oidc-providers` writer needs; an API without a credential needs `MANAGE_WORKFLOWS` only. Test
   `authz_it::apis::three_roles_each_write_their_own_part`.
+- **C15: a delegated caller never writes `apis`.** `MANAGE_WORKFLOWS` is delegation-grantable
+  (kn-mcp asks for it, spec p5/15 C1), and an `apis` item names where a tenant's data goes out.
+  Who may send data out is a person's decision (`MANAGE_EGRESS` is not delegation-grantable), and
+  spec p5/15 C1's list is the consent's meaning, so `apis` joins `setting-values` in core-authz
+  `delegated::REFUSED_TYPES`: the record gate refuses it, a config plan reports its steps
+  `unwritable` (`delegated`), and the types list serves it `writable: false`. An agent may still
+  write a flow that calls an existing API, saved inactive (spec p5/15 C9). Tests
+  `core_authz::delegated::tests::one_refused_types_constant` and kn-core
+  `tests::config_types_opened_by_kn_mcps_grants`.
 - **C5, C6: the deny list** is core-vault's `headers` (`DENIED_HEADERS`, `DENIED_HEADER_PREFIXES`,
   `header_denied`), shared by the `apis` validator, the request builder and the `api-key` type's
   `name` check (`422 headerNotAllowed` at `/name`). It also holds `Forwarded`.
