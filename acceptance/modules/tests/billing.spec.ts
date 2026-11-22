@@ -15,8 +15,9 @@
  * The two redirect-answer cases (spec C19) use a fixture module, not kn-billing, so they need only
  * slices p4/01–p4/06.
  *
- * `PORTAL_TOKEN` (optional) is a portal user of tenant A whose profile reads
- * `kn_billing_subscriptions`; the owner-scope case skips without it. The browser cases skip unless
+ * `PORTAL_TOKEN` (optional) is a portal user of tenant A; the owner-scope case grants its profile
+ * read on `kn_billing_subscriptions` for the case (the install grants none, spec C5) and skips
+ * without it. The browser cases skip unless
  * `UI_USERNAME` is the `API_TOKEN` user, whom the cases subscribe.
  *
  * Status (2026-11-13): written with the spec, not yet run.
@@ -69,6 +70,7 @@ import {
   stripeSignature,
   subscriptionObject,
   userIdOf,
+  grantPortalRead,
   portalMember,
   uiUserMismatch,
   BILLING_ID,
@@ -211,6 +213,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
           price,
           user: buyer,
         }),
+        // One second after the create: an event no newer than the last applied one is an older
+        // event and changes nothing (spec p4/12), and the create may have been sent this second.
+        Math.floor(Date.now() / 1000) + 1,
       ),
     );
     await awaitRecords(
@@ -388,8 +393,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     installed();
     const portal = need(
       portalMember,
-      "needs PORTAL_TOKEN: a portal user of tenant A that reads kn_billing_subscriptions",
+      "needs PORTAL_TOKEN: a portal user of tenant A",
     );
+    const ungrant = await grantPortalRead(request, portal);
     const plan = await createPlan(request, admin);
     const ids = await subscribe(request, plan);
     try {
@@ -422,6 +428,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       expect(read.status, show(read)).toBe(404);
     } finally {
       await cancel(request, plan, ids);
+      await ungrant();
     }
   });
 

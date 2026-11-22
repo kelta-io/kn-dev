@@ -140,6 +140,24 @@ export async function call(
   return { status: response.status(), body: isRecord(parsed) ? parsed : { value: parsed }, headers: response.headers() };
 }
 
+/**
+ * Sends `send` again while it answers `503` with `Retry-After`, after that delay (250 ms to 5 s),
+ * for up to `windowMs` from the first refusal; answers the last result. A `503` with `Retry-After`
+ * is the platform refusing an attempt while a replica converges after a config change (core's
+ * `DATABASE_BUSY` "Authorization is converging"): the attempt changed nothing. The fixtures retry
+ * it the same way (#433). Only for a case that does not expect a `503`.
+ */
+export async function whileBusy(send: () => Promise<ApiResult>, windowMs = 30_000): Promise<ApiResult> {
+  let result = await send();
+  const deadline = Date.now() + windowMs;
+  while (result.status === 503 && result.headers['retry-after'] !== undefined && Date.now() < deadline) {
+    const seconds = Number(result.headers['retry-after']);
+    await sleep(Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 5_000) : 250);
+    result = await send();
+  }
+  return result;
+}
+
 export interface RawResult {
   readonly status: number;
   readonly text: string;

@@ -6,10 +6,28 @@ import { api, attributes, definition, expect, heading, resource, signIn, test, t
 import { Owned, key, makeRecord, makeView, rowsOf, manifest, shellPath, update } from '../support/routing';
 
 const editor = (name: string) => shellPath(`/views/${encodeURIComponent(name)}/edit`);
+// The editor loads the view through the API. Under load core can answer that read `503` with
+// `Retry-After` while authorization converges after a config change (`DATABASE_BUSY`, gate run
+// 44772572476); the refused read changed nothing, so the page is loaded again, as the fixtures
+// retry such a `503` (#433). Any other failure fails at once.
 const open = async (page: Page, name: string) => {
   await signIn(page);
-  await page.goto(editor(name));
-  await expect(page.getByTestId('builder-canvas')).toBeVisible();
+  const canvas = page.getByTestId('builder-canvas');
+  for (let attempt = 1; ; attempt += 1) {
+    let busy = false;
+    const onResponse = (response: { status(): number; headers(): Record<string, string>; url(): string }) => {
+      if (response.status() === 503 && response.headers()['retry-after'] !== undefined && response.url().includes('/api/')) busy = true;
+    };
+    page.on('response', onResponse);
+    try {
+      await page.goto(editor(name));
+      await canvas.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => undefined);
+    } finally {
+      page.off('response', onResponse);
+    }
+    if (!busy || attempt === 4 || (await canvas.isVisible())) break;
+  }
+  await expect(canvas).toBeVisible();
 };
 const addFromPalette = async (page: Page, label: string) => {
   await page.getByTestId('builder-palette').getByRole('searchbox').fill(label);

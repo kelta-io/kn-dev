@@ -906,10 +906,12 @@ def notify_manifest_problems(data: dict[str, Any], root: Path) -> list[str]:
     return []
 
 
-# Spec p5/23 C9: the conformance probe's copies of kn-mcp's and kn-observability's version files
-# (a native module serves none) are kn-protocol's files as they are, byte for byte: the kit checks
-# the copy's digests, and the twin runs the version the same commit pins.
+# Spec p5/23 C9: the conformance probe's copies of kn-mcp's, kn-observability's and kn-notify's
+# version files (a native module serves none) are kn-protocol's files as they are, byte for byte:
+# the kit checks the copy's digests, and the twin runs the version the same commit pins. kn-notify's
+# copy went stale once (#609; gate run 44772572476 `version.digests`).
 NATIVE_COPIES = {
+    "kn-notify": (Path("acceptance/modules/conformance/inputs/kn-notify"), Path("kn-protocol/modules/kn-notify")),
     "kn-mcp": (Path("acceptance/modules/conformance/inputs/kn-mcp"), Path("kn-protocol/modules/kn-mcp")),
     "kn-observability": (
         Path("acceptance/modules/conformance/inputs/kn-observability"),

@@ -133,15 +133,25 @@ if [[ "$action" == /* ]]; then action="$origin$action"; fi
 # The page's 200 came from one replica; the post may reach another that has not yet observed the
 # new tenant. That replica refuses the slug with a bodyless 404 before it reads the token
 # (kn-identity web.rs `Refusal::NotFound`), so the link is still open: post again until the
-# deadline. Any other answer, a 404 with a body among them, is final.
+# deadline. A 503 with Retry-After is a replica that could not answer yet (the edge or core busy,
+# gate run 44772572476): nothing was redeemed, so post again after Retry-After (1 to 5 s) until
+# the deadline too. Any other answer, a 404 with a body among them, is final.
 while :; do
   status="$(CLAIM_TOKEN="${link#*#}" jq -rnj \
       '"token=\(env.CLAIM_TOKEN|@uri)&newPassword=\(env.OIDC_PASSWORD|@uri)&confirmPassword=\(env.OIDC_PASSWORD|@uri)"' \
-    | curl -sS -o "$WORK/claimed.html" -w '%{http_code}' --max-time 60 -H 'Accept: text/html' \
+    | curl -sS -o "$WORK/claimed.html" -D "$WORK/claimed.headers" -w '%{http_code}' --max-time 60 -H 'Accept: text/html' \
         -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $origin" --data-binary @- \
         "$(reach "$action")")"
-  [[ -n "${TENANT_SLUG:-}" && "$status" == 404 && ! -s "$WORK/claimed.html" && SECONDS -lt deadline ]] || break
-  sleep 1
+  ((SECONDS < deadline)) || break
+  if [[ -n "${TENANT_SLUG:-}" && "$status" == 404 && ! -s "$WORK/claimed.html" ]]; then
+    sleep 1
+    continue
+  fi
+  retry_after="$(tr -d '\r' <"$WORK/claimed.headers" | sed -n 's/^[Rr]etry-[Aa]fter:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | tail -n 1)"
+  [[ "$status" == 503 && -n "$retry_after" ]] || break
+  ((retry_after >= 1)) || retry_after=1
+  ((retry_after <= 5)) || retry_after=5
+  sleep "$retry_after"
 done
 title="$(sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$WORK/claimed.html" | head -n 1)"
 # Tenant branding owns the browser title; the success heading identifies this response.

@@ -19,7 +19,9 @@ test.describe('P5.12 tenant mail relay page', forSlice('p5/12'), () => {
   test('the relay page is on the setup hub and lists the relay settings', async ({ page }) => {
     await signIn(page);
     await page.goto(uiPath('/setup'));
-    const entry = page.getByRole('link', { name: /email relay/i });
+    // By route name (the hub's `setup-item-<name>`): a name match also finds another entry whose
+    // label mentions the relay, and strict mode refuses two.
+    const entry = page.getByTestId('setup-item-kn-notify.email-relay');
     await expect(entry).toBeVisible({ timeout: 30_000 });
     await entry.click();
     await expect(page).toHaveURL(/\/m\/kn-notify\/email-relay$/);

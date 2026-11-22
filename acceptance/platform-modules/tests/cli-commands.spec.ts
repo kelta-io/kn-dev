@@ -70,7 +70,9 @@ async function createCollection(request: APIRequestContext): Promise<Collection>
   for (const [field, fieldType] of [['title', 'STRING'], ['amount', 'INTEGER'], ['done', 'BOOLEAN']] as const) {
     const added = await call(request, admin, 'POST', '/api/fields', {
       // A reference is a relationship (spec p2/40 rule 4).
-      data: { type: 'fields', attributes: { name: field, displayName: field, fieldType }, relationships: { collectionId: { data: { type: 'collections', id } } } },
+      // `title` is searchable: search indexes only searchable fields and the display field (spec
+      // p2/32 R5), and `records search` finds the record by it.
+      data: { type: 'fields', attributes: { name: field, displayName: field, fieldType, ...(field === 'title' ? { searchable: true } : {}) }, relationships: { collectionId: { data: { type: 'collections', id } } } },
     });
     expect(added.status, show(added)).toBe(201);
   }
@@ -514,8 +516,12 @@ test.describe('P5.21 kn-cli: platform commands', forSlice('p5/21'), () => {
       expect(firstError(notQuota).code).toBe('NOT_A_QUOTA');
       expect((await as(['quotas', 'clear', key, '--tenant', slug, '--yes'])).status).toBe(0);
 
-      const audit = rows(json<Doc>(await as(['audit', 'platform', '--tenant', slug, '--output', 'json'])));
-      expect(audit.some((event) => event.attributes.eventType === 'tenant.created')).toBe(true);
+      // The audit row is written after the create answers (the audit queue's relay): read until
+      // it is there.
+      await expect
+        .poll(async () => rows(json<Doc>(await as(['audit', 'platform', '--tenant', slug, '--output', 'json'])))
+          .some((event) => event.attributes.eventType === 'tenant.created'), { timeout: 30_000, intervals: [1_000] })
+        .toBe(true);
     } finally {
       await as(['tenants', 'update', slug, '--status', 'DECOMMISSIONED', '--yes']);
     }

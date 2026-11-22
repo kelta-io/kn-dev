@@ -24,7 +24,7 @@ the kit once per target with `compose run --rm --use-aliases kn-conformance` aga
 twins of the compose profile `conformance`, and prints one PASS per expected pass of
 `acceptance/modules/conformance/<target>.json` (a declared skip is an INFO line, never a case; the
 list's count is the sum of the targets' passes, 54 + 4 + 48). On split, `kn-conformance-notify`
-(`conformance-notify.sh`, 35) runs the kit natively against kn-notify's conformance replica (C6).
+(`conformance-notify.sh`, 34 in p5.yaml) runs the kit natively against kn-notify's conformance replica (C6).
 Phase 5's is `acceptance/gate/p5.yaml` (every `p4.yaml` entry at `KN_PHASE=5`, then `kn-auth` and
 `kn-platform-modules`, then the probes `kn-conformance-p5` (the kit against kn-mcp's and
 kn-observability's twins, split only), `kn-oidf` (the OpenID Foundation plans against tenant A's

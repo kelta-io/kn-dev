@@ -3,7 +3,7 @@
 // p5/20 (support/slices.ts).
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, errorsOf, isRecord, member, need, pat, resourcesOf, show, type ApiResult, type Client } from '../support/api';
+import { admin, call, errorsOf, isRecord, member, need, pat, resourcesOf, show, whileBusy, type ApiResult, type Client } from '../support/api';
 import { forSlice } from '../support/slices';
 
 const PLANS = '/api/admin/config/plans';
@@ -46,7 +46,7 @@ function picklist(name: string, extra: Record<string, unknown> = {}): Entry {
 }
 
 async function planRaw(request: APIRequestContext, attributes: Record<string, unknown>, client: Client = admin): Promise<ApiResult> {
-  return call(request, client, 'POST', PLANS, { data: { type: 'config-plans', attributes } });
+  return whileBusy(() => call(request, client, 'POST', PLANS, { data: { type: 'config-plans', attributes } }));
 }
 
 function planOf(result: ApiResult): Plan {
@@ -74,7 +74,7 @@ async function applyRaw(
   allowDestructive: boolean,
   client: Client = admin,
 ): Promise<ApiResult> {
-  return call(request, client, 'POST', APPLIES, {
+  return whileBusy(() => call(request, client, 'POST', APPLIES, {
     data: {
       type: 'config-applies',
       attributes: {
@@ -85,7 +85,7 @@ async function applyRaw(
         allowDestructive,
       },
     },
-  });
+  }));
 }
 
 /** Plans and applies; asserts the apply wrote. */
@@ -97,7 +97,7 @@ async function write(request: APIRequestContext, items: readonly Entry[], delete
 }
 
 async function item(request: APIRequestContext, type: string, key: string): Promise<Record<string, unknown> | null> {
-  const result = await call(request, admin, 'GET', `/api/admin/config/types/${type}/items?filter[key]=${encodeURIComponent(key)}`);
+  const result = await whileBusy(() => call(request, admin, 'GET', `/api/admin/config/types/${type}/items?filter[key]=${encodeURIComponent(key)}`));
   expect(result.status, show(result)).toBe(200);
   const found = resourcesOf(result)[0];
   return found === undefined ? null : (found.attributes.content as Record<string, unknown>);
