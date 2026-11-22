@@ -29,7 +29,7 @@ import { BlocksProvider, useBlocks } from '../context.tsx';
 import type { RecordFormControls } from '../RecordForm.tsx';
 import { type SectionTab, type SectionTabRegister, SectionTabs } from '../record-page.tsx';
 import { isUserToken } from '../userToken.ts';
-import { compatible, contractProblems, isBinding } from './check.ts';
+import { compatible, contractProblems, isBinding, stateRefProblems } from './check.ts';
 import {
   type ActionFailure,
   type ActionFailureCode,
@@ -48,6 +48,7 @@ import {
   type ViewRegistryEntry,
 } from './registry.tsx';
 import type { AdmittedView } from './render.ts';
+import { ViewStateContext, type ViewStatePort } from './statePort.ts';
 import { isRecord, ownValue, type ValueSchema, valueProblem } from './values.ts';
 
 /** Block drafts, kept by the host outside this tree (spec p2/41 → Setup views and the watch). */
@@ -457,10 +458,17 @@ function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode })
   const entry = registry.get(node.type);
   const usable =
     entry !== undefined && compatible(entry, node.componentVersion) && (entry.bundle !== 'setup' || setupRoute);
-  const broken = useMemo(
-    () => usable && contractProblems(node as unknown as Record<string, unknown>, entry, '').length > 0,
-    [usable, entry, node],
-  );
+  const broken = useMemo(() => {
+    if (!usable) {
+      return false;
+    }
+    const raw = node as unknown as Record<string, unknown>;
+    // An input whose entry is undeclared or of another type stays a node-local error (C17).
+    return (
+      contractProblems(raw, entry, '').length > 0 ||
+      stateRefProblems(raw, entry, controller.definition.state, '').length > 0
+    );
+  }, [usable, entry, node, controller]);
   // A node that cannot render reads nothing.
   useHolds(controller, usable && !broken ? controller.sourcesOf(node) : []);
   const form = useMemo(() => nodeFormControls(controller, drafts, node.id), [controller, drafts, node.id]);
@@ -773,22 +781,34 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
     }),
     [controller, props.registry, props.setupRoute, props.drafts, props.view.tenantId, props.view.name],
   );
+  const statePort = useMemo<ViewStatePort>(
+    () => ({
+      subscribe: controller.subscribe,
+      version: controller.version,
+      value: (name) => controller.stateValue(name),
+      schema: (name) => controller.stateSchema(name),
+      write: (name, value) => controller.writeState(name, value),
+    }),
+    [controller],
+  );
   const tree = (
     <Runtime.Provider value={context}>
-      <div data-testid="view-runtime" className="contents">
-        <ControlErrors />
-        <NodeList nodes={props.view.definition.nodes} />
-        {asked === null ? null : (
-          <ConfirmPrompt
-            prompt={asked.prompt}
-            message={props.message}
-            onAnswer={(yes) => {
-              setAsked(null);
-              asked.answer(yes);
-            }}
-          />
-        )}
-      </div>
+      <ViewStateContext.Provider value={statePort}>
+        <div data-testid="view-runtime" className="contents">
+          <ControlErrors />
+          <NodeList nodes={props.view.definition.nodes} />
+          {asked === null ? null : (
+            <ConfirmPrompt
+              prompt={asked.prompt}
+              message={props.message}
+              onAnswer={(yes) => {
+                setAsked(null);
+                asked.answer(yes);
+              }}
+            />
+          )}
+        </div>
+      </ViewStateContext.Provider>
     </Runtime.Provider>
   );
   return preview === undefined ? tree : <PreviewScope preview={preview}>{tree}</PreviewScope>;

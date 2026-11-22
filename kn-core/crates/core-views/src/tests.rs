@@ -96,6 +96,36 @@ fn codes(report: &crate::Report) -> Vec<&'static str> {
     report.diagnostics.iter().map(|item| item.code).collect()
 }
 
+/// Kn-dev spec p6/06 C17: a view input's `state` names a declared string entry; an undeclared
+/// one is a draft's warning and a publish's error, another type always an error.
+#[test]
+fn a_view_input_names_a_declared_string_state_entry() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let input = |state: &str| {
+        json!({"kind": "component", "id": "reply", "type": "kn.text-input", "componentVersion": "1.0.0",
+               "props": {"state": state, "label": "Reply"}, "slots": {}, "events": {}})
+    };
+    let mut view = definition(json!([input("replyBody")]));
+    view["state"] = json!({
+        "replyBody": {"schema": {"type": ["string", "null"], "maxLength": 100}, "default": null},
+        "open": {"schema": {"type": "boolean"}, "default": false},
+    });
+    assert!(run(&view, &catalog, true, Area::App, Limits::default()).valid());
+
+    view["nodes"] = json!([input("missing")]);
+    let draft = run(&view, &catalog, false, Area::App, Limits::default());
+    assert!(draft.valid());
+    assert_eq!(codes(&draft), ["VIEW_STATE_UNRESOLVED"]);
+    assert_eq!(draft.diagnostics[0].pointer, "/nodes/0/props/state");
+    assert!(!run(&view, &catalog, true, Area::App, Limits::default()).valid());
+
+    view["nodes"] = json!([input("open")]);
+    let wrong = run(&view, &catalog, false, Area::App, Limits::default());
+    assert_eq!(codes(&wrong), ["VIEW_STATE_ASSIGNMENT"]);
+    assert!(!wrong.valid());
+}
+
 #[test]
 fn every_limit_accepts_its_boundary_and_refuses_one_over() {
     let corpus: Value = serde_json::from_str(CORPUS).unwrap();

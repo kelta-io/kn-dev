@@ -76,6 +76,8 @@ const VALIDATION_KEYWORDS = new Set([
   'required',
   'type',
   'x-kn-bindable',
+  // The runtime checks a state-writing prop's entry (kn-dev spec p6/06 C17).
+  'x-kn-state',
 ]);
 
 function compiledSchema(schema: unknown): unknown {

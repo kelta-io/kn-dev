@@ -467,6 +467,9 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
                 .error("VIEW_PROP_UNKNOWN", prop_at, "The component declares no such prop");
             continue;
         };
+        if let (Some(writes), Some(entry)) = (sub.get("x-kn-state").and_then(Value::as_str), value.as_str()) {
+            check_state_ref(writes, entry, &prop_at, walk);
+        }
         // Bindings are collected, then checked: the value walk holds no borrow of the report.
         let mut bindings = Vec::new();
         let mut mismatches = Vec::new();
@@ -507,6 +510,33 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
             let position = if text { Position::Text } else { Position::Value };
             binding::check(&value, &pointer, position, walk);
         }
+    }
+}
+
+/// Kn-dev spec p6/06 C17: a prop marked `x-kn-state` names a declared state entry whose one
+/// concrete type (`null` aside) is the type the component writes. The client's
+/// `stateRefProblems` reports the same codes at the same pointer.
+fn check_state_ref(writes: &str, entry: &str, at: &str, walk: &mut Walk<'_>) {
+    let Some(schema) = walk.state.get(entry).copied() else {
+        walk.reference(
+            "VIEW_STATE_UNRESOLVED",
+            at,
+            "The state entry is not declared",
+        );
+        return;
+    };
+    let types: Vec<&str> = match schema.get("type") {
+        Some(Value::String(one)) => vec![one.as_str()],
+        Some(Value::Array(many)) => many.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let concrete: Vec<&str> = types.into_iter().filter(|name| *name != "null").collect();
+    if concrete != [writes] {
+        walk.report.error(
+            "VIEW_STATE_ASSIGNMENT",
+            at,
+            "The component writes a value of another type than this state entry holds",
+        );
     }
 }
 

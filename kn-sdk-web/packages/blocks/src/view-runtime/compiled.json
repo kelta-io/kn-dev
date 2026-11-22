@@ -82,6 +82,64 @@
   },
   {
     "bundle": null,
+    "events": [],
+    "key": "kn.choice-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "options": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "value": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "type": "array"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "state",
+        "label",
+        "options"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "bundle": null,
     "events": [
       "change"
     ],
@@ -502,6 +560,60 @@
   {
     "bundle": null,
     "events": [],
+    "key": "kn.record-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "displayFields": {
+          "items": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "filters": {
+          "additionalProperties": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "state",
+        "label",
+        "collection",
+        "displayFields"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
     "key": "kn.record-list",
     "props": {
       "additionalProperties": false,
@@ -904,5 +1016,57 @@
       }
     ],
     "version": "1.1.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
+    "key": "kn.text-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "maxLength": {
+          "maximum": 100000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "multiline": {
+          "default": false,
+          "type": "boolean"
+        },
+        "placeholder": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "rows": {
+          "default": 4,
+          "maximum": 20,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "state",
+        "label"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
   }
 ]

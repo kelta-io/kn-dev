@@ -682,6 +682,7 @@ describe('faults', () => {
       [
         'kn.action-button',
         'kn.button',
+        'kn.choice-input',
         'kn.favorite-toggle',
         'kn.grid',
         'kn.menu-tree',
@@ -693,6 +694,7 @@ describe('faults', () => {
         'kn.record-field',
         'kn.record-form',
         'kn.record-header',
+        'kn.record-input',
         'kn.record-list',
         'kn.record-section',
         'kn.related-list',
@@ -704,6 +706,7 @@ describe('faults', () => {
         'kn.table-head',
         'kn.table-header-cell',
         'kn.table-row',
+        'kn.text-input',
       ].sort(),
     );
   });

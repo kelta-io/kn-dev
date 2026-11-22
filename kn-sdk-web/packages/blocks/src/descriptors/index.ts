@@ -5,6 +5,7 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 import { actionButtonDescriptor } from './action-button.ts';
 import { blocksProviderDescriptor } from './blocks-provider.ts';
+import { choiceInputDescriptor } from './choice-input.ts';
 import { columnChooserDescriptor } from './column-chooser.ts';
 import { confirmDialogDescriptor } from './confirm-dialog.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
@@ -22,17 +23,20 @@ import { recordDetailDescriptor } from './record-detail.ts';
 import { recordFieldDescriptor } from './record-field.ts';
 import { recordFormDescriptor } from './record-form.ts';
 import { recordHeaderDescriptor } from './record-header.ts';
+import { recordInputDescriptor } from './record-input.ts';
 import { recordListDescriptor } from './record-list.ts';
 import { recordPageProviderDescriptor } from './record-page-provider.ts';
 import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { searchBoxDescriptor } from './search-box.ts';
+import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
 
 export {
   actionButtonDescriptor,
   blocksProviderDescriptor,
+  choiceInputDescriptor,
   columnChooserDescriptor,
   confirmDialogDescriptor,
   favoriteToggleDescriptor,
@@ -50,12 +54,14 @@ export {
   recordFieldDescriptor,
   recordFormDescriptor,
   recordHeaderDescriptor,
+  recordInputDescriptor,
   recordListDescriptor,
   recordPageProviderDescriptor,
   recordSectionDescriptor,
   relatedListDescriptor,
   routeLinkDescriptor,
   searchBoxDescriptor,
+  textInputDescriptor,
   themeTokensDescriptor,
 };
 
@@ -87,4 +93,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   routeLinkDescriptor,
   searchBoxDescriptor,
   themeTokensDescriptor,
+  textInputDescriptor,
+  choiceInputDescriptor,
+  recordInputDescriptor,
 ];
