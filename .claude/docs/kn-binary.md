@@ -271,7 +271,7 @@ once; it keeps no session, so when done it revokes the grant's refresh token at 
 
 `kn config bundle pack` and `--bundle` (spec p2/36, `kn/src/config_export/bundle.rs`): `pack`
 writes a sealed export and its `seed/` folder as a deterministic `*.kn-bundle.tgz` (ustar as
-kn-protocol's `scripts/bundle.mjs`, gzip with mtime `0`), and refuses an existing name. `plan` and
+kn-protocol's `scripts/bundle.mjs`, a pax `path` record for a path ustar cannot hold, gzip with mtime `0`), and refuses an existing name. `plan` and
 `apply --bundle <file>` read it with the bundle limits (32 MiB unpacked, 40000 files, regular files
 only, `bundle.json`, `tree/` and `seed/` only) and send its tree, manifest and seed records: the
 server never receives an archive. A bundle plan is always a merge; `--no-seed` leaves the records

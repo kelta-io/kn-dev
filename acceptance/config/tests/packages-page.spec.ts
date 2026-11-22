@@ -16,16 +16,23 @@ import { describeCollection, fieldKey } from '../support/fixtures';
 import { forSlice } from '../support/slices';
 import type { TreeFile } from '../support/tree';
 
-/** The file names of an uncompressed ustar (regular entries; the page's own reader checks the rest). */
+/** The file names of an uncompressed ustar (regular entries, a pax `path` record naming the next
+ * one; the page's own reader checks the rest). */
 function tarNames(tar: Buffer): string[] {
   const names: string[] = [];
+  let pax: string | null = null;
   for (let at = 0; at + 512 <= tar.length; ) {
     const block = tar.subarray(at, at + 512);
     if (block.every((byte) => byte === 0)) break;
     const field = (from: number, width: number) => block.subarray(from, from + width).toString('utf8').replace(/\0.*$/s, '');
-    const prefix = field(345, 155);
-    names.push(prefix === '' ? field(0, 100) : `${prefix}/${field(0, 100)}`);
     const size = Number.parseInt(field(124, 12).trim(), 8);
+    if (field(156, 1) === 'x') {
+      pax = /^\d+ path=(.*)\n$/s.exec(tar.subarray(at + 512, at + 512 + size).toString('utf8'))?.[1] ?? null;
+    } else {
+      const prefix = field(345, 155);
+      names.push(pax ?? (prefix === '' ? field(0, 100) : `${prefix}/${field(0, 100)}`));
+      pax = null;
+    }
     at += 512 + Math.ceil(size / 512) * 512;
   }
   return names;

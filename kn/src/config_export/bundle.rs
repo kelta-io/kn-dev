@@ -5,7 +5,9 @@
 //! A bundle is a gzip-compressed POSIX ustar of regular files only: `bundle.json`, a sealed tree
 //! under `tree/` and seed records under `seed/<collection>/k~<key>.json`. A pack is
 //! deterministic: entries sorted by path bytes, mode 0644, uid, gid and mtime zero, gzip with no
-//! name, time zero and OS 255. kn-protocol's vectors fix the uncompressed tar.
+//! name, time zero and OS 255. kn-protocol's vectors fix the uncompressed tar. A path no ustar
+//! name and prefix can hold comes in a pax extended header (type `x`) before its entry, whose one
+//! record is `path`.
 //!
 //! Reading stops at the first entry that is not a regular file, a path outside those three
 //! places, a duplicate, or past [`MAX_FILES`] entries or [`MAX_UNPACKED_BYTES`] unpacked bytes,
@@ -37,6 +39,10 @@ const SEED: &str = "seed/";
 const TREE_MANIFEST: &str = "config-tree.json";
 const GIT_DIRECTORY: &str = ".git";
 const BLOCK: usize = 512;
+/// The name of a pax extended header a pack writes.
+const PAX_NAME: &str = "PaxHeader";
+/// The largest pax extended header a reader takes: one `path` record of a long path.
+const MAX_PAX_BYTES: usize = 8_192 + 32;
 
 fn refused(detail: impl Into<String>) -> ConfigFailure {
     ConfigFailure::Local(detail.into())
@@ -184,7 +190,7 @@ fn pack(args: &PackArgs) -> Result<usize, ConfigFailure> {
     if files.len() > MAX_FILES {
         return Err(refused("the bundle holds too many files"));
     }
-    let archive = gzip(&tar(&files)?)?;
+    let archive = gzip(&tar(&files))?;
     write_new(&args.out, &archive)?;
     Ok(files.len())
 }
@@ -259,26 +265,36 @@ fn put(block: &mut [u8], at: usize, bytes: &[u8]) {
     }
 }
 
-fn header(name: &str, size: usize) -> Result<[u8; BLOCK], ConfigFailure> {
-    let too_long = || refused(format!("{name} is too long for ustar"));
+/// The ustar prefix and name of `bytes`, or `None` when no split at a `/` fits.
+fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    if bytes.len() <= 100 {
+        return Some((&[][..], bytes));
+    }
+    let window = bytes.get(..bytes.len().min(156)).unwrap_or(bytes);
+    let cut = window.iter().rposition(|b| *b == b'/').filter(|c| *c > 0)?;
+    if bytes.len() - cut - 1 > 100 {
+        return None;
+    }
+    Some((
+        bytes.get(..cut).unwrap_or_default(),
+        bytes.get(cut + 1..).unwrap_or_default(),
+    ))
+}
+
+/// The pax record `<length> path=<path>\n`, its length counting itself.
+fn pax_path(path: &str) -> Vec<u8> {
+    let base = " path=".len() + path.len() + 1;
+    let mut length = base + 1;
+    while length.to_string().len() + base != length {
+        length += 1;
+    }
+    format!("{length} path={path}\n").into_bytes()
+}
+
+fn header(name: &str, size: usize, kind: u8) -> [u8; BLOCK] {
     let bytes = name.as_bytes();
-    let (prefix, leaf) = if bytes.len() > 100 {
-        let window = bytes.get(..bytes.len().min(156)).unwrap_or(bytes);
-        let cut = window
-            .iter()
-            .rposition(|b| *b == b'/')
-            .filter(|c| *c > 0)
-            .ok_or_else(too_long)?;
-        if bytes.len() - cut - 1 > 100 {
-            return Err(too_long());
-        }
-        (
-            bytes.get(..cut).unwrap_or_default(),
-            bytes.get(cut + 1..).unwrap_or_default(),
-        )
-    } else {
-        (&[][..], bytes)
-    };
+    // A path no split holds keeps its first 100 bytes here; its pax record has it whole.
+    let (prefix, leaf) = split(bytes).unwrap_or((&[][..], bytes.get(..100).unwrap_or(bytes)));
     let mut block = [0_u8; BLOCK];
     put(&mut block, 0, leaf);
     octal(&mut block, 100, 8, 0o644);
@@ -287,7 +303,7 @@ fn header(name: &str, size: usize) -> Result<[u8; BLOCK], ConfigFailure> {
     octal(&mut block, 124, 12, size as u64);
     octal(&mut block, 136, 12, 0);
     put(&mut block, 148, b"        ");
-    put(&mut block, 156, b"0");
+    put(&mut block, 156, &[kind]);
     put(&mut block, 257, b"ustar\0");
     put(&mut block, 263, b"00");
     octal(&mut block, 329, 8, 0);
@@ -295,22 +311,28 @@ fn header(name: &str, size: usize) -> Result<[u8; BLOCK], ConfigFailure> {
     put(&mut block, 345, prefix);
     let sum: u32 = block.iter().map(|b| u32::from(*b)).sum();
     put(&mut block, 148, format!("{sum:06o}\0 ").as_bytes());
-    Ok(block)
+    block
 }
 
-/// The ustar a pack writes before gzip: regular files sorted by path bytes, two zero blocks.
-pub(super) fn tar(files: &[TreeFile]) -> Result<Vec<u8>, ConfigFailure> {
+/// The ustar a pack writes before gzip: regular files sorted by path bytes, two zero blocks; a
+/// path longer than ustar holds gets a pax `path` record before its entry.
+pub(super) fn tar(files: &[TreeFile]) -> Vec<u8> {
     let mut sorted: Vec<&TreeFile> = files.iter().collect();
     sorted.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
     let mut out = Vec::new();
-    for file in sorted {
-        let content = file.content.as_bytes();
-        out.extend_from_slice(&header(&file.path, content.len())?);
+    fn entry(out: &mut Vec<u8>, name: &str, kind: u8, content: &[u8]) {
+        out.extend_from_slice(&header(name, content.len(), kind));
         out.extend_from_slice(content);
         out.resize(out.len() + (BLOCK - content.len() % BLOCK) % BLOCK, 0);
     }
+    for file in sorted {
+        if split(file.path.as_bytes()).is_none() {
+            entry(&mut out, PAX_NAME, b'x', &pax_path(&file.path));
+        }
+        entry(&mut out, &file.path, b'0', file.content.as_bytes());
+    }
     out.resize(out.len() + 2 * BLOCK, 0);
-    Ok(out)
+    out
 }
 
 fn gzip(tar: &[u8]) -> Result<Vec<u8>, ConfigFailure> {
@@ -334,14 +356,46 @@ fn parse_octal(raw: &[u8]) -> Option<u64> {
     u64::from_str_radix(text, 8).ok()
 }
 
+/// The path of a pax extended header's records: `path` is the one record a bundle may hold.
+fn pax_records(content: &[u8]) -> Result<String, ConfigFailure> {
+    let bad = || refused("the bundle has an unsupported pax header");
+    let mut path = None;
+    let mut rest = content;
+    while !rest.is_empty() {
+        // A record is `<length> <key>=<value>\n`, its decimal length counting every byte of it.
+        let space = rest.iter().position(|b| *b == b' ').ok_or_else(bad)?;
+        let digits = std::str::from_utf8(rest.get(..space).unwrap_or_default()).map_err(|_| bad())?;
+        if digits.is_empty() || digits.len() > 6 || digits.starts_with('0') {
+            return Err(bad());
+        }
+        let length: usize = digits.parse().map_err(|_| bad())?;
+        let record = rest
+            .get(..length)
+            .filter(|r| r.last() == Some(&b'\n'))
+            .ok_or_else(bad)?;
+        let pair = record.get(space + 1..length - 1).ok_or_else(bad)?;
+        let value = pair.strip_prefix(b"path=").ok_or_else(bad)?;
+        if path.is_some() {
+            return Err(bad());
+        }
+        path = Some(String::from_utf8(value.to_vec()).map_err(|_| bad())?);
+        rest = rest.get(length..).unwrap_or_default();
+    }
+    path.filter(|p| !p.is_empty()).ok_or_else(bad)
+}
+
 /// The regular files of an uncompressed ustar, refusing every other kind of entry.
 fn untar(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ConfigFailure> {
     let malformed = || refused("the bundle is not a ustar archive");
     let mut entries = Vec::new();
+    let mut pax: Option<String> = None;
     let mut at = 0;
     loop {
         let block = bytes.get(at..at + BLOCK).ok_or_else(malformed)?;
         if block.iter().all(|b| *b == 0) {
+            if pax.is_some() {
+                return Err(malformed());
+            }
             return Ok(entries);
         }
         let stored = parse_octal(field(block, 148, 8)).ok_or_else(malformed)?;
@@ -354,20 +408,34 @@ fn untar(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ConfigFailure> {
             return Err(malformed());
         }
         let kind = block.get(156).copied().unwrap_or(0);
-        let name = String::from_utf8(field(block, 0, 100).to_vec()).map_err(|_| malformed())?;
-        let prefix = String::from_utf8(field(block, 345, 155).to_vec()).map_err(|_| malformed())?;
-        let name = if prefix.is_empty() {
-            name
-        } else {
-            format!("{prefix}/{name}")
-        };
-        if kind != b'0' && kind != 0 {
-            return Err(refused(format!("{name} is not a regular file")));
-        }
         let size =
             usize::try_from(parse_octal(field(block, 124, 12)).ok_or_else(malformed)?).map_err(|_| malformed())?;
         let start = at + BLOCK;
         let content = bytes.get(start..start + size).ok_or_else(malformed)?;
+        if kind == b'x' {
+            // A pax extended header: its `path` names the next entry, a regular file.
+            if pax.is_some() || size > MAX_PAX_BYTES {
+                return Err(malformed());
+            }
+            pax = Some(pax_records(content)?);
+            at = start + size.div_ceil(BLOCK) * BLOCK;
+            continue;
+        }
+        let name = match pax.take() {
+            Some(path) => path,
+            None => {
+                let name = String::from_utf8(field(block, 0, 100).to_vec()).map_err(|_| malformed())?;
+                let prefix = String::from_utf8(field(block, 345, 155).to_vec()).map_err(|_| malformed())?;
+                if prefix.is_empty() {
+                    name
+                } else {
+                    format!("{prefix}/{name}")
+                }
+            }
+        };
+        if kind != b'0' && kind != 0 {
+            return Err(refused(format!("{name} is not a regular file")));
+        }
         entries.push((name, content.to_vec()));
         if entries.len() > MAX_FILES {
             return Err(refused("the bundle holds too many files"));

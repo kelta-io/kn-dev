@@ -5,7 +5,9 @@
  *
  * A bundle is a gzip-compressed POSIX ustar of regular files only: `bundle.json`, a sealed tree
  * under `tree/` and seed records under `seed/<collection>/k~<key>.json`. A pack sorts entries by
- * path bytes with mode 0644 and uid, gid and mtime zero; kn-protocol's vectors fix that tar.
+ * path bytes with mode 0644 and uid, gid and mtime zero; kn-protocol's vectors fix that tar. A path
+ * no ustar name and prefix can hold comes in a pax extended header (type `x`) before its entry,
+ * whose one record is `path`.
  *
  * Reading stops at the first entry that is not a regular file, a path outside those three places,
  * a duplicate, or past `maxFiles` entries or `maxUnpackedBytes` unpacked bytes, before more is
@@ -167,19 +169,35 @@ function octal(block: Uint8Array, at: number, width: number, value: number): voi
   put(block, at, `${value.toString(8).padStart(width - 1, '0')}\0`);
 }
 
-function header(name: string, size: number): Uint8Array {
-  const bytes = encoder.encode(name);
-  let prefix = new Uint8Array(0);
-  let leaf = bytes;
-  if (bytes.length > 100) {
-    const window = bytes.subarray(0, Math.min(bytes.length, 156));
-    const cut = window.lastIndexOf(0x2f);
-    if (cut <= 0 || bytes.length - cut - 1 > 100) {
-      throw new BundleError(`${name} is too long for ustar`);
-    }
-    prefix = bytes.subarray(0, cut);
-    leaf = bytes.subarray(cut + 1);
+/** The ustar name and prefix of `bytes`, or null when no split at a `/` fits. */
+function split(bytes: Uint8Array): { leaf: Uint8Array; prefix: Uint8Array } | null {
+  if (bytes.length <= 100) {
+    return { leaf: bytes, prefix: new Uint8Array(0) };
   }
+  const cut = bytes.subarray(0, Math.min(bytes.length, 156)).lastIndexOf(0x2f);
+  if (cut <= 0 || bytes.length - cut - 1 > 100) {
+    return null;
+  }
+  return { leaf: bytes.subarray(cut + 1), prefix: bytes.subarray(0, cut) };
+}
+
+/** The pax record `<length> path=<path>\n`, its length counting itself. */
+function paxPath(path: string): Uint8Array {
+  const base = encoder.encode(` path=${path}\n`).length;
+  let length = base + 1;
+  while (String(length).length + base !== length) {
+    length += 1;
+  }
+  return encoder.encode(`${length} path=${path}\n`);
+}
+
+/** The name of a pax extended header a pack writes. */
+const PAX_NAME = 'PaxHeader';
+
+function header(name: string, size: number, type = '0'): Uint8Array {
+  const bytes = encoder.encode(name);
+  // A path no split holds keeps its first 100 bytes here; its pax record has it whole.
+  const { leaf, prefix } = split(bytes) ?? { leaf: bytes.subarray(0, 100), prefix: new Uint8Array(0) };
   const block = new Uint8Array(BLOCK);
   block.set(leaf, 0);
   octal(block, 100, 8, 0o644);
@@ -188,7 +206,7 @@ function header(name: string, size: number): Uint8Array {
   octal(block, 124, 12, size);
   octal(block, 136, 12, 0);
   put(block, 148, '        ');
-  put(block, 156, '0');
+  put(block, 156, type);
   put(block, 257, 'ustar\0');
   put(block, 263, '00');
   octal(block, 329, 8, 0);
@@ -210,18 +228,29 @@ function compareBytes(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length;
 }
 
-/** The ustar a pack writes before gzip: regular files sorted by path bytes, two zero blocks. */
+/**
+ * The ustar a pack writes before gzip: regular files sorted by path bytes, two zero blocks; a path
+ * longer than ustar holds gets a pax `path` record before its entry.
+ */
 export function tar(files: readonly TreeFile[]): Uint8Array {
   const entries = files
     .map((file) => ({ name: file.path, path: encoder.encode(file.path), content: encoder.encode(file.content) }))
     .sort((a, b) => compareBytes(a.path, b.path));
-  const size = entries.reduce((total, entry) => total + BLOCK + Math.ceil(entry.content.length / BLOCK) * BLOCK, 0);
+  const blocks: { header: Uint8Array; content: Uint8Array }[] = [];
+  for (const entry of entries) {
+    if (split(entry.path) === null) {
+      const record = paxPath(entry.name);
+      blocks.push({ header: header(PAX_NAME, record.length, 'x'), content: record });
+    }
+    blocks.push({ header: header(entry.name, entry.content.length), content: entry.content });
+  }
+  const size = blocks.reduce((total, block) => total + BLOCK + Math.ceil(block.content.length / BLOCK) * BLOCK, 0);
   const out = new Uint8Array(size + 2 * BLOCK);
   let at = 0;
-  for (const entry of entries) {
-    out.set(header(entry.name, entry.content.length), at);
-    out.set(entry.content, at + BLOCK);
-    at += BLOCK + Math.ceil(entry.content.length / BLOCK) * BLOCK;
+  for (const block of blocks) {
+    out.set(block.header, at);
+    out.set(block.content, at + BLOCK);
+    at += BLOCK + Math.ceil(block.content.length / BLOCK) * BLOCK;
   }
   return out;
 }
@@ -237,10 +266,38 @@ function parseOctal(raw: Uint8Array): number | null {
   return /^[0-7]+$/.test(text) ? Number.parseInt(text, 8) : null;
 }
 
+/** The path of a pax extended header's records: `path` is the one record a bundle may hold. */
+function paxRecords(content: Uint8Array): string {
+  const bad = () => new BundleError('the bundle has an unsupported pax header');
+  let path: string | null = null;
+  let at = 0;
+  while (at < content.length) {
+    // A record is `<length> <key>=<value>\n`, its decimal length counting every byte of it.
+    const space = content.indexOf(0x20, at);
+    const digits = space === -1 ? '' : new TextDecoder().decode(content.subarray(at, space));
+    const length = /^[1-9][0-9]{0,5}$/.test(digits) ? Number(digits) : 0;
+    const end = at + length;
+    if (length === 0 || end > content.length || content[end - 1] !== 0x0a || path !== null) {
+      throw bad();
+    }
+    const record = utf8(content.subarray(space + 1, end - 1), 'a pax header');
+    if (!record.startsWith('path=')) {
+      throw bad();
+    }
+    path = record.slice('path='.length);
+    at = end;
+  }
+  if (path === null || path === '') {
+    throw bad();
+  }
+  return path;
+}
+
 /** The regular files of an uncompressed ustar, refusing every other kind of entry. */
 function untar(bytes: Uint8Array, maxFiles: number): [string, Uint8Array][] {
   const malformed = () => new BundleError('the bundle is not a ustar archive');
   const entries: [string, Uint8Array][] = [];
+  let pax: string | null = null;
   let at = 0;
   for (;;) {
     if (at + BLOCK > bytes.length) {
@@ -248,6 +305,9 @@ function untar(bytes: Uint8Array, maxFiles: number): [string, Uint8Array][] {
     }
     const block = bytes.subarray(at, at + BLOCK);
     if (block.every((byte) => byte === 0)) {
+      if (pax !== null) {
+        throw malformed();
+      }
       return entries;
     }
     const stored = parseOctal(field(block, 148, 8));
@@ -255,17 +315,27 @@ function untar(bytes: Uint8Array, maxFiles: number): [string, Uint8Array][] {
     if (stored !== sum || utf8(field(block, 257, 6), 'a header') !== 'ustar') {
       throw malformed();
     }
-    const leaf = utf8(field(block, 0, 100), 'a file name');
-    const prefix = utf8(field(block, 345, 155), 'a file name');
-    const name = prefix === '' ? leaf : `${prefix}/${leaf}`;
     const kind = block[156];
-    if (kind !== 0x30 && kind !== 0) {
-      throw new BundleError(`${name} is not a regular file`);
-    }
     const size = parseOctal(field(block, 124, 12));
     const start = at + BLOCK;
     if (size === null || start + size > bytes.length) {
       throw malformed();
+    }
+    if (kind === 0x78) {
+      // A pax extended header (`x`): its `path` names the next entry, a regular file.
+      if (pax !== null || size > MAX_PATH_BYTES + 32) {
+        throw malformed();
+      }
+      pax = paxRecords(bytes.subarray(start, start + size));
+      at = start + Math.ceil(size / BLOCK) * BLOCK;
+      continue;
+    }
+    const leaf = pax === null ? utf8(field(block, 0, 100), 'a file name') : '';
+    const prefix = pax === null ? utf8(field(block, 345, 155), 'a file name') : '';
+    const name = pax ?? (prefix === '' ? leaf : `${prefix}/${leaf}`);
+    pax = null;
+    if (kind !== 0x30 && kind !== 0) {
+      throw new BundleError(`${name} is not a regular file`);
     }
     entries.push([name, bytes.subarray(start, start + size)]);
     if (entries.length > maxFiles) {
