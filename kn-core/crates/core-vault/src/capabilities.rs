@@ -271,7 +271,10 @@ mod tests {
     #[test]
     fn api_operation_opens_only_the_apis_credential() {
         for kind in API_CREDENTIAL_TYPES {
-            assert_eq!(flows_api_operation(Some(&api(kind, true, true, Some(BASE))), BASE), Ok(()));
+            assert_eq!(
+                flows_api_operation(Some(&api(kind, true, true, Some(BASE))), BASE),
+                Ok(())
+            );
         }
         for kind in ["webhook-secret", "github-token", "smtp-login", "oidc-client"] {
             assert_eq!(
@@ -285,7 +288,11 @@ mod tests {
     /// C6: the destination check, on the normalized base URLs.
     #[test]
     fn binding_mismatch_is_refused() {
-        for other in ["https://api.example.com", "https://api.example.com/v2", "https://other.example.com/v1"] {
+        for other in [
+            "https://api.example.com",
+            "https://api.example.com/v2",
+            "https://other.example.com/v1",
+        ] {
             assert_eq!(
                 flows_api_operation(Some(&api("bearer-token", true, true, Some(other))), BASE),
                 Err(Refusal::Unavailable("binding-mismatch"))

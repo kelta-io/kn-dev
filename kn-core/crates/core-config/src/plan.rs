@@ -480,13 +480,16 @@ fn walked(
 /// Kn-dev spec p6/10 C15 (amending spec p2/31 R18): a step that adds an approved host, or changes
 /// one's `host` or `port`, opens a destination, so it is destructive and asks a PAT's consent.
 /// Removing one only narrows.
-fn opens_egress(action: Action, node: &NodeId, stored: Option<&Map<String, Value>>, form: Option<&Map<String, Value>>) -> bool {
+fn opens_egress(
+    action: Action,
+    node: &NodeId,
+    stored: Option<&Map<String, Value>>,
+    form: Option<&Map<String, Value>>,
+) -> bool {
     if node.kind != core_metadata::egress_hosts::COLLECTION {
         return false;
     }
-    let port = |content: Option<&Map<String, Value>>| {
-        content.and_then(|c| core_metadata::egress_hosts::port_of(c))
-    };
+    let port = |content: Option<&Map<String, Value>>| content.and_then(|c| core_metadata::egress_hosts::port_of(c));
     match action {
         Action::Create | Action::Replace => true,
         Action::Update | Action::Reset => {
@@ -526,9 +529,9 @@ fn derive_api_tools(contents: &mut BTreeMap<NodeId, Map<String, Value>>, changed
     for (name, operations) in planned {
         for (key, row) in apis::derived_tools(&name, &operations) {
             let node = NodeId::new(tools, &key);
-            let same = stored.get(&node).is_some_and(|old| {
-                row.iter().all(|(k, v)| old.get(k) == Some(v))
-            });
+            let same = stored
+                .get(&node)
+                .is_some_and(|old| row.iter().all(|(k, v)| old.get(k) == Some(v)));
             if !same {
                 changed.insert(node.clone());
             }

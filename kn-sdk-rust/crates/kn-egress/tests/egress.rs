@@ -541,7 +541,10 @@ fn debug_omits_the_query() {
     let shown = format!("{request:?}");
     assert!(!shown.contains("key-in-the-url"), "{shown}");
     assert!(!shown.contains("api_key"), "{shown}");
-    assert!(shown.contains("api.example.test") && shown.contains("8443") && shown.contains("/v1/items"), "{shown}");
+    assert!(
+        shown.contains("api.example.test") && shown.contains("8443") && shown.contains("/v1/items"),
+        "{shown}"
+    );
 }
 
 #[tokio::test]

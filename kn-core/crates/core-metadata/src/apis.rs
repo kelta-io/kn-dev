@@ -37,7 +37,9 @@ use uuid::Uuid;
 use crate::actor::PlatformWriter;
 use crate::error::{FieldError, WriteError};
 use crate::graph::NodeId;
-use crate::hooks::{EffectHook, HookContext, HooksBuilder, NormalizeHook, OwnershipCheck, Rows, StoredRead, Trigger, ValidatorHook};
+use crate::hooks::{
+    EffectHook, HookContext, HooksBuilder, NormalizeHook, OwnershipCheck, Rows, StoredRead, Trigger, ValidatorHook,
+};
 use crate::pipeline::Request;
 use crate::store::{Record, Tx, on_conn};
 use kn_outbox::PendingReceipt;
@@ -358,7 +360,12 @@ fn timeout_problem(at: &str, value: Option<&Value>, max: u64) -> Option<FieldErr
 
 /// The problems of one operation at `at` (`operations/<i>`), past its schema; `credential_header`
 /// is the API key credential's header `name`, when the API names one that goes in a header.
-pub fn operation_problems(at: &str, operation: &Value, limits: Limits, credential_header: Option<&str>) -> Vec<FieldError> {
+pub fn operation_problems(
+    at: &str,
+    operation: &Value,
+    limits: Limits,
+    credential_header: Option<&str>,
+) -> Vec<FieldError> {
     let mut errors = Vec::new();
     let method = operation.get("method").and_then(Value::as_str).unwrap_or_default();
     if let Some(path) = operation.get("path").and_then(Value::as_str) {
@@ -441,7 +448,11 @@ pub fn problems(record: &Record, limits: Limits, credential_header: Option<&str>
             "The base URL is an https URL with a host and no userinfo, query or fragment",
         ));
     }
-    errors.extend(timeout_problem("timeoutSeconds", record.get("timeoutSeconds"), limits.max_timeout_seconds));
+    errors.extend(timeout_problem(
+        "timeoutSeconds",
+        record.get("timeoutSeconds"),
+        limits.max_timeout_seconds,
+    ));
     let Some(operations) = record.get("operations").filter(|v| !v.is_null()) else {
         return errors;
     };
@@ -455,7 +466,10 @@ pub fn problems(record: &Record, limits: Limits, credential_header: Option<&str>
         errors.push(FieldError::new(
             "operations",
             "maxItems",
-            format!("An API has at most {} operations (apis.max-operations)", limits.max_operations),
+            format!(
+                "An API has at most {} operations (apis.max-operations)",
+                limits.max_operations
+            ),
         ));
     }
     let mut seen = BTreeSet::new();
@@ -464,7 +478,11 @@ pub fn problems(record: &Record, limits: Limits, credential_header: Option<&str>
         if let Some(key) = operation.get("key").and_then(Value::as_str)
             && !seen.insert(key)
         {
-            errors.push(FieldError::new(&format!("{at}/key"), "unique", format!("The key '{key}' is used twice")));
+            errors.push(FieldError::new(
+                &format!("{at}/key"),
+                "unique",
+                format!("The key '{key}' is used twice"),
+            ));
         }
         errors.extend(operation_problems(&at, operation, limits, credential_header));
     }
@@ -611,7 +629,9 @@ impl ValidatorHook for Rules {
             let header = named.as_ref().and_then(|c| {
                 let header = c.kind == "api-key"
                     && c.properties.get("in").and_then(Value::as_str).unwrap_or("header") == "header";
-                header.then(|| c.properties.get("name").and_then(Value::as_str)).flatten()
+                header
+                    .then(|| c.properties.get("name").and_then(Value::as_str))
+                    .flatten()
             });
             let mut errors = problems(after, limits, header);
             let base = after

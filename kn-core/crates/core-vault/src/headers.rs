@@ -37,7 +37,15 @@ mod tests {
 
     #[test]
     fn the_list_is_case_insensitive() {
-        for name in ["Authorization", "COOKIE", "Forwarded", "Proxy-Foo", "sec-fetch-mode", "X-Forwarded-For", "TE"] {
+        for name in [
+            "Authorization",
+            "COOKIE",
+            "Forwarded",
+            "Proxy-Foo",
+            "sec-fetch-mode",
+            "X-Forwarded-For",
+            "TE",
+        ] {
             assert!(header_denied(name), "{name}");
         }
         for name in ["X-Api-Key", "Accept", "X-Request-Id", "Secret"] {

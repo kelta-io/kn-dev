@@ -16,7 +16,10 @@ fn get(key: &str) -> Value {
 
 fn with_headers(names: &[&str]) -> Value {
     let mut op = get("headers");
-    let properties: Map<String, Value> = names.iter().map(|n| ((*n).to_owned(), json!({"type": "string"}))).collect();
+    let properties: Map<String, Value> = names
+        .iter()
+        .map(|n| ((*n).to_owned(), json!({"type": "string"})))
+        .collect();
     op["parameters"]["headers"] = json!({"type": "object", "properties": properties});
     op
 }
@@ -49,7 +52,10 @@ fn denied_headers_are_refused_case_insensitively() {
         let errors = operation_problems("operations/0", &with_headers(&[name]), Limits::default(), None);
         assert_eq!(
             codes(&errors),
-            [(format!("operations/0/parameters/headers/properties/{name}"), HEADER_NOT_ALLOWED.to_owned())],
+            [(
+                format!("operations/0/parameters/headers/properties/{name}"),
+                HEADER_NOT_ALLOWED.to_owned()
+            )],
             "{name}"
         );
     }
@@ -66,7 +72,10 @@ fn the_api_keys_own_header_is_denied() {
     let errors = operation_problems("operations/0", &op, Limits::default(), Some("X-Api-Key"));
     assert_eq!(
         codes(&errors),
-        [("operations/0/parameters/headers/properties/x-api-key".to_owned(), HEADER_NOT_ALLOWED.to_owned())]
+        [(
+            "operations/0/parameters/headers/properties/x-api-key".to_owned(),
+            HEADER_NOT_ALLOWED.to_owned()
+        )]
     );
     assert!(operation_problems("operations/0", &op, Limits::default(), None).is_empty());
 }
@@ -144,10 +153,8 @@ fn derived_tools_follow_the_item() {
 /// C3, Annex B: the generator against kn-protocol's vectors.
 #[test]
 fn derived_rows_match_the_protocol_vectors() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../../schemas/flows/api-tool-io-vectors.json"
-    ))
-    .expect("the vectors parse");
+    let vectors: Value = serde_json::from_str(include_str!("../../../../schemas/flows/api-tool-io-vectors.json"))
+        .expect("the vectors parse");
     let list = vectors["vectors"].as_array().expect("a vector list");
     assert!(!list.is_empty());
     for vector in list {
@@ -176,7 +183,10 @@ fn derived_rows_are_not_in_the_tree() {
 #[test]
 fn package_keys_starting_api_are_refused() {
     let refused = crate::flows::derived_key_problem(Some("core"), true, "api.catalog.get-item");
-    assert_eq!(refused.map(|e| e.code().to_owned()).as_deref(), Some(crate::flows::TOOL_KEY_RESERVED));
+    assert_eq!(
+        refused.map(|e| e.code().to_owned()).as_deref(),
+        Some(crate::flows::TOOL_KEY_RESERVED)
+    );
     assert!(crate::flows::derived_key_problem(Some("flow"), true, "api.x.y").is_some());
     assert!(crate::flows::derived_key_problem(Some(TOOL_KIND), true, "api.catalog.get-item").is_none());
     assert!(crate::flows::derived_key_problem(Some("core"), true, "record.create").is_none());
@@ -214,7 +224,11 @@ fn template_segments_are_checked_on_save() {
         let mut op = get("dots");
         op["path"] = json!(bad);
         let errors = operation_problems("operations/0", &op, Limits::default(), None);
-        assert!(errors.iter().any(|e| e.code() == PATH_NOT_ALLOWED), "{bad}: {:?}", codes(&errors));
+        assert!(
+            errors.iter().any(|e| e.code() == PATH_NOT_ALLOWED),
+            "{bad}: {:?}",
+            codes(&errors)
+        );
     }
     for good in ["/items/{id}", "/items/{id}.json", "/v1/items/{id}/..x"] {
         assert_eq!(placeholders(good).as_deref(), Ok(&["id".to_owned()][..]), "{good}");
@@ -231,18 +245,27 @@ fn operation_shape_rules() {
     let errors = operation_problems("operations/0", &op, Limits::default(), None);
     assert_eq!(
         codes(&errors),
-        [("operations/0/parameters/path".to_owned(), PATH_PARAMETER_MISMATCH.to_owned())]
+        [(
+            "operations/0/parameters/path".to_owned(),
+            PATH_PARAMETER_MISMATCH.to_owned()
+        )]
     );
     let mut op = get("body");
     op["body"] = json!({"type": "object"});
     let errors = operation_problems("operations/0", &op, Limits::default(), None);
-    assert_eq!(codes(&errors), [("operations/0/body".to_owned(), BODY_NOT_ALLOWED.to_owned())]);
+    assert_eq!(
+        codes(&errors),
+        [("operations/0/body".to_owned(), BODY_NOT_ALLOWED.to_owned())]
+    );
     op["method"] = json!("POST");
     assert!(operation_problems("operations/0", &op, Limits::default(), None).is_empty());
     let mut op = get("slow");
     op["timeoutSeconds"] = json!(121);
     let errors = operation_problems("operations/0", &op, Limits::default(), None);
-    assert_eq!(codes(&errors), [("operations/0/timeoutSeconds".to_owned(), "maximum".to_owned())]);
+    assert_eq!(
+        codes(&errors),
+        [("operations/0/timeoutSeconds".to_owned(), "maximum".to_owned())]
+    );
     let limits = Limits {
         max_timeout_seconds: 300,
         ..Limits::default()
@@ -254,8 +277,14 @@ fn operation_shape_rules() {
     assert_eq!(
         codes(&errors),
         [
-            ("operations/0/response/headers/1".to_owned(), HEADER_NOT_ALLOWED.to_owned()),
-            ("operations/0/response/headers/2".to_owned(), HEADER_NOT_ALLOWED.to_owned()),
+            (
+                "operations/0/response/headers/1".to_owned(),
+                HEADER_NOT_ALLOWED.to_owned()
+            ),
+            (
+                "operations/0/response/headers/2".to_owned(),
+                HEADER_NOT_ALLOWED.to_owned()
+            ),
         ]
     );
 }
@@ -271,7 +300,10 @@ fn operations_are_unique_and_bounded() {
         max_operations: 1,
         ..Limits::default()
     };
-    assert_eq!(codes(&problems(&item, limits, None)), [("operations".to_owned(), "maxItems".to_owned())]);
+    assert_eq!(
+        codes(&problems(&item, limits, None)),
+        [("operations".to_owned(), "maxItems".to_owned())]
+    );
     let item = record(json!({"baseUrl": "https://api.example.com", "operations": [get("a")]}));
     assert!(problems(&item, Limits::default(), None).is_empty());
 }

@@ -268,7 +268,13 @@ mod tests {
     /// C2: the host grammar, with WHATWG's IPv4 readings.
     #[test]
     fn host_grammar() {
-        for good in ["api.example.com", "a-b.example.co", "x1.example.com", "xn--bcher-kva.example", "a.b"] {
+        for good in [
+            "api.example.com",
+            "a-b.example.co",
+            "x1.example.com",
+            "xn--bcher-kva.example",
+            "a.b",
+        ] {
             assert!(host_ok(good), "{good}");
         }
         for bad in [

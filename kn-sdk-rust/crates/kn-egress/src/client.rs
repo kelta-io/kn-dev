@@ -15,8 +15,8 @@ use futures::future::BoxFuture;
 use futures::{Stream, StreamExt};
 use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use http::{HeaderMap, Method, StatusCode};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use kn_config::Secret;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use url::{Host, Url};
 
 use crate::Roots;

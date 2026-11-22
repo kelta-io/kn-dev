@@ -123,10 +123,7 @@ impl Api {
                         head,
                         body: String::new(),
                     };
-                    let length: usize = seen
-                        .header("content-length")
-                        .and_then(|l| l.parse().ok())
-                        .unwrap_or(0);
+                    let length: usize = seen.header("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
                     while bytes.len() < end + length {
                         match tls.read(&mut buf).await {
                             Ok(0) | Err(_) => break,
@@ -313,7 +310,10 @@ impl Fixture {
     /// Approves `host` on the API's port as the admin, in a session: the item's id.
     pub(crate) async fn approve(&self, host: &str) -> String {
         let t = self.tenant();
-        let body = create_body(EGRESS, json!({"host": host, "port": self.api.port, "description": "Test API"}));
+        let body = create_body(
+            EGRESS,
+            json!({"host": host, "port": self.api.port, "description": "Test API"}),
+        );
         let (status, body) = as_amr(
             &self.h,
             Method::POST,
@@ -329,7 +329,14 @@ impl Fixture {
     }
 
     /// A credential `name` of `kind` bound to `base`, with `properties` and `secret`.
-    pub(crate) async fn credential(&self, name: &str, kind: &str, base: &str, properties: Value, secret: Value) -> String {
+    pub(crate) async fn credential(
+        &self,
+        name: &str,
+        kind: &str,
+        base: &str,
+        properties: Value,
+        secret: Value,
+    ) -> String {
         let t = self.tenant();
         let mut properties = properties;
         properties["baseUrl"] = json!(base);
@@ -416,8 +423,13 @@ impl Fixture {
     /// calling `tool_op` with `parameters`: the flow's id.
     pub(crate) async fn calling(&self, name: &str, credential: Option<&str>, parameters: Value, task: Value) -> String {
         let base = self.base(HOST);
-        self.api_item(name, &base, credential, json!([get_item(), create_item()])).await;
-        let operation = if parameters.get("body").is_some() { "create-item" } else { "get-item" };
+        self.api_item(name, &base, credential, json!([get_item(), create_item()]))
+            .await;
+        let operation = if parameters.get("body").is_some() {
+            "create-item"
+        } else {
+            "get-item"
+        };
         let tool = core_metadata::apis::tool_key(name, operation);
         self.flow(&format!("{name}-flow"), call(&tool, parameters, task)).await
     }
@@ -439,11 +451,13 @@ impl Fixture {
     /// Makes the run's pending step job due now (not its deadline job).
     async fn due_now(&self, run: &str) {
         let mut admin = self.h.tdb.admin().await;
-        sqlx::query("UPDATE job_queue SET run_at = now() WHERE payload->>'runId' = $1 AND payload ? 'token' AND lease IS NULL")
-            .bind(run)
-            .execute(&mut admin)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE job_queue SET run_at = now() WHERE payload->>'runId' = $1 AND payload ? 'token' AND lease IS NULL",
+        )
+        .bind(run)
+        .execute(&mut admin)
+        .await
+        .unwrap();
     }
 
     /// The `attempts` of the run's pending step jobs (not its deadline job).
@@ -530,9 +544,24 @@ async fn audited(h: &Harness, tenant: &T, event_type: &str, expected: usize) -> 
 async fn egress_hosts_need_manage_egress(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect, &[]).await;
     let h = &f.h;
-    let author = user_with(h, "Flow Author", "author@tenant-a.example.com", &["API_ACCESS", "MANAGE_WORKFLOWS"]).await;
+    let author = user_with(
+        h,
+        "Flow Author",
+        "author@tenant-a.example.com",
+        &["API_ACCESS", "MANAGE_WORKFLOWS"],
+    )
+    .await;
     let body = create_body(EGRESS, json!({"host": HOST, "port": f.api.port}));
-    let (status, body) = as_amr(h, Method::POST, &api_path(&h.a, EGRESS), &h.a, author, "oidc", Some(body)).await;
+    let (status, body) = as_amr(
+        h,
+        Method::POST,
+        &api_path(&h.a, EGRESS),
+        &h.a,
+        author,
+        "oidc",
+        Some(body),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_ne!(code(&body), "DESTRUCTIVE_NEEDS_SESSION", "{body}");
     f.approve(HOST).await;
@@ -576,7 +605,10 @@ async fn approving_and_removing_a_host_are_audited(pool: PgPoolOptions, connect:
     let h = &f.h;
     let id = f.approve(HOST).await;
     let expected = json!({"host": HOST, "port": f.api.port});
-    assert_eq!(audited(h, &h.a, "egress-host.approved", 1).await, vec![expected.clone()]);
+    assert_eq!(
+        audited(h, &h.a, "egress-host.approved", 1).await,
+        vec![expected.clone()]
+    );
     let path = api_path(&h.a, &format!("{EGRESS}/{id}"));
     let (status, body) = as_amr(h, Method::DELETE, &path, &h.a, h.a.admin, "oidc", None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
@@ -594,10 +626,17 @@ async fn derived_rows_refuse_every_write(pool: PgPoolOptions, connect: PgConnect
     f.api_item("shop", &f.base(HOST), None, json!([get_item()])).await;
     let key = core_metadata::apis::tool_key("shop", "get-item");
     let (status, body) = h
-        .get(&api_path(&h.a, &format!("flow-tools?filter[key][eq]={key}")), &h.a, h.a.admin)
+        .get(
+            &api_path(&h.a, &format!("flow-tools?filter[key][eq]={key}")),
+            &h.a,
+            h.a.admin,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let id = body["data"][0]["id"].as_str().unwrap_or_else(|| panic!("{body}")).to_owned();
+    let id = body["data"][0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{body}"))
+        .to_owned();
     let (status, body) = h
         .patch(&h.a, h.a.admin, "flow-tools", &id, json!({"displayName": "Changed"}))
         .await;
@@ -653,7 +692,13 @@ async fn a_second_pod_sees_a_new_operation_after_config_changed(pool: PgPoolOpti
     f.approve(HOST).await;
     let id = f.api_item("shop", &f.base(HOST), None, json!([get_item()])).await;
     let (status, body) = h
-        .patch(&h.a, h.a.admin, APIS, &id, json!({"operations": [get_item(), create_item()]}))
+        .patch(
+            &h.a,
+            h.a.admin,
+            APIS,
+            &id,
+            json!({"operations": [get_item(), create_item()]}),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let tool = core_metadata::apis::tool_key("shop", "create-item");
@@ -661,7 +706,14 @@ async fn a_second_pod_sees_a_new_operation_after_config_changed(pool: PgPoolOpti
         "definition": call(&tool, json!({"body": {"a": 1}}), json!({})), "active": true});
     let mut last = Value::Null;
     for _ in 0..100 {
-        let (status, body) = on_pod(&pod, Method::POST, &api_path(&h.a, "flows"), &h.a, Some(create_body("flows", flow.clone()))).await;
+        let (status, body) = on_pod(
+            &pod,
+            Method::POST,
+            &api_path(&h.a, "flows"),
+            &h.a,
+            Some(create_body("flows", flow.clone())),
+        )
+        .await;
         if status == StatusCode::CREATED {
             return;
         }
@@ -705,7 +757,10 @@ async fn a_plan_adding_an_egress_host_is_destructive(pool: PgPoolOptions, connec
     let path = format!("/{}/api/admin/config/plans", h.a.slug);
     let (status, plan) = as_amr(h, Method::POST, &path, &h.a, h.a.admin, "oidc", Some(items_plan(items))).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
-    let steps = plan["data"]["attributes"]["steps"].as_array().cloned().unwrap_or_default();
+    let steps = plan["data"]["attributes"]["steps"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let step = steps
         .iter()
         .find(|s| s.to_string().contains(EGRESS))
@@ -717,7 +772,16 @@ async fn a_plan_adding_an_egress_host_is_destructive(pool: PgPoolOptions, connec
 async fn apply_items(f: &Fixture, items: Value, amr: &str) -> (StatusCode, Value) {
     let h = &f.h;
     let plans = format!("/{}/api/admin/config/plans", h.a.slug);
-    let (status, plan) = as_amr(h, Method::POST, &plans, &h.a, h.a.admin, "oidc", Some(items_plan(items.clone()))).await;
+    let (status, plan) = as_amr(
+        h,
+        Method::POST,
+        &plans,
+        &h.a,
+        h.a.admin,
+        "oidc",
+        Some(items_plan(items.clone())),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     let plan = &plan["data"]["attributes"];
     let apply = json!({"data": {"type": "config-applies", "attributes": {"items": items,
@@ -756,9 +820,14 @@ async fn a_tree_with_an_api_and_its_flow_applies_in_one_plan(pool: PgPoolOptions
     let (status, body) = apply_items(&f, items, "oidc").await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let h = &f.h;
-    let (status, flows) = h.get(&api_path(&h.a, "flows?filter[name][eq]=shop-flow"), &h.a, h.a.admin).await;
+    let (status, flows) = h
+        .get(&api_path(&h.a, "flows?filter[name][eq]=shop-flow"), &h.a, h.a.admin)
+        .await;
     assert_eq!(status, StatusCode::OK, "{flows}");
-    let flow = flows["data"][0]["id"].as_str().unwrap_or_else(|| panic!("{flows}")).to_owned();
+    let flow = flows["data"][0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{flows}"))
+        .to_owned();
     let run = f.ended(&f.launch(&flow, json!({})).await).await;
     assert_eq!(run["status"], "SUCCEEDED", "{run}");
 }
@@ -799,10 +868,18 @@ async fn the_apis_view_needs_manage_workflows(pool: PgPoolOptions, connect: PgCo
     let (status, body) = h.get(&path, &h.a, h.a.admin).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = h
-        .get(&api_path(&h.a, "ui-routes?filter[name][eq]=core.apis.new"), &h.a, h.a.admin)
+        .get(
+            &api_path(&h.a, "ui-routes?filter[name][eq]=core.apis.new"),
+            &h.a,
+            h.a.admin,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"][0]["attributes"]["permissions"], json!(["MANAGE_WORKFLOWS"]), "{body}");
+    assert_eq!(
+        body["data"][0]["attributes"]["permissions"],
+        json!(["MANAGE_WORKFLOWS"]),
+        "{body}"
+    );
     let (status, body) = h
         .post(
             &h.a,
@@ -821,16 +898,22 @@ pub(crate) mod bodies {
 
     /// C7: a host the tenant approved that resolves to a private address is refused before any
     /// connection, whatever its approval.
-    pub(crate) async fn private_addresses_stay_blocked_under_an_approved_host(pool: PgPoolOptions, connect: PgConnectOptions) {
+    pub(crate) async fn private_addresses_stay_blocked_under_an_approved_host(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
         let f = Fixture::new(pool, connect, &[]).await;
         blocked(&f).await;
     }
 
     async fn blocked(f: &Fixture) {
         f.approve(BLOCKED).await;
-        f.api_item("internal", &f.base(BLOCKED), None, json!([get_item()])).await;
+        f.api_item("internal", &f.base(BLOCKED), None, json!([get_item()]))
+            .await;
         let tool = core_metadata::apis::tool_key("internal", "get-item");
-        let flow = f.flow("internal-flow", call(&tool, json!({"path": {"id": "1"}}), json!({}))).await;
+        let flow = f
+            .flow("internal-flow", call(&tool, json!({"path": {"id": "1"}}), json!({})))
+            .await;
         let run = f.ended(&f.launch(&flow, json!({})).await).await;
         assert_eq!(run["status"], "FAILED", "{run}");
         assert_eq!(error_name(&run), "Api.DestinationBlocked", "{run}");
@@ -865,15 +948,29 @@ pub(crate) mod bodies {
         f.approve(HOST).await;
         let base = f.base(HOST);
         let id = f
-            .credential("shop-token", "bearer-token", &base, json!({}), json!({"token": "first-token-value"}))
+            .credential(
+                "shop-token",
+                "bearer-token",
+                &base,
+                json!({}),
+                json!({"token": "first-token-value"}),
+            )
             .await;
-        let flow = f.calling("shop", Some("shop-token"), json!({"path": {"id": "1"}}), json!({})).await;
+        let flow = f
+            .calling("shop", Some("shop-token"), json!({"path": {"id": "1"}}), json!({}))
+            .await;
         let run = f.launch(&flow, json!({})).await;
         let first = f.ended(&run).await;
         assert_eq!(first["status"], "SUCCEEDED", "{first}");
         let h = &f.h;
         let (status, body) = h
-            .patch(&h.a, h.a.admin, "credentials", &id, json!({"secret": {"token": "second-token-value"}}))
+            .patch(
+                &h.a,
+                h.a.admin,
+                "credentials",
+                &id,
+                json!({"secret": {"token": "second-token-value"}}),
+            )
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let second = f.ended(&f.launch(&flow, json!({})).await).await;
@@ -882,11 +979,16 @@ pub(crate) mod bodies {
         let tokens: Vec<_> = seen.iter().map(|s| s.header("authorization")).collect();
         assert_eq!(
             tokens,
-            vec![Some("Bearer first-token-value".to_owned()), Some("Bearer second-token-value".to_owned())]
+            vec![
+                Some("Bearer first-token-value".to_owned()),
+                Some("Bearer second-token-value".to_owned())
+            ]
         );
         let shown = format!("{first}{second}{}", f.steps(&run).await);
         assert!(!shown.contains("token-value"), "no secret in a run: {shown}");
-        let (status, body) = h.get(&api_path(&h.a, &format!("credentials/{id}")), &h.a, h.a.admin).await;
+        let (status, body) = h
+            .get(&api_path(&h.a, &format!("credentials/{id}")), &h.a, h.a.admin)
+            .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(!body["data"]["attributes"]["lastUsedAt"].is_null(), "{body}");
     }
@@ -895,7 +997,10 @@ pub(crate) mod bodies {
     pub(crate) async fn outer_timer_fires_when_egress_hangs(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = Fixture::new(pool, connect, &[]).await;
         f.approve(HOST).await;
-        f.api.answer("/v1/items/1", Answer::json(200, json!({})).after(Duration::from_secs(120)));
+        f.api.answer(
+            "/v1/items/1",
+            Answer::json(200, json!({})).after(Duration::from_secs(120)),
+        );
         let flow = f
             .calling("shop", None, json!({"path": {"id": "1"}}), json!({"timeoutSeconds": 2}))
             .await;
@@ -939,19 +1044,21 @@ pub(crate) mod bodies {
 
     /// The HTTP client targets kn-telemetry pins at `warn` (spec p6/10 C12).
     fn pinned(target: &str) -> bool {
-        ["hyper", "hyper_util", "reqwest", "h2", "rustls"]
-            .iter()
-            .any(|p| target.strip_prefix(p).is_some_and(|rest| rest.is_empty() || rest.starts_with("::")))
+        ["hyper", "hyper_util", "reqwest", "h2", "rustls"].iter().any(|p| {
+            target
+                .strip_prefix(p)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+        })
     }
 
     /// C12: the URL (and the key in its query) is in no log record, span or error, at every level.
     pub(crate) async fn the_url_is_in_no_log_span_or_error(pool: PgPoolOptions, connect: PgConnectOptions) {
         let recorded = Recorded::default();
-        let filter = tracing_subscriber::filter::filter_fn(|m| !pinned(m.target()) || *m.level() <= tracing::Level::WARN);
+        let filter =
+            tracing_subscriber::filter::filter_fn(|m| !pinned(m.target()) || *m.level() <= tracing::Level::WARN);
         // `sqlx::test` runs on a current-thread runtime: the process's tasks run on this thread.
-        let _guard = tracing::subscriber::set_default(
-            tracing_subscriber::registry().with(recorded.clone().with_filter(filter)),
-        );
+        let _guard =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(recorded.clone().with_filter(filter)));
         let f = Fixture::new(pool, connect, &[]).await;
         f.approve(HOST).await;
         f.credential(
@@ -962,7 +1069,8 @@ pub(crate) mod bodies {
             json!({"value": "query-secret-value"}),
         )
         .await;
-        f.api.answer("/v1/items/sec-path-value", Answer::json(404, json!({"error": "no"})));
+        f.api
+            .answer("/v1/items/sec-path-value", Answer::json(404, json!({"error": "no"})));
         let flow = f
             .calling(
                 "shop",
@@ -975,10 +1083,16 @@ pub(crate) mod bodies {
         let ended = f.ended(&run).await;
         assert_eq!(error_name(&ended), "Api.ClientError", "{ended}");
         let seen = f.api.seen();
-        assert!(seen[0].target().contains("api_key=query-secret-value"), "the key was sent");
+        assert!(
+            seen[0].target().contains("api_key=query-secret-value"),
+            "the key was sent"
+        );
         let error = ended["error"].to_string();
         for text in [error.as_str()] {
-            assert!(!text.contains("query-secret-value") && !text.contains("/items/"), "{text}");
+            assert!(
+                !text.contains("query-secret-value") && !text.contains("/items/"),
+                "{text}"
+            );
         }
         let lines = recorded.0.lock().unwrap().clone();
         for line in &lines {
@@ -987,7 +1101,10 @@ pub(crate) mod bodies {
             // The tag is a literal of the flow's definition, so only its URL form is checked.
             assert!(!line.contains("tag=sec-query-tag"), "the query in a record: {line}");
         }
-        assert!(lines.iter().any(|l| l.starts_with("api.call")), "the call's span was recorded");
+        assert!(
+            lines.iter().any(|l| l.starts_with("api.call")),
+            "the call's span was recorded"
+        );
     }
 
     /// C13: a call over the tenant's budget is deferred without an attempt: nothing is sent.
@@ -1002,7 +1119,10 @@ pub(crate) mod bodies {
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(f.api.seen().len(), 1, "the deferred call was not sent");
         let run = f.run(&second).await;
-        assert!(!["SUCCEEDED", "FAILED"].contains(&run["status"].as_str().unwrap_or_default()), "{run}");
+        assert!(
+            !["SUCCEEDED", "FAILED"].contains(&run["status"].as_str().unwrap_or_default()),
+            "{run}"
+        );
     }
 
     /// C13: the deferral after `apis.call.max-deferrals` fails the step `Api.BudgetExceeded`.
@@ -1063,7 +1183,10 @@ pub(crate) mod bodies {
     pub(crate) async fn a_crash_resume_sends_the_same_key(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = Fixture::new(pool, connect, &[]).await;
         f.approve(HOST).await;
-        f.api.answer("/v1/items", Answer::json(201, json!({"id": "1"})).after(Duration::from_secs(3)));
+        f.api.answer(
+            "/v1/items",
+            Answer::json(201, json!({"id": "1"})).after(Duration::from_secs(3)),
+        );
         let flow = f.calling("shop", None, json!({"body": {"name": "x"}}), json!({})).await;
         f.launch(&flow, json!({})).await;
         f.api.seen_at_least(1).await;

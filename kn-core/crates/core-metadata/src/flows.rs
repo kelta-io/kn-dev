@@ -730,7 +730,10 @@ pub fn derived_key_problem(kind: Option<&str>, creating: bool, key: &str) -> Opt
         FieldError::new(
             "key",
             TOOL_KEY_RESERVED,
-            format!("Tool keys starting '{}' are derived from APIs", crate::apis::TOOL_PREFIX),
+            format!(
+                "Tool keys starting '{}' are derived from APIs",
+                crate::apis::TOOL_PREFIX
+            ),
         )
     })
 }
@@ -750,11 +753,15 @@ impl ValidatorHook for ToolRules {
         async move {
             let kind = text(after, "kind");
             let stored = before.and_then(|row| text(row, "kind"));
-            if let Some(refused) = derived_problem(&context, kind, false).or_else(|| derived_problem(&context, stored, false)) {
+            if let Some(refused) =
+                derived_problem(&context, kind, false).or_else(|| derived_problem(&context, stored, false))
+            {
                 return Err(refused);
             }
             let derived = kind == Some(crate::apis::TOOL_KIND);
-            if !derived && (!may_write(&context, kind) || before.is_some_and(|row| !may_write(&context, text(row, "kind")))) {
+            if !derived
+                && (!may_write(&context, kind) || before.is_some_and(|row| !may_write(&context, text(row, "kind"))))
+            {
                 return Err(packaged_only());
             }
             let limit = backtrack_limit(context.collection, "key");
@@ -763,8 +770,16 @@ impl ValidatorHook for ToolRules {
             errors.extend(derived_key_problem(kind, before.is_none(), key));
             for field in [crate::apis::TOOL_API, crate::apis::TOOL_OPERATION] {
                 match (derived, present(after, field)) {
-                    (true, false) => errors.push(FieldError::new(field, "required", "An api tool names its API and operation")),
-                    (false, true) => errors.push(FieldError::new(field, "reserved", "Only an api tool names an API and operation")),
+                    (true, false) => errors.push(FieldError::new(
+                        field,
+                        "required",
+                        "An api tool names its API and operation",
+                    )),
+                    (false, true) => errors.push(FieldError::new(
+                        field,
+                        "reserved",
+                        "Only an api tool names an API and operation",
+                    )),
                     _ => {}
                 }
             }
@@ -824,7 +839,16 @@ impl ValidatorHook for ToolRules {
                 let mut reads = StoredRead::each(
                     trigger,
                     FLOW_TOOLS,
-                    &["key", "kind", "owner", "inputSchema", "outputSchema", "flow", "api", "operation"],
+                    &[
+                        "key",
+                        "kind",
+                        "owner",
+                        "inputSchema",
+                        "outputSchema",
+                        "flow",
+                        "api",
+                        "operation",
+                    ],
                 );
                 reads.extend(StoredRead::each(trigger, FLOWS, &["name", "inputSchema"]));
                 reads
@@ -892,7 +916,10 @@ mod tests {
         context.tools.insert("api.a.b".into(), tool);
         let definition = json!({"startAt": "A", "states": {"A": {"type": "task", "tool": "api.a.b", "timeoutSeconds": 31, "end": true}}});
         let problems = core_flows::validate(&definition, &context);
-        assert!(problems.iter().any(|p| p.pointer.ends_with("/timeoutSeconds")), "{problems:?}");
+        assert!(
+            problems.iter().any(|p| p.pointer.ends_with("/timeoutSeconds")),
+            "{problems:?}"
+        );
     }
 
     #[test]

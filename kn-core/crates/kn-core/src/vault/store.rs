@@ -864,14 +864,16 @@ pub(crate) async fn api_credential(tx: &mut TenantTx<'_>, name: &str) -> Result<
     .bind(name)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(row.map(|(id, name, credential_type, active, properties, secret_set)| ApiCredentialRow {
-        id,
-        name,
-        credential_type,
-        active,
-        properties,
-        secret_set,
-    }))
+    Ok(row.map(
+        |(id, name, credential_type, active, properties, secret_set)| ApiCredentialRow {
+            id,
+            name,
+            credential_type,
+            active,
+            properties,
+            secret_set,
+        },
+    ))
 }
 
 /// A credential row an api tool reads (kn-dev spec p6/10 C6): no secret.

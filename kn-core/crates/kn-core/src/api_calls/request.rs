@@ -19,7 +19,6 @@ pub const ACCEPT_DEFAULT: &str = "application/json";
 /// The `Accept-Encoding` every call sends: an encoded answer is `Api.InvalidResponse` (C7).
 pub const ACCEPT_ENCODING: &str = "identity";
 
-
 /// Whether `name` is an RFC 9110 token, the grammar of a header name.
 pub fn is_token(name: &str) -> bool {
     !name.is_empty()

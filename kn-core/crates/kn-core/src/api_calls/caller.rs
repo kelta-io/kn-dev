@@ -141,14 +141,12 @@ async fn read_api(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<Api>, sqlx
 }
 
 async fn approved(tx: &mut TenantTx<'_>, host: &str, port: u16) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM egress_host WHERE tenant_id = $1 AND host = $2 AND port = $3)",
-    )
-    .bind(tx.tenant().as_uuid())
-    .bind(host)
-    .bind(i32::from(port))
-    .fetch_one(tx.conn())
-    .await
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM egress_host WHERE tenant_id = $1 AND host = $2 AND port = $3)")
+        .bind(tx.tenant().as_uuid())
+        .bind(host)
+        .bind(i32::from(port))
+        .fetch_one(tx.conn())
+        .await
 }
 
 /// The outcome of a budget take (C13).
@@ -191,7 +189,9 @@ async fn take_budget(tx: &mut TenantTx<'_>, max: u64) -> Result<Budget, sqlx::Er
             .await?;
         return Ok(Budget::Taken);
     }
-    Ok(Budget::Spent(Duration::from_secs_f64((WINDOW_SECONDS - elapsed).max(1.0))))
+    Ok(Budget::Spent(Duration::from_secs_f64(
+        (WINDOW_SECONDS - elapsed).max(1.0),
+    )))
 }
 
 fn failed(failure: Failure) -> FlowError {
@@ -312,10 +312,16 @@ impl ApiTool for Caller {
                     )
                 })?;
             let Some((host, port)) = core_metadata::apis::host_port(&api.base_url) else {
-                return Err(failed(Failure::reason(ApiError::DestinationBlocked, Reason::NotApproved)));
+                return Err(failed(Failure::reason(
+                    ApiError::DestinationBlocked,
+                    Reason::NotApproved,
+                )));
             };
             if !approved(tx, &host, port).await.map_err(internal)? {
-                return Err(failed(Failure::reason(ApiError::DestinationBlocked, Reason::NotApproved)));
+                return Err(failed(Failure::reason(
+                    ApiError::DestinationBlocked,
+                    Reason::NotApproved,
+                )));
             }
             let names = match &api.credential {
                 Some(name) => match crate::vault::store::api_credential(tx, name).await.map_err(internal)? {
@@ -327,13 +333,20 @@ impl ApiTool for Caller {
                 },
                 None => CredentialNames::default(),
             };
-            let view = self.settings.tenant(tx.tenant()).await.unwrap_or_else(|_| self.settings.platform());
+            let view = self
+                .settings
+                .tenant(tx.tenant())
+                .await
+                .unwrap_or_else(|_| self.settings.platform());
             let timeout_seconds = super::timeout_seconds(
                 entry.timeout_seconds,
                 operation.get("timeoutSeconds").and_then(Value::as_u64),
                 api.timeout_seconds,
                 view.u64_or(DEFAULT_TIMEOUT, 30),
-                view.u64_or(core_metadata::apis::MAX_TIMEOUT, core_metadata::apis::DEFAULT_MAX_TIMEOUT),
+                view.u64_or(
+                    core_metadata::apis::MAX_TIMEOUT,
+                    core_metadata::apis::DEFAULT_MAX_TIMEOUT,
+                ),
             );
             let prepared: Box<dyn ApiCall> = Box::new(Prepared {
                 db: self.db.clone(),
@@ -386,7 +399,12 @@ impl Prepared {
         let headers = object(parameters.get("headers"))?;
         let header_names = declared(declared_params.and_then(|p| p.get("headers")));
         let headers = request::headers(&header_names, &headers, &self.names)?;
-        let body = request::body(method_text, body_schema.is_some(), parameters.get("body"), max_request_bytes)?;
+        let body = request::body(
+            method_text,
+            body_schema.is_some(),
+            parameters.get("body"),
+            max_request_bytes,
+        )?;
         Ok(Built {
             method,
             url,
@@ -454,7 +472,12 @@ impl Prepared {
         // C6: the credential, opened for this call only.
         let mut injected = Injected::default();
         if let Some(name) = &self.api.credential {
-            match self.reader.open(call.tenant, name, &self.api.base_url).await.map_err(internal)? {
+            match self
+                .reader
+                .open(call.tenant, name, &self.api.base_url)
+                .await
+                .map_err(internal)?
+            {
                 Opened::Refused(cause) => return Err(credential_unavailable(cause)),
                 Opened::Material { material, properties } => {
                     let (header, query) = if material_is_api_key(&material) {
@@ -477,9 +500,15 @@ impl Prepared {
             total: Duration::from_secs(self.timeout_seconds),
             max_body: usize::try_from(view.u64_or(MAX_RESPONSE_BYTES, 1_048_576)).unwrap_or(1_048_576),
         };
-        let answer = self.egress.send(&policy, request, limits).await.map_err(egress_failed)?;
+        let answer = self
+            .egress
+            .send(&policy, request, limits)
+            .await
+            .map_err(egress_failed)?;
         tracing::Span::current().record("http.response.status_code", answer.status.as_u16());
-        interpret(&self.operation, answer, &injected).map(ApiAnswer::Output).map_err(failed)
+        interpret(&self.operation, answer, &injected)
+            .map(ApiAnswer::Output)
+            .map_err(failed)
     }
 }
 
@@ -522,7 +551,11 @@ fn inject(request: Request, material: Material) -> Result<(Request, Injected), E
 }
 
 /// The answer as the task's result (C10), redacted (C12).
-fn interpret(operation: &Map<String, Value>, answer: kn_egress::Response, injected: &Injected) -> Result<Value, Failure> {
+fn interpret(
+    operation: &Map<String, Value>,
+    answer: kn_egress::Response,
+    injected: &Injected,
+) -> Result<Value, Failure> {
     response::check_encoding(&answer.headers)?;
     let accept: Vec<AcceptStatus> =
         response::accept_statuses(operation.get("acceptStatuses")).unwrap_or_else(|| vec![AcceptStatus::Class(2)]);

@@ -71,7 +71,11 @@ pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings
     };
     let egress = core_metadata::egress_hosts::COLLECTION;
     let builder = match registry.get(egress) {
-        Some(_) => builder.access(egress, EGRESS_HOST_CONSENT, Arc::new(EgressHostConsent(settings.clone()))),
+        Some(_) => builder.access(
+            egress,
+            EGRESS_HOST_CONSENT,
+            Arc::new(EgressHostConsent(settings.clone())),
+        ),
         None => builder,
     };
     registry

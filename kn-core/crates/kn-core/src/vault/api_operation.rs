@@ -89,7 +89,10 @@ pub(crate) fn check(row: Option<&ApiCredentialRow>, base_url: &str) -> Result<()
 }
 
 fn text(secret: &Value, name: &str) -> Option<Secret<String>> {
-    secret.get(name).and_then(Value::as_str).map(|s| Secret::new(s.to_owned()))
+    secret
+        .get(name)
+        .and_then(Value::as_str)
+        .map(|s| Secret::new(s.to_owned()))
 }
 
 /// The opened secret of a `kind` credential with `properties` as [`Material`].
@@ -214,7 +217,12 @@ impl Reader {
 
     /// An opened read (spec p3/05 C13, C19): `lastUsedAt` at most once a minute, the read window
     /// and its audit entries, committed through the outbox.
-    async fn record(&self, mut tx: TenantTx<'_>, row: &ApiCredentialRow, seconds: u64) -> Result<(), kn_service::BoxError> {
+    async fn record(
+        &self,
+        mut tx: TenantTx<'_>,
+        row: &ApiCredentialRow,
+        seconds: u64,
+    ) -> Result<(), kn_service::BoxError> {
         store::mark_used(&mut Tx::Tenant(&mut tx), row.id).await?;
         let (closed, read) = store::tenant_read_window(
             &mut tx,
@@ -260,14 +268,21 @@ mod tests {
             &json!({"value": "s3cret-value"}),
         )
         .unwrap_or_else(|| unreachable!());
-        let Material::ApiKey { header, name, prefix, .. } = &key else {
+        let Material::ApiKey {
+            header, name, prefix, ..
+        } = &key
+        else {
             unreachable!()
         };
         assert!(!header);
         assert_eq!(name, "key");
         assert_eq!(prefix.as_deref(), Some("Token "));
         assert_eq!(format!("{key:?}"), "Material::ApiKey");
-        let basic = material("basic-auth", &json!({}), &json!({"username": "svc", "password": "pw-long-enough"}));
+        let basic = material(
+            "basic-auth",
+            &json!({}),
+            &json!({"username": "svc", "password": "pw-long-enough"}),
+        );
         assert!(matches!(basic, Some(Material::Basic { .. })));
         assert!(!format!("{basic:?}").contains("pw-long-enough"));
         assert!(material("webhook-secret", &json!({}), &json!({"key": "x"})).is_none());
@@ -276,8 +291,14 @@ mod tests {
 
     #[test]
     fn filled_names_follow_in() {
-        assert_eq!(filled_names(&json!({"in": "header", "name": "X-Key"})), (Some("X-Key".into()), None));
-        assert_eq!(filled_names(&json!({"in": "query", "name": "key"})), (None, Some("key".into())));
+        assert_eq!(
+            filled_names(&json!({"in": "header", "name": "X-Key"})),
+            (Some("X-Key".into()), None)
+        );
+        assert_eq!(
+            filled_names(&json!({"in": "query", "name": "key"})),
+            (None, Some("key".into()))
+        );
         assert_eq!(filled_names(&json!({})), (None, None));
     }
 }

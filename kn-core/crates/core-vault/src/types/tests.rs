@@ -49,7 +49,14 @@ fn the_embedded_entries_build_the_catalog() {
     let keys: Vec<&str> = catalog.iter().map(CredentialType::key).collect();
     assert_eq!(
         keys,
-        ["api-key", "basic-auth", "bearer-token", "github-token", "smtp-login", "webhook-secret"]
+        [
+            "api-key",
+            "basic-auth",
+            "bearer-token",
+            "github-token",
+            "smtp-login",
+            "webhook-secret"
+        ]
     );
     let github = catalog.get("github-token").unwrap();
     assert_eq!(github.owner(), "core");
@@ -218,7 +225,10 @@ fn secret_codes(kind: &CredentialType, secret: Value) -> Vec<&'static str> {
 }
 
 fn property_codes(kind: &CredentialType, properties: &Value) -> Vec<&'static str> {
-    kind.validate_properties(properties, LIMIT).into_iter().map(|v| v.code).collect()
+    kind.validate_properties(properties, LIMIT)
+        .into_iter()
+        .map(|v| v.code)
+        .collect()
 }
 
 const BASE: &str = "https://api.example.com/v1";
@@ -298,7 +308,10 @@ fn short_secrets_are_refused() {
         ["minLength"]
     );
     assert_eq!(
-        secret_codes(catalog.get("basic-auth").unwrap(), json!({"username": "svc", "password": "pw"})),
+        secret_codes(
+            catalog.get("basic-auth").unwrap(),
+            json!({"username": "svc", "password": "pw"})
+        ),
         ["minLength"]
     );
 }

@@ -33,7 +33,9 @@ use uuid::Uuid;
 
 use crate::module_tasks;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
-use crate::tools::{ApiAnswer, ApiCall, ApiEntry, ModuleAnswer, ModuleEntry, ModuleTool, StepTool, Tool, ToolCall, Tools};
+use crate::tools::{
+    ApiAnswer, ApiCall, ApiEntry, ModuleAnswer, ModuleEntry, ModuleTool, StepTool, Tool, ToolCall, Tools,
+};
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
 /// A task's timeout when neither it nor its tool sets one (rule 8: every call has one).
@@ -1263,7 +1265,9 @@ impl Inner {
             // C13: the same step job again at the next window; no retry or job attempt spent.
             store::defer(&mut tx, run_id).await?;
             let payload = json!({"runId": run_id, "token": call.token});
-            self.queue.enqueue(&mut tx, step_job(payload, after, job.policy.timeout)).await?;
+            self.queue
+                .enqueue(&mut tx, step_job(payload, after, job.policy.timeout))
+                .await?;
             return self.done(job, tx).await;
         }
         let sequence = run.step_count;
@@ -1841,7 +1845,10 @@ mod tests {
         assert!(step_timeout(Some(&without)) > Duration::from_secs(largest + 30));
         for seconds in [1_u64, 30, 120, 300] {
             let task = json!({"type": "task", "tool": "api.a.b", "timeoutSeconds": seconds});
-            assert!(step_timeout(Some(&task)) > Duration::from_secs(seconds + 30), "{seconds}");
+            assert!(
+                step_timeout(Some(&task)) > Duration::from_secs(seconds + 30),
+                "{seconds}"
+            );
         }
     }
 

@@ -239,9 +239,7 @@ impl ApiSlot {
 
 impl std::fmt::Debug for ApiSlot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ApiSlot")
-            .field("set", &self.0.get().is_some())
-            .finish()
+        f.debug_struct("ApiSlot").field("set", &self.0.get().is_some()).finish()
     }
 }
 
