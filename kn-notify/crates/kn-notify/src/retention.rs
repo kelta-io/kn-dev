@@ -5,16 +5,15 @@
 //! at most `retention.max-batches`, each batch its own `TenantTx` that selects ids through
 //! `email_message_ended` (`FOR UPDATE SKIP LOCKED` when armed), deletes them and commits. A dry
 //! run selects the same rows and deletes nothing; no statement counts the table. A delete
-//! publishes nothing. The answer is the shared output, kn-protocol `retention-output.v1`.
+//! publishes nothing. The answer is the shared output, kn-protocol `retention-output.v1`. The
+//! cutoff is the call's `dueAt` less the window, so every attempt of one run (one
+//! `Idempotency-Key`) has the same cutoff, whenever it arrives.
 use crate::{settings::Values, store::Error};
 use kn_db::{Db, TenantScope};
 use serde_json::{Value, json};
 use uuid::Uuid;
 /// The module's one job type.
 pub const JOB_TYPE: &str = "kn-notify.email-log.retention";
-/// The cutoff: the database's now less the window, in microseconds.
-const CUTOFF: &str =
-    "SELECT (extract(epoch FROM now() - make_interval(days => $1)) * 1000000)::bigint";
 /// Before every row: the epoch less a millennium, in microseconds.
 const BEFORE_EVERY_ROW: i64 = -31_556_952_000_000_000;
 /// `(created_at in microseconds, id)` of ended rows before the cutoff `$2`, after the keyset
@@ -65,7 +64,7 @@ impl Bounds {
 pub struct Summary {
     /// The run's settings.
     pub bounds: Bounds,
-    /// The run's start less the window.
+    /// The run's `dueAt` less the window.
     pub cutoff: jiff::Timestamp,
     /// Rows selected.
     pub matched: u64,
@@ -86,20 +85,28 @@ impl Summary {
         })
     }
 }
-/// One sweep of `tenant`'s email log under `bounds`. Database diagnostics are dropped.
-pub async fn sweep(db: &Db, tenant: &TenantScope, bounds: Bounds) -> Result<Summary, Error> {
-    let cutoff_us: i64 = {
-        let mut tx = db.begin_tenant(tenant).await.map_err(|_| Error::Database)?;
-        let cutoff = sqlx::query_scalar(CUTOFF)
-            .bind(i32::try_from(bounds.max_age_days).unwrap_or(i32::MAX))
-            .fetch_one(tx.conn())
-            .await?;
-        tx.commit().await.map_err(|_| Error::Database)?;
-        cutoff
-    };
+/// The cutoff of a run due at `due`: `due` less `max_age_days` whole days (the earliest instant
+/// when the window reaches past it).
+pub fn cutoff(due: jiff::Timestamp, max_age_days: u64) -> jiff::Timestamp {
+    // Twenty thousand years is past every timestamp; the cap keeps the hours in range.
+    const MAX_DAYS: u64 = 7_305_000;
+    let hours = i64::try_from(max_age_days.min(MAX_DAYS)).unwrap_or(0) * 24;
+    due.checked_sub(jiff::SignedDuration::from_hours(hours))
+        .unwrap_or(jiff::Timestamp::MIN)
+}
+/// One sweep of `tenant`'s email log under `bounds`, for the run due at `due`. Database
+/// diagnostics are dropped.
+pub async fn sweep(
+    db: &Db,
+    tenant: &TenantScope,
+    bounds: Bounds,
+    due: jiff::Timestamp,
+) -> Result<Summary, Error> {
+    let cutoff = cutoff(due, bounds.max_age_days);
+    let cutoff_us = cutoff.as_microsecond();
     let mut summary = Summary {
         bounds,
-        cutoff: jiff::Timestamp::from_microsecond(cutoff_us).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
+        cutoff,
         matched: 0,
         deleted: 0,
         remaining: false,

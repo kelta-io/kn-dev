@@ -77,15 +77,20 @@ async fn sent_and_failed_go_queued_and_sending_stay(
             dry_run: true,
             ..armed(2, 20)
         },
+        jiff::Timestamp::now(),
     )
     .await
     .unwrap();
     assert_eq!((dry.matched, dry.deleted, dry.remaining), (3, 0, false));
     assert_eq!(dry.output()["dryRun"], true);
     assert_eq!(rows(&stack, &stack.a).await.len(), 7);
-    let first = sweep(&stack.db, &stack.a, armed(2, 1)).await.unwrap();
+    let first = sweep(&stack.db, &stack.a, armed(2, 1), jiff::Timestamp::now())
+        .await
+        .unwrap();
     assert_eq!((first.deleted, first.remaining), (2, true));
-    let rest = sweep(&stack.db, &stack.a, armed(2, 20)).await.unwrap();
+    let rest = sweep(&stack.db, &stack.a, armed(2, 20), jiff::Timestamp::now())
+        .await
+        .unwrap();
     assert_eq!((rest.deleted, rest.remaining), (1, false));
     let left = rows(&stack, &stack.a).await;
     assert_eq!(
@@ -136,8 +141,17 @@ async fn the_selects_use_the_ended_index(pool: PgPoolOptions, connect: PgConnect
         tx.rollback().await.unwrap();
         assert!(plan.contains("email_message_ended"), "{plan}");
     }
-    for statement in [CUTOFF, SELECT, SELECT_LOCKED, DELETE] {
+    for statement in [SELECT, SELECT_LOCKED, DELETE] {
         assert!(!statement.to_lowercase().contains("count("), "{statement}");
     }
     stack.db.close().await;
+}
+/// The cutoff is the run's `dueAt` less the window, never the time an attempt arrives: a run
+/// retried later selects against the same instant (Phase 5 gate diagnostic 2, `job.idempotent`).
+#[test]
+fn the_cutoff_is_the_due_time_less_the_window() {
+    let due: jiff::Timestamp = "2026-11-08T03:07:00Z".parse().unwrap();
+    assert_eq!(cutoff(due, 90).to_string(), "2026-08-10T03:07:00Z");
+    assert_eq!(cutoff(due, 1).to_string(), "2026-11-07T03:07:00Z");
+    assert_eq!(cutoff(due, u64::MAX), jiff::Timestamp::MIN);
 }

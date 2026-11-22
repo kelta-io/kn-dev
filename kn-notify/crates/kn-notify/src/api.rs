@@ -821,6 +821,8 @@ async fn action_email(State(api): State<Arc<Api>>, request: Request) -> Response
 struct JobCall {
     run_id: Uuid,
     job: String,
+    /// The slot the run is for: the cutoff's base, the same on every attempt of the run.
+    due_at: jiff::Timestamp,
     parameters: Value,
     timeout_ms: u64,
 }
@@ -879,7 +881,7 @@ async fn job_retention(State(api): State<Arc<Api>>, request: Request) -> Respons
         let bounds = retention::Bounds::of(&values, &platform);
         let summary = tokio::time::timeout(
             std::time::Duration::from_millis(run.timeout_ms),
-            retention::sweep(&api.db, &store::scope(typed), bounds),
+            retention::sweep(&api.db, &store::scope(typed), bounds, run.due_at),
         )
         .await
         .map_err(|_| unavailable())?
