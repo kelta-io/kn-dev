@@ -241,6 +241,10 @@ pub fn relay_settings(settings: &FilesSettings) -> Live<RelaySettings> {
 /// The registry could not be reloaded; the delivery is retried.
 pub async fn on_settings(delivery: &ConfigDelivery, files: &Files) -> Result<(), BoxError> {
     files.settings().apply(delivery).await?;
+    // The store is built from platform values only: a tenant's event cannot change it.
+    if delivery.tenant().is_some() {
+        return Ok(());
+    }
     files
         .store_slot()
         .refresh(&files.settings().platform(), false)

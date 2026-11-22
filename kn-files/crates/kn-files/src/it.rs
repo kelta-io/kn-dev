@@ -83,6 +83,8 @@ pub(crate) struct CoreState {
     pub(crate) hang: AtomicBool,
     pub(crate) asked: Mutex<Vec<AccessAsked>>,
     pub(crate) tenants: Mutex<Vec<Uuid>>,
+    /// Calls to a route the stand-in does not answer (the store credential read: `404`).
+    pub(crate) unanswered: std::sync::atomic::AtomicU32,
 }
 
 impl CoreState {
@@ -167,7 +169,10 @@ async fn core_route(State(state): State<Arc<CoreState>>, request: Request) -> Re
                 .collect();
             axum::Json(json!({"tenants": tenants})).into_response()
         }
-        _ => StatusCode::NOT_FOUND.into_response(),
+        _ => {
+            state.unanswered.fetch_add(1, Ordering::Relaxed);
+            StatusCode::NOT_FOUND.into_response()
+        }
     }
 }
 

@@ -58,7 +58,10 @@ A PR that touches either waits for Craig's review.
 - **Secrets never print.** Links, object keys, the store credential and assertions are
   `Secret`s or redacted `Debug`; `it::tests::no_link_key_or_secret_in_any_log_or_span` checks it.
 - **Settings change only from `ConfigChanged`** (rule 3): `wiring::on_settings` applies the
-  delivery, then rebuilds the store slot if what it is built from changed.
+  delivery, then, for a platform event or `reloaded` only (the store reads platform values),
+  rebuilds the store slot if what it is built from changed. A refusal logs its warning on the first
+  rebuild and on each change of state, not on every rebuild (`store::slot::tests::a_refusal_warns_once_per_change`,
+  `settings::it::a_setting_change_applies_from_config_changed`).
 
 ## Tests
 
