@@ -511,6 +511,11 @@ pub struct CallOptions {
     /// kind's default, as an `http` install's call does. Without it a native platform's call is
     /// the module's own: `sub` the module id and never a token.
     pub installed_native: bool,
+    /// An action call is a direct call (kn-dev spec p5/16 C2): `direct: true`, `runId`, `flowId`
+    /// and `step` `null`, `visitId` the `callId`.
+    pub direct: bool,
+    /// An action call's `record` (`{type, id}`): `(collection, id)`. `None` sends `null`.
+    pub record: Option<(String, String)>,
     /// More headers, unsigned.
     pub headers: Vec<(HeaderName, HeaderValue)>,
 }
@@ -1391,6 +1396,10 @@ impl TestPlatform {
     /// the `callId`, a token, and `task` when `options.task` is set (which the API then knows).
     pub fn action_call(&self, key: &str, parameters: Value, options: &CallOptions) -> SignedCall {
         let call_id = Uuid::new_v4();
+        let record = options
+            .record
+            .as_ref()
+            .map_or(Value::Null, |(collection, id)| json!({"type": collection, "id": id}));
         let mut body = json!({
             "callId": call_id,
             "visitId": Uuid::new_v4(),
@@ -1399,11 +1408,18 @@ impl TestPlatform {
             "flowId": Uuid::new_v4(),
             "step": "Step",
             "attempt": 1,
-            "record": null,
+            "record": record,
             "parameters": parameters,
             "settings": options.settings,
             "timeoutMs": options.timeout_ms.unwrap_or(30_000),
         });
+        if options.direct {
+            body["direct"] = json!(true);
+            body["visitId"] = json!(call_id);
+            for member in ["runId", "flowId", "step"] {
+                body[member] = Value::Null;
+            }
+        }
         if let Some(expires_in) = options.task {
             let id = Uuid::new_v4();
             let expires_at = timestamp_in(expires_in);
