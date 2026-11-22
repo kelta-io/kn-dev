@@ -7,6 +7,7 @@ reference stack (Guiding rule 1).
 | Folder | Module | Spec |
 |---|---|---|
 | `kn-alerting/` | kn-alerting: targets, watches, member watches, the watch cap, packaged rules, the pages; the ingest route, matching, dispatch, entitlement gating and the summary event | `specs/p6/01-alerting-watches.md`, `specs/p6/02-alerting-dispatch.md` |
+| `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page | `specs/p6/05-support-inbound.md` |
 
 Each case is declared with `forSlice('p6/NN')` (`support/slices.ts`) and skips until its slice is
 built. No gate list names this suite until spec p6/11.
@@ -19,7 +20,7 @@ KN_PHASE=6 npx playwright test
 ```
 
 The stack is a Phase 4 (or later) test stack started with `--profile tenant-modules`, which runs
-kn-alerting from its repo (`compose/modules.yaml`, `.claude/docs/stacks.md` → The module
+kn-alerting and kn-support from their repos (`compose/modules.yaml`, `.claude/docs/stacks.md` → The module
 services). The suite runs one worker: the module fixture
 (`acceptance/modules/support/module-fixture.mjs`) listens on the one port the stack fetches from.
 
@@ -31,6 +32,9 @@ services). The suite runs one worker: the module fixture
 | `API_TOKEN` | yes | A tenant A System Administrator (holds `MODIFY_ALL_DATA`), without the platform-admin grant |
 | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | yes | A platform admin: a tenant module is a registered version. Every case skips without both |
 | `KN_ALERTING_URL` | yes | kn-alerting's own address (`http://localhost:${KN_DEV_ALERTING_PORT:-8093}`), the upstream of the fixture's `/kn-alerting` proxy. Every kn-alerting case skips without it |
+| `KN_SUPPORT_URL` | p6/05 | kn-support's own address (`http://localhost:${KN_DEV_SUPPORT_PORT:-8094}`), the upstream of the fixture's `/kn-support` proxy. Every kn-support case skips without it |
+| `MINIO_URL` | no | The Phase 6 test overlay's MinIO as this machine reaches it (`http://localhost:${KN_DEV_MINIO_PORT:-9000}`): the kn-support cases that put SES mail into the bucket `ses-inbound` skip without it |
+| `SNS_FIXTURE_HOST`, `SNS_FIXTURE_PORT`, `SNS_FIXTURE_BIND`, `SNS_FIXTURE_CERTS` | no | The kn-support cases' SNS fixture (`support/sns-fixture.ts`, a copy of spec p5/13 Annex B's with its certificates): default `sns-fixture`, 8444, `0.0.0.0`, `support/certs` |
 | `TENANT_B_BASE_URL`, `TENANT_B_TOKEN` | no | Tenant B and its admin: the C1 plan cases and the cross-tenant case skip without both |
 | `OIDC_ISSUER` | p6/02 | Tenant A's issuer (`<issuer base>/<slug>`), where the poller's connected-app secret is minted and its machine token issued (spec p5/08). Every p6/02 case skips without it |
 | `TENANT_B_ISSUER` | no | Tenant B's issuer: the cross-tenant poller cases skip without it and tenant B |
@@ -49,6 +53,15 @@ create a connected app `poller` with `client_credentials` and `KN_ALERTING__INGE
 packaged `kn-alerting-fan-out` schedule and start job runs themselves. It deactivates them
 and uninstalls kn-alerting with `removeData` in `afterAll`.
 
+The kn-support cases (spec p6/05 §6) install kn-support in tenants A and B, create its three
+credentials (`inbound-hmac`, `reply-token`, `ses-s3`: MinIO's read-only key of `ses-inbound`)
+through core's credentials API, an agent (`INTERNAL`, read on mailboxes, threads and messages, and
+`KN_FILES__USE`) and a user without the support grants. They post SES deliveries signed by the SNS
+fixture (inline, or after putting the raw mail into MinIO with its root login) and HMAC deliveries
+signed with the `Inbound-Signature` header; raw mails are the files in `kn-support/fixtures/`. The
+two redrive cases run last and wait until their deliveries are two minutes idle, so
+`kn-support/inbound.spec.ts` takes several minutes.
+
 A suite never imports another suite's Playwright files (two `@playwright/test` instances break
 the run), so `support/api.ts` and `support/browser.ts` are lean copies of acceptance/modules'.
 Only framework-free files of other folders are imported: the module fixture, the run secrets and
@@ -65,3 +78,5 @@ reads this table as `kn-dev:acceptance/tenant-modules/<test>`.
 | `kn-alerting/watches.spec.ts` | `alerting.watch-model`, `alerting.member-watches` |
 | `kn-alerting/ingest.spec.ts` | `alerting.availability-matcher` |
 | `kn-alerting/dispatch.spec.ts` | `alerting.availability-matcher` |
+| `kn-support/mailboxes.spec.ts` | `support.mailbox-admin` |
+| `kn-support/inbound.spec.ts` | `support.inbound-ingest` |

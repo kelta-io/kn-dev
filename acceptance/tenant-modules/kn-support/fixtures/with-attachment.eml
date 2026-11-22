@@ -1,0 +1,19 @@
+From: {{FROM_NAME}} <{{FROM}}>
+To: {{TO}}
+Subject: {{SUBJECT}}
+Message-ID: <{{MESSAGE_ID}}>
+Date: Sun, 22 Nov 2026 10:00:00 +0000
+MIME-Version: 1.0
+{{HEADERS}}Content-Type: multipart/mixed; boundary="mix-3"
+
+--mix-3
+Content-Type: text/plain; charset=utf-8
+
+{{BODY}}
+--mix-3
+Content-Type: image/jpeg; name="photo.jpg"
+Content-Disposition: attachment; filename="photo.jpg"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAACAAFUok9dAAAAAElFTkSuQmCC
+--mix-3--

@@ -46,7 +46,7 @@ CSP lets the browser reach it.
 | `files.max-upload-bytes-ceiling` | 100 MiB | platform: caps the tenant value |
 | `files.max-attachments-per-record` | 100 | platform, tier, tenant |
 | `files.max-tenant-bytes` | 10 GiB | platform, tier, tenant; a tenant admin cannot raise it |
-| `files.allowed-types` | images, PDF, text, CSV, archives, office and ODF documents, mp4, mpeg, mail | platform, tier, tenant; HTML, SVG, scripts and `*/*` are never allowed |
+| `files.allowed-types` | images, PDF, text, CSV, archives, office and ODF documents, mp4, mpeg, mail (`message/rfc822`: kn-support's raw copies and forwarded mail, spec p6/05 C14; sniffed as mail only when declared so and its first line is a header field) | platform, tier, tenant; HTML, SVG, scripts and `*/*` are never allowed |
 | `files.upload-url-ttl-seconds`, `files.download-url-ttl-seconds` | 300, 60 | platform |
 | `files.core.check-timeout-ms` | 2000 | platform: the record-access check's deadline |
 

@@ -298,7 +298,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       has no healthcheck: `acceptance/gate/fixtures.sh` waits for its `/livez` (spec p4/15 C8).
 
     The stack reaches each through the module fixture's proxy (`KN_MODULE_BASE_URL`
-    `https://module-fixture:8443/kn-billing`, `/kn-alerting` and `/conformance-stub`, spec p4/10 C35), so core
+    `https://module-fixture:8443/kn-billing`, `/kn-alerting`, `/kn-support` and `/conformance-stub`, spec p4/10 C35), so core
     trusts nothing new. Each verifies calls against the issuer
     `{platform.public-base-url}/api/modules` and reads the JWKS and the API at the edge on the
     stack's network: the defaults are the all-in-one stack's (`http://localhost:8080`,
@@ -313,6 +313,17 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       the volume `kn-alerting-state`; its own port `127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}` (the
       stub has 8092), which the cases read as `KN_ALERTING_URL`. The stack reaches it at the
       fixture's `/kn-alerting`. No gate overlay runs it until spec p6/11.
+    - `kn-support` (spec p6/05 C27), built the same way (`KN_DEV_SUPPORT_REF`, default `v0.1.0`),
+      install store on `kn-support-state`, its own port `127.0.0.1:${KN_DEV_SUPPORT_PORT:-8094}`
+      (`KN_SUPPORT_URL`), reached at the fixture's `/kn-support`. TEST ONLY configuration:
+      `KN_SUPPORT_INSECURE_HTTP=true`; it reads SES mail from MinIO (`KN_SUPPORT_S3_HOSTS`
+      `minio:9000`), uploads to kn-files' links on `store.localhost:${KN_DEV_MINIO_PORT:-9000}`
+      (`KN_SUPPORT_FILES_HOSTS`; MinIO's alias on the stack's network, so only the default port
+      9000 works), and fetches the SNS fixture's certificate at `sns-fixture:8444` (a
+      `host-gateway` entry, as for `kn`), trusting its own copy of
+      `compose/test-ca-bundle.test-only.pem` (`KN_TLS_EXTRA_CA_FILE`); those three names are its
+      `KN_SUPPORT_EGRESS_ALLOWED_HOSTS`. Its inbound cases need the Phase 6 test overlay (MinIO).
+      No gate overlay runs it until spec p6/11.
   - profile `conformance`, the conformance probe's modules: `kn-module-stub-conformance` and
     `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
     and naming no service of the stack (kn-billing's Stripe base is `https://stripe.invalid`). The
@@ -512,7 +523,11 @@ shared overlay reaches `kn` too; slice p6/11 adds the gate overlays).
   data in the volume `minio-data`; and the one-shot `minio-init` (Chainguard's MinIO client, by
   digest), which makes the bucket `kn-files`, the policy `kn-files-store` (C3's: `s3:PutObject`,
   `GetObject`, `DeleteObject` on `t/*`, `s3:ListBucket` with `s3:prefix` `t/*`) and the key
-  `kn-files-test` with it. The root login and the key are local-only test literals. MinIO has no
+  `kn-files-test` with it; and, for kn-support (spec p6/05 C27), the bucket `ses-inbound` and the
+  read-only key `KNSUPPORTSESTEST0001` (`s3:GetObject` on `ses-inbound/*` only; upper case to
+  match an AWS access key id's shape). MinIO also answers as `store.localhost` on the stack's
+  network, the host kn-files signs links for. The root login and the keys are local-only test
+  literals. MinIO has no
   per-bucket CORS (it refuses `PutBucketCors`), so the server's own
   (`MINIO_API_CORS_ALLOW_ORIGIN`) admits the two shell origins, `http://localhost:<port>` and
   `http://app.localhost:<port>`. `kn` (all-in-one) and `kn-files` (split) start after

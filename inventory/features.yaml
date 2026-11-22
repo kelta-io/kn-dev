@@ -6084,12 +6084,13 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}/access/{accessId}"
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
+    - "kn-dev:acceptance/tenant-modules/kn-support/mailboxes.spec.ts"
   notes: |
     Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
-    planned: slice p6/05
+    built: slice p6/05 (kn-support v0.1.0, kelta-io/kn-support#1; compose/modules.yaml's kn-support; acceptance/tenant-modules/kn-support); green at slice p6/11's gate.
     spec: specs/p6/05-support-inbound.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): kn-support, a new out-of-tree tenant module
     repo on kn-module; mailboxes are a tenant-edited package collection (key, address, provider, limits); member access is profile grants plus
-    KN_SUPPORT__MANAGE (per-mailbox teams wait, spec Q1); the HMAC and reply-token keys are vault credentials with two slots (current,
+    VIEW_SETUP (per-mailbox teams wait, spec Q1); the HMAC and reply-token keys are vault credentials with two slots (current,
     previous until a time). Security — not auto-merged.
 
 - id: support.inbound-ingest
@@ -6110,10 +6111,11 @@
     - "harness:SupportMailboxScenarioTest#inboundWebhookRefusesUnknownAndUnsigned"
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › POST /api/webhooks/mail/{mailboxKey}"
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
+    - "kn-dev:acceptance/tenant-modules/kn-support/inbound.spec.ts"
   notes: |
     finding: no AV scanning of inbound attachments.
     Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
-    planned: slice p6/05
+    built: slice p6/05 (kn-support v0.1.0, kelta-io/kn-support#1; compose/modules.yaml's kn-support; acceptance/tenant-modules/kn-support); green at slice p6/11's gate.
     spec: specs/p6/05-support-inbound.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): kn-support, a new out-of-tree tenant module
     repo on kn-module; one public module route per install, the mailbox key in the path; SES through SNS checked by kn-sns (the verifier
     moved out of kn-notify) with a per-mailbox topic pin and the mail read from S3; a generic HMAC sender; a ledger claimed before parse,

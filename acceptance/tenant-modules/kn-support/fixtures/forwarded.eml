@@ -1,0 +1,23 @@
+From: {{FROM_NAME}} <{{FROM}}>
+To: {{TO}}
+Subject: {{SUBJECT}}
+Message-ID: <{{MESSAGE_ID}}>
+Date: Sun, 22 Nov 2026 10:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mix-2"
+
+--mix-2
+Content-Type: text/plain; charset=utf-8
+
+see the forwarded mail below
+--mix-2
+Content-Type: message/rfc822
+
+From: Inner Sender <inner@example.net>
+To: someone@example.net
+Subject: the inner subject
+Message-ID: <inner-{{MESSAGE_ID}}>
+Content-Type: text/plain; charset=utf-8
+
+the inner body is not the message body
+--mix-2--

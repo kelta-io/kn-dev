@@ -15,7 +15,7 @@ no `@contract` tag and no reference stack (Guiding rule 1). A case of a later ph
 declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`. The Phase 5 suites
 `auth` and `platform-modules` are gate suites from `acceptance/gate/p5.yaml` (spec p5/23); no
 earlier gate list names them. `tenant-modules` (Phase 6, one folder per tenant module:
-`kn-alerting/`) runs each module's cases against the real module beside the stack; no gate list
+`kn-alerting/`, `kn-support/`) runs each module's cases against the real module beside the stack; no gate list
 names it until spec p6/11. `platform-modules`' kn-files cases (`tests/files.spec.ts`,
 `forSlice('p6/04')`) run on a Phase 6 test stack, whose store is MinIO, after
 `acceptance/gate/fixtures.sh` with `KN_PHASE=6` (`stacks.md` → Phase 6 overlays); they change

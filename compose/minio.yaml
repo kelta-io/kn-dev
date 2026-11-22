@@ -20,9 +20,10 @@
 #          the key are local-only test literals, like compose.yaml's dev values; never put real data
 #          in this store.
 #   SES    spec p6/05 C27: `minio-init` also makes the bucket `ses-inbound`, where the kn-support
-#          cases put the raw mail an SES S3 action would, and the user `kn-support-ses-test` with a
+#          cases put the raw mail an SES S3 action would, and the user `KNSUPPORTSESTEST0001` with a
 #          read-only policy: s3:GetObject on `ses-inbound/*`, nothing else. The cases store it as
-#          kn-support's per-install S3 credential.
+#          kn-support's per-install S3 credential, whose `accessKeyId` must match AWS's shape
+#          (`^[A-Z0-9]{16,128}$`), hence the upper-case name.
 #   CORS   MinIO has no per-bucket CORS (it refuses PutBucketCors as not implemented), so the
 #          server's own CORS (MINIO_API_CORS_ALLOW_ORIGIN) admits the two shell origins of the test
 #          stacks, http://localhost:<port> (all-in-one) and http://app.localhost:<port> (split),
@@ -110,7 +111,7 @@ services:
       KN_FILES_ACCESS_KEY: kn-files-test
       KN_FILES_SECRET_KEY: kn-files-test-only-secret-0123456789
       KN_SES_BUCKET: ses-inbound
-      KN_SES_ACCESS_KEY: kn-support-ses-test
+      KN_SES_ACCESS_KEY: KNSUPPORTSESTEST0001
       KN_SES_SECRET_KEY: kn-support-ses-test-only-secret-0123
     tmpfs: [/tmp]
     depends_on:
