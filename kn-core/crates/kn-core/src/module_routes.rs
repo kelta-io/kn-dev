@@ -1512,7 +1512,7 @@ async fn handle(
             (outcome, response)
         }
     };
-    span.record("status", response.status().as_u16());
+    span.record("status", i64::from(response.status().as_u16()));
     state
         .inner
         .metrics
