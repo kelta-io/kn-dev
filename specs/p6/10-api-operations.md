@@ -1,7 +1,8 @@
 # P6.10 — API calls from flows: `apis`, approved hosts and the `api-operation` tool (security)
 
-> **Status:** 🟡 Built 2026-11-22, waiting for Craig's review (security): one kn-dev PR, the
-> implementer session's; see "As built" below §6. ⚪ Drafted 2026-11-19. Craig approved the Phase 6 slice list and decided its Q1 on
+> **Status:** ✅ Built 2026-11-22: kelta-io/kn-dev#746, and the stand-in image re-pinned for
+> its echo API (C20) by the PR that follows it; see "As built" below §6. The suites first run at
+> slice 11's gate. ⚪ Drafted 2026-11-19. Craig approved the Phase 6 slice list and decided its Q1 on
 > 2026-11-19: of the tenants due to move, one uses API-call flow steps and none has an API spec, so
 > the call comes first and spec import ranks below it (`README.md` → Decisions). §5 holds this
 > slice's product questions. **Security slice**: the reviewer bot reviews this spec on its PR, and

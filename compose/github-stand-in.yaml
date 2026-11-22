@@ -22,7 +22,7 @@ x-kn-phase: 3
 services:
   github-stand-in:
     # github-stand-in.yml run 42587558464 (main, b9cf036): the Push step's digest.
-    image: ghcr.io/kelta-io/kn-github-stand-in:b9cf0365b99b7f87f5252f8ea9a53eb7d6d1bc6c@sha256:df5ee38841180811fbe0a7d01f1f0fa25403181739f4fa10cd2982cd4460fc48
+    image: ghcr.io/kelta-io/kn-github-stand-in:c6e44fa7665c502b81c1ccd9a9002eb896c6b203@sha256:db1de45d232b7d15bb359d70236f5165c035b921dfe47fad4b469680e0e40e2c
     # The image runs as `node`, which binds 443 only with this (github-stand-in/README.md).
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0
