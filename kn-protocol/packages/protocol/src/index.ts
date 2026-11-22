@@ -2807,7 +2807,7 @@ export type ViewDefinitionAction = ({
 } | {
   kind: "invoke";
   adapter: "module" | "service" | "flow";
-  /** A protocol-registered action or port id of the installed capability. */
+  /** A protocol-registered action or port id of the installed capability. With `adapter: "module"` (kn-dev spec p6/06 C15): a module's direct action by its tool key `<moduleId>.<key>`, called with `POST /api/module-action-calls` as the signed-in user. Input members `collection` and `id` together name its `record` (one without the other refuses the run); every other member is a parameter. A first segment `kn`, `shell` or `core` names no module, so no adapter runs it. */
   operation: ViewDefinitionKey;
   input?: { [key: string]: ViewDefinitionLiteralOrBinding };
 });
