@@ -56,7 +56,7 @@ afterEach(() => {
   visibility = 'visible';
 });
 
-function renderMenu(
+async function openMenu(
   items: UiMenuItems,
   api: Readonly<Record<string, ApiHandler>>,
   settings: Readonly<Record<string, unknown>> = {},
@@ -73,6 +73,9 @@ function renderMenu(
       </RealtimeRegistryProvider>
     ),
   });
+  const views = await screen.findByRole('button', { name: 'Views' });
+  expect(shell.requests.some((request) => request.path.endsWith('/_aggregate'))).toBe(false);
+  await shell.user.click(views);
   const frame = (collection: string, changeType: RecordChanged['changeType'] = 'CREATED') =>
     act(() =>
       registry.dispatch(collection, {
@@ -93,11 +96,14 @@ const elapse = (ms: number) =>
 
 describe('menu counts (kn-dev spec p3/12 C10)', () => {
   it('shows the count, 99+, nothing at 0', async () => {
-    const { shell } = renderMenu([counted('tasks', 'tasks'), counted('cases', 'cases'), counted('leads', 'leads')], {
-      'GET /api/tasks/_aggregate': aggregate(7),
-      'GET /api/cases/_aggregate': aggregate(250),
-      'GET /api/leads/_aggregate': aggregate(0),
-    });
+    const { shell } = await openMenu(
+      [counted('tasks', 'tasks'), counted('cases', 'cases'), counted('leads', 'leads')],
+      {
+        'GET /api/tasks/_aggregate': aggregate(7),
+        'GET /api/cases/_aggregate': aggregate(250),
+        'GET /api/leads/_aggregate': aggregate(0),
+      },
+    );
     expect(await screen.findByTestId('nav-count-tasks')).toHaveTextContent('7');
     expect(await screen.findByTestId('nav-count-cases')).toHaveTextContent('99+');
     await waitFor(() => expect(reads(shell.requests, 'leads')).toHaveLength(1));
@@ -108,7 +114,7 @@ describe('menu counts (kn-dev spec p3/12 C10)', () => {
 
   it('hides on 403 and 404; a 401 goes to the session', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { shell } = renderMenu([counted('a', 'secret'), counted('b', 'gone'), counted('c', 'broken')], {
+    const { shell } = await openMenu([counted('a', 'secret'), counted('b', 'gone'), counted('c', 'broken')], {
       'GET /api/secret/_aggregate': () => apiError(403, 'FORBIDDEN'),
       'GET /api/gone/_aggregate': () => apiError(404, 'NOT_FOUND'),
       'GET /api/broken/_aggregate': () => apiError(500, 'INTERNAL'),
@@ -164,7 +170,7 @@ describe('menu counts (kn-dev spec p3/12 C10)', () => {
   it('refetches on frames at most once per interval, only while visible', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     let count = 1;
-    const { shell, frame } = renderMenu([counted('tasks', 'tasks')], {
+    const { shell, frame } = await openMenu([counted('tasks', 'tasks')], {
       'GET /api/tasks/_aggregate': () => aggregate(count)(),
     });
     expect(await screen.findByTestId('nav-count-tasks')).toHaveTextContent('1');
@@ -217,9 +223,13 @@ describe('menu counts (kn-dev spec p3/12 C10)', () => {
       { key: 'g', label: 'Group', children: [counted('two', 'tasks')] },
       counted('three', 'tasks'),
     ];
-    const { shell } = renderMenu(items, { 'GET /api/tasks/_aggregate': aggregate(3) }, { 'ui.menus.max-counts': 2 });
+    const { shell } = await openMenu(
+      items,
+      { 'GET /api/tasks/_aggregate': aggregate(3) },
+      { 'ui.menus.max-counts': 2 },
+    );
     expect(await screen.findByTestId('nav-count-one')).toHaveTextContent('3');
-    await shell.user.click(screen.getByTestId('nav-group-g'));
+    expect(screen.getByTestId('nav-group-g')).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByTestId('nav-count-two')).toHaveTextContent('3');
     expect(screen.queryByTestId('nav-count-three')).not.toBeInTheDocument();
     expect(reads(shell.requests, 'tasks')).toHaveLength(2);
@@ -242,7 +252,7 @@ describe('menu counts (kn-dev spec p3/12 C10)', () => {
   it('refreshes on focus, and after resync with jitter', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    const { shell, stale } = renderMenu([counted('tasks', 'tasks')], { 'GET /api/tasks/_aggregate': aggregate(1) });
+    const { shell, stale } = await openMenu([counted('tasks', 'tasks')], { 'GET /api/tasks/_aggregate': aggregate(1) });
     await screen.findByTestId('nav-count-tasks');
     const tasks = () => reads(shell.requests, 'tasks').length;
     await elapse(INTERVAL);

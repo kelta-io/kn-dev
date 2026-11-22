@@ -36,7 +36,8 @@ export function setupMfeBuilt(): boolean {
  * 4% (the record page's approval badge and timeline parts, the lists' row parameters and user
  * filters, the menu count badges and the app copy at boot; the approval dialog is a lazy chunk).
  */
-export const END_USER_JS_BUDGET = 956_543;
+// Hierarchy navigation and record view controls measured 962,776 bytes; the optional directory and PDF renderers load on demand.
+export const END_USER_JS_BUDGET = 1_001_287;
 
 /** Where the setup bundle is served (spec p2/09a Serving). */
 export const SETUP_PREFIX = '/ui/setup/';

@@ -1,12 +1,14 @@
 import type { CollectionSchemaField, FormulaDiagnostic } from '@kn/sdk';
 import { cn, Icon, Skeleton, useT } from '@kn/ui';
-import { type ReactNode, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { RouteLink, useBlocks } from './context.tsx';
 import { formatDecimal, numericValue } from './decimal.ts';
 import { companionAttribute, geoPoint, isRecordId, type Renderer } from './fields.ts';
 import { type ReferenceTarget, useRenderers } from './hooks.ts';
 import { htmlText } from './html.ts';
 import { MAP_SIZE, mapImageUrl } from './map.ts';
+
+const PdfDocument = lazy(() => import('./PdfDocument.tsx').then((m) => ({ default: m.PdfDocument })));
 
 export interface FieldValueProps {
   readonly field: CollectionSchemaField;
@@ -114,6 +116,12 @@ export function FieldValue({
   const t = useT();
   const { ready, formatterOf, companionsOf } = useRenderers();
   const { navigation } = useBlocks();
+  if (field.type === 'CUSTOM_PDF_DOCUMENT' && value && linkReference)
+    return (
+      <Suspense fallback={null}>
+        <PdfDocument value={value} />
+      </Suspense>
+    );
   const renderer: Renderer = formatterOf(field);
   if (field.computed) {
     // Sparse/denied-source suppression removes the attribute AND its diagnostic. Never show

@@ -3,7 +3,9 @@
 // detail also remembers the record for the app home's "Recent Items" and follows its approval
 // events (kn-dev spec p3/12 C4).
 import { RecordDetail, RecordForm, RecordList, RecordPageProvider } from '@kn/blocks';
-import { type ReactNode, useEffect } from 'react';
+import { useT } from '@kn/ui';
+import { lazy, type ReactNode, Suspense, useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 import { ApprovalEvents } from '../approvals/events.tsx';
 import { recordVisit } from '../home/recent.ts';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
@@ -22,6 +24,10 @@ import {
 import { ModuleRecordActions } from '../router/recordActions.tsx';
 import { useShell } from '../shell/context.tsx';
 import { AssignedView, useRouteSlots, useTabParam } from '../slots/slots.tsx';
+import { useHierarchySelection } from './hierarchySelection.ts';
+
+const HierarchyPage = lazy(() => import('./HierarchyPage.tsx').then((m) => ({ default: m.HierarchyPage })));
+
 import { Misconfigured } from './status.tsx';
 
 function useRouteName(): string {
@@ -29,6 +35,60 @@ function useRouteName(): string {
 }
 
 export function RecordListPage(props: PageProps): ReactNode {
+  if (props.view === 'customer-directory-tree')
+    return (
+      <Suspense fallback={null}>
+        <HierarchyPage {...props} />
+      </Suspense>
+    );
+  if (props.view === 'hierarchy-scoped') return <HierarchyList {...props} />;
+  return <StandardListPage {...props} />;
+}
+
+function HierarchyList(props: PageProps) {
+  const t = useT();
+  const scope = useHierarchySelection();
+  const route = useRouteName();
+  const [params, setParams] = useSearchParams();
+  if (!scope?.ready) return <p className="p-4">{t('shell.hierarchy.wait')}</p>;
+  const options = scope.listScopes[route] ?? [];
+  const rule = options.find((option) => option.field === params.get('scope')) ?? options[0];
+  const owner = scope.path
+    .slice()
+    .reverse()
+    .find((row) => row.attributes.node_kind === rule?.kind);
+  const id = owner?.relationships.target_record?.data?.id;
+  if (!rule || !id || !owner) return <p className="p-4">{t('shell.hierarchy.selectScope')}</p>;
+  const fixed = [...(fixedFilters(props.fixedFilters) ?? []), { field: rule.field, op: 'eq', value: id }];
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
+        <strong>{owner.attributes.record_label}</strong>
+        {options.length > 1 && (
+          <select
+            aria-label={t('shell.hierarchy.relationship')}
+            value={rule.field}
+            onChange={(e) => {
+              const next = new URLSearchParams(params);
+              next.set('scope', e.target.value);
+              setParams(next);
+            }}
+            className="rounded border border-border bg-surface p-2"
+          >
+            {options.map((option) => (
+              <option key={option.field} value={option.field}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <StandardListPage {...props} key={id + rule.field} view={undefined} fixedFilters={fixed} />
+    </div>
+  );
+}
+
+function StandardListPage(props: PageProps): ReactNode {
   const route = useRouteName();
   const collection = text(props.collection);
   const routes = routeNames(props.routes);

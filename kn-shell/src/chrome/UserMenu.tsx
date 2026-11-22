@@ -137,7 +137,7 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
             <span aria-hidden className="contents">
               <Avatar name={who} className="size-7" />
             </span>
-            <span className="sr-only max-w-48 truncate sm:not-sr-only">{who}</span>
+            <span className="sr-only">{who}</span>
           </Button>
         }
       >
