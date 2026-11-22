@@ -410,7 +410,7 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
     expect(outbound.attributes.kind).toBe('email');
     expect(relatedId(outbound, 'author')).toBe(agent.userId);
     expect(outbound.attributes.bodyText).toBe('Recorded reply.');
-    expect(outbound.attributes.toAddresses).toEqual([requester]);
+    expect(outbound.attributes.toAddresses, 'one TEXT address, as inbound mail stores it').toBe(requester);
     expect(`<${String(outbound.attributes.messageId)}>`).toBe(header(sent.headers, 'message-id'));
     expect(output.messageId).toBe(outbound.attributes.messageId);
     expect(outbound.attributes.emailMessage).toEqual(expect.any(String));
