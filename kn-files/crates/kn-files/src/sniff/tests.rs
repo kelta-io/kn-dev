@@ -150,7 +150,10 @@ fn message_rfc822_allows_8bit() {
     let mut cut = b"Subject: x\r\n\r\n".to_vec();
     cut.resize(SNIFF_BYTES - 1, b'a');
     cut.extend_from_slice("\u{e9}".as_bytes());
-    assert_eq!(sniff(&cut[..SNIFF_BYTES], "message/rfc822"), "message/rfc822");
+    assert_eq!(
+        sniff(&cut[..SNIFF_BYTES], "message/rfc822"),
+        "message/rfc822"
+    );
 }
 
 #[test]
