@@ -19,6 +19,10 @@
 #          `kn-files-s3-access-key`) and names it in `files.store.credential`. The root login and
 #          the key are local-only test literals, like compose.yaml's dev values; never put real data
 #          in this store.
+#   SES    spec p6/05 C27: `minio-init` also makes the bucket `ses-inbound`, where the kn-support
+#          cases put the raw mail an SES S3 action would, and the user `kn-support-ses-test` with a
+#          read-only policy: s3:GetObject on `ses-inbound/*`, nothing else. The cases store it as
+#          kn-support's per-install S3 credential.
 #   CORS   MinIO has no per-bucket CORS (it refuses PutBucketCors as not implemented), so the
 #          server's own CORS (MINIO_API_CORS_ALLOW_ORIGIN) admits the two shell origins of the test
 #          stacks, http://localhost:<port> (all-in-one) and http://app.localhost:<port> (split),
@@ -45,6 +49,12 @@ services:
       MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:${KN_DEV_HTTP_PORT:-8080},http://app.localhost:${KN_DEV_HTTP_PORT:-8080}
     volumes:
       - minio-data:/data
+    networks:
+      default:
+        # The host kn-files signs upload links for (`files.store.public-endpoint`), so a module
+        # on the stack's network (kn-support, spec p6/05 C27) reaches the same links; only the
+        # default KN_DEV_MINIO_PORT (9000) matches the port MinIO listens on here.
+        aliases: [store.localhost]
     ports:
       - 127.0.0.1:${KN_DEV_MINIO_PORT:-9000}:9000
     healthcheck:
@@ -80,7 +90,18 @@ services:
         if [[ "$$info" != *kn-files-store* ]]; then
           mc admin policy attach store kn-files-store --user "$$KN_FILES_ACCESS_KEY"
         fi
+        mc mb --ignore-existing "store/$$KN_SES_BUCKET"
+        printf '%s' "{\"Version\":\"2012-10-17\",\"Statement\":[
+          {\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::$$KN_SES_BUCKET/*\"]}]}" \
+          >/tmp/ses-inbound-policy.json
+        mc admin policy create store ses-inbound-read /tmp/ses-inbound-policy.json
+        mc admin user add store "$$KN_SES_ACCESS_KEY" "$$KN_SES_SECRET_KEY"
+        info="$$(mc admin user info store "$$KN_SES_ACCESS_KEY")"
+        if [[ "$$info" != *ses-inbound-read* ]]; then
+          mc admin policy attach store ses-inbound-read --user "$$KN_SES_ACCESS_KEY"
+        fi
         printf 'minio-init: bucket %s and key %s ready\n' "$$KN_FILES_BUCKET" "$$KN_FILES_ACCESS_KEY"
+        printf 'minio-init: bucket %s and key %s ready\n' "$$KN_SES_BUCKET" "$$KN_SES_ACCESS_KEY"
     environment:
       MC_CONFIG_DIR: /tmp/mc
       # The alias `store`, with the root login above.
@@ -88,6 +109,9 @@ services:
       KN_FILES_BUCKET: kn-files
       KN_FILES_ACCESS_KEY: kn-files-test
       KN_FILES_SECRET_KEY: kn-files-test-only-secret-0123456789
+      KN_SES_BUCKET: ses-inbound
+      KN_SES_ACCESS_KEY: kn-support-ses-test
+      KN_SES_SECRET_KEY: kn-support-ses-test-only-secret-0123
     tmpfs: [/tmp]
     depends_on:
       minio:
