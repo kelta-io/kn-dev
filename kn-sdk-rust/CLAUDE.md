@@ -662,3 +662,15 @@ properties only). `TestPlatform` now writes a fresh `meta.etag` on every create 
 whose `If-Match` differs with `409 STALE_WRITE`, as the platform does. Tests:
 `testing::tests::the_api_answers_the_client` (the credential read with properties, the stale
 `If-Match`).
+
+## P6/06 a direct call's record
+
+kn-dev spec p6/06 C6. `kn-module`'s action handler now reads the call body's `record` (kn-protocol
+`action-call.v1`: `{type, id}` or `null`): `Call::record()` answers a `RecordRef { collection, id }`,
+the record a direct call names (core checked the caller may read it) or a record-triggered run's
+record, else `None`. `CallMeta` gains `record`, so a struct literal of it in a consumer changes
+with the pin (every one in this crate uses `..CallMeta::default()`). The `testing` stand-in:
+`CallOptions.direct` signs a direct action call (`direct: true`, `runId`, `flowId` and `step`
+`null`, `visitId` the `callId`) and `CallOptions.record` sends `record`. Test:
+`actions::tests::direct_call_carries_its_record`. Out-of-tree modules get it from the first
+`sdk-rust` release after this change.
