@@ -22,7 +22,7 @@ export default defineConfig({
     react(),
     knModule({
       id: 'kn-observability',
-      version: '1.1.0',
+      version: '1.1.1',
       components: 'src/components.ts',
       descriptors: 'src/descriptors',
       outDir,
