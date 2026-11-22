@@ -874,6 +874,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
         registry: &f.registry,
         emitter: &f.emitter,
         pipeline: &f.pipeline,
+        in_cascade: false,
     };
     let managed =
         |refused: &WriteError| matches!(refused, WriteError::Refused { code, .. } if *code == MANAGED_BY_MODULE);

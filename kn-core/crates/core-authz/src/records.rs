@@ -1379,7 +1379,12 @@ impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
             let subject = crate::compiler::Subject::User(&principal);
             let mut answers = Vec::with_capacity(asks.len());
             for (collection, action) in asks {
-                if cascade_unclamped(collection) {
+                let unavailable = || core_query::EngineError::Busy("authorization snapshot unavailable".into());
+                let module_written = self
+                    .0
+                    .module_written(evidence.tenant, evidence.version, collection)
+                    .ok_or_else(unavailable)?;
+                if cascade_unclamped(collection) || module_written {
                     answers.push(CascadeScope::All);
                     continue;
                 }
@@ -1390,7 +1395,7 @@ impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
                 let decided = self
                     .0
                     .row_decision(evidence.tenant, subject, evidence.version, collection, action)
-                    .ok_or_else(|| core_query::EngineError::Busy("authorization snapshot unavailable".into()))?;
+                    .ok_or_else(unavailable)?;
                 answers.push(match decided {
                     crate::compiler::Decision::All(_) => CascadeScope::All,
                     crate::compiler::Decision::Deny => CascadeScope::Deny,
@@ -1410,7 +1415,10 @@ impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
 /// Whether a cascade's member in `collection` skips the bundle's decision (kn-dev spec p4/13 C2):
 /// a core-package collection `writableBy: modules` clamps its callers' writes, and a cascade is not
 /// a caller's write. The deleting caller's own grant on the row that caused it (a user) was judged
-/// at the root; the member (that user's entitlements) goes with it.
+/// at the root; the member (that user's entitlements) goes with it. A user collection
+/// `writableBy: module` (spec p4/12 C32) is the same case, read from the bundle's `writers`
+/// ([`crate::runtime::TenantAuthorization::module_written`]): a mailbox's threads go with it
+/// (spec p6/05 R1).
 pub(crate) fn cascade_unclamped(collection: &Collection) -> bool {
     collection.spec.writable_by == Some(core_model::WritableBy::Modules)
 }
@@ -1663,6 +1671,22 @@ impl AccessHook for CedarPermission {
                 Access::Delete => crate::access::Action::Delete,
             };
             let subject = principal.map_or(crate::compiler::Subject::Guest, crate::compiler::Subject::User);
+            // Kn-dev spec p4/13 C2, p6/05 R1: a cascade is no caller's write. On a collection only
+            // module principals write (`writableBy: module` or `modules`), a delete or a reference
+            // clear a cascade implies goes with the record the caller was judged on; the cascade
+            // authority judged the plan whole first (`BundleCascadeAuthority`).
+            let cascade = match access {
+                Access::Delete => context.in_cascade,
+                Access::Update => cascade_clear(&context, stored, body),
+                Access::Create => false,
+            };
+            if cascade {
+                match self.0.module_written(*tenant_id, stamp, context.collection) {
+                    Some(true) => return Ok(()),
+                    Some(false) => {}
+                    None => return Err(converging()),
+                }
+            }
             match self
                 .0
                 .row_decision(*tenant_id, subject, stamp, context.collection, action)

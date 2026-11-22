@@ -620,6 +620,43 @@ impl TenantAuthorization {
             .map(|decided| decided.decision)
     }
 
+    /// Whether the bundle `stamp` names writes `collection` only through module principals: a
+    /// user collection `writableBy: module` (kn-dev spec p4/12 C32) or a core collection
+    /// `writableBy: modules` (spec p4/13 C2), i.e. its input has `writers`. A cascade member there
+    /// is not clamped (spec p4/13 C2, p6/05 R1). `None` exactly when [`Self::row_decision`] is.
+    pub fn module_written(
+        &self,
+        tenant: TenantId,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+    ) -> Option<bool> {
+        let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
+            return Some(false);
+        };
+        let metadata = MetadataVersion {
+            generation,
+            input_hash: crate::snapshot::InputHash(stamp.input_hash),
+        };
+        self.snapshots
+            .with_current(tenant, metadata, |bundle| {
+                if bundle.metadata.version != stamp {
+                    return None;
+                }
+                let (id, expected) = bundle.served.get(collection.name())?;
+                if !same_metadata(expected, collection) {
+                    return None;
+                }
+                Some(
+                    bundle
+                        .input
+                        .collections
+                        .iter()
+                        .any(|input| input.id == *id && input.writers.is_some()),
+                )
+            })
+            .flatten()
+    }
+
     /// Whether `subject`'s profile is owner-exempt for `action` in the tenant's usable bundle
     /// (spec p2/25 R2); `None` while no bundle is usable.
     pub fn owner_exempt(&self, tenant: TenantId, subject: Subject<'_>, action: Action) -> Option<bool> {

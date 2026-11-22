@@ -206,8 +206,7 @@ test.describe('kn-support: mailboxes (spec p6/05)', forSlice('p6/05'), () => {
     }
   });
 
-  // kn-core bug: DELETE of a master record with module-written children answers 503 DATABASE_BUSY after 'authorization snapshot unavailable'.
-  test.fixme('deleting a mailbox deletes its threads, messages and their attachments', async ({ request }) => {
+  test('deleting a mailbox deletes its threads, messages and their attachments', async ({ request }) => {
     const mailbox = await newMailbox(request, admin, { provider: 'hmac' });
     const { event, message, thread } = await hmacMail(request, admin, mailbox, mail('with-attachment.eml'), hmacSecret);
     const parts = await attachmentsOf(request, MESSAGES, message.id);

@@ -321,6 +321,13 @@ are untouched. The writers are in the bundle's input hash. A marked collection w
 longer installed (an uninstall that kept its data) has no writer: it stays readable and nobody
 writes it until the module is installed again.
 
+A cascade is not a caller's write here either (kn-dev spec p4/13 C2, p6/05 R1): deleting a record
+the caller may delete takes its `MASTER_DETAIL` details in a marked collection with it, and clears
+a marked row's reference to it. `BundleCascadeAuthority` answers `All` for such a member and
+`CedarPermission` admits its delete (`HookContext::in_cascade`) and its clear (`cascade_clear`),
+both read from the bundle's `writers` (`TenantAuthorization::module_written`). A direct write of
+the same row stays `403`. DB test: `authz_it::module_installs::a_master_delete_takes_its_module_written_details`.
+
 ## Core collections only modules write (kn-dev spec p4/13 C2, C3)
 
 `writableBy: modules` is a member of a core-package collection's definition
@@ -339,7 +346,8 @@ admin's own-access bound (`CONSENT_EXCEEDS_CALLER`) skip such a collection's wri
 (`CollectionFacts::writable_by_modules`).
 
 Core's cascades are not callers' writes: `BundleCascadeAuthority` answers `All` for a member of
-such a collection (`cascade_unclamped`), so deleting a user deletes their rows though no caller may.
+such a collection (`cascade_unclamped`, and `module_written` for `writableBy: module` above), so
+deleting a user deletes their rows though no caller may.
 
 **One writer per tenant** (C3, `core_modules::contributors::permissions`). An install's consent
 may hold `create`, `edit` or `delete` on `user-entitlements` only when no other install's consent

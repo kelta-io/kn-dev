@@ -351,7 +351,11 @@ once), and `LOOKUP`s that point at a deleted record are cleared. Past
 `query.cascade.max-records` the delete is `409 CASCADE_TOO_LARGE` with `meta.counts` and
 nothing is deleted. Then it locks every collected record in `(collection, id)` order, clears the
 lookups (each a `record.updated` stamped with the caller), deletes the children deepest first
-(each a `record.deleted`), and deletes the record, all in the request's transaction. System
+(each a `record.deleted`), and deletes the record, all in the request's transaction. Each member
+collection is served as the record routes serve it (`Engine::delete`'s `member_served`: the
+bundle's to-many relationships and stamp), so the cascade authority meets the collection its
+bundle holds; a member read bare would never match and the delete would answer `503 DATABASE_BUSY`
+(DB test `authz_it::cascades`). System
 tables that reference a user record keep their own delete guards; a foreign key that still
 refuses is `409 REFERENCED_RECORD`.
 
