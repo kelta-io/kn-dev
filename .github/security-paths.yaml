@@ -198,6 +198,9 @@ paths:
   - path: /kn-sdk-rust/crates/kn-egress/
     spec: p3/05
     reason: "kn-egress decides which outbound destinations a tenant can reach (spec p3/05 C18)."
+  - path: /kn-sdk-rust/crates/kn-sns/
+    spec: p6/05
+    reason: "the SNS signature verifier kn-notify and kn-support share: topic pin, certificate URL, chain and subject, signature and the SubscribeURL check (kn-dev spec p6/05 C17, p5/13 C14-C18)."
   - path: /kn-sdk-rust/crates/kn-jose/
     spec: p4/10
     reason: "kn-jose signs and verifies the platform's module calls and core's principal grant requests; kn-module (kn-dev spec p4/10) verifies calls in a module (kn-dev spec p4/02)."
@@ -263,7 +266,7 @@ paths:
     reason: "the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list"
   - path: /kn-notify/crates/kn-notify/src/feedback/
     spec: p5/13
-    reason: "the SNS signature verifier: the only authenticator of a public route that writes a tenant's suppression list"
+    reason: "the SNS feedback route, which uses kn-sns: the only authenticator of a public route that writes a tenant's suppression list"
   - path: /kn-protocol/wit/
     spec: p4/11
     reason: "Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths)."

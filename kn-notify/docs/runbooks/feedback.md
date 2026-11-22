@@ -69,7 +69,11 @@ An `UnsubscribeConfirmation` is logged and never acted on: an operator's unsubsc
 | `notify.feedback.ses.cert-cache-seconds` | `3600` | How long a fetched signing certificate is reused. |
 | `notify.feedback.ses.max-age-seconds` | `3600` | A message older than this is `403`. Keep the subscription's delivery retry policy within it, or raise it: a redelivery older than the bound is refused for good. |
 
-The certificate and `SubscribeURL` fetches go through kn-egress under `net.egress.*`.
+The certificate and `SubscribeURL` fetches go through kn-egress under `net.egress.*`. The
+verifier itself is kn-sdk-rust's `kn-sns` (kn-dev spec p6/05 C17), the one kn-support's inbound
+mail route also uses: its certificate cache (32 entries per replica, keyed by the certificate URL
+and `cert-subjects`) runs at most 4 fetches at once and at most 1 for one tenant, so a tenant whose
+topic names fresh certificate URLs sees `unavailable` before it can slow another's.
 
 ## Answers and metrics
 

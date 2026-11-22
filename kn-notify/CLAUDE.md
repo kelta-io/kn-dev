@@ -177,7 +177,7 @@ handler are security paths: CODEOWNERS review.
 
 [Spec p5/13](../specs/p5/13-suppression-unsubscribe-feedback.md); operators:
 [`docs/runbooks/feedback.md`](docs/runbooks/feedback.md). `src/unsubscribe/` (the token and the
-pages) and `src/feedback/` (the SNS verifier) are security paths: CODEOWNERS review.
+pages) and `src/feedback/` (the route that uses kn-sdk-rust's SNS verifier `kn-sns`) are security paths: CODEOWNERS review.
 
 - **The list** is core's system collection `email-suppressions` (address lower case, unique;
   reason `UNSUBSCRIBE`|`BOUNCE`|`COMPLAINT`|`MANUAL`). kn-notify reads and writes it only through
@@ -213,12 +213,16 @@ pages) and `src/feedback/` (the SNS verifier) are security paths: CODEOWNERS rev
   `notify.ses-feedback`, `auth: public`): empty answers. In order: ≤ 512 KiB (`413`), the SNS shape
   (`400`), the tenant's `notify.feedback.ses.topic-arns` (`403`), the signature version against
   `min-signature-version`, the timestamp within `max-age-seconds` (and ≤ 300 s ahead), the
-  `SigningCertURL` (`cert_url`: `https`, a `cert-hosts` entry, `{region}` one label, path
+  `SigningCertURL` (`kn_sns::cert_url`: `https`, a `cert-hosts` entry, `{region}` one label, path
   `/SimpleNotificationService-*.pem`), each `403` before any fetch; then the certificate
-  (`signature::Certs`: through kn-egress under the platform `net.egress.*` policy, ≤ 16 KiB, single
-  flight, at most 4 fetches at once (`503` beyond), 32 entries, a failure remembered 60 s; the chain
+  (`kn_sns::Verifier`, built by `feedback::verifier`: fetched through kn-egress under the platform
+  `net.egress.*` policy, ≤ 16 KiB, single flight, at most 4 fetches at once and 1 per tenant (the
+  fetch scope; `503` beyond), 32 entries keyed by URL and `cert-subjects`, a failure remembered
+  60 s; the chain
   to kn-notify's roots (webpki plus `KN_TLS_EXTRA_CA_FILE`), a SAN DNS name of `cert-subjects`,
-  RSA ≥ 2048) and the signature (`403`). Then: a `SubscriptionConfirmation` fetches its checked
+  RSA ≥ 2048) and the signature (`403`). Steps 1–6 are kn-sdk-rust's `kn-sns` (kn-dev spec p6/05
+  C17, C18): `feedback/` builds a `kn_sns::Policy` from the tenant's settings per request and maps
+  each `kn_sns::Refusal` to its outcome label. Then: a `SubscriptionConfirmation` fetches its checked
   `SubscribeURL` once; an `UnsubscribeConfirmation` is logged; a `Notification` upserts each
   permanent-bounce recipient `BOUNCE` and each complaint recipient (not `not-spam`) `COMPLAINT`
   (`parse_event`: at most 100, valid addresses only). A failed upsert is `503` + `Retry-After: 1`.
@@ -226,10 +230,10 @@ pages) and `src/feedback/` (the SNS verifier) are security paths: CODEOWNERS rev
   `notify_feedback_messages_total{type, outcome}`, `notify_messages_total{status="SUPPRESSED"}`.
   No label or log line carries a tenant, an address, a topic or a token.
 - **Tests**: `unsubscribe::token::tests`, `unsubscribe::tests` (headers, locale, fixed page,
-  escaping, sanitizing, `503`, no logged address or token), `feedback::cert_url::tests`,
-  `feedback::signature::tests` (fixture-signed v1/v2 vectors with the test-only
-  `tests/fixtures/sns-*.test-only.pem` chain, key length, chain, subject, the cache),
-  `feedback::tests`, `delivery::tests::bulk_without_public_base_url_fails_unsubscribe_not_configured`,
+  escaping, sanitizing, `503`, no logged address or token), `kn_sns::cert_url::tests`,
+  `kn_sns::signature::tests` and `kn_sns::tests` (in kn-sdk-rust: fixture-signed v1/v2 vectors with
+  the test-only `tests/fixtures/sns-*.test-only.pem` chain, key length, chain, subject, the cache,
+  the step order, the `SubscribeURL` rule), `feedback::tests`, `delivery::tests::bulk_without_public_base_url_fails_unsubscribe_not_configured`,
   `smtp::tests::bulk_mail_carries_one_click_unsubscribe`, `tools::it::suppressed_send_outputs_suppressed`,
   `ports::it::suppressed_sends_count_toward_the_module_cap`, `settings::tests::feedback_settings_definitions`,
   `metrics::tests::no_tenant_or_address_label`. The `api::tests` stand-in core serves the two

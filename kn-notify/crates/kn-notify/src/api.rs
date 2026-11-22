@@ -47,8 +47,8 @@ pub struct Api {
     pub(crate) egress: Option<Arc<kn_egress::Egress>>,
     /// The field-key ring: the unsubscribe token's key domain (kn-dev spec p5/13 C7).
     pub(crate) keys: Arc<core_protection::FieldKeys>,
-    /// The SNS signing certificates of this replica (C17).
-    pub(crate) certs: crate::feedback::signature::Certs,
+    /// The SNS verifier and its certificate cache of this replica (C17, kn-sns).
+    pub(crate) sns: kn_sns::Verifier,
 }
 impl Api {
     /// Wires one coherent source graph; startup loads/checks dependencies separately.
@@ -89,7 +89,7 @@ impl Api {
         keys: Arc<core_protection::FieldKeys>,
     ) -> Arc<Self> {
         let egress = kn_egress::Egress::new(&roots).ok().map(Arc::new);
-        let certs = crate::feedback::certs(egress.clone(), settings.clone());
+        let sns = crate::feedback::verifier(&roots, egress.clone(), settings.clone());
         Arc::new(Self {
             db,
             outbox,
@@ -101,7 +101,7 @@ impl Api {
             roots,
             egress,
             keys,
-            certs,
+            sns,
         })
     }
     /// Whether every startup check passed.

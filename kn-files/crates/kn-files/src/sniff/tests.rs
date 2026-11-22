@@ -125,10 +125,10 @@ fn markup_is_never_text_plain() {
     }
 }
 
+/// kn-dev spec p6/05 C14: only a declared `message/rfc822` whose first line is a header field
+/// and whose head holds no NUL.
 #[test]
-fn mail_needs_the_declared_type_a_header_line_and_no_nul() {
-    let mail = b"Received: from x\r\nSubject: \xE9t\xE9\r\n\r\nbody";
-    assert_eq!(sniff(mail, "message/rfc822"), "message/rfc822");
+fn message_rfc822_only_when_declared_and_header_shaped() {
     assert_eq!(
         sniff(b"From: a@b\r\n\r\nok", "message/rfc822"),
         "message/rfc822"
@@ -140,6 +140,20 @@ fn mail_needs_the_declared_type_a_header_line_and_no_nul() {
     assert_eq!(sniff(b"Subject: x\r\n\0", "message/rfc822"), OCTET_STREAM);
     // Without the declared type it is text.
     assert_eq!(sniff(b"Subject: x\r\n\r\nbody", "text/plain"), "text/plain");
+}
+
+/// kn-dev spec p6/05 C14: mail need not be UTF-8 (a Latin-1 header, a code point cut at 8 KiB).
+#[test]
+fn message_rfc822_allows_8bit() {
+    let mail = b"Received: from x\r\nSubject: \xE9t\xE9\r\n\r\nbody";
+    assert_eq!(sniff(mail, "message/rfc822"), "message/rfc822");
+    let mut cut = b"Subject: x\r\n\r\n".to_vec();
+    cut.resize(SNIFF_BYTES - 1, b'a');
+    cut.extend_from_slice("\u{e9}".as_bytes());
+    assert_eq!(
+        sniff(&cut[..SNIFF_BYTES], "message/rfc822"),
+        "message/rfc822"
+    );
 }
 
 #[test]

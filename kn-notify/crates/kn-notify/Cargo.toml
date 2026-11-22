@@ -63,8 +63,8 @@ clap.features = ["derive", "default"]
 rustls.workspace = true
 rustls.features = ["std"]
 rustls-pki-types.workspace = true
-# The SNS signing certificate's chain, name and signature (kn-dev spec p5/13 C17).
-rustls-webpki.workspace = true
+# The SNS verifier (kn-dev spec p5/13 C14-C18, moved to kn-sns by p6/05 C18).
+kn-sns.workspace = true
 aws-lc-rs.workspace = true
 base64.workspace = true
 # The unsubscribe token's key ring (kn-dev spec p5/13 C7).
