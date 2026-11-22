@@ -340,7 +340,8 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   test('a flow applies inactive, and a flow planned active is unwritable', async ({ request }) => {
-    const name = uniqueName('acc_mcp_flow');
+    // A flow's name is `^[a-z][a-z0-9-]{0,62}$`: hyphens, never the underscores uniqueName joins with.
+    const name = uniqueName('acc_mcp_flow').replaceAll('_', '-');
     const flow = (active: boolean): Entry => ({
       configType: 'flows',
       content: {
