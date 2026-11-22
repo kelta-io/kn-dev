@@ -1111,7 +1111,11 @@ async fn oversized_public_request_keeps_the_normal_jsonapi_resource_path(
     stack.stop().await;
 }
 fn job_call(run: Uuid, job: &str, parameters: Value) -> Value {
-    json!({"runId": run, "job": job, "dueAt": "2026-11-08T03:07:00Z", "attempt": 1, "parameters": parameters, "settings": {}, "timeoutMs": 600000})
+    job_call_due(run, job, parameters, &jiff::Timestamp::now().to_string())
+}
+/// A job call due at `due_at`.
+fn job_call_due(run: Uuid, job: &str, parameters: Value, due_at: &str) -> Value {
+    json!({"runId": run, "job": job, "dueAt": due_at, "attempt": 1, "parameters": parameters, "settings": {}, "timeoutMs": 600000})
 }
 impl Stack {
     /// A job call of `body` in `tenant`, its run id the `Idempotency-Key`.
@@ -1237,6 +1241,26 @@ async fn a_repeated_run_id_is_safe(pool: PgPoolOptions, connect: PgConnectOption
     stack.stop().await;
 }
 
+/// Phase 5 gate diagnostic 2 (`job.idempotent`): a repeat of a run with nothing to delete answers
+/// the first answer byte for byte. The cutoff is the call's `dueAt` less the window, not the time
+/// each attempt arrives.
+#[sqlx::test(migrations = false)]
+async fn a_repeated_run_id_answers_the_same_output(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let a = stack.store.a.clone();
+    crate::retention::it::row(&stack.store, &a, "SENT", 1).await;
+    let body = job_call_due(Uuid::now_v7(), JOB_KEY, json!({}), "2026-11-08T03:07:00Z");
+    let mut outputs = Vec::new();
+    for _ in 0..2 {
+        let response = stack.job(a.id().as_uuid(), &body).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        outputs.push(json_response(response).await);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(outputs[0], outputs[1]);
+    assert_eq!(outputs[0]["output"]["cutoff"], "2026-08-10T03:07:00Z");
+    stack.stop().await;
+}
 /// The field-key ring of the stand-in (kn-dev spec p5/13 C7).
 pub(crate) fn test_keys() -> Arc<core_protection::FieldKeys> {
     Arc::new(core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap())

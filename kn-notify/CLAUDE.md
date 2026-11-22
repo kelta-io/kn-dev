@@ -261,9 +261,13 @@ pages) and `src/feedback/` (the route that uses kn-sdk-rust's SNS verifier `kn-s
   while a dependency is down (core retries); `400 INVALID_PAYLOAD` for another body, a key other
   than `runId` or parameters other than `{}`; `401` for a tenant that is unknown or not active;
   else `200 {output}`, the shared retention output (`dryRun`, `cutoff`, `matched`, `deleted`,
-  `remaining`). A retried run deletes nothing twice.
-- **Tests**: `retention::it` (statuses, bounds, tenant isolation, the index) and
-  `api::tests::the_job_route_runs_retention`, `a_repeated_run_id_is_safe`.
+  `remaining`). The cutoff is the call's `dueAt` less the window (`retention::cutoff`), never the
+  time an attempt arrives, so every attempt of a run selects against one instant and a repeat
+  with nothing left to delete answers the first body exactly (the kit's `job.idempotent`). A
+  retried run deletes nothing twice; an armed repeat after a delete answers `deleted: 0`.
+- **Tests**: `retention::it` (statuses, bounds, tenant isolation, the index,
+  `the_cutoff_is_the_due_time_less_the_window`) and `api::tests::the_job_route_runs_retention`,
+  `a_repeated_run_id_is_safe`, `a_repeated_run_id_answers_the_same_output`.
 
 ## The email action (spec p3/10, p4/07)
 
