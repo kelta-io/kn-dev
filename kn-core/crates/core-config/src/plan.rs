@@ -477,6 +477,66 @@ fn walked(
     config::walk(inputs.types, &node.kind, content, &source)
 }
 
+/// Kn-dev spec p6/10 C15 (amending spec p2/31 R18): a step that adds an approved host, or changes
+/// one's `host` or `port`, opens a destination, so it is destructive and asks a PAT's consent.
+/// Removing one only narrows.
+fn opens_egress(action: Action, node: &NodeId, stored: Option<&Map<String, Value>>, form: Option<&Map<String, Value>>) -> bool {
+    if node.kind != core_metadata::egress_hosts::COLLECTION {
+        return false;
+    }
+    let port = |content: Option<&Map<String, Value>>| {
+        content.and_then(|c| core_metadata::egress_hosts::port_of(c))
+    };
+    match action {
+        Action::Create | Action::Replace => true,
+        Action::Update | Action::Reset => {
+            stored.and_then(|s| s.get("host")) != form.and_then(|f| f.get("host")) || port(stored) != port(form)
+        }
+        _ => false,
+    }
+}
+
+/// Kn-dev spec p6/10 C3: an API's `flow-tools` rows are derived from it, in no tree, so the plan's
+/// contents hold the rows its planned `apis` items derive (in memory) in place of the stored ones.
+/// A flow naming a tool of a new operation resolves; one naming a removed operation is
+/// unresolved; an API's delete takes its rows (their `api` reference cascades).
+fn derive_api_tools(contents: &mut BTreeMap<NodeId, Map<String, Value>>, changed: &mut BTreeSet<NodeId>) {
+    use core_metadata::apis;
+    let tools = core_metadata::flows::FLOW_TOOLS;
+    let derived = |content: &Map<String, Value>| content.get("kind").and_then(Value::as_str) == Some(apis::TOOL_KIND);
+    let stale: Vec<NodeId> = contents
+        .iter()
+        .filter(|(node, content)| node.kind == tools && derived(content))
+        .map(|(node, _)| node.clone())
+        .collect();
+    let mut stored: BTreeMap<NodeId, Map<String, Value>> = BTreeMap::new();
+    for node in stale {
+        if let Some(content) = contents.remove(&node) {
+            stored.insert(node, content);
+        }
+    }
+    let planned: Vec<(String, Value)> = contents
+        .iter()
+        .filter(|(node, _)| node.kind == apis::COLLECTION)
+        .filter_map(|(_, content)| {
+            let name = content.get("name")?.as_str()?.to_owned();
+            Some((name, content.get("operations").cloned().unwrap_or(Value::Null)))
+        })
+        .collect();
+    for (name, operations) in planned {
+        for (key, row) in apis::derived_tools(&name, &operations) {
+            let node = NodeId::new(tools, &key);
+            let same = stored.get(&node).is_some_and(|old| {
+                row.iter().all(|(k, v)| old.get(k) == Some(v))
+            });
+            if !same {
+                changed.insert(node.clone());
+            }
+            contents.insert(node, row);
+        }
+    }
+}
+
 /// The graph of what survives the plan, each item as the plan leaves it.
 fn desired_graph(
     inputs: &Inputs<'_>,
@@ -497,6 +557,7 @@ fn desired_graph(
             &types.separator(FIELDS),
         ));
         edges.extend(core_metadata::graph::view_edges(node, content));
+        edges.extend(core_metadata::graph::api_edges(node, content));
     }
     Graph::new(contents.keys().cloned(), edges, &|to| {
         inputs.platform.row(&to.kind, &to.key).is_some()
@@ -1164,6 +1225,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             changed.insert(node.clone());
         }
     }
+    derive_api_tools(&mut contents, &mut changed);
     let wanted = desired_graph(inputs, &contents, &changed);
     // The roots: deletes and replaces no other one removes.
     let removing: BTreeSet<NodeId> = deletes
@@ -1487,12 +1549,14 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
         // Kn-dev spec p3/05 C7: an update that changes a credential's binding property clears its
         // secret, whatever `secretSet` is.
         let rebinds = action == Action::Update && stored.is_some_and(|stored| rebinds(stored, form, &found));
+        let opens = opens_egress(action, node, stored.map(|s| &s.content), form);
         let destructive = matches!(action, Action::Delete | Action::Replace | Action::Reset)
             || !cascade.is_empty()
             || dropping
             || in_access
             || guard
-            || rebinds;
+            || rebinds
+            || opens;
         let shared_lock = ops.iter().any(|o| is_public(o) || public.holds(o));
         steps.push(Step {
             action,

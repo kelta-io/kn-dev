@@ -8,6 +8,13 @@
 #     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml \
 #     -f compose.p6.test.yaml up --build --wait
 #
+# The GitHub stand-in (compose/github-stand-in.yaml, which the Phase 3 test overlay runs) also
+# answers as `api.stand-in.test` and `api-private.stand-in.test` on the stack's network: the echo API of
+# spec p6/10 C20, which the API-call cases call. acceptance/gate/fixtures.sh and
+# scripts/stack-origin.sh with KN_PHASE=6 put `api.stand-in.test:443` in apis.call.private-hosts (not
+# net.egress.allowed-hosts); `api-private.stand-in.test` is in neither, so its private address stays
+# blocked.
+#
 # TEST ONLY. Only the Phase 6 test overlays include compose/minio.yaml. Slice p6/11 adds the gate
 # overlays.
 x-kn-phase: 6
@@ -17,3 +24,7 @@ services:
     depends_on:
       minio-init:
         condition: service_completed_successfully
+  github-stand-in:
+    networks:
+      default:
+        aliases: [api.stand-in.test, api-private.stand-in.test]

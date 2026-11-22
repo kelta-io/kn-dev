@@ -3458,6 +3458,7 @@ dependencies = [
  "kn-settings",
  "kn-telemetry",
  "opentelemetry",
+ "percent-encoding",
  "reqwest",
  "rustls",
  "rustls-pki-types",

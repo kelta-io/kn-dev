@@ -267,3 +267,19 @@
 /kn-core/crates/core-config/src/copy.rs @cklinker
 # spec p6/03: routable: whether a tenant answers requests and signs users in, in every service
 /kn-sdk-rust/crates/kn-service/src/tenancy.rs @cklinker
+# spec p6/10: the api tool's error names, idempotency keys and timeouts: it sends tenant data to an outside host with a vault secret
+/kn-core/crates/kn-core/src/api_calls.rs @cklinker
+# spec p6/10: the api tool's handler: request building, the approved-host check, credential injection, redaction and the call budget
+/kn-core/crates/kn-core/src/api_calls/ @cklinker
+# spec p6/10: the apis checks: approved host, credential binding equality, denied headers and the derived tool rows
+/kn-core/crates/core-metadata/src/apis.rs @cklinker
+# spec p6/10: the egress-hosts checks: which outside hosts a tenant's flows may call, and their audit
+/kn-core/crates/core-metadata/src/egress_hosts.rs @cklinker
+# spec p6/10: the credential types and their binding properties: a change widens what a secret may be sent to
+/kn-core/metadata/system/records/credential-types.json @cklinker
+# spec p6/10: MANAGE_EGRESS and every system permission: a change widens who may approve hosts, bind secrets or act as others
+/kn-core/metadata/system/records/permissions.json @cklinker
+# spec p6/10: who holds MANAGE_EGRESS and the other system permissions
+/kn-core/metadata/system/records/profile-system-permissions.json @cklinker
+# spec p6/10: the apis.call.* guards (apis.call.private-hosts opens private addresses) and every core setting's scopes and guards
+/kn-core/metadata/system/platform/setting-definitions.json @cklinker

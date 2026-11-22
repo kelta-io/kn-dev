@@ -852,6 +852,45 @@ pub(crate) async fn webhook_credential(
     ))
 }
 
+/// The tenant credential an `apis` item names (kn-dev spec p6/10 C6), with its secret's state;
+/// `None` without one. A plain read: the step's API call takes no lock on it.
+pub(crate) async fn api_credential(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<ApiCredentialRow>, sqlx::Error> {
+    let row: Option<(Uuid, String, String, bool, Value, bool)> = sqlx::query_as(
+        "SELECT c.id, c.name, c.credential_type, c.active, c.properties, \
+             EXISTS (SELECT 1 FROM credential_secret s WHERE s.tenant_id = c.tenant_id AND s.credential_id = c.id) \
+         FROM credential c WHERE c.tenant_id = $1 AND c.name = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(name)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(row.map(|(id, name, credential_type, active, properties, secret_set)| ApiCredentialRow {
+        id,
+        name,
+        credential_type,
+        active,
+        properties,
+        secret_set,
+    }))
+}
+
+/// A credential row an api tool reads (kn-dev spec p6/10 C6): no secret.
+#[derive(Clone, Debug)]
+pub(crate) struct ApiCredentialRow {
+    /// Its id.
+    pub id: Uuid,
+    /// Its name.
+    pub name: String,
+    /// Its type key.
+    pub credential_type: String,
+    /// `active`.
+    pub active: bool,
+    /// Its non-secret properties.
+    pub properties: Value,
+    /// Whether a secret is sealed.
+    pub secret_set: bool,
+}
+
 /// The names of the tenant's webhook flows whose `trigger.config.secret` names the credential
 /// `name`, active ones only with `active_only`, sorted.
 pub(crate) async fn webhook_flows_naming(

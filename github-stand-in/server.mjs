@@ -1,13 +1,17 @@
 // The GitHub stand-in (spec p3/15 C17, Annex A): the subset of GitHub's REST API the git connector
 // calls (spec p3/15 §7), over HTTPS for the host `github-stand-in`, plus a test-only admin API over
 // plain HTTP. One file, no runtime dependency (only `node:` built-ins), everything in memory.
+// The same HTTPS listener also serves the echo API (spec p6/10 C20) for the hosts `api.stand-in.test`
+// and `api-private.stand-in.test`, chosen by the request's Host (or, without one, its TLS server name).
 //
 //   HTTPS_PORT  the API listener (default 443), TLS with certs/github-stand-in*.test-only.pem
 //   ADMIN_PORT  the admin listener (default 8080), plain HTTP; never routed by the edge
 //
 // Git objects are real: a blob's id is git's (SHA-1 over `blob <length>\0<bytes>`) and a tree's id
 // is git's for the same entries, so the connector's blob-id comparison (spec p3/15 C5) is real.
-// Nothing that holds a token is ever logged or answered.
+// Nothing that holds a token is ever logged, and the GitHub API never answers one. The echo API
+// answers and records the request's headers as sent, by design: its callers check what a test
+// credential put on the wire.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -39,6 +43,18 @@ const MODES = new Map([
   ['40000', 'tree'],
   ['160000', 'commit'],
 ]);
+/** The echo API's host names (spec p6/10 C20); every other name is the GitHub API. */
+export const ECHO_HOSTS = new Set(['api.stand-in.test', 'api-private.stand-in.test']);
+/** Echo request bodies above this answer 413. */
+const ECHO_BODY_LIMIT = 4 * 1024 * 1024;
+/** The most `size` and `delayMs` may ask for. */
+const ECHO_SIZE_LIMIT = 16 * 1024 * 1024;
+const ECHO_DELAY_LIMIT = 60_000;
+/** The recorded echo requests, oldest dropped first: at most this many, and this many body bytes. */
+const ECHO_RECORD_LIMIT = 10_000;
+const ECHO_RECORD_BYTES = 64 * 1024 * 1024;
+/** The tags whose `failTimes` count is kept, oldest dropped first. */
+const ECHO_COUNTER_LIMIT = 10_000;
 const API_AUTHOR = { name: 'Stand-in token owner', email: 'token-owner@example.com' };
 const OTHER_AUTHOR = { name: 'Someone Else', email: 'someone-else@example.com' };
 
@@ -825,6 +841,158 @@ export function createStandIn({ cert, key, bodyLimit = BODY_LIMIT } = {}) {
   };
 
   // -------------------------------------------------------------------------------------------
+  // The echo API (spec p6/10 C20): `/echo/**` on the hosts ECHO_HOSTS.
+  // -------------------------------------------------------------------------------------------
+
+  /** `{tag, size, entry}` per recorded request, oldest first; `echoBytes` is their total size. */
+  const echoes = [];
+  let echoBytes = 0;
+  /** Requests seen per tag, for `failTimes`. */
+  const echoCounts = new Map();
+
+  const record = (tag, entry) => {
+    const size = Buffer.byteLength(JSON.stringify(entry));
+    echoes.push({ tag, size, entry });
+    echoBytes += size;
+    while (echoes.length > ECHO_RECORD_LIMIT || (echoBytes > ECHO_RECORD_BYTES && echoes.length > 1)) {
+      echoBytes -= echoes.shift().size;
+    }
+  };
+
+  /** The `n`th request of `tag` (1-based). */
+  const countOf = (tag) => {
+    const seen = (echoCounts.get(tag) ?? 0) + 1;
+    echoCounts.delete(tag);
+    echoCounts.set(tag, seen);
+    if (echoCounts.size > ECHO_COUNTER_LIMIT) echoCounts.delete(echoCounts.keys().next().value);
+    return seen;
+  };
+
+  /** The query as `{name: value}`, a repeated name as an array of its values in order. */
+  const queryObject = (query) => {
+    const out = {};
+    for (const [name, value] of query) {
+      if (!Object.hasOwn(out, name)) out[name] = value;
+      else if (Array.isArray(out[name])) out[name].push(value);
+      else out[name] = [out[name], value];
+    }
+    return out;
+  };
+
+  /** A control's single value (the first, when repeated), or undefined. */
+  const control = (query, name) => (query.has(name) ? query.get(name) : undefined);
+
+  /** A whole number from `min` to `max`, `fallback` when absent, null when invalid. */
+  const wholeNumber = (value, min, max, fallback) => {
+    if (value === undefined) return fallback;
+    if (!/^[0-9]{1,9}$/.test(value)) return null;
+    const parsed = Number(value);
+    return parsed >= min && parsed <= max ? parsed : null;
+  };
+
+  const echo = async (req, res) => {
+    const raw = req.url ?? '/';
+    const at = raw.indexOf('?');
+    const path = at < 0 ? raw : raw.slice(0, at);
+    const rawQuery = at < 0 ? '' : raw.slice(at + 1);
+    const query = new URLSearchParams(rawQuery);
+
+    let bytes;
+    try {
+      bytes = await readBody(req, Math.min(bodyLimit, ECHO_BODY_LIMIT));
+    } catch (error) {
+      if (!(error instanceof TooLarge)) throw error;
+      send(res, 413, { message: 'Payload Too Large' }, { connection: 'close' });
+      return;
+    }
+    if (path !== '/echo' && !path.startsWith('/echo/')) {
+      send(res, 404, { message: 'Not Found' });
+      return;
+    }
+
+    const headers = {};
+    for (const [name, value] of Object.entries(req.headers)) {
+      headers[name] = Array.isArray(value) ? value.join(', ') : value;
+    }
+    let body = null;
+    if (bytes.length > 0) {
+      const text = bytes.toString('utf8');
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+    }
+    const entry = { method: req.method, path, query: queryObject(query), headers, body };
+    const tag = typeof req.headers['x-acc-tag'] === 'string' ? req.headers['x-acc-tag'] : null;
+    if (tag !== null) record(tag, entry);
+
+    const status = wholeNumber(control(query, 'status'), 200, 599, 200);
+    const failTimes = wholeNumber(control(query, 'failTimes'), 0, 1_000_000, null);
+    const delayMs = wholeNumber(control(query, 'delayMs'), 0, ECHO_DELAY_LIMIT, 0);
+    const size = wholeNumber(control(query, 'size'), 0, ECHO_SIZE_LIMIT, 0);
+    const type = control(query, 'type') ?? 'json';
+    const redirect = control(query, 'redirect');
+    const echoQuery = query.has('echoQuery') && !['false', '0'].includes(query.get('echoQuery'));
+    const invalid = [
+      status === null && 'status must be an integer from 200 to 599',
+      query.has('failTimes') && failTimes === null && 'failTimes must be a whole number',
+      delayMs === null && `delayMs must be an integer from 0 to ${ECHO_DELAY_LIMIT}`,
+      size === null && `size must be an integer from 0 to ${ECHO_SIZE_LIMIT}`,
+      !['json', 'text', 'binary'].includes(type) && 'type must be json, text or binary',
+      redirect === '' && 'redirect must name a location',
+    ].filter(Boolean);
+    if (invalid.length > 0) {
+      send(res, 400, { message: invalid.join('; ') });
+      return;
+    }
+
+    // `failTimes`: the tag's first n requests answer `status`, later ones 200.
+    let answered = status;
+    if (failTimes !== null) answered = countOf(tag ?? '') <= failTimes ? status : 200;
+    if (redirect !== undefined) answered = 302;
+    if (delayMs > 0) await sleep(delayMs);
+
+    const answer = echoQuery ? { ...entry, rawQuery } : { ...entry };
+    let payload;
+    let contentType;
+    if (type === 'json') {
+      if (size > 0) answer.padding = 'x'.repeat(size);
+      payload = Buffer.from(`${JSON.stringify(answer)}\n`, 'utf8');
+      contentType = 'application/json; charset=utf-8';
+    } else if (type === 'text') {
+      const lines = [`${req.method} ${path}`, ...(echoQuery ? [rawQuery] : [])];
+      payload = Buffer.from(`${lines.join('\n')}\n${'x'.repeat(size)}`, 'utf8');
+      contentType = 'text/plain; charset=utf-8';
+    } else {
+      payload = Buffer.concat([Buffer.from(JSON.stringify(answer), 'utf8'), Buffer.alloc(size)]);
+      contentType = 'application/octet-stream';
+    }
+    const out = {};
+    if (redirect !== undefined) out.location = redirect;
+    if (answered === 204 || answered === 304) {
+      res.writeHead(answered, out);
+      res.end();
+      return;
+    }
+    out['content-type'] = contentType;
+    out['content-length'] = payload.length;
+    res.writeHead(answered, out);
+    res.end(req.method === 'HEAD' ? undefined : payload);
+  };
+
+  /** The host a request names: its Host header without the port, else its TLS server name. */
+  const hostOf = (req) => {
+    const header = typeof req.headers.host === 'string' ? req.headers.host.trim().toLowerCase() : '';
+    const name = header.startsWith('[') ? header : header.replace(/:[0-9]*$/, '');
+    if (name !== '') return name;
+    return typeof req.socket.servername === 'string' ? req.socket.servername.toLowerCase() : '';
+  };
+
+  /** The HTTPS listener: the echo API for its hosts, the GitHub API for every other. */
+  const https443 = (req, res) => (ECHO_HOSTS.has(hostOf(req)) ? echo(req, res) : api(req, res));
+
+  // -------------------------------------------------------------------------------------------
   // The admin API (spec p3/15 Annex A): plain HTTP, never logged.
   // -------------------------------------------------------------------------------------------
 
@@ -876,12 +1044,21 @@ export function createStandIn({ cert, key, bodyLimit = BODY_LIMIT } = {}) {
       repos.clear();
       requests.clear();
       usage.clear();
+      echoes.length = 0;
+      echoBytes = 0;
+      echoCounts.clear();
       return { status: 204 };
     }
     if (area === 'requests' && segments.length === 2 && method === 'GET') {
       const repo = query.get('repo');
       if (repo === null) return adminError(400, 'repo=<owner>/<name> is required');
       return { status: 200, body: requests.get(repo) ?? [] };
+    }
+    if (area === 'echo' && segments[2] === 'requests' && segments.length === 3 && method === 'GET') {
+      // Spec p6/10 C20: what the echo API received with `X-Acc-Tag: <tag>`, oldest first.
+      const tag = query.get('tag');
+      if (tag === null || tag === '') return adminError(400, 'tag=<X-Acc-Tag value> is required');
+      return { status: 200, body: { requests: echoes.filter((item) => item.tag === tag).map((item) => item.entry) } };
     }
     if (area !== 'repos') return adminError(404, 'Not Found');
     if (segments.length === 2 && method === 'POST') {
@@ -1008,7 +1185,7 @@ export function createStandIn({ cert, key, bodyLimit = BODY_LIMIT } = {}) {
 
   const apiServer = https.createServer(
     { cert: cert ?? readFileSync(CERT_FILE), key: key ?? readFileSync(KEY_FILE), minVersion: 'TLSv1.2' },
-    guard(api),
+    guard(https443),
   );
   const adminServer = http.createServer(guard(admin));
   for (const server of [apiServer, adminServer]) server.on('clientError', (_error, socket) => socket.destroy());

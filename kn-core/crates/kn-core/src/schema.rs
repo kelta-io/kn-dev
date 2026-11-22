@@ -112,6 +112,8 @@ mod tests {
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
         let expected: Vec<(String, String)> = [
             "activity_source",
+            "api",
+            "api_call_budget",
             "approval_assignment",
             "approval_process",
             "approval_request",
@@ -138,6 +140,7 @@ mod tests {
             "credential_test_budget",
             "credential_type",
             "data_record_version",
+            "egress_host",
             "email_suppression",
             "event_dead_letter",
             "event_type",
@@ -275,6 +278,8 @@ mod tests {
         // `module_signing_key` and `module_signing_key_rotation` are platform tables.
         let tables = [
             "activity_source",
+            "api",
+            "api_call_budget",
             "approval_assignment",
             "approval_process",
             "approval_request",
@@ -304,6 +309,7 @@ mod tests {
             "edge_route",
             "edge_route_policy",
             "edge_route_version",
+            "egress_host",
             "email_suppression",
             "event_dead_letter",
             "event_type",

@@ -909,6 +909,23 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p6/10 C17: a tenant's approved hosts.
+    CatalogEntry {
+        name: "egress-host.approved",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "egress-host.removed",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
         name: "files.attachment.created",

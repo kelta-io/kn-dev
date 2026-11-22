@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use crate::module_tasks;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
-use crate::tools::{ModuleAnswer, ModuleEntry, ModuleTool, StepTool, Tool, ToolCall, Tools};
+use crate::tools::{ApiAnswer, ApiCall, ApiEntry, ModuleAnswer, ModuleEntry, ModuleTool, StepTool, Tool, ToolCall, Tools};
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
 /// A task's timeout when neither it nor its tool sets one (rule 8: every call has one).
@@ -41,6 +41,9 @@ const DEFAULT_TASK_TIMEOUT: u64 = 60;
 /// The tool kind of an installed module's action, which the module host calls (kn-dev spec p4/04
 /// C3).
 const MODULE: &str = "module";
+
+/// The tool kind of an API's operation, which kn-core's API caller sends (kn-dev spec p6/10 C3).
+const API_OPERATION: &str = "api-operation";
 /// The most definitions the engine keeps (flow versions never change, C3).
 const DEFINITIONS_KEPT: usize = 512;
 
@@ -224,6 +227,8 @@ enum Called {
     Tool(Arc<dyn Tool>),
     /// A module's action (kn-dev spec p4/04 C3).
     Module(Arc<dyn ModuleTool>, Box<ModuleEntry>),
+    /// An API's operation, prepared in the step's transaction (kn-dev spec p6/10 C7).
+    Api(Box<dyn ApiCall>),
 }
 
 impl Called {
@@ -706,6 +711,11 @@ impl Inner {
                     new_visit: false,
                 };
                 store::advance(tx, ctx.run.id, position).await?;
+                // Kn-dev spec p6/10 C9: after a definite answer the next attempt takes its own
+                // idempotency key; after none it repeats the one it carried.
+                if error.definite {
+                    store::key_attempt(tx, ctx.run.id, ctx.run.attempt + 1).await?;
+                }
                 let payload = json!({"runId": ctx.run.id, "token": token});
                 // C4: the backoff is the next job's due time; no worker sleeps.
                 let job = step_job(payload, delay, step_timeout(Some(&ctx.state)));
@@ -908,6 +918,9 @@ impl Inner {
             self.subflow(tx, ctx, &flow, parameters).await?;
             return Ok(Stepped::Done);
         }
+        if tool.kind == API_OPERATION {
+            return self.api_task(tx, job, ctx, key, &tool, parameters).await;
+        }
         let step_tool = self.tools.get_step(key);
         let listed = || -> Vec<String> {
             tool.errors
@@ -991,6 +1004,53 @@ impl Inner {
             call_id,
             timeout,
             token,
+        }))
+    }
+
+    /// An `api-operation` task (kn-dev spec p6/10): the API caller prepares the call in the step's
+    /// transaction (C7: the item, its operation and the approved host, never from a cache) and
+    /// answers its timeout (C8's chain); the call runs outside the transaction like any tool.
+    async fn api_task(
+        &self,
+        tx: &mut TenantTx<'_>,
+        job: &Job,
+        ctx: &Ctx,
+        key: &str,
+        tool: &store::ToolRow,
+        parameters: Value,
+    ) -> Result<Stepped, JobError> {
+        let Some(caller) = self.tools.api() else {
+            let error = FlowError::new(errors::TASK_FAILED, format!("no engine runs the tool {key} yet"));
+            self.route(tx, ctx, error).await?;
+            return Ok(Stepped::Done);
+        };
+        let entry = ApiEntry {
+            key: key.to_owned(),
+            api: tool.api.clone().unwrap_or_default(),
+            operation: tool.operation.clone().unwrap_or_default(),
+            timeout_seconds: ctx.state.get("timeoutSeconds").and_then(Value::as_u64),
+            key_attempt: u32::try_from(ctx.run.key_attempt).unwrap_or(1).max(1),
+            deferrals: u32::try_from(ctx.run.deferrals).unwrap_or(0),
+        };
+        let prepared = match caller.prepare(tx, &entry).await {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.route(tx, ctx, error).await?;
+                return Ok(Stepped::Done);
+            }
+        };
+        // C8: the chain's timeout, below the step job's own (its lease exceeds the largest
+        // allowed task timeout, `step_timeout`).
+        let budget = job.policy.timeout.saturating_sub(Duration::from_secs(30));
+        let timeout = Duration::from_secs(prepared.timeout_seconds().max(1)).min(budget.max(Duration::from_secs(1)));
+        let call_id = store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
+        Ok(Stepped::Call(InlineCall {
+            tool: Called::Api(prepared),
+            parameters,
+            step_id: ctx.step_id,
+            call_id,
+            timeout,
+            token: ctx.run.wake.unwrap_or_default(),
         }))
     }
 
@@ -1130,7 +1190,7 @@ impl Inner {
         let until = tokio::time::Instant::now() + call.timeout;
         // Kn-dev spec p4/04 C4, C6: a module call's id is the attempt's, so a retry is a new call.
         let call_id = match &call.tool {
-            Called::Tool(_) => call.call_id,
+            Called::Tool(_) | Called::Api(_) => call.call_id,
             Called::Module(_, entry) => module_tasks::attempt_call_id(call.call_id, entry.attempt),
         };
         let tool_call = ToolCall {
@@ -1153,21 +1213,33 @@ impl Inner {
                 format!("the task passed its timeout of {} s", call.timeout.as_secs()),
             )
         };
+        let module = matches!(call.tool, Called::Module(..));
+        // Kn-dev spec p6/10 C13: an API call the tenant's budget deferred, and when it runs again.
+        let mut deferred: Option<Duration> = None;
         // `Ok(None)` is a module's `202`: the step waits for its task.
-        let result: Result<Option<Value>, FlowError> = match &call.tool {
+        let result: Result<Option<Value>, FlowError> = match call.tool {
             Called::Tool(tool) => tokio::time::timeout_at(until, tool.call(tool_call))
                 .await
                 .unwrap_or_else(|_| Err(timed_out()))
                 .map(Some),
-            Called::Module(host, entry) => tokio::time::timeout_at(until, host.call(entry, tool_call))
+            Called::Module(host, entry) => tokio::time::timeout_at(until, host.call(&entry, tool_call))
                 .await
                 .unwrap_or_else(|_| Err(timed_out()))
                 .map(|answer| match answer {
                     ModuleAnswer::Output(output) => Some(output),
                     ModuleAnswer::Accepted => None,
                 }),
+            // C8: the outer timer, whatever kn-egress's own limit does.
+            Called::Api(prepared) => match tokio::time::timeout_at(until, prepared.call(tool_call)).await {
+                Err(_) => Err(timed_out()),
+                Ok(Err(error)) => Err(error),
+                Ok(Ok(ApiAnswer::Output(output))) => Ok(Some(output)),
+                Ok(Ok(ApiAnswer::Deferred(after))) => {
+                    deferred = Some(after);
+                    Ok(None)
+                }
+            },
         };
-        let module = matches!(call.tool, Called::Module(..));
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
         let mut tx = self.db.begin_tenant(&job.tenant).await?;
         let Some(run) = lock_tree(&mut tx, run_id).await? else {
@@ -1185,6 +1257,13 @@ impl Inner {
             if let Some(task) = task.filter(module_tasks::Task::is_pending) {
                 module_tasks::cancel(&mut tx, task.id).await?;
             }
+            return self.done(job, tx).await;
+        }
+        if let Some(after) = deferred {
+            // C13: the same step job again at the next window; no retry or job attempt spent.
+            store::defer(&mut tx, run_id).await?;
+            let payload = json!({"runId": run_id, "token": call.token});
+            self.queue.enqueue(&mut tx, step_job(payload, after, job.policy.timeout)).await?;
             return self.done(job, tx).await;
         }
         let sequence = run.step_count;
@@ -1751,6 +1830,20 @@ pub(crate) async fn ended(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Kn-dev spec p6/10 C8: a task step job's lease exceeds the largest timeout the task may
+    /// run under by more than the 30 s `api_task` keeps: its own `timeoutSeconds`, or, without
+    /// one, the largest allowed (`apis.call.max-timeout-seconds` and every tool's at most 300).
+    #[test]
+    fn lease_exceeds_the_largest_task_timeout() {
+        let largest = 300;
+        let without = json!({"type": "task", "tool": "api.a.b"});
+        assert!(step_timeout(Some(&without)) > Duration::from_secs(largest + 30));
+        for seconds in [1_u64, 30, 120, 300] {
+            let task = json!({"type": "task", "tool": "api.a.b", "timeoutSeconds": seconds});
+            assert!(step_timeout(Some(&task)) > Duration::from_secs(seconds + 30), "{seconds}");
+        }
+    }
 
     #[test]
     fn payloads_name_their_wake() {

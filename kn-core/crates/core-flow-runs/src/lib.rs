@@ -36,9 +36,7 @@ use kn_settings::Settings;
 pub use core_flows::errors::{self, FlowError};
 pub use engine::Engine;
 pub use job::FlowRunJob;
-pub use tools::{
-    ModuleAnswer, ModuleEntry, ModuleSlot, ModuleTool, Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools,
-};
+pub use tools::{ApiAnswer, ApiCall, ApiEntry, ApiSlot, ApiTool, ModuleAnswer, ModuleEntry, ModuleSlot, ModuleTool, Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools};
 pub use webhook::{Started, WebhookStart};
 
 /// The run log.
@@ -176,5 +174,37 @@ impl RunLimits {
     /// ceiling (C8).
     pub fn timeout(&self, flow: Option<u64>) -> u64 {
         flow.unwrap_or(self.default_timeout).min(self.max_timeout).max(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core_flows::errors::PATH_NOT_FOUND;
+    use core_flows::interpret::resolve;
+    use serde_json::json;
+
+    /// Kn-dev spec p6/10 C4 (the pitfall of reading `$.<key>`): a top-level api task reads
+    /// `$.input.<key>`, a task in a map item reads `$.item`, and a query of a member the run state
+    /// does not hold, such as today's `$.url`, fails `States.PathNotFound` before anything is sent.
+    #[test]
+    fn api_tool_parameters_read_input_and_item() {
+        let top = json!({"input": {"id": 7, "lang": "nl"}, "trigger": {"type": "manual"}, "run": {}});
+        let parameters = json!({"path": {"id.$": "$.input.id"}, "query": {"lang.$": "$.input.lang"}});
+        assert_eq!(
+            resolve(&parameters, &top).unwrap_or_default(),
+            json!({"path": {"id": 7}, "query": {"lang": "nl"}})
+        );
+        let item = json!({"item": {"id": 9}, "context": {"lang": "en"}});
+        let in_map = json!({"path": {"id.$": "$.item.id"}, "query": {"lang.$": "$.context.lang"}});
+        assert_eq!(
+            resolve(&in_map, &item).unwrap_or_default(),
+            json!({"path": {"id": 9}, "query": {"lang": "en"}})
+        );
+        for root in [&top, &item] {
+            let error = resolve(&json!({"path": {"id.$": "$.url"}}), root).err();
+            assert_eq!(error.map(|e| e.name), Some(PATH_NOT_FOUND.to_owned()));
+        }
+        // The pitfall's shape: a top-level `$.id` is not the input's id.
+        assert!(resolve(&json!({"path": {"id.$": "$.id"}}), &top).is_err());
     }
 }

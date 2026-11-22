@@ -7,6 +7,7 @@
     {"profileId": "System Administrator", "permissionName": "MANAGE_CONNECTED_APPS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_CREDENTIALS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_DELEGATED_ADMINS"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_EGRESS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_GROUPS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_LISTVIEWS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_MODULES"},

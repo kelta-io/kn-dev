@@ -14,6 +14,7 @@
 //! A secret crosses this crate only as a [`kn_config::Secret`], which has no `Serialize`.
 
 pub mod capabilities;
+pub mod headers;
 pub mod seal;
 pub mod types;
 

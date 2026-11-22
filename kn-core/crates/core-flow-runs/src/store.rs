@@ -36,6 +36,10 @@ pub(crate) struct Run {
     pub(crate) wake: Option<Uuid>,
     pub(crate) awaiting: Option<Value>,
     pub(crate) parent_wait: Option<Uuid>,
+    /// Kn-dev spec p6/10 C9: the attempt whose idempotency key the visit's attempt carries.
+    pub(crate) key_attempt: i32,
+    /// Kn-dev spec p6/10 C13: how often the call budget re-queued the visit's step.
+    pub(crate) deferrals: i32,
 }
 
 impl Run {
@@ -54,7 +58,7 @@ macro_rules! run_columns {
     () => {
         "id, flow_id, flow_name, flow_version, status, test, actor_id, actor_via, parent_run_id, job_run_id, \
          root_run_id, depth, machine, step_logging, state, current_state, attempt, step_count, step_id, wake, \
-         awaiting, parent_wait"
+         awaiting, parent_wait, key_attempt, deferrals"
     };
 }
 
@@ -124,6 +128,8 @@ pub(crate) async fn advance(tx: &mut TenantTx<'_>, run: Uuid, position: Position
         "UPDATE flow_run SET current_state = $3, state = $4, attempt = $5, wake = $6, awaiting = $7, step_id = $8, waiting = NULL, \
                 step_started_at = CASE WHEN $8::uuid IS NULL THEN NULL ELSE COALESCE(step_started_at, now()) END, \
                 call_id = CASE WHEN $9 THEN NULL ELSE call_id END, \
+                key_attempt = CASE WHEN $9 THEN 1 ELSE key_attempt END, \
+                deferrals = CASE WHEN $9 THEN 0 ELSE deferrals END, \
                 status = 'RUNNING', started_at = COALESCE(started_at, now()), updated_at = now() \
          WHERE tenant_id = $1 AND id = $2",
     )
@@ -153,7 +159,7 @@ pub(crate) async fn place(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE flow_run SET current_state = $3, state = $4, attempt = 1, wake = $5, awaiting = NULL, \
-                waiting = NULL, step_id = NULL, call_id = NULL, step_started_at = NULL, \
+                waiting = NULL, step_id = NULL, call_id = NULL, step_started_at = NULL, key_attempt = 1, deferrals = 0, \
                 deadline_at = CASE WHEN $6::bigint IS NULL THEN deadline_at \
                                    ELSE now() + $6::bigint * interval '1 second' END, updated_at = now() \
          WHERE tenant_id = $1 AND id = $2",
@@ -184,6 +190,28 @@ pub(crate) async fn begin_attempt(tx: &mut TenantTx<'_>, run: Uuid, step_id: Uui
     .bind(Uuid::now_v7())
     .fetch_one(tx.conn())
     .await
+}
+
+/// Kn-dev spec p6/10 C9: the next attempt of `run`'s visit carries the idempotency key of
+/// attempt `attempt` (a Retry after a definite answer takes its own).
+pub(crate) async fn key_attempt(tx: &mut TenantTx<'_>, run: Uuid, attempt: i32) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE flow_run SET key_attempt = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .bind(attempt.max(1))
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// Kn-dev spec p6/10 C13: one more deferral of `run`'s step by the call budget.
+pub(crate) async fn defer(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE flow_run SET deferrals = deferrals + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
 }
 
 /// How a run ended.
@@ -765,12 +793,16 @@ pub(crate) struct ToolRow {
     pub(crate) max_timeout_seconds: Option<i32>,
     pub(crate) retry: Option<Value>,
     pub(crate) flow: Option<String>,
+    /// Kind `api-operation` (kn-dev spec p6/10 C3): the `apis` item and its operation.
+    pub(crate) api: Option<String>,
+    pub(crate) operation: Option<String>,
 }
 
 /// The tool `key`.
 pub(crate) async fn tool(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<ToolRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT kind, owner, input_schema, output_schema, errors, timeout_seconds, max_timeout_seconds, retry, flow \
+        "SELECT kind, owner, input_schema, output_schema, errors, timeout_seconds, max_timeout_seconds, retry, flow, \
+                api, operation \
          FROM flow_tool \
          WHERE tenant_id = $1 AND key = $2",
     )

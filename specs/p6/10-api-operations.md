@@ -152,7 +152,7 @@ body and an API key or bearer token, 5 of them to a plain `http` host inside the
 |---|---|---|---|
 | C18 | **`kn-egress` changes** (kn-sdk-rust, a security path): `Request`'s `Debug` shows scheme, host, port and path only, never the query; `Request::secret_header(name, value)` adds a header marked sensitive; `Request::query_pair_secret(name, value)` appends a query parameter that `Debug` and every error leave out; the secret is held as a `Secret` and joined into the URL only when the request is handed to reqwest, and the built request is dropped right after `send`. `EgressError` already holds no URL. | no | The API key may be in the query |
 | C19 | **`core.flows.http-callout` is merged here.** A raw call is an API with one operation. Its row becomes `drop` with the note "done by p6/10" when this slice is built. | — | One outbound tool, one egress and credential path (`README.md` → Cut or merged) |
-| C20 | **The echo API stand-in.** The test stacks' `github-stand-in` gains a second host name `api-stand-in` (a SAN of its test leaf certificate) whose HTTPS listener serves `/echo/**`: it answers `{method, path, query, headers, body}` of the request as JSON, the status given by the query parameter `status` (default 200; with `failTimes=n`, only for the first `n` requests of a tag, then 200), after `delayMs` (≤ 60000), `Content-Type` from `type` (`json`, `text`, `binary`), `size` bytes of padding when asked, and `redirect` as a `302`. It records each request, query and headers included, on its admin API (`GET /_admin/echo/requests?tag=…`, filtered by an `X-Acc-Tag` header the case sets), so a case reads what was actually sent. The test overlays put `api-stand-in:443` in `apis.call.private-hosts` (not `net.egress.allowed-hosts`) and map the name to the stand-in. A third name, `api-stand-in-private`, also a SAN of the certificate, maps to the same stand-in and is in neither list, so its private address stays blocked; a regression would show as a recorded request, not a TLS failure. | no | Design call 11: no case reaches the internet; one pinned stand-in, already in every test stack |
+| C20 | **The echo API stand-in.** The test stacks' `github-stand-in` gains a second host name `api.stand-in.test` (a SAN of its test leaf certificate) whose HTTPS listener serves `/echo/**`: it answers `{method, path, query, headers, body}` of the request as JSON, the status given by the query parameter `status` (default 200; with `failTimes=n`, only for the first `n` requests of a tag, then 200), after `delayMs` (≤ 60000), `Content-Type` from `type` (`json`, `text`, `binary`), `size` bytes of padding when asked, and `redirect` as a `302`. It records each request, query and headers included, on its admin API (`GET /_admin/echo/requests?tag=…`, filtered by an `X-Acc-Tag` header the case sets), so a case reads what was actually sent. The test overlays put `api.stand-in.test:443` in `apis.call.private-hosts` (not `net.egress.allowed-hosts`) and map the name to the stand-in. A third name, `api-private.stand-in.test`, also a SAN of the certificate, maps to the same stand-in and is in neither list, so its private address stays blocked; a regression would show as a recorded request, not a TLS failure. | no | Design call 11: no case reaches the internet; one pinned stand-in, already in every test stack |
 
 ## 4. Not ported
 
@@ -192,8 +192,8 @@ Q1 and Q2 are decided as recommended (Craig, 2026-11-19: "Yes, as recommended").
 ### Black-box (`acceptance/automation/tests/api-operations.spec.ts`, `forSlice('p6/10')`)
 
 Environment: support/api.ts and support/apis.ts (`API_STAND_IN_URL`, the stand-in's admin API;
-`API_STAND_IN_HOST`, default `api-stand-in`; `API_STAND_IN_PRIVATE_HOST`, default
-`api-stand-in-private`; `ADMIN_PAT` for the PAT case).
+`API_STAND_IN_HOST`, default `api.stand-in.test`; `API_STAND_IN_PRIVATE_HOST`, default
+`api-private.stand-in.test`; `ADMIN_PAT` for the PAT case).
 
 | Rule | Test |
 |---|---|
@@ -365,7 +365,7 @@ Reviewer bot on kelta-io/kn-dev#698 (review of `813ebdea`). Every finding is acc
 | N2 | C7's recheck named an impossible case (delete is `409`) | Accepted. C7 names the real cases: a port edit and a plan that slips past the graph |
 | N3 | Encoding and content headers were missing from the deny list | Accepted. C5 adds them and sends `identity`; C7 makes another encoding `Api.InvalidResponse` |
 | N4 | Whether any author may name any bound credential was unstated | Accepted. C6 states it; §4 lists a per-credential consumers list as not ported |
-| N5 | `api-stand-in-private` without a SAN would fail on TLS, hiding a regression | Accepted. C20 adds the SAN |
+| N5 | `api-private.stand-in.test` without a SAN would fail on TLS, hiding a regression | Accepted. C20 adds the SAN |
 | N6 | README row 10's text predates the spec | Accepted. Rewritten |
 | N7 | The secret query value lived in the URL string | Accepted. C18 holds it as a `Secret` until send and drops the request after |
 | N8 | The timeout case measured wall time in the test | Accepted. The case measures from the run's and the step's times |

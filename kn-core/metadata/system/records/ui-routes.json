@@ -1838,6 +1838,89 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.apis",
+      "path": "/apis",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.apis"
+      },
+      "title": "APIs",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 30,
+      "description": "Outside APIs flows call, and the hosts they may reach",
+      "icon": "globe",
+      "setupCategory": "automation"
+    },
+    {
+      "name": "core.apis.new",
+      "path": "/apis/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.apis.new"
+      },
+      "title": "New API",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.apis.edit",
+      "path": "/apis/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.apis.edit"
+      },
+      "title": "API",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.egress-hosts.new",
+      "path": "/apis/hosts/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.egress-hosts.new"
+      },
+      "title": "New approved host",
+      "permissions": [
+        "MANAGE_EGRESS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.egress-hosts.edit",
+      "path": "/apis/hosts/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.egress-hosts.edit"
+      },
+      "title": "Approved host",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

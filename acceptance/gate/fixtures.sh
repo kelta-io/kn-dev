@@ -66,7 +66,9 @@
 # stack-origin.sh with KN_PHASE=5 also points
 # `observability.traces.query-url`, `observability.logs.query-url` and
 # `observability.metrics.query-url` at the telemetry backends (compose/lgtm.yaml, spec p5/17 C32,
-# p5/18 C19).
+# p5/18 C19). Phase 6 (spec p6/10 C20): `api.stand-in.test:443` in apis.call.private-hosts (not in
+# net.egress.allowed-hosts), so a tenant's API calls reach the GitHub stand-in's echo API
+# (compose.p6.test.yaml); its second name `api-private.stand-in.test` is in neither list.
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
@@ -138,6 +140,8 @@ MODULE_FIXTURE_HOST=module-fixture:8443
 # the relay stand-in's SMTP as kn-notify reaches it (compose/mailpit-relay.yaml).
 TENANT_RELAY=gate-relay
 RELAY_STAND_IN_HOST=mailpit-relay:587
+# Phase 6: the echo API of the GitHub stand-in as an API call reaches it (compose.p6.test.yaml).
+API_STAND_IN_HOST=api.stand-in.test:443
 SNS_FIXTURE_NAME=sns-fixture
 SNS_FIXTURE_HOST=sns-fixture:8444
 # Phase 5 (spec p5/06): the test IdP's HTTPS as core and kn-identity reach it (compose/keycloak.yaml).
@@ -581,6 +585,10 @@ if ((KN_PHASE >= 5)); then
   allow_egress_host "$SNS_FIXTURE_HOST"
   add_to_list notify.feedback.ses.cert-hosts "$SNS_FIXTURE_HOST"
   add_to_list notify.feedback.ses.cert-subjects "$SNS_FIXTURE_NAME"
+fi
+if ((KN_PHASE >= 6)); then
+  # Spec p6/10 C20: API calls take apis.call.private-hosts only, never net.egress.allowed-hosts.
+  add_to_list apis.call.private-hosts "$API_STAND_IN_HOST"
 fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"

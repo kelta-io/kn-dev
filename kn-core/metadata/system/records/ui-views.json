@@ -4416,6 +4416,233 @@
           }
         ]
       }
+    },
+    {
+      "name": "core.apis",
+      "displayName": "APIs",
+      "description": "The outside APIs this tenant's flows call, their operations, and the hosts they may reach (kn-dev spec p6/10 C16).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "APIs",
+              "tabs": [
+                {
+                  "label": "APIs",
+                  "value": "apis"
+                },
+                {
+                  "label": "Approved hosts",
+                  "value": "hosts"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "apis",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "apis",
+                    "routes": {
+                      "list": "core.apis",
+                      "detail": "core.apis.edit",
+                      "new": "core.apis.new",
+                      "edit": "core.apis.edit"
+                    },
+                    "columns": [
+                      "name",
+                      "displayName",
+                      "baseUrl",
+                      "credential",
+                      "updatedAt"
+                    ],
+                    "defaultSort": "name",
+                    "rowActions": [
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "hosts",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "egress-hosts",
+                    "routes": {
+                      "list": "core.apis",
+                      "detail": "core.egress-hosts.edit",
+                      "new": "core.egress-hosts.new",
+                      "edit": "core.egress-hosts.edit"
+                    },
+                    "columns": [
+                      "host",
+                      "port",
+                      "description",
+                      "updatedAt"
+                    ],
+                    "defaultSort": "host",
+                    "rowActions": [
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.apis.new",
+      "displayName": "New API",
+      "description": "The API form: its base URL, credential and operations.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "apis",
+              "mode": "new",
+              "listRoute": "core.apis",
+              "recordRoute": "core.apis.edit",
+              "newRoute": "core.apis.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.apis.edit",
+      "displayName": "API",
+      "description": "One API: its form, its operations and its history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "apis",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.apis",
+              "recordRoute": "core.apis.edit",
+              "newRoute": "core.apis.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.egress-hosts.new",
+      "displayName": "New approved host",
+      "description": "The approved host form: a host name and a port.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "egress-hosts",
+              "mode": "new",
+              "listRoute": "core.apis",
+              "recordRoute": "core.egress-hosts.edit",
+              "newRoute": "core.egress-hosts.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.egress-hosts.edit",
+      "displayName": "Approved host",
+      "description": "One approved host and its history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "egress-hosts",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.apis",
+              "recordRoute": "core.egress-hosts.edit",
+              "newRoute": "core.egress-hosts.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

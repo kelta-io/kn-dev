@@ -12,9 +12,9 @@
 #   spec p5/12, the tenant relay stand-in's (compose/mailpit-relay.yaml, which only Phase 5 test
 #   stacks run) and, from spec p5/13, the SNS fixture's (acceptance/platform-modules/support/
 #   sns-fixture.ts) and, from spec p5/06, the test IdP's (compose/keycloak.yaml, which only Phase 5
-#   test stacks run). Each CA's name constraint permits one name (`github-stand-in`,
-#   `module-fixture`, `mailpit-relay`, `sns-fixture`, `keycloak`), so none vouches for any other
-#   host. compose/test-ca-bundle.test-only.pem is the five files, concatenated in that order
+#   test stacks run). Each CA's name constraint permits its stand-in's names only (`github-stand-in`
+#   with, from spec p6/10 C20, `api.stand-in.test` and `api-private.stand-in.test`; `module-fixture`,
+#   `mailpit-relay`, `sns-fixture`, `keycloak`), so none vouches for any other host. compose/test-ca-bundle.test-only.pem is the five files, concatenated in that order
 #   (kn/tests/compose.rs checks it):
 #
 #     cat github-stand-in/certs/ca.test-only.pem acceptance/modules/support/certs/ca.test-only.pem \

@@ -98,6 +98,49 @@ pub fn is_webhook_key(key: &kn_config::Secret<String>) -> bool {
         .is_ok_and(|length| KEY_BYTES.contains(&length))
 }
 
+/// The flow engine's api tool capability (kn-dev spec p6/10 C6).
+pub const FLOWS_API_OPERATION: &str = "flows.api-operation";
+/// Its consumer.
+pub const FLOWS_API_OPERATION_CONSUMER: &str = "kn-core";
+/// The credential types an `apis` item may name.
+pub const API_CREDENTIAL_TYPES: [&str; 3] = ["api-key", "basic-auth", "bearer-token"];
+
+/// The credential row `flows.api-operation` checks before its secret is opened: no value.
+#[derive(Clone, Copy, Debug)]
+pub struct ApiCredential<'a> {
+    /// Its type key.
+    pub credential_type: &'a str,
+    /// `active`.
+    pub active: bool,
+    /// Whether a secret is sealed.
+    pub secret_set: bool,
+    /// Its normalized `baseUrl` property.
+    pub base_url: Option<&'a str>,
+}
+
+/// `flows.api-operation`'s checks (kn-dev spec p6/10 C6), on the credential the `apis` item's own
+/// `credential` names (`None`: it does not exist): one of the three types, active, with a secret,
+/// and bound to the API's normalized `base_url`. A refusal's reason is the error's `cause`.
+pub fn flows_api_operation(credential: Option<&ApiCredential<'_>>, base_url: &str) -> Result<(), Refusal> {
+    let refused = |reason| Err(Refusal::Unavailable(reason));
+    let Some(credential) = credential else {
+        return refused("missing");
+    };
+    if !API_CREDENTIAL_TYPES.contains(&credential.credential_type) {
+        return refused("wrong-type");
+    }
+    if !credential.active {
+        return refused("inactive");
+    }
+    if credential.base_url != Some(base_url) {
+        return refused("binding-mismatch");
+    }
+    if !credential.secret_set {
+        return refused("no-secret");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -213,6 +256,60 @@ mod tests {
         assert!(!is_webhook_key(&Secret::new(STANDARD.encode([5u8; 32]))));
     }
 
+    fn api(kind: &'static str, active: bool, set: bool, base: Option<&'static str>) -> ApiCredential<'static> {
+        ApiCredential {
+            credential_type: kind,
+            active,
+            secret_set: set,
+            base_url: base,
+        }
+    }
+
+    const BASE: &str = "https://api.example.com/v1";
+
+    /// Kn-dev spec p6/10 C6: only the three types, and only the item's own credential.
+    #[test]
+    fn api_operation_opens_only_the_apis_credential() {
+        for kind in API_CREDENTIAL_TYPES {
+            assert_eq!(flows_api_operation(Some(&api(kind, true, true, Some(BASE))), BASE), Ok(()));
+        }
+        for kind in ["webhook-secret", "github-token", "smtp-login", "oidc-client"] {
+            assert_eq!(
+                flows_api_operation(Some(&api(kind, true, true, Some(BASE))), BASE),
+                Err(Refusal::Unavailable("wrong-type"))
+            );
+        }
+        assert_eq!(flows_api_operation(None, BASE), Err(Refusal::Unavailable("missing")));
+    }
+
+    /// C6: the destination check, on the normalized base URLs.
+    #[test]
+    fn binding_mismatch_is_refused() {
+        for other in ["https://api.example.com", "https://api.example.com/v2", "https://other.example.com/v1"] {
+            assert_eq!(
+                flows_api_operation(Some(&api("bearer-token", true, true, Some(other))), BASE),
+                Err(Refusal::Unavailable("binding-mismatch"))
+            );
+        }
+        assert_eq!(
+            flows_api_operation(Some(&api("bearer-token", true, true, None)), BASE),
+            Err(Refusal::Unavailable("binding-mismatch"))
+        );
+    }
+
+    /// C6: an inactive credential and one without a secret are unavailable.
+    #[test]
+    fn inactive_and_unset_are_unavailable() {
+        assert_eq!(
+            flows_api_operation(Some(&api("api-key", false, true, Some(BASE))), BASE),
+            Err(Refusal::Unavailable("inactive"))
+        );
+        assert_eq!(
+            flows_api_operation(Some(&api("api-key", true, false, Some(BASE))), BASE),
+            Err(Refusal::Unavailable("no-secret"))
+        );
+    }
+
     /// No public function of this crate returns key material: every `pub fn` of this module
     /// answers a [`Verification`] or a `bool`, the zeroizing open is crate-private, and the
     /// answer types hold no bytes.
@@ -228,11 +325,13 @@ mod tests {
             let rest = &production[start..];
             let signature = rest[..rest.find('{').expect("a body")].trim_end();
             assert!(
-                signature.ends_with("-> Verification") || signature.ends_with("-> bool"),
+                signature.ends_with("-> Verification")
+                    || signature.ends_with("-> bool")
+                    || signature.ends_with("-> Result<(), Refusal>"),
                 "a public function that may return a value: {signature}"
             );
         }
-        assert_eq!(public, 2);
+        assert_eq!(public, 3);
         let seal_source = include_str!("seal.rs");
         assert!(seal_source.contains("pub(crate) fn open_zeroizing("));
         assert!(!seal_source.contains("pub fn open_zeroizing("));

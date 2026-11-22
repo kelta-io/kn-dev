@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        18,
-        "core's catalog: 17 grantable entries and MANAGE_TENANTS"
+        19,
+        "core's catalog: 18 grantable entries and MANAGE_TENANTS"
     );
 }
 

@@ -6077,6 +6077,209 @@
       ],
       "exposure": "admin",
       "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "apis.call.default-timeout-seconds",
+      "label": "API call default timeout",
+      "description": "The timeout of an API call whose task, operation and API set none (kn-dev spec p6/10 C8).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "apis.call.max-timeout-seconds",
+      "label": "API call largest timeout",
+      "description": "The largest timeout an API call may have: a larger task, operation or API timeout is refused on save, and a call clamps to the current value (kn-dev spec p6/10 C8).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "apis.call.connect-timeout-ms",
+      "label": "API call connect timeout",
+      "description": "How long an API call may take to connect, the TLS handshake included (kn-dev spec p6/10 C8).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "apis.call.max-request-bytes",
+      "label": "API call request size",
+      "description": "The largest JSON body an API call sends; a larger one fails the step States.ParametersInvalid (kn-dev spec p6/10 C5).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 8388608
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "apis.call.max-response-bytes",
+      "label": "API call answer size",
+      "description": "The largest answer body an API call reads; a larger one fails the step Api.ResponseTooLarge (kn-dev spec p6/10 C10).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 8388608
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "apis.max-operations",
+      "label": "Operations per API",
+      "description": "The most operations one apis item holds (kn-dev spec p6/10 C1).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "apis.call.private-hosts",
+      "label": "API call private hosts",
+      "description": "Exact host:port destinations an API call may reach although their addresses are private, such as a test stack's echo API (kn-dev spec p6/10 C2). API calls never read net.egress.allowed-hosts. A guard setting: a personal access token cannot change it.",
+      "category": "apis",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$"
+        },
+        "maxItems": 100,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "apis.call.max-per-minute",
+      "label": "API calls per minute",
+      "description": "The most API calls one tenant's flows make per minute; a call past it waits for the next minute (kn-dev spec p6/10 C13).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 3000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "apis.call.max-deferrals",
+      "label": "API call deferrals",
+      "description": "How many times one API call step waits for the tenant's call budget before it fails Api.BudgetExceeded (kn-dev spec p6/10 C13).",
+      "category": "apis",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "quota.apis",
+      "label": "APIs",
+      "description": "APIs the tenant keeps (kn-dev spec p6/10 C1). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "apis"
+      }
+    },
+    {
+      "key": "quota.egress-hosts",
+      "label": "Approved hosts",
+      "description": "Approved outside hosts the tenant keeps (kn-dev spec p6/10 C2). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "egress-hosts"
+      }
     }
   ]
 }

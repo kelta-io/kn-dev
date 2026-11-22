@@ -378,6 +378,15 @@ describe("env.sh", () => {
       assert.equal(moved.vars.GITHUB_STAND_IN_URL, "http://localhost:18027", "a local stack's KN_DEV_GITHUB_PORT");
       const runner = await envOf(git, ["kn-automation"], { GITHUB_STAND_IN_URL: "http://github-stand-in:8080" });
       assert.equal(runner.vars.GITHUB_STAND_IN_URL, "http://github-stand-in:8080", "gate.sh's value in the runner");
+      // Spec p6/10 C20: the echo API from phase 6 only, on the same admin API.
+      for (const name of ["API_STAND_IN_URL", "API_STAND_IN_HOST", "API_STAND_IN_PRIVATE_HOST"]) {
+        assert.equal(name in vars, false, `${name} before phase 6`);
+      }
+      const six = await envOf(git, ["kn-automation"], { KN_PHASE: "6", GITHUB_STAND_IN_URL: "http://github-stand-in:8080" });
+      assert.equal(six.code, 0, six.stderr);
+      assert.equal(six.vars.API_STAND_IN_URL, "http://github-stand-in:8080");
+      assert.equal(six.vars.API_STAND_IN_HOST, "api.stand-in.test");
+      assert.equal(six.vars.API_STAND_IN_PRIVATE_HOST, "api-private.stand-in.test");
     } finally {
       rmSync(gitDir, { recursive: true, force: true });
     }

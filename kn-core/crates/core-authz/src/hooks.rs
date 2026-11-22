@@ -69,6 +69,11 @@ pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings
         Some(_) => builder.access(CONNECTED_APPS, CONNECTED_APP_SESSION, Arc::new(ConnectedAppSession)),
         None => builder,
     };
+    let egress = core_metadata::egress_hosts::COLLECTION;
+    let builder = match registry.get(egress) {
+        Some(_) => builder.access(egress, EGRESS_HOST_CONSENT, Arc::new(EgressHostConsent(settings.clone()))),
+        None => builder,
+    };
     registry
         .collections()
         .iter()
@@ -298,6 +303,66 @@ pub async fn require_session_or_consent(
         return Ok(());
     }
     PatConsent(settings.clone()).require(context, tx).await
+}
+
+/// The hook name of [`EgressHostConsent`] in the binding snapshot.
+pub const EGRESS_HOST_CONSENT: &str = "egress-host-consent";
+
+/// Kn-dev spec p6/10 C15: approving a host, or changing an approved host's `host` or `port`, opens
+/// a destination for the tenant's flows, so it asks what a destructive change asks (R49): a PAT
+/// outside an apply is `403 DESTRUCTIVE_NEEDS_SESSION` unless `config.apply.destructive-by-pat`
+/// allows it. An apply asked at its plan (the step is destructive). A delete keeps the guard every
+/// config delete has ([`PatConsent`]).
+pub struct EgressHostConsent(Settings);
+
+impl std::fmt::Debug for EgressHostConsent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EgressHostConsent").finish_non_exhaustive()
+    }
+}
+
+/// Whether a write of an approved host opens a destination: a create, or an update whose body
+/// names a `host` or `port` other than the stored one.
+pub fn opens_egress(access: Access, stored: Option<&Record>, body: Option<&Record>) -> bool {
+    match access {
+        Access::Create => true,
+        Access::Update => {
+            let (Some(stored), Some(body)) = (stored, body) else {
+                return false;
+            };
+            let host = body.get("host").is_some_and(|h| stored.get("host") != Some(h));
+            let port = body.contains_key("port")
+                && core_metadata::egress_hosts::port_of(body) != core_metadata::egress_hosts::port_of(stored);
+            host || port
+        }
+        _ => false,
+    }
+}
+
+impl AccessHook for EgressHostConsent {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            if opens_egress(access, stored, body) {
+                require_session_or_consent(&self.0, &context, tx).await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // An update compares the host and port it sends with the stored ones.
+        ["host", "port"]
+            .into_iter()
+            .map(|field| StoredRead::new(Trigger::Field(field.to_owned()), collection.name(), field))
+            .collect()
+    }
 }
 
 /// The connected-apps collection (kn-dev spec p5/08).

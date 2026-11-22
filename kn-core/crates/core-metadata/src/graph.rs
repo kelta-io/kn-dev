@@ -201,6 +201,34 @@ pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Valu
     edges
 }
 
+/// Kn-dev spec p6/10 C2: an `apis` item's `baseUrl` is an edge to its host's `egress-hosts` item,
+/// by key and restricting, so deleting or renaming an approved host an API uses is `409 IN_USE`,
+/// and a plan orders the host before the API (and leaves the API unresolved without it). The
+/// port is the API validator's (`egressHostNotApproved`).
+pub fn api_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Value>) -> Vec<Edge> {
+    if from.kind != crate::apis::COLLECTION {
+        return Vec::new();
+    }
+    let host = item
+        .get("baseUrl")
+        .and_then(serde_json::Value::as_str)
+        .and_then(crate::apis::normalize_base_url)
+        .and_then(|base| crate::apis::host_port(&base));
+    host.map(|(host, _)| Edge {
+        from: from.clone(),
+        to: NodeId::new(crate::egress_hosts::COLLECTION, &host),
+        platform: false,
+        path: "/baseUrl".to_owned(),
+        on_delete: OnDelete::Restrict,
+        required: true,
+        missing: false,
+        by_key: true,
+        replace_on_change: false,
+    })
+    .into_iter()
+    .collect()
+}
+
 /// A JSON pointer token (RFC 6901): `~` and `/` escaped.
 fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
