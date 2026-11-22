@@ -638,6 +638,15 @@ kn-dev spec p6/05 C17. A new crate, `crates/kn-sns`: kn-notify's SNS verifier (s
 C14–C18) moved out of `kn-notify/crates/kn-notify/src/feedback/` with its tests and its test-only
 chain, so a tenant module (kn-support's inbound route) verifies SNS with the same code. Behaviour
 is unchanged except the certificate cache: it is keyed by the URL and the policy's subject list,
-and each `verify` names a fetch scope that holds at most one of the four fetch slots. No other
-crate's public API changes; out-of-tree modules get it from the first `sdk-rust` release after
-this change.
+and each `verify` names a fetch scope that holds at most one of the four fetch slots.
+Out-of-tree modules get it from the first `sdk-rust` release after this change.
+
+`kn-module` gains two things kn-support needs (spec p6/05 C20, C11):
+`PlatformClient::read_credential_full(key, purpose)` answers a `CredentialRead` with the
+credential's non-secret `properties` (a region, an endpoint, a key's `previousUntil`) beside its
+`secret` (`read_credential` keeps answering the secret only; `CredentialRead`'s `Debug` shows the
+properties only). `TestPlatform` now writes a fresh `meta.etag` on every create and update (and on
+`put_record` when the record carries neither `meta.etag` nor `updatedAt`) and answers a `PATCH`
+whose `If-Match` differs with `409 STALE_WRITE`, as the platform does. Tests:
+`testing::tests::the_api_answers_the_client` (the credential read with properties, the stale
+`If-Match`).
