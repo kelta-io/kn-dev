@@ -721,3 +721,92 @@ async fn a_packaged_credential_type_is_installed_and_read(pool: PgPoolOptions, c
     assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
     assert_eq!(secret_of(&answer), &json!({"apiKey": "sk_signing_key"}));
 }
+
+/// C22 (spec p3/05 C1): a packaged credential type whose `propertiesSchema` uses a `format` the
+/// vault does not support (`date-time`) is refused by the plan and the apply at the member's
+/// pointer, naming the format, and nothing is stored. A type stored before that check (written
+/// here by hand) makes a credential create answer `400 credentialTypeInvalid`, never a `500`.
+#[sqlx::test(migrations = false)]
+async fn a_packaged_type_with_an_unsupported_format_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let kind = "acc-fmt-signing-key";
+    let mut dated = opaque_type(kind, "acc-fmt");
+    dated["propertiesSchema"]["properties"]["previousUntil"] = json!({"type": "string", "format": "date-time"});
+    let version = Version {
+        id: "acc-fmt",
+        version: "1.0.0",
+        files: vec![records("credential-types", json!([dated]))],
+        permissions: json!({}),
+    };
+    let stored = f.stored_with(&version, &reading(&[("signing", kind)], &[])).await;
+    let planned = install_of(&stored);
+    let (status, body) = f.plan(&planned).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let blockers = body["data"]["attributes"]["blockers"].as_array().unwrap();
+    assert_eq!(blockers.len(), 1, "{body}");
+    assert_eq!(blockers[0]["code"], json!("MODULE_CREDENTIAL_TYPE_INVALID"), "{body}");
+    assert_eq!(
+        blockers[0]["meta"]["pointer"],
+        json!("/propertiesSchema/properties/previousUntil/format"),
+        "{body}"
+    );
+    assert_eq!(blockers[0]["meta"]["key"], json!(kind), "{body}");
+    assert!(
+        blockers[0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("\"date-time\" is not supported"),
+        "{body}"
+    );
+    let digest = body["data"]["id"].as_str().unwrap().to_owned();
+    let (status, body) = f.apply(&planned, &digest, false).await;
+    assert!(status.is_client_error(), "{status} {body}");
+    let types =
+        f.h.count(
+            "SELECT count(*) FROM credential_type WHERE tenant_id = $1 AND key LIKE 'acc-fmt-%'",
+            &f.h.b,
+        )
+        .await;
+    assert_eq!(types, 0, "nothing is stored");
+
+    // A type the catalog cannot read, stored before the check: the create is the type's 400.
+    let good = Version {
+        id: "acc-fmt",
+        version: "1.1.0",
+        files: vec![records("credential-types", json!([opaque_type(kind, "acc-fmt")]))],
+        permissions: json!({}),
+    };
+    let stored = f.stored_with(&good, &reading(&[("signing", kind)], &[])).await;
+    f.install(&stored).await;
+    let mut admin = f.h.tdb.admin().await;
+    sqlx::query(
+        "UPDATE credential_type SET properties_schema = jsonb_set(properties_schema, \
+         '{properties,previousUntil}', '{\"type\": \"string\", \"format\": \"date-time\"}') \
+         WHERE tenant_id = $1 AND key = $2",
+    )
+    .bind(f.h.b.uuid())
+    .bind(kind)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let body = json!({"data": {"type": CREDENTIALS, "attributes": {
+        "name": "signing", "credentialType": kind, "properties": {"label": "primary"},
+        "secret": {"apiKey": "sk_signing_key"}}}});
+    let (status, body) =
+        f.h.call(
+            Method::POST,
+            &api_path(&f.h.b, CREDENTIALS),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "credentialTypeInvalid", "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/credentialType"),
+        "{body}"
+    );
+}

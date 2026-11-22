@@ -1843,6 +1843,9 @@ constraints:
   - code: credentialTypeNotAllowed
     since: p3/05
     description: "A credential's `credentialType` names a `credential-types` entry whose `scopes` lack the row's scope: a platform-only type in a tenant's `credentials`, or a tenant-only type in `platform-credentials` (kn-dev spec p3/05 C8). Pointer `/data/attributes/credentialType`."
+  - code: credentialTypeInvalid
+    since: p3/05
+    description: "A `credential-types` write outside the entry contract (`schemas/vault/credential-type-schema.v1.schema.json`; a member `format` other than `uri` or `hostname`, for one), at the member's pointer below `/data/attributes`; or a credential write whose stored type breaks that contract, at `/data/attributes/credentialType` (kn-dev spec p3/05 C1). The detail names the problem."
   - code: messagePlaceholders
     since: p2/41
     description: "A `ui-messages` write to a key with a packaged row whose `text` does not keep exactly the packaged text's `{placeholders}`, in every plural form (kn-dev spec p2/41 → Copy, Placeholders). Pointer `/data/attributes/text`."
@@ -2356,7 +2359,7 @@ findings:
     kinds: [blocker]
     detail: "Credential type '<key>' breaks the rules for a module's types"
     since: p4/04
-    description: "A package `credential-types` row whose `owner` is not `module:<moduleId>`, whose `scopes` is not `[\"tenant\"]`, whose key does not start `<moduleId>-`, or that is `testable` (kn-dev spec p4/04 C22). `meta.file`, `meta.key` and `meta.member`."
+    description: "A package `credential-types` row whose `owner` is not `module:<moduleId>`, whose `scopes` is not `[\"tenant\"]`, whose key does not start `<moduleId>-`, or that is `testable` (kn-dev spec p4/04 C22), or that breaks the entry contract `schemas/vault/credential-type-schema.v1.schema.json` (a member `format` other than `uri` or `hostname`, for one; spec p3/05 C1), then with `meta.pointer` below the row. `meta.file`, `meta.key` and `meta.member`."
   - code: CREDENTIAL_TYPE_UNKNOWN
     kinds: [blocker]
     detail: "Credential type '<type>' does not exist"

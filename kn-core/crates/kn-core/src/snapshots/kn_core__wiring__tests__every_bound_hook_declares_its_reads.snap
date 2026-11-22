@@ -858,6 +858,12 @@ flow-signals on AnyCreate: flow-signals.status
 credential-types on write key: credential-types.key
 credential-types on write key: credentials.credentialType
 credential-types on write key: credentials.name
+credential-types on AnyUpdate: credential-types.key
+credential-types on AnyUpdate: credential-types.owner
+credential-types on AnyUpdate: credential-types.propertiesSchema
+credential-types on AnyUpdate: credential-types.scopes
+credential-types on AnyUpdate: credential-types.secretSchema
+credential-types on AnyUpdate: credential-types.testable
 credential-types on Delete: credential-types.key
 credential-types on Delete: credentials.credentialType
 credential-types on Delete: credentials.name

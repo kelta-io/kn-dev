@@ -190,7 +190,7 @@ fn an_entry_outside_the_contract_is_refused() {
         "secretSchema: member token: a secret member is writeOnly",
         "secretSchema: member token: x-kn-secret-binding marks a property",
         "propertiesSchema: member repository: keyword enum is not allowed",
-        "propertiesSchema: member apiBaseUrl: format must be uri or hostname",
+        "propertiesSchema: member apiBaseUrl: format \"email\" is not supported: a credential type's member uses uri or hostname",
     ] {
         assert!(
             problems.iter().any(|p| p.contains(expected)),
@@ -199,6 +199,32 @@ fn an_entry_outside_the_contract_is_refused() {
     }
     let twice = CredentialTypes::from_records([&good, &good], LIMIT).unwrap_err();
     assert_eq!(twice, ["credential type github-token: listed twice"]);
+}
+
+/// Spec p3/05 C1: a format outside the contract (`date-time`) is refused at its pointer, naming
+/// the format, so no write stores a type the catalog cannot read.
+#[test]
+fn an_unsupported_format_is_refused_at_its_pointer() {
+    let mut bad = records(CORE).remove(0);
+    bad["propertiesSchema"]["properties"]["repository"]["format"] = json!("date-time");
+    let findings = entry_findings(&bad, LIMIT);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].pointer, "/propertiesSchema/properties/repository/format");
+    assert!(
+        findings[0].detail.contains("\"date-time\" is not supported"),
+        "{findings:?}"
+    );
+    assert!(CredentialTypes::from_records([&bad], LIMIT).is_err());
+    // Every pointer names the member at fault.
+    let mut worse = records(CORE).remove(0);
+    worse.insert("scopes".into(), json!([]));
+    worse["secretSchema"]["properties"]["token"]["default"] = json!("x");
+    let pointers: Vec<String> = entry_findings(&worse, LIMIT).into_iter().map(|p| p.pointer).collect();
+    assert!(pointers.contains(&"/scopes".to_owned()), "{pointers:?}");
+    assert!(
+        pointers.contains(&"/secretSchema/properties/token/default".to_owned()),
+        "{pointers:?}"
+    );
 }
 
 /// Spec p3/05 C1: the binding set of an installed entry never changes.

@@ -248,6 +248,7 @@ statement timeout is `States.Timeout`), with `details` of codes and pointers and
 | Status | Code | When |
 |---|---|---|
 | 400 | `credentialTypeNotAllowed` (field code, pointer `/data/attributes/credentialType`) | The type's `scopes` do not hold the owner (`tenant`, or `platform` on `/{slug}/api/admin/platform-credentials`) |
+| 400 | `credentialTypeInvalid` (field code) | A `credential-types` write outside `credential-type-schema.v1` (a `format` other than `uri` or `hostname`, for one), at the member's pointer; or a credential whose stored type breaks it, at `/data/attributes/credentialType` |
 | 400 | field codes (`type`, `additionalProperties`, `required`, `pattern`, …, `maxBytes`; pointer `/data/attributes/secret…`) | A secret that does not match the type's `secretSchema`, or longer than `vault.secret.max-bytes`: the detail is static and never quotes the value or the schema |
 | 403 | `FORBIDDEN` (`Platform credentials need a signed-in session`) | A platform credential route called with a PAT or without `amr: oidc` (C11; kn-edge refuses it first) |
 | 403 | `FORBIDDEN` | A `VIEW_CREDENTIALS` holder tests a credential: tests need `MANAGE_CREDENTIALS` |

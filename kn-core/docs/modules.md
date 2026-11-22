@@ -345,7 +345,7 @@ Past `modules.health.checks-per-minute` per install: `429 RATE_LIMIT_EXCEEDED` (
 
 | Finding | When |
 |---|---|
-| blocker `MODULE_CREDENTIAL_TYPE_INVALID` (`meta {type, key, file, member}`) | a packaged `credential-types` row whose key does not start `<moduleId>-`, whose `owner` is not `module:<moduleId>`, whose `scopes` is not `["tenant"]`, or that is `testable` |
+| blocker `MODULE_CREDENTIAL_TYPE_INVALID` (`meta {type, key, file, member}`, and `pointer` for a contract problem) | a packaged `credential-types` row whose key does not start `<moduleId>-`, whose `owner` is not `module:<moduleId>`, whose `scopes` is not `["tenant"]`, that is `testable`, or that breaks `credential-type-schema.v1` (a member `format` other than `uri` or `hostname`, at `meta.pointer`) |
 | blocker `CREDENTIAL_TYPE_UNKNOWN` at `/credentials/<n>/type` | a manifest `credentials[]` entry whose `type` is a row of neither the package nor the tenant's catalog |
 | warning `CREDENTIAL_UNBOUND` at `/credentials/<n>` | the entry's type has no host-valued binding property, so the secret is usable anywhere |
 
