@@ -72,6 +72,10 @@ pub struct FlowError {
     /// The earliest next attempt a retrier may make (kn-dev spec p3/06 D5: an exhausted
     /// admission budget's retry time). Not stored.
     pub retry_after: Option<Duration>,
+    /// The outside party answered (kn-dev spec p6/10 C9: an `Api.ServerError`, not a timeout):
+    /// a Retry's attempt carries a new idempotency key, so an API that stores answers by key
+    /// does not replay this one. Not stored.
+    pub definite: bool,
 }
 
 /// One error object of a record tool's refusal: where and what, never a value.
@@ -123,7 +127,15 @@ impl FlowError {
             cause: Some(cause.chars().take(MAX_CAUSE).collect()),
             details: Vec::new(),
             retry_after: None,
+            definite: false,
         }
+    }
+
+    /// Marks the error as a definite answer of the outside party (kn-dev spec p6/10 C9).
+    #[must_use]
+    pub fn definite(mut self) -> Self {
+        self.definite = true;
+        self
     }
 
     /// With `details`, at most [`MAX_DETAILS`] of them.
@@ -147,6 +159,7 @@ impl FlowError {
             cause: None,
             details: Vec::new(),
             retry_after: None,
+            definite: false,
         }
     }
 
@@ -192,6 +205,7 @@ impl FlowError {
             cause: value.get("cause").and_then(Value::as_str).map(str::to_owned),
             details,
             retry_after: None,
+            definite: false,
         })
     }
 }

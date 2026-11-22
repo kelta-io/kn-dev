@@ -359,6 +359,7 @@ pub fn item_edges(
         &types.separator("fields"),
     ));
     edges.extend(crate::graph::view_edges(node, content));
+    edges.extend(crate::graph::api_edges(node, content));
     edges
 }
 

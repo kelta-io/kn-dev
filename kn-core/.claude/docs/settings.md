@@ -200,3 +200,21 @@ value to its cap whatever a row says.
 Writing `wasm.write.budget-ms`, `api.request-timeout-seconds` or
 `db.idle-in-transaction-timeout-ms` is refused (`400`, code `crossCheck`) unless the budget stays
 at most the request timeout and below the idle timeout (`core_settings::hooks::budget_refusal`).
+
+## The `apis.*` settings (kn-dev spec p6/10 C14)
+
+Seeded in `core_settings::seed` (platform, tier and tenant scopes; admin, protected) and read by
+`kn_core::api_calls::caller` when a call runs, so a change applies to the next call:
+
+- `apis.call.default-timeout-seconds` (30) and `apis.call.max-timeout-seconds` (120): the end and
+  the clamp of the timeout chain (task, operation, API, default). The flow save rule reads the max
+  too (`core_metadata::flows::tool_max_timeout`).
+- `apis.call.connect-timeout-ms`, `apis.call.max-request-bytes`, `apis.call.max-response-bytes`.
+- `apis.call.private-hosts`: the exact `host:port` entries whose private addresses an API call may
+  reach (the test stacks' stand-in). It is the call policy's only allowance:
+  `net.egress.allowed-hosts`, which other consumers use, never opens an API call.
+- `apis.call.max-per-minute` and `apis.call.max-deferrals`: the tenant's call budget
+  (`api_call_budget`, one row per tenant under its lock) and how often a step is deferred before
+  `Api.BudgetExceeded`.
+- `apis.max-operations`: the operations one `apis` item may hold.
+- The quotas `quota.apis` (50) and `quota.egress-hosts` (20) count the two config types.

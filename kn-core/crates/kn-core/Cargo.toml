@@ -53,6 +53,7 @@ futures.workspace = true
 http.workspace = true
 http-body.workspace = true
 opentelemetry.workspace = true
+percent-encoding.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-egress.workspace = true

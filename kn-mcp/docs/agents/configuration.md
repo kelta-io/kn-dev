@@ -18,7 +18,7 @@ What this server's consent opens for writing, at most (each also needs the perso
 | Grant | What it means | Config types it opens |
 |---|---|---|
 | `CUSTOMIZE_APPLICATION` | change the data model and the UI | `collections`, `fields`, `field-types` (the tenant's own `CUSTOM_` field types), `global-picklists`, `validation-rules`, `list-views`, `member-quotas`, `message-templates` (transactional mail copy included), `ui-menus`, `ui-messages`, `ui-routes`, `ui-setup-categories`, `ui-slot-assignments`, `ui-themes`, `ui-views` |
-| `MANAGE_WORKFLOWS` | change automation | `flows`, `flow-tools`, `scheduled-jobs` (saved inactive: kn://docs/flows) |
+| `MANAGE_WORKFLOWS` | change automation | `flows`, `flow-tools`, `scheduled-jobs` (saved inactive: kn://docs/flows); `apis` is never writable through this server |
 | `VIEW_SETUP` | read setup | `setting-values` is never writable through this server |
 
 Users, grants, sign-in methods, identity providers, connected apps and credentials are neither

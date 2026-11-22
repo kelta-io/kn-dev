@@ -47,7 +47,17 @@ fn catalog() -> CredentialTypes {
 fn the_embedded_entries_build_the_catalog() {
     let catalog = catalog();
     let keys: Vec<&str> = catalog.iter().map(CredentialType::key).collect();
-    assert_eq!(keys, ["github-token", "smtp-login", "webhook-secret"]);
+    assert_eq!(
+        keys,
+        [
+            "api-key",
+            "basic-auth",
+            "bearer-token",
+            "github-token",
+            "smtp-login",
+            "webhook-secret"
+        ]
+    );
     let github = catalog.get("github-token").unwrap();
     assert_eq!(github.owner(), "core");
     assert!(github.allows(Scope::Tenant) && !github.allows(Scope::Platform));
@@ -205,4 +215,103 @@ fn a_changed_binding_set_is_refused() {
         .remove(BINDING);
     let problem = binding_set_change(&installed, &unbound).unwrap();
     assert!(problem.contains("[apiBaseUrl, repository] → [apiBaseUrl]"), "{problem}");
+}
+
+fn secret_codes(kind: &CredentialType, secret: Value) -> Vec<&'static str> {
+    kind.validate_secret(&Secret::new(secret), 65_536, LIMIT)
+        .into_iter()
+        .map(|e| e.code)
+        .collect()
+}
+
+fn property_codes(kind: &CredentialType, properties: &Value) -> Vec<&'static str> {
+    kind.validate_properties(properties, LIMIT)
+        .into_iter()
+        .map(|v| v.code)
+        .collect()
+}
+
+const BASE: &str = "https://api.example.com/v1";
+
+/// Kn-dev spec p6/10 C6: the three entries, tenant only, not testable; `basic-auth` refuses a `:`
+/// in a user name (RFC 7617).
+#[test]
+fn api_key_basic_bearer_schemas() {
+    let catalog = catalog();
+    for key in ["api-key", "basic-auth", "bearer-token"] {
+        let kind = catalog.get(key).unwrap();
+        assert_eq!(kind.owner(), "core");
+        assert!(kind.allows(Scope::Tenant) && !kind.allows(Scope::Platform), "{key}");
+        assert!(!kind.testable(), "{key}");
+    }
+    let basic = catalog.get("basic-auth").unwrap();
+    assert!(property_codes(basic, &json!({"baseUrl": BASE})).is_empty());
+    assert!(property_codes(basic, &json!({"baseUrl": "http://api.example.com"})).contains(&"pattern"));
+    assert!(property_codes(basic, &json!({"baseUrl": "https://u@api.example.com"})).contains(&"pattern"));
+    assert!(secret_codes(basic, json!({"username": "svc", "password": "long-enough"})).is_empty());
+    assert_eq!(
+        secret_codes(basic, json!({"username": "svc:x", "password": "long-enough"})),
+        ["pattern"]
+    );
+    let bearer = catalog.get("bearer-token").unwrap();
+    assert!(secret_codes(bearer, json!({"token": "abcdefgh"})).is_empty());
+    let api_key = catalog.get("api-key").unwrap();
+    assert!(property_codes(api_key, &json!({"baseUrl": BASE, "in": "query", "name": "key"})).is_empty());
+    assert!(property_codes(api_key, &json!({"baseUrl": BASE, "in": "body", "name": "key"})).contains(&"pattern"));
+    assert!(secret_codes(api_key, json!({"value": "abcdefgh"})).is_empty());
+}
+
+/// C6: `baseUrl`, `in` and `name` of an `api-key` are bound to the key; only `baseUrl` of the
+/// other two.
+#[test]
+fn api_key_in_and_name_are_binding() {
+    let catalog = catalog();
+    let api_key = catalog.get("api-key").unwrap();
+    assert_eq!(api_key.binding_names(), BTreeSet::from(["baseUrl", "in", "name"]));
+    let before = json!({"baseUrl": BASE, "in": "header", "name": "X-Api-Key"});
+    assert!(api_key.binding_changed(&before, &json!({"baseUrl": BASE, "in": "query", "name": "X-Api-Key"})));
+    assert!(api_key.binding_changed(&before, &json!({"baseUrl": BASE, "in": "header", "name": "X-Key"})));
+    assert!(!api_key.binding_changed(
+        &before,
+        &json!({"baseUrl": BASE, "in": "header", "name": "X-Api-Key", "prefix": "Token "})
+    ));
+    for key in ["basic-auth", "bearer-token"] {
+        assert_eq!(catalog.get(key).unwrap().binding_names(), BTreeSet::from(["baseUrl"]));
+    }
+}
+
+/// C6: an `api-key` header name on C5's deny list is refused, in any case; a query name is not.
+#[test]
+fn api_key_name_on_the_deny_list_is_refused() {
+    let catalog = catalog();
+    let api_key = catalog.get("api-key").unwrap();
+    for name in ["Authorization", "cookie", "X-Forwarded-For", "Sec-Token"] {
+        let violations = api_key.validate_properties(&json!({"baseUrl": BASE, "in": "header", "name": name}), LIMIT);
+        assert_eq!(violations.len(), 1, "{name}");
+        assert_eq!(violations[0].code, HEADER_NOT_ALLOWED);
+        assert_eq!(violations[0].path, "/name");
+    }
+    assert!(property_codes(api_key, &json!({"baseUrl": BASE, "in": "query", "name": "cookie"})).is_empty());
+    assert!(property_codes(api_key, &json!({"baseUrl": BASE, "in": "header", "name": "X-Api-Key"})).is_empty());
+}
+
+/// C6: a key, a token or a password under 8 characters is refused.
+#[test]
+fn short_secrets_are_refused() {
+    let catalog = catalog();
+    assert_eq!(
+        secret_codes(catalog.get("api-key").unwrap(), json!({"value": "short"})),
+        ["minLength"]
+    );
+    assert_eq!(
+        secret_codes(catalog.get("bearer-token").unwrap(), json!({"token": "1234567"})),
+        ["minLength"]
+    );
+    assert_eq!(
+        secret_codes(
+            catalog.get("basic-auth").unwrap(),
+            json!({"username": "svc", "password": "pw"})
+        ),
+        ["minLength"]
+    );
 }

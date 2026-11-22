@@ -21,7 +21,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 35] = [
+const FILES: [(&str, &str); 37] = [
     (
         "metadata/formula.v1.schema.json",
         include_str!("../../../schemas/metadata/formula.v1.schema.json"),
@@ -113,6 +113,15 @@ const FILES: [(&str, &str); 35] = [
     (
         "flows/flow-signals.v1.schema.json",
         include_str!("../../../schemas/flows/flow-signals.v1.schema.json"),
+    ),
+    // Kn-dev spec p6/10: an `apis` item's operations, and the api tool row derived from each.
+    (
+        "flows/api-operations.v1.schema.json",
+        include_str!("../../../schemas/flows/api-operations.v1.schema.json"),
+    ),
+    (
+        "flows/api-tool-io.v1.schema.json",
+        include_str!("../../../schemas/flows/api-tool-io.v1.schema.json"),
     ),
     (
         "catalogs/trigger-types.v1.schema.json",

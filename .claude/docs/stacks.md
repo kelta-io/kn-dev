@@ -200,9 +200,11 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
 
 - **`github-stand-in/`** (its `README.md` is the manual): `server.mjs`, one Node 24 file with no
   dependency and its state in memory, serves spec p3/15 §7's GitHub paths over HTTPS on 443 for
-  the host `github-stand-in`, and the test-only admin API (Annex A) over HTTP on 8080. Its CA,
-  `certs/ca.test-only.pem`, permits only `DNS:github-stand-in` (`nameConstraints`), and its key
-  was never written under the repo; `certs/` is a security path (rule 10, `.github/security-paths.yaml`).
+  the host `github-stand-in`, and the test-only admin API (Annex A) over HTTP on 8080. From spec
+  p6/10 C20 the same listener serves the echo API for the hosts `api.stand-in.test` and
+  `api-private.stand-in.test` (Phase 6 overlays, below). Its CA, `certs/ca.test-only.pem`, permits only
+  `DNS:github-stand-in`, `DNS:api.stand-in.test` and `DNS:api-private.stand-in.test` (`nameConstraints`;
+  the leaf names all three), and its key was never written under the repo; `certs/` is a security path (rule 10, `.github/security-paths.yaml`).
   `ci.yml`'s `GitHub stand-in` job runs its `node --test` and `smoke.sh` on each change that
   touches it, and the `Images` job pushes `ghcr.io/kelta-io/kn-github-stand-in:<commit>` from
   `main` (the digest is in the job summary). `github-conformance.yml`, manual and outside the gate, runs
@@ -254,7 +256,8 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
 - **Trust**: core's service (`kn`, both `kn-core` replicas) gets `KN_TLS_EXTRA_CA_FILE` naming the
   compose config `test-ca-bundle`, `compose/test-ca-bundle.test-only.pem`: the GitHub stand-in's
   CA, then the fixture's (`acceptance/modules/support/certs/ca.test-only.pem`), then Phase 5's
-  (the relay stand-in's, the SNS fixture's and Keycloak's, below), each permitting one name.
+  (the relay stand-in's, the SNS fixture's and Keycloak's, below), each permitting only its
+  stand-in's names (one each, but the GitHub stand-in's three, spec p6/10 C20).
   `kn/tests/compose.rs` checks the bundle is exactly those five files, in that order
   (`compose.p4.test.yaml` says how to rebuild it).
 - **Name**: `extra_hosts: ["module-fixture:host-gateway"]` on core's service, so the fixture on
@@ -524,6 +527,19 @@ shared overlay reaches `kn` too; slice p6/11 adds the gate overlays).
   only), so the test stacks' shell CSP does not admit a browser upload; the black-box cases
   upload from Node. Overrides: `KN_GATE_FILES_STORE_ENDPOINT`, `_PUBLIC_ENDPOINT`, `_ACCESS_KEY`,
   `_SECRET_KEY`, `KN_GATE_FILES_READY`.
+- **The echo API** (spec p6/10 C20): both test overlays give the GitHub stand-in (which the
+  Phase 3 test overlay runs) the network aliases `api.stand-in.test` and `api-private.stand-in.test`, the
+  only change a non-Phase-3 file makes to it (`kn/tests/compose.rs`). `/echo/**` there answers
+  and records each request (`github-stand-in/README.md` → The echo API), read on the stand-in's
+  admin API (`GET /_admin/echo/requests?tag=…`). `scripts/stack-origin.sh` and
+  `acceptance/gate/fixtures.sh` with `KN_PHASE=6` add `api.stand-in.test:443` to the platform setting
+  `apis.call.private-hosts` (the private `host:port`s an API call may reach once a tenant approves
+  the host), keeping its entries; neither name goes in `net.egress.allowed-hosts`, which never
+  opens an API call, and `api-private.stand-in.test` goes in no list, so its private address stays
+  blocked. `acceptance/gate/env.sh kn-automation` at phase 6 also exports `API_STAND_IN_URL` (the
+  stand-in's admin API, `GITHUB_STAND_IN_URL`'s value), `API_STAND_IN_HOST=api.stand-in.test` and
+  `API_STAND_IN_PRIVATE_HOST=api-private.stand-in.test`. The names answer only once
+  `compose/github-stand-in.yaml` pins an image built with the echo API and the three-name leaf.
 - **Pins**: `distribution.yaml` gets `infrastructure.minio` and `infrastructure.minio-init` from
   the first Phase 6 pin (`distribution.py pin --phase 6` reads them from `compose/minio.yaml`); at
   phase 5, `check` reads no Phase 6 file, and a pin of either would fail it ("no compose file

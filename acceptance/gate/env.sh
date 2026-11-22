@@ -30,7 +30,8 @@
 #   GITHUB_STAND_IN_URL    kn-automation: the GitHub stand-in's admin API as this host reaches it
 #                          (default http://localhost:${KN_DEV_GITHUB_PORT:-8027}, a local Phase 3
 #                          test stack's published port; the gate runner is given
-#                          http://github-stand-in:8080, the stack's network).
+#                          http://github-stand-in:8080, the stack's network). From phase 6 it is
+#                          also API_STAND_IN_URL, the echo API's admin (spec p6/10 C20).
 #   RELAY_MAILPIT_URL      kn-platform-modules: the tenant relay stand-in's Mailpit API as this host
 #                          reaches it (default http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026}, a
 #                          local Phase 5 test stack's published port; the gate runner is given
@@ -353,7 +354,13 @@ case "$suite" in
     mint GIT_TENANT_TOKEN "$GATE_GIT_ISSUER" "$GATE_GIT_USERNAME" GATE_GIT_PASSWORD
     pat GIT_TENANT_PAT "$GIT_TENANT_BASE_URL" kn-gate-git "" GIT_TENANT_TOKEN
     export GITHUB_STAND_IN_URL="${GITHUB_STAND_IN_URL:-http://localhost:${KN_DEV_GITHUB_PORT:-8027}}"
-    export GITHUB_STAND_IN_API=https://github-stand-in ;;
+    export GITHUB_STAND_IN_API=https://github-stand-in
+    if ((${KN_PHASE:-1} >= 6)); then
+      # The API-call cases (spec p6/10 C20): the stand-in's echo API, whose record is read on the
+      # same admin API, and its two names as kn-core reaches them.
+      export API_STAND_IN_URL="$GITHUB_STAND_IN_URL" API_STAND_IN_HOST=api.stand-in.test
+      export API_STAND_IN_PRIVATE_HOST=api-private.stand-in.test
+    fi ;;
   kn-modules)
     # acceptance/modules (Phase 4, spec p4/15 C2): tenant A's admin (no platform-admin grant), its
     # member, tenant B and the platform admin; the browser sign-ins of slices p4/08, p4/09 and

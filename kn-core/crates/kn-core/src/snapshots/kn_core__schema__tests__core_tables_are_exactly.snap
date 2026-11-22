@@ -4,6 +4,8 @@ expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
 activity_source
+api
+api_call_budget
 approval_assignment
 approval_process
 approval_request
@@ -33,6 +35,7 @@ data_record_version
 edge_route
 edge_route_policy
 edge_route_version
+egress_host
 email_suppression
 event_dead_letter
 event_type

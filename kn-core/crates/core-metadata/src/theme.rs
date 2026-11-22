@@ -152,7 +152,11 @@ pub fn shape(field: &str, id: &str, value: &Value) -> Vec<FieldError> {
     let Some((schema, node)) = core_model::protocol::schema_node(id) else {
         return vec![FieldError::new(field, "schema", format!("{id} is not embedded"))];
     };
-    let resources = core_catalogs::document_schema::Resources::new([&schema.document]);
+    // Every embedded schema, so a cross-document `$ref` resolves (kn-dev spec p6/10: the API
+    // operations' parameter schemas name `settings/definition-schema.v1`).
+    let resources = core_catalogs::document_schema::Resources::new(
+        std::iter::once(&schema.document).chain(core_model::protocol::schemas().iter().map(|s| &s.document)),
+    );
     let mut errors: Vec<FieldError> = Vec::new();
     for failure in core_catalogs::document_schema::validate(&resources, &schema.id, node, value) {
         let (path, message) = if failure.keyword == "required" {

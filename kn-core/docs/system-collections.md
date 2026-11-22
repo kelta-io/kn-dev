@@ -63,6 +63,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`email-suppressions`](#email-suppressions) | `email_suppression` | core package | `data` |
 | [`connected-apps`](#connected-apps) | `connected_app` | core package | `config` |
 | [`oidc-providers`](#oidc-providers) | `oidc_provider` | core package | `config` |
+| [`egress-hosts`](#egress-hosts) | `egress_host` | core package | `config` |
+| [`apis`](#apis) | `api` | core package | `config` |
 
 ## `tenants`
 
@@ -819,7 +821,7 @@ Immutable: `key`.
 
 ## `flow-tools`
 
-What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.
+What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes; and the rows core derives from each operation of an apis item (kind api-operation, kn-dev spec p6/10 C3), which no one else writes.
 
 Flow tools · table `flow_tool` · core package · kind `config` · tenancy `tenant` · natural key `key`
 
@@ -835,8 +837,8 @@ Immutable: `key`, `kind`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
 | `category` | `STRING` | `category` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the designer shows it under. |
-| `kind` | `STRING` | `kind` | required, one of core, flow, module, api-operation, script | How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable. |
-| `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none. |
+| `kind` | `STRING` | `kind` | required, one of core, flow, module, api-operation, script | How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow). script is reserved. A tenant writes only flow rows. Immutable. |
+| `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the tool's result. Not on a flow row. |
 | `errors` | `JSON` | `errors` |  | The error names the tool raises, which a task's catch and retry may name. |
@@ -847,6 +849,8 @@ Immutable: `key`, `kind`.
 | `idempotent` | `BOOLEAN` | `idempotent` | required, default `false` | Whether a repeated call with the step's idempotency key has no further effect. |
 | `configEditor` | `STRING` | `config_editor` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The components key of the designer's parameter form; empty: the generic JSON Schema form. |
 | `flow` | `STRING` | `flow` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it. |
+| `api` | `STRING` | `api` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind api-operation only: the apis item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows; refused on any other kind. |
+| `operation` | `STRING` | `operation` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]{0,49}$` | Kind api-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind. |
 | `since` | `STRING` | `since` | ≤ 20 chars, pattern `^p[0-9]+/[0-9a-z]+$` | The slice that added it (package entries). |
 
 ## `flows`
@@ -1468,6 +1472,44 @@ Immutable: `name`.
 | `tokenEndpointAuthMethod` | `STRING` | `token_endpoint_auth_method` | system-maintained, one of client_secret_basic, client_secret_post | How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first). |
 | `idTokenSigningAlgs` | `JSON` | `id_token_signing_algs` | system-maintained | The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order. |
 | `issParameterSupported` | `BOOLEAN` | `iss_parameter_supported` | system-maintained, default `false` | The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss. |
+
+## `egress-hosts`
+
+The outside hosts this tenant's flows may call (kn-dev spec p6/10 C2): one DNS name and port each. An apis item's baseUrl must be on one. Approval never opens a private address: kn-egress still refuses every resolved address in net.egress.denied-cidrs. Adding a host or changing its host or port on a PAT needs PAT consent (C15).
+
+Approved hosts · table `egress_host` · core package · kind `config` · tenancy `tenant` · natural key `host`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `host` | `STRING` | `host` | required, unique, ≤ 253 chars, pattern `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$` | The natural key: a DNS name in lower case and A-label form, without a trailing dot or a wildcard. The WHATWG host parser must yield a domain, so an IPv4 address in any notation, and a name whose last label is a number, is refused. |
+| `port` | `INTEGER` | `port` | required, default `443` | The port calls may reach; one of the platform setting net.egress.allowed-ports (portNotAllowed). |
+| `description` | `STRING` | `description` | ≤ 1000 chars | Why the tenant calls this host. |
+
+## `apis`
+
+The outside HTTP APIs this tenant's flows call (kn-dev spec p6/10 C1): a base URL on an approved host, an optional credential bound to that base URL, and the operations. Each operation is a derived flow-tools row api.<name>.<operation> of kind api-operation, written by core with the item (C3).
+
+APIs · table `api` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The natural key, the middle part of each operation's tool key api.<name>.<operation>. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the setup pages and the designer show. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the API is for. |
+| `baseUrl` | `STRING` | `base_url` | required, ≤ 2000 chars, pattern `^https://[^/@?#]+(/[^?#]*)?$` | An absolute https URL without userinfo, query or fragment, stored in WHATWG form without a default port or trailing slashes. Its host and port must be an approved host (egressHostNotApproved); an approved host an API names cannot be deleted. |
+| `credential` | `STRING` | `credential` | ≤ 100 chars | The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none. |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds. |
+| `operations` | `JSON` | `operations` | required | The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry. |
 
 # Platform resources
 

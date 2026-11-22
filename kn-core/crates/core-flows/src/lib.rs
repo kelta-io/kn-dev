@@ -75,8 +75,9 @@ pub const UNAVAILABLE_STATE_TYPES: [&str; 0] = [];
 /// The tool kinds an engine runs today: a `core` entry exists only with the code that runs it;
 /// tenant `flow` (subflow) tools run since slice p3/03 (C7); a `module` entry is a module's
 /// action, which the engine calls through the module host (kn-dev spec p4/04 C1, C3; p4/07 C14).
-/// Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30).
-pub const AVAILABLE_TOOL_KINDS: [&str; 3] = ["core", "flow", "module"];
+/// An `api-operation` entry is an operation of a tenant's `apis` item, called through the api
+/// tool (kn-dev spec p6/10 C3). Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30).
+pub const AVAILABLE_TOOL_KINDS: [&str; 4] = ["core", "flow", "module", "api-operation"];
 
 /// The `flows.definition.*` limits and `flows.wait.max-seconds` a definition is checked against
 /// (C12; spec p3/08 C3).

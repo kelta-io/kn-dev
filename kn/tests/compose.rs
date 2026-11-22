@@ -43,6 +43,11 @@ const PHASE_THREE_TEST_OVERLAYS: [(&str, &str); 2] = [
 const PHASE_THREE_GATE_OVERLAY: &str = "compose.p3.gate.yaml";
 const STAND_IN_CA_CONTENT: &str = "KN_GATE_GITHUB_STAND_IN_CA";
 
+/// Spec p6/10 C20: the Phase 6 test overlays, which give the stand-in the echo API's two names on
+/// the stack's network, and nothing else of it.
+const PHASE_SIX_TEST_OVERLAYS: [&str; 2] = ["compose.p6.test.yaml", "compose.split.p6.test.yaml"];
+const ECHO_ALIASES: [&str; 2] = ["api.stand-in.test", "api-private.stand-in.test"];
+
 /// Spec p4/01 C24: the module fixture's test-only CA, and the bundle of the test CAs the Phase 4
 /// test overlays trust (the stand-in's, then the fixture's, then, spec p5/12, the relay
 /// stand-in's).
@@ -1178,9 +1183,15 @@ fn the_phase_six_split_stack_serves_kn_files_by_image() {
             }
         }
     }
-    for name in ["compose.p6.test.yaml", "compose.split.p6.test.yaml"] {
+    for name in PHASE_SIX_TEST_OVERLAYS {
         let file = load(name);
         assert_eq!(file["include"], serde_json::json!(["compose/minio.yaml"]), "{name}");
+        // Spec p6/10 C20: the echo API's names resolve to the GitHub stand-in.
+        assert_eq!(
+            file["services"]["github-stand-in"]["networks"]["default"]["aliases"],
+            serde_json::json!(ECHO_ALIASES),
+            "{name}"
+        );
     }
 }
 
@@ -1501,6 +1512,13 @@ fn only_the_phase_three_test_overlays_trust_the_stand_ins_ca() {
                         file["services"]["github-stand-in"],
                         serde_json::json!({ "ports": [] }),
                         "{name} changes only the stand-in's ports"
+                    );
+                } else if PHASE_SIX_TEST_OVERLAYS.contains(&name.as_str()) {
+                    // Spec p6/10 C20: only the echo API's names on the stack's network.
+                    assert_eq!(
+                        file["services"]["github-stand-in"],
+                        serde_json::json!({ "networks": { "default": { "aliases": ECHO_ALIASES } } }),
+                        "{name} gives the stand-in the echo API's names and changes nothing else"
                     );
                 } else if name != STAND_IN_FILE {
                     assert!(

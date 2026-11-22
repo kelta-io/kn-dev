@@ -707,26 +707,32 @@ trigger-types on Delete: flow-tools.triggerTypes
 trigger-types on Delete: flows.name
 trigger-types on Delete: flows.trigger
 trigger-types on Delete: trigger-types.key
+flow-tools on write api: apis.name
 flow-tools on write configEditor: components.key
 flow-tools on write flow: flows.name
 flow-tools on write key: flow-tools.key
 flow-tools on write key: flows.definition
 flow-tools on write key: flows.name
 flow-tools on write triggerTypes: trigger-types.key
+flow-tools on AnyCreate: flow-tools.api
 flow-tools on AnyCreate: flow-tools.flow
 flow-tools on AnyCreate: flow-tools.inputSchema
 flow-tools on AnyCreate: flow-tools.key
 flow-tools on AnyCreate: flow-tools.kind
+flow-tools on AnyCreate: flow-tools.operation
 flow-tools on AnyCreate: flow-tools.outputSchema
 flow-tools on AnyCreate: flow-tools.owner
 flow-tools on AnyCreate: flows.inputSchema
 flow-tools on AnyCreate: flows.name
+flow-tools on AnyUpdate: apis.name
 flow-tools on AnyUpdate: components.key
+flow-tools on AnyUpdate: flow-tools.api
 flow-tools on AnyUpdate: flow-tools.configEditor
 flow-tools on AnyUpdate: flow-tools.flow
 flow-tools on AnyUpdate: flow-tools.inputSchema
 flow-tools on AnyUpdate: flow-tools.key
 flow-tools on AnyUpdate: flow-tools.kind
+flow-tools on AnyUpdate: flow-tools.operation
 flow-tools on AnyUpdate: flow-tools.outputSchema
 flow-tools on AnyUpdate: flow-tools.owner
 flow-tools on AnyUpdate: flow-tools.triggerTypes
@@ -862,6 +868,8 @@ credentials on write active: flows.active
 credentials on write active: flows.name
 credentials on write active: flows.trigger
 credentials on write credentialType: credential-types.key
+credentials on write name: apis.credential
+credentials on write name: apis.name
 credentials on write name: credentials.name
 credentials on write name: oidc-providers.credential
 credentials on write name: oidc-providers.name
@@ -877,6 +885,8 @@ credentials on write properties: users.profileId
 credentials on AnyUpdate: credential-types.key
 credentials on AnyUpdate: credentials.credentialType
 credentials on AnyUpdate: credentials.properties
+credentials on Delete: apis.credential
+credentials on Delete: apis.name
 credentials on Delete: credentials.credentialType
 credentials on Delete: credentials.name
 credentials on Delete: flows.name
@@ -960,3 +970,21 @@ oidc-providers on AnyUpdate: profiles.name
 oidc-providers on Delete: auth-methods.name
 oidc-providers on Delete: auth-methods.provider
 oidc-providers on Delete: oidc-providers.name
+egress-hosts on write host: egress-hosts.host
+egress-hosts on AnyUpdate: egress-hosts.host
+egress-hosts on AnyUpdate: egress-hosts.port
+egress-hosts on Delete: egress-hosts.host
+egress-hosts on Delete: egress-hosts.port
+apis on write credential: credentials.name
+apis on write name: apis.name
+apis on write name: flow-tools.api
+apis on write name: flow-tools.key
+apis on AnyUpdate: apis.baseUrl
+apis on AnyUpdate: apis.credential
+apis on AnyUpdate: apis.operations
+apis on AnyUpdate: apis.timeoutSeconds
+apis on AnyUpdate: credentials.name
+apis on Delete: apis.name
+apis on Delete: flow-tools.api
+apis on Delete: flows.definition
+apis on Delete: flows.name

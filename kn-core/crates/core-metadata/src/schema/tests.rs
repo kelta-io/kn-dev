@@ -42,6 +42,7 @@ fn phase1_types_snapshot() {
         names,
         [
             "activity-sources",
+            "apis",
             "approval-processes",
             "auth-methods",
             "collections",
@@ -49,6 +50,7 @@ fn phase1_types_snapshot() {
             "connected-apps",
             "credential-types",
             "credentials",
+            "egress-hosts",
             "event-types",
             "field-types",
             "fields",

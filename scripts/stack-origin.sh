@@ -55,6 +55,9 @@
 #                    (http://lgtm:3200), `observability.logs.query-url` (http://lgtm:3100) and
 #                    `observability.metrics.query-url` (http://lgtm:9090) (compose/lgtm.yaml,
 #                    spec p5/17 C32, p5/18 C19).
+#                    6: `api.stand-in.test:443` in apis.call.private-hosts (not in
+#                    net.egress.allowed-hosts), so a tenant's API calls reach the echo API of the
+#                    GitHub stand-in (compose.p6.test.yaml, spec p6/10 C20).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -319,6 +322,13 @@ if ((KN_PHASE >= 5)); then
   allow_egress sns-fixture:8444
   add_to_list notify.feedback.ses.cert-hosts sns-fixture:8444
   add_to_list notify.feedback.ses.cert-subjects sns-fixture
+fi
+
+# The echo API (spec p6/10 C20): the private hosts a tenant's API call may reach once the tenant
+# approves them. Only `api.stand-in.test`: its second name `api-private.stand-in.test` stays blocked, and
+# net.egress.allowed-hosts never opens an API call.
+if ((KN_PHASE >= 6)); then
+  add_to_list apis.call.private-hosts api.stand-in.test:443
 fi
 
 # The telemetry backends of the Phase 5 test stacks (compose/lgtm.yaml, spec p5/17 C32, p5/18

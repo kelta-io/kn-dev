@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -1688,10 +1688,61 @@ expression: to_canonical_pretty(schema)
               ]
             }
           }
+        },
+        {
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "api"
+                  ]
+                },
+                {
+                  "required": [
+                    "operation"
+                  ]
+                }
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "api-operation"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "owner": {
+                "const": "core"
+              }
+            },
+            "required": [
+              "owner",
+              "api",
+              "operation"
+            ]
+          }
         }
       ],
-      "description": "One entry of the `flow-tools` catalog (kn-dev spec p3/02 C10, C11): what a `task` state can call. The validator checks each task against its tool and the designer renders it. Entries of kind `core` (a handler in kn-core) and `module` (a module's action, run through the module protocol's `POST /actions/{key}`, kn-dev spec p4/04 C1, p4/07 C20) come from packages and join with the code that runs them; a tenant writes only rows of kind `flow`, a subflow tool that names one of its flows, whose `inputSchema` and `outputSchema` are the tool's. A tenant-created key starts `tenant.` (constraint `toolKeyReserved`), so a package upgrade never collides with it.",
+      "description": "One entry of the `flow-tools` catalog (kn-dev spec p3/02 C10, C11): what a `task` state can call. The validator checks each task against its tool and the designer renders it. Entries of kind `core` (a handler in kn-core) and `module` (a module's action, run through the module protocol's `POST /actions/{key}`, kn-dev spec p4/04 C1, p4/07 C20) come from packages and join with the code that runs them; a tenant writes only rows of kind `flow`, a subflow tool that names one of its flows, whose `inputSchema` and `outputSchema` are the tool's. A tenant-created key starts `tenant.` (constraint `toolKeyReserved`), so a package upgrade never collides with it. Rows of kind `api-operation` (kn-dev spec p6/10 C3) are derived: kn-core writes one per operation of an `apis` item, key `api.<api>.<operation>`, in the item's write (schemas/flows/api-tool-io.v1.schema.json); every other writer, a plan's apply included, is refused (constraint `derivedRow`), they are not in the tenant tree or a bundle, and a package key never starts `api.` (`toolKeyReserved`).",
       "properties": {
+        "api": {
+          "description": "Kind `api-operation` only: the `apis` item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows.",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "cascade",
+            "scope": "tenant",
+            "type": "apis"
+          }
+        },
         "category": {
           "description": "The group the designer shows it under.",
           "maxLength": 50,
@@ -1753,7 +1804,7 @@ expression: to_canonical_pretty(schema)
           "type": "string"
         },
         "kind": {
-          "description": "How it runs: `core` a kn-core handler, `flow` a tenant subflow, `module` a module's action (kn-dev spec p4/04 C1); `api-operation` and `script` are reserved for later phases. Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30): a row of it is refused.",
+          "description": "How it runs: `core` a kn-core handler, `flow` a tenant subflow, `module` a module's action (kn-dev spec p4/04 C1), `api-operation` an operation of an `apis` item, derived by kn-core (kn-dev spec p6/10 C3); `script` is reserved for a later phase. Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30): a row of it is refused.",
           "enum": [
             "core",
             "flow",
@@ -1766,6 +1817,11 @@ expression: to_canonical_pretty(schema)
           "description": "The largest `timeoutSeconds` a task may set.",
           "minimum": 1,
           "type": "integer"
+        },
+        "operation": {
+          "description": "Kind `api-operation` only: the operation's `key` in the item's `operations` (kn-dev spec p6/10 C3).",
+          "pattern": "^[a-z][a-z0-9-]{0,49}$",
+          "type": "string"
         },
         "outputSchema": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
@@ -1822,8 +1878,23 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes; and the rows core derives from each operation of an apis item (kind api-operation, kn-dev spec p6/10 C3), which no one else writes.",
   "properties": {
+    "api": {
+      "description": "Kind api-operation only: the apis item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows; refused on any other kind.",
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "title": "api",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 16,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "cascade",
+        "scope": "tenant",
+        "type": "apis"
+      }
+    },
     "category": {
       "description": "The group the designer shows it under.",
       "maxLength": 50,
@@ -1914,7 +1985,7 @@ expression: to_canonical_pretty(schema)
       "x-kn-unique": true
     },
     "kind": {
-      "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
+      "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow). script is reserved. A tenant writes only flow rows. Immutable.",
       "enum": [
         "core",
         "flow",
@@ -1937,6 +2008,15 @@ expression: to_canonical_pretty(schema)
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 11
     },
+    "operation": {
+      "description": "Kind api-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind.",
+      "maxLength": 50,
+      "pattern": "^[a-z][a-z0-9-]{0,49}$",
+      "title": "operation",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 17
+    },
     "outputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/outputSchema",
       "description": "The JSON Schema of the tool's result. Not on a flow row.",
@@ -1945,7 +2025,7 @@ expression: to_canonical_pretty(schema)
       "x-kn-order": 7
     },
     "owner": {
-      "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.",
+      "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.",
       "maxLength": 100,
       "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
       "title": "owner",
@@ -1967,7 +2047,7 @@ expression: to_canonical_pretty(schema)
       "title": "since",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 16
+      "x-kn-order": 18
     },
     "timeoutSeconds": {
       "description": "A task's timeout when it sets none.",

@@ -314,6 +314,10 @@ details! {
     "sandbox.refreshed" => SandboxRefreshed { sandbox_id: Uuid, apply_id: Uuid }
     /// `sandbox.archived`.
     "sandbox.archived" => SandboxArchived { sandbox_id: Uuid }
+    /// `egress-host.approved` (kn-dev spec p6/10 C17): the host and port now approved.
+    "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
+    /// `egress-host.removed`: the host and port no longer approved.
+    "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.

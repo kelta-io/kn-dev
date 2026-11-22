@@ -95,6 +95,7 @@ enum Purpose {
     SandboxProvision,
     SandboxLimits,
     SandboxLifecycle,
+    ApiTools,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -270,6 +271,10 @@ impl PlatformWriter {
     /// A sandbox tenant's decommission at archive (kn-dev spec p6/03 → Archive): its status to
     /// `DECOMMISSIONED` only.
     pub const SANDBOX_LIFECYCLE: Self = Self(Purpose::SandboxLifecycle);
+    /// An `apis` item's derived `flow-tools` rows (kn-dev spec p6/10 C3; core-metadata's `apis`
+    /// effect): rows of kind `api-operation` only, written with their item in its transaction.
+    /// The only writer of them; a cascade of the item's delete removes them as `DEFINITIONS`.
+    pub const API_TOOLS: Self = Self(Purpose::ApiTools);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -295,6 +300,7 @@ impl PlatformWriter {
             Purpose::SandboxProvision => "sandbox-provision",
             Purpose::SandboxLimits => "sandbox-limits",
             Purpose::SandboxLifecycle => "sandbox-lifecycle",
+            Purpose::ApiTools => "api-tools",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -321,6 +327,7 @@ impl PlatformWriter {
             Purpose::SandboxProvision => &Actor::Platform(Self::SANDBOX_PROVISION),
             Purpose::SandboxLimits => &Actor::Platform(Self::SANDBOX_LIMITS),
             Purpose::SandboxLifecycle => &Actor::Platform(Self::SANDBOX_LIFECYCLE),
+            Purpose::ApiTools => &Actor::Platform(Self::API_TOOLS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -347,6 +354,7 @@ impl PlatformWriter {
             Self::SANDBOX_PROVISION,
             Self::SANDBOX_LIMITS,
             Self::SANDBOX_LIFECYCLE,
+            Self::API_TOOLS,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -374,7 +382,8 @@ impl PlatformWriter {
             | Purpose::Sandboxes
             | Purpose::SandboxProvision
             | Purpose::SandboxLimits
-            | Purpose::SandboxLifecycle => false,
+            | Purpose::SandboxLifecycle
+            | Purpose::ApiTools => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -401,7 +410,8 @@ impl PlatformWriter {
             | Purpose::Federation
             | Purpose::SandboxProvision
             | Purpose::SandboxLimits
-            | Purpose::SandboxLifecycle => false,
+            | Purpose::SandboxLifecycle
+            | Purpose::ApiTools => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -427,6 +437,8 @@ impl PlatformWriter {
             Purpose::PortalSignup => PORTAL_SIGNUP_FIELDS,
             Purpose::Sandboxes => SANDBOX_FIELDS,
             Purpose::SandboxProvision | Purpose::SandboxLimits | Purpose::SandboxLifecycle => &[],
+            // A derived row has no system-maintained field: every field is the item's.
+            Purpose::ApiTools => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

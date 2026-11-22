@@ -5,6 +5,7 @@
 
 pub mod actor;
 pub mod admission;
+pub mod apis;
 pub mod apply;
 pub mod audit;
 pub mod auth_methods;
@@ -15,6 +16,7 @@ pub mod collections;
 pub mod config;
 pub mod define;
 pub mod definitions;
+pub mod egress_hosts;
 pub mod entitlements;
 pub mod error;
 pub mod export;

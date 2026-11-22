@@ -231,12 +231,17 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "validation-rules",
                 ])
             ),
-            ("MANAGE_WORKFLOWS", expected(&["flow-tools", "flows", "scheduled-jobs"])),
+            (
+                "MANAGE_WORKFLOWS",
+                expected(&["apis", "flow-tools", "flows", "scheduled-jobs"])
+            ),
             ("VIEW_SETUP", expected(&["setting-values"])),
         ]),
     );
-    // C7 (a): the one type VIEW_SETUP opens is refused to a delegated caller.
+    // C7 (a): the one type VIEW_SETUP opens is refused to a delegated caller, and so is `apis`
+    // (kn-dev spec p6/10 C15), which MANAGE_WORKFLOWS opens.
     assert!(core_authz::delegated::REFUSED_TYPES.contains(&"setting-values"));
+    assert!(core_authz::delegated::REFUSED_TYPES.contains(&"apis"));
 }
 
 fn grant_name<'a>(grants: &[&'a str], grant: &str) -> &'a str {

@@ -9,7 +9,7 @@ mod tests {
 
     use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
     use kn_settings::{Definition, Exposure, Scope};
-    use serde_json::Value;
+    use serde_json::{Value, json};
 
     use crate::definitions::embedded;
 
@@ -437,6 +437,18 @@ mod tests {
         ("quota.module-versions", r#"100"#, "P T N", "admin", true),
         // Spec p4/03 C20.
         ("quota.module-installs", r#"25"#, "P T N", "admin", true),
+        // Kn-dev spec p6/10 C14.
+        ("apis.call.default-timeout-seconds", r#"30"#, "P", "platform", false),
+        ("apis.call.max-timeout-seconds", r#"120"#, "P", "platform", false),
+        ("apis.call.connect-timeout-ms", r#"5000"#, "P", "platform", false),
+        ("apis.call.max-request-bytes", r#"262144"#, "P", "platform", false),
+        ("apis.call.max-response-bytes", r#"1048576"#, "P", "platform", false),
+        ("apis.max-operations", r#"100"#, "P", "platform", false),
+        ("apis.call.private-hosts", r#"[]"#, "P", "platform", false),
+        ("apis.call.max-per-minute", r#"3000"#, "P T", "platform", false),
+        ("apis.call.max-deferrals", r#"10"#, "P T", "platform", false),
+        ("quota.apis", r#"50"#, "P T N", "admin", true),
+        ("quota.egress-hosts", r#"20"#, "P T N", "admin", true),
         // Spec p2/25 → Budget.
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
@@ -856,6 +868,36 @@ mod tests {
     /// Spec p3/05 C11: the relay's settings (kn-notify's vendored definitions) and core's outbound
     /// guard settings are guard settings, so a personal access token cannot repoint the relay or
     /// open egress.
+    /// Kn-dev spec p6/10 C2, C14: the API call limits and the two count quotas are seeded with
+    /// their ranges; `apis.call.private-hosts` is a guard (it opens private addresses).
+    #[test]
+    fn api_settings_and_quotas_are_seeded() {
+        let defs = embedded();
+        for (key, low, high) in [
+            ("apis.call.default-timeout-seconds", 1, 300),
+            ("apis.call.max-timeout-seconds", 1, 300),
+            ("apis.call.connect-timeout-ms", 100, 30_000),
+            ("apis.call.max-request-bytes", 1024, 8_388_608),
+            ("apis.call.max-response-bytes", 1024, 8_388_608),
+            ("apis.max-operations", 1, 1000),
+            ("apis.call.max-per-minute", 1, 100_000),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert!(violations(d, json!(low)).is_empty(), "{key} {low}");
+            assert!(violations(d, json!(high)).is_empty(), "{key} {high}");
+            assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert!(!d.guard, "{key}");
+        }
+        let private = find(&defs, "apis.call.private-hosts").unwrap();
+        assert!(private.guard);
+        assert_eq!(sorted(private), [Scope::Platform]);
+        for key in ["quota.apis", "quota.egress-hosts"] {
+            let d = find(&defs, key).unwrap();
+            assert!(d.protected, "{key}");
+        }
+    }
+
     #[test]
     fn notify_smtp_and_egress_settings_are_guards() {
         let file: Value = serde_json::from_str(&notify_file("platform/setting-definitions.json")).unwrap();

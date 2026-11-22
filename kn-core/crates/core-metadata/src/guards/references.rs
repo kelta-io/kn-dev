@@ -710,6 +710,7 @@ impl ReferenceGuard {
             });
             let mut own = crate::graph::edges_of_item(&node, &keyed, &|t| types.separator(t), &form);
             own.extend(crate::graph::view_edges(&node, &form));
+            own.extend(crate::graph::api_edges(&node, &form));
             let mut nodes: BTreeSet<NodeId> = snapshot.graph.nodes().filter(|n| **n != old).cloned().collect();
             nodes.insert(node.clone());
             let mut edges: Vec<Edge> = snapshot

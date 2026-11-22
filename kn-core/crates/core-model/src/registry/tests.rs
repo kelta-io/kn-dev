@@ -74,6 +74,8 @@ fn built_from_embedded_package_without_db() {
             "email-suppressions",
             "connected-apps",
             "oidc-providers",
+            "egress-hosts",
+            "apis",
         ]
     );
     assert_eq!(registry.package().key(), "core");
@@ -301,7 +303,8 @@ fn native_write_is_core_only_and_names_declared_fields() {
 /// Kn-dev spec p4/02 C15a: `serviceGrantable` is a catalog attribute, default `true`, and the
 /// core seed sets it `false` on exactly the entries that would let a principal reach beyond its
 /// install: spec p4/02's six, kn-dev spec p4/03 C4's four (`MANAGE_MODULES` and the three that
-/// gate access-model writes in code), and kn-dev spec p6/03's `MANAGE_SANDBOXES`.
+/// gate access-model writes in code), kn-dev spec p6/03's `MANAGE_SANDBOXES` and kn-dev spec
+/// p6/10's `MANAGE_EGRESS`.
 #[test]
 fn service_grantable_defaults_and_seeds() {
     let core = package::core_without_platform();
@@ -317,6 +320,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_EGRESS",
             "MANAGE_GROUPS",
             "MANAGE_MODULES",
             "MANAGE_SANDBOXES",
@@ -353,6 +357,7 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_EGRESS",
             "MANAGE_MODULES",
             "MANAGE_SANDBOXES",
             "MANAGE_TENANTS",

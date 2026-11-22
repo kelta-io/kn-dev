@@ -816,7 +816,9 @@ mod tests {
             keys,
             [
                 "quota.api-calls-per-day",
+                "quota.apis",
                 "quota.credentials",
+                "quota.egress-hosts",
                 "quota.max-collections",
                 "quota.max-fields-per-collection",
                 "quota.max-portal-users",

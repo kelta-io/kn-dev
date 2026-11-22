@@ -5,10 +5,10 @@
  * Environment (besides support/api.ts):
  *   API_STAND_IN_URL   the stand-in's admin API (plain HTTP), e.g. http://127.0.0.1:8027. The
  *                      cases that read what was sent skip without it.
- *   API_STAND_IN_HOST  the echo API's host as the stack reaches it (default `api-stand-in`). The
+ *   API_STAND_IN_HOST  the echo API's host as the stack reaches it (default `api.stand-in.test`). The
  *                      platform's `apis.call.private-hosts` lists `<host>:443` in the test overlays.
  *   API_STAND_IN_PRIVATE_HOST  the same stand-in under a name that resolves to a private address and
- *                      is in no allowed-host list (default `api-stand-in-private`).
+ *                      is in no allowed-host list (default `api-private.stand-in.test`).
  *   ADMIN_PAT          optional. A PAT of tenant A's admin, for the PAT-consent case (C15).
  */
 import { expect, type APIRequestContext } from '@playwright/test';
@@ -34,11 +34,11 @@ function optional(name: string): string | null {
 const standInAdmin = (optional('API_STAND_IN_URL') ?? '').replace(/\/+$/, '');
 
 /** The echo API's host, and its base URL as an API names it. */
-export const ECHO_HOST = optional('API_STAND_IN_HOST') ?? 'api-stand-in';
+export const ECHO_HOST = optional('API_STAND_IN_HOST') ?? 'api.stand-in.test';
 export const ECHO_BASE = `https://${ECHO_HOST}/echo`;
 
 /** A second name of the stand-in that the stack resolves to a private address, not platform-allowed. */
-export const PRIVATE_HOST = optional('API_STAND_IN_PRIVATE_HOST') ?? 'api-stand-in-private';
+export const PRIVATE_HOST = optional('API_STAND_IN_PRIVATE_HOST') ?? 'api-private.stand-in.test';
 
 /** Whether the stand-in's admin API is configured. */
 export const hasStandIn = standInAdmin !== '';

@@ -18,6 +18,7 @@
     {"name": "API_ACCESS", "displayName": "API Access", "description": "Access the platform through its API", "category": "Integration & API", "sortOrder": 20, "setupGrade": false, "delegationGrantable": true, "platformOnly": false, "dataActions": []},
     {"name": "MANAGE_CREDENTIALS", "displayName": "Manage Credentials", "description": "Create, rotate and delete stored credentials", "category": "Integration & API", "sortOrder": 30, "setupGrade": true, "serviceGrantable": false, "delegationGrantable": false, "platformOnly": false, "dataActions": []},
     {"name": "VIEW_CREDENTIALS", "displayName": "View Credentials", "description": "See stored credentials' names and metadata, never their secrets", "category": "Integration & API", "sortOrder": 40, "setupGrade": false, "delegationGrantable": true, "platformOnly": false, "dataActions": []},
+    {"name": "MANAGE_EGRESS", "displayName": "Manage Approved Hosts", "description": "Approve the outside hosts this tenant's flows may call (kn-dev spec p6/10)", "category": "Integration & API", "sortOrder": 50, "setupGrade": true, "serviceGrantable": false, "delegationGrantable": false, "platformOnly": false, "dataActions": []},
     {"name": "MANAGE_TENANTS", "displayName": "Manage Tenants", "description": "Provision tenants and run the platform. Held only through the platform-admin grant", "category": "Platform", "sortOrder": 10, "setupGrade": true, "serviceGrantable": false, "delegationGrantable": false, "platformOnly": true, "dataActions": []}
   ]
 }

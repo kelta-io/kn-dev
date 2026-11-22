@@ -514,6 +514,15 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/oidc-providers.json",
         include_str!("../../../metadata/system/collections/oidc-providers.json"),
     ),
+    // Kn-dev spec p6/10: the outside hosts a tenant's flows may call, and the APIs they call.
+    (
+        "collections/egress-hosts.json",
+        include_str!("../../../metadata/system/collections/egress-hosts.json"),
+    ),
+    (
+        "collections/apis.json",
+        include_str!("../../../metadata/system/collections/apis.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

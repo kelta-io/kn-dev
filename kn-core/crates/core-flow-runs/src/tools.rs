@@ -2,7 +2,8 @@
 //! step's transaction, under the task's timeout, with the step's id as its idempotency key, then
 //! commits the result in a second transaction, unless the run moved on meanwhile (a cancel).
 //! `flow.invoke` and subflow tools are child runs. A `module` entry runs through the module host
-//! ([`ModuleTool`], kn-dev spec p4/04 C3).
+//! ([`ModuleTool`], kn-dev spec p4/04 C3). An `api-operation` entry runs through kn-core's API
+//! caller ([`ApiTool`], kn-dev spec p6/10): prepared in the step's transaction, called outside it.
 //!
 //! A [`StepTool`] (kn-dev spec p3/06 C3, C7, C13: the record tools) works in the step's own
 //! transaction instead: [`StepTool::prepare`] runs before the transaction opens, so a step holds
@@ -163,12 +164,92 @@ impl std::fmt::Debug for ModuleSlot {
     }
 }
 
-/// The tools the engine runs in a step job, by key, and the module host.
+/// One call of an `api-operation` row (kn-dev spec p6/10 C3): which operation of which API, and
+/// what the visit carries across its attempts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiEntry {
+    /// The tool key, `api.<api>.<operation>`.
+    pub key: String,
+    /// The row's `api`: the `apis` item's name.
+    pub api: String,
+    /// The row's `operation`: the operation's key.
+    pub operation: String,
+    /// The task state's `timeoutSeconds`, as written (C8: the first of the timeout chain).
+    pub timeout_seconds: Option<u64>,
+    /// The attempt whose `Idempotency-Key` this attempt carries (C9): 1 on a visit's first
+    /// attempt, kept by a Retry after an attempt without a definite answer, the new attempt's
+    /// number after a definite one.
+    pub key_attempt: u32,
+    /// How often this visit's step was deferred by the tenant's call budget (C13).
+    pub deferrals: u32,
+}
+
+/// How an API call ended without an error.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ApiAnswer {
+    /// The answer, as the task's result `{status, headers, body}`.
+    Output(Value),
+    /// The tenant's call budget is spent (C13): the step's job runs again after this long (the
+    /// next window), holding no worker and spending neither a retry attempt nor a job attempt.
+    Deferred(std::time::Duration),
+}
+
+/// kn-core's API caller (kn-dev spec p6/10). [`ApiTool::prepare`] reads the API item, its
+/// operation and the approved host in the step's transaction (C7: never from a cache);
+/// [`ApiCall::call`] sends the request outside any transaction.
+pub trait ApiTool: Send + Sync {
+    /// The call of `entry`, or the error the task raises at once (the operation is gone, the
+    /// host is no longer approved).
+    fn prepare<'t, 'db>(
+        &'t self,
+        tx: &'t mut TenantTx<'db>,
+        entry: &'t ApiEntry,
+    ) -> BoxFuture<'t, Result<Box<dyn ApiCall>, FlowError>>;
+}
+
+/// A prepared API call.
+pub trait ApiCall: Send {
+    /// The task's timeout in seconds (C8's chain, clamped to the current ceiling).
+    fn timeout_seconds(&self) -> u64;
+
+    /// Sends the request for `call`. The engine drops the future at the task's timeout.
+    fn call<'a>(self: Box<Self>, call: ToolCall<'a>) -> BoxFuture<'a, Result<ApiAnswer, FlowError>>;
+}
+
+/// Where `main()` puts kn-core's API caller (like [`ModuleSlot`]): until it is set an
+/// `api-operation` task fails `States.TaskFailed`.
+#[derive(Clone, Default)]
+pub struct ApiSlot(Arc<OnceLock<Arc<dyn ApiTool>>>);
+
+impl ApiSlot {
+    /// An empty slot.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Puts `tool` in the slot; `false` when it was set already.
+    pub fn set(&self, tool: Arc<dyn ApiTool>) -> bool {
+        self.0.set(tool).is_ok()
+    }
+
+    fn get(&self) -> Option<Arc<dyn ApiTool>> {
+        self.0.get().cloned()
+    }
+}
+
+impl std::fmt::Debug for ApiSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApiSlot").field("set", &self.0.get().is_some()).finish()
+    }
+}
+
+/// The tools the engine runs in a step job, by key, the module host and the API caller.
 #[derive(Clone, Default)]
 pub struct Tools {
     tools: HashMap<String, Arc<dyn Tool>>,
     step: HashMap<String, Arc<dyn StepTool>>,
     modules: ModuleSlot,
+    apis: ApiSlot,
 }
 
 impl Tools {
@@ -211,5 +292,17 @@ impl Tools {
     /// The module host, once `main()` set it.
     pub fn module(&self) -> Option<Arc<dyn ModuleTool>> {
         self.modules.get()
+    }
+
+    /// Runs every `api-operation` entry through the API caller in `slot` (kn-dev spec p6/10).
+    #[must_use]
+    pub fn with_apis(mut self, slot: ApiSlot) -> Self {
+        self.apis = slot;
+        self
+    }
+
+    /// The API caller, once `main()` set it.
+    pub fn api(&self) -> Option<Arc<dyn ApiTool>> {
+        self.apis.get()
     }
 }

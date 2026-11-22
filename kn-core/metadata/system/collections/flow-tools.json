@@ -1,7 +1,7 @@
 {
   "name": "flow-tools",
   "displayName": "Flow tools",
-  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes; and the rows core derives from each operation of an apis item (kind api-operation, kn-dev spec p6/10 C3), which no one else writes.",
   "table": "flow_tool",
   "moduleWrite": "host",
   "naturalKey": [
@@ -68,7 +68,7 @@
         "api-operation",
         "script"
       ],
-      "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable."
+      "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow). script is reserved. A tenant writes only flow rows. Immutable."
     },
     {
       "name": "owner",
@@ -77,7 +77,7 @@
         "maxLength": 100,
         "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
       },
-      "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none."
+      "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none."
     },
     {
       "name": "inputSchema",
@@ -155,6 +155,28 @@
         "collection": "flows"
       },
       "description": "Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it."
+    },
+    {
+      "name": "api",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "reference": {
+        "collection": "apis",
+        "onDelete": "cascade"
+      },
+      "description": "Kind api-operation only: the apis item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows; refused on any other kind."
+    },
+    {
+      "name": "operation",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 50,
+        "pattern": "^[a-z][a-z0-9-]{0,49}$"
+      },
+      "description": "Kind api-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind."
     },
     {
       "name": "since",

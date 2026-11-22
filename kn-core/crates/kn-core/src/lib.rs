@@ -10,6 +10,7 @@
 //! tasks, background tasks and health checks here, and nowhere else.
 
 pub mod admission;
+pub mod api_calls;
 pub mod audit;
 pub mod audit_writer;
 pub mod cli;
@@ -192,8 +193,8 @@ pub(crate) struct Wiring {
     pub(crate) field_keys: Arc<core_protection::FieldKeys>,
     /// The roots of core's outbound TLS: webpki plus `KN_TLS_EXTRA_CA_FILE` (spec p3/05 C22).
     pub(crate) outbound: config::Outbound,
-    /// The resolver of module calls, always behind `NeverLocal` (kn-dev spec p4/02 C11): the
-    /// system's; a test names a local non-loopback address.
+    /// The resolver of module calls, always behind `NeverLocal` (kn-dev spec p4/02 C11), and of
+    /// the api tools' calls (kn-dev spec p6/10 C7): the system's; a test names a local address.
     pub(crate) module_lookup: core_modules::call::SharedLookup,
     /// The wasm sandbox's bootstrap values (kn-dev spec p4/11): `KN_WASM_*`.
     pub(crate) wasm: core_wasm::Bootstrap,
@@ -418,6 +419,9 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // on `tenant-modules` (and updated in place on a settings change).
     let module_deliveries = module_deliveries::Supervisor::new(db.clone(), tenants.clone(), nats.clone(), &settings);
     let dispatcher = module_deliveries.follow(dispatcher);
+    // Kn-dev spec p6/10 C7: the api tools resolve through the same seam (the system's resolver;
+    // a test names a local address). Their policy, not `NeverLocal`, decides an address.
+    let api_lookup = module_lookup.clone();
     // Kn-dev spec p4/02 C11, C22: the module call client and its principal-token cache.
     let (module_calls, module_token_invalidations) = match module_signing::calls::client(
         &module_rings,
@@ -481,12 +485,16 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // Kn-dev spec p4/04 C3: the module host calls installed modules' actions. It is built below,
     // from parts made after the engine, and put in this slot there.
     let module_actions = core_flow_runs::ModuleSlot::new();
+    // Kn-dev spec p6/10: the api tools' caller, built below with the vault and kn-egress.
+    let api_slot = core_flow_runs::ApiSlot::new();
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
-        record_tools::tools(records.clone()).with_modules(module_actions.clone()),
+        record_tools::tools(records.clone())
+            .with_modules(module_actions.clone())
+            .with_apis(api_slot.clone()),
     );
     // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
     let flow_events = Arc::new(kn_nats::work::Work::new(
@@ -559,6 +567,18 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         vault::webhook::Capability::new(db.clone(), settings.clone(), vault_emitter.clone(), field_keys.clone()),
         core_flow_runs::WebhookStart::new(db.clone(), settings.clone(), core_jobs::engine::queue()),
     );
+    // Kn-dev spec p6/10 C6, C7: the api tools' caller, its own guarded client and the read
+    // capability `flows.api-operation`.
+    api_slot.set(Arc::new(api_calls::caller::Caller::new(
+        db.clone(),
+        settings.clone(),
+        Arc::new(
+            kn_egress::Egress::new(&outbound.egress_roots)
+                .map_err(|e| format!("core's outbound TLS roots: {e}"))?
+                .with_lookup(api_lookup),
+        ),
+        vault::api_operation::Reader::new(db.clone(), settings.clone(), vault_emitter.clone(), field_keys.clone()),
+    )));
     // Spec p3/15: the git connector, its queue kind and its drift job type.
     let config_git = config_git::ConfigGit::new(config_git::ConfigGitParts {
         db: db.clone(),

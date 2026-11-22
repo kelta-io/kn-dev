@@ -8,7 +8,9 @@
 #          leaf for the host `github-stand-in`. kn-core reaches it once the platform setting
 #          net.egress.allowed-hosts lists `github-stand-in:443` (its address is private, spec
 #          p3/05 C22): scripts/stack-origin.sh and acceptance/gate/fixtures.sh add it with
-#          KN_PHASE=3. Not published.
+#          KN_PHASE=3. Not published. From spec p6/10 C20 the same port serves the echo API for
+#          the names `api.stand-in.test` and `api-private.stand-in.test` (the leaf names all three), which
+#          the Phase 6 test overlays add as network aliases (compose.p6.test.yaml).
 #   Admin  http://localhost:${KN_DEV_GITHUB_PORT:-8027} (port 8080), the tests' admin API (spec
 #          Annex A); http://github-stand-in:8080 from the gate runner. The gate stacks publish
 #          neither port (compose.p3.gate.yaml, spec p3/16 C4).

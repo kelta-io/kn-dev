@@ -394,6 +394,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-jobs/src/run.rs",
             "core-jobs/src/scheduler.rs",
             // Kn-dev spec p5/02 C3: the lockout guard's count and the duplicate check's name.
+            "core-metadata/src/apis.rs",
             "core-metadata/src/auth_methods.rs",
             "core-metadata/src/auto_number.rs",
             "core-metadata/src/checks.rs",
@@ -490,6 +491,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/admission/ledger.rs",
             "kn-core/src/admission/operator.rs",
             "kn-core/src/admission/recovery.rs",
+            "kn-core/src/api_calls/caller.rs",
             "kn-core/src/audit/capacity.rs",
             "kn-core/src/audit/intake.rs",
             "kn-core/src/audit/receipts.rs",

@@ -250,6 +250,10 @@ fn bind_authorization(
     let builder = core_modules::connected_apps::bind(builder);
     let builder = core_authz::list_views::Rules::bind(builder, settings);
     let builder = core_metadata::flows::Rules::bind(builder, settings);
+    // Kn-dev spec p6/10: approved hosts, then APIs and the flow tools derived from their
+    // operations, and the audit of a host's approval and removal (C17).
+    let builder = core_metadata::egress_hosts::Rules::bind(builder, settings);
+    let builder = core_metadata::apis::Rules::bind(builder, settings);
     // Spec p3/06 C12: the record tools' literal names, after the definition rules.
     let builder = crate::record_tools::literals::Literals::bind(builder, settings);
     let builder = core_metadata::ui_messages::Rules::bind(builder);

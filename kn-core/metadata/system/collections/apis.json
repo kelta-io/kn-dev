@@ -1,0 +1,96 @@
+{
+  "name": "apis",
+  "displayName": "APIs",
+  "description": "The outside HTTP APIs this tenant's flows call (kn-dev spec p6/10 C1): a base URL on an approved host, an optional credential bound to that base URL, and the operations. Each operation is a derived flow-tools row api.<name>.<operation> of kind api-operation, written by core with the item (C3).",
+  "table": "api",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "MANAGE_WORKFLOWS",
+    "MANAGE_CREDENTIALS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "description": "The natural key, the middle part of each operation's tool key api.<name>.<operation>. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The label the setup pages and the designer show."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "What the API is for."
+    },
+    {
+      "name": "baseUrl",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 2000,
+        "pattern": "^https://[^/@?#]+(/[^?#]*)?$"
+      },
+      "description": "An absolute https URL without userinfo, query or fragment, stored in WHATWG form without a default port or trailing slashes. Its host and port must be an approved host (egressHostNotApproved); an approved host an API names cannot be deleted."
+    },
+    {
+      "name": "credential",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "credentials",
+        "credentialTypes": [
+          "api-key",
+          "basic-auth",
+          "bearer-token"
+        ]
+      },
+      "description": "The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none."
+    },
+    {
+      "name": "timeoutSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds."
+    },
+    {
+      "name": "operations",
+      "type": "JSON",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/api-operations.v1.schema.json",
+      "description": "The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry."
+    }
+  ]
+}

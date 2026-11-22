@@ -1,6 +1,7 @@
 # P6.10 — API calls from flows: `apis`, approved hosts and the `api-operation` tool (security)
 
-> **Status:** ⚪ Draft, 2026-11-19. Craig approved the Phase 6 slice list and decided its Q1 on
+> **Status:** 🟡 Built 2026-11-22, waiting for Craig's review (security): one kn-dev PR, the
+> implementer session's; see "As built" below §6. ⚪ Drafted 2026-11-19. Craig approved the Phase 6 slice list and decided its Q1 on
 > 2026-11-19: of the tenants due to move, one uses API-call flow steps and none has an API spec, so
 > the call comes first and spec import ranks below it (`README.md` → Decisions). §5 holds this
 > slice's product questions. **Security slice**: the reviewer bot reviews this spec on its PR, and
@@ -118,7 +119,7 @@ body and an API key or bearer token, 5 of them to a plain `http` host inside the
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C1 | **`apis` is a tenant config type** (P `schemas/config/types/apis.v1.schema.json`), resource `/api/apis`, natural key `name` (`^[a-z][a-z0-9-]{0,39}$`, so a tool key stays within `flow-tools`' 100 characters, C3). Attributes:<br>- `displayName`, `description`;<br>- `baseUrl`: an absolute `https` URL without userinfo, query or fragment, stored in WHATWG form without a default port or trailing slashes (spec p3/05 C7's normalization); its `host:port` must be an approved host (C2), else `400 egressHostNotApproved` at `/data/attributes/baseUrl`;<br>- `credential` (optional): `x-kn-ref` `{type: credentials, by: key, scope: tenant, onDelete: restrict}` with `credentialTypes: ["api-key", "basic-auth", "bearer-token"]`: a missing credential, one of another tenant, or one of another type is `400 reference` (spec p3/05 C12; the detail names the accepted types), checked first; then the credential's `baseUrl` property must equal the API's `baseUrl`, else `400 credentialBindingMismatch` at `/data/attributes/credential`;<br>- `timeoutSeconds` (optional, 1 to `apis.call.max-timeout-seconds`);<br>- `operations`: 1 to `apis.max-operations` entries (Annex A), unique `key`.<br>Reads need `MANAGE_WORKFLOWS` or `VIEW_SETUP`; writes need `MANAGE_WORKFLOWS` (the type's `readPermission` and `writePermission`, spec p2/04). The quota `quota.apis` counts items (default 50, `409 QUOTA_EXCEEDED`). | yes | Same job as today's spec plus `raw` step, one shape. An OpenAPI import, when it comes (§5 Q1), converts a document into this item; nothing else changes |
+| C1 | **`apis` is a tenant config type** (P `schemas/config/types/apis.v1.schema.json`), resource `/api/apis`, natural key `name` (`^[a-z][a-z0-9-]{0,39}$`, so a tool key stays within `flow-tools`' 100 characters, C3). Attributes:<br>- `displayName`, `description`;<br>- `baseUrl`: an absolute `https` URL without userinfo, query or fragment, stored in WHATWG form without a default port or trailing slashes (spec p3/05 C7's normalization); its `host:port` must be an approved host (C2), else `400 egressHostNotApproved` at `/data/attributes/baseUrl`;<br>- `credential` (optional): `x-kn-ref` `{type: credentials, by: key, scope: tenant, onDelete: restrict}` with `credentialTypes: ["api-key", "basic-auth", "bearer-token"]`: a missing credential, one of another tenant, or one of another type is `400 reference` (spec p3/05 C12; the detail names the accepted types), checked first; then the credential's `baseUrl` property must equal the API's `baseUrl`, else `400 credentialBindingMismatch` at `/data/attributes/credential`;<br>- `timeoutSeconds` (optional, 1 to `apis.call.max-timeout-seconds`);<br>- `operations`: 1 to `apis.max-operations` entries (Annex A), unique `key`.<br>Reads need `MANAGE_WORKFLOWS`, `VIEW_SETUP` or `MANAGE_CREDENTIALS` (as built, below); writes need `MANAGE_WORKFLOWS` (the type's `readPermission` and `writePermission`, spec p2/04). The quota `quota.apis` counts items (default 50, `409 QUOTA_EXCEEDED`). | yes | Same job as today's spec plus `raw` step, one shape. An OpenAPI import, when it comes (§5 Q1), converts a document into this item; nothing else changes |
 | C2 | **`egress-hosts` is a tenant config type**, resource `/api/egress-hosts`, natural key `host` (a DNS name, lower case, A-label form, no trailing dot, no wildcard; `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`, and the WHATWG host parser must yield a domain, not an IPv4 address: so `203.0.113.7`, `0x7f.1` and any name whose last label is a number are refused), `port` (default 443; must be in the platform setting `net.egress.allowed-ports`, else `400 portNotAllowed`), `description`. Reads need `VIEW_SETUP`; writes need the new system permission **`MANAGE_EGRESS`** ("Approve the outside hosts this tenant's flows may call"), granted to the System Administrator profile by the core package. An `apis` item's `baseUrl` is a graph edge to its host's item (spec p2/08), so deleting an approved host that an API uses answers `409 IN_USE`. Approval never opens a private address: `kn-egress` still applies `net.egress.denied-cidrs` after resolving (spec p3/05 C18). An API call's `kn-egress` policy takes its allowed hosts from the platform setting **`apis.call.private-hosts`** (guard, exact `host:port`, default empty) and **never from `net.egress.allowed-hosts`**, which other consumers share (credential tests, the git connector, module calls). So a tenant that approves a host the operator listed for another purpose still reaches only its public addresses. | yes | Today any flow author can send any record to any public host. Who may send data out is a separate decision from who writes flows |
 | C3 | **Each operation is a derived `flow-tools` row.** Writing an `apis` item writes, in the same `TenantTx`, one `flow-tools` row per operation: key `api.<api>.<operation>`, `kind: api-operation`, `owner: core`, `category: api`, `displayName` and `description` from the operation, `api` (`x-kn-ref` to `apis` by `name`) and `operation` (the key), `inputSchema` and `outputSchema` from Annex B, `errors` from C11, `idempotent` and `retry` from C9 and C11. Rows of a removed operation are deleted in the same write. A derived row is read-only to every caller and every apply (`403 derivedRow`), is not in the tenant's tree or a bundle (it is recomputed from its `apis` item), and changes only through its item's write. That write enqueues `ConfigChanged` for both `apis` and `flow-tools` through the outbox in the same `TenantTx`, so every pod's `flow-tools` registry refreshes in its handler (rule 3). A tool key is at most `4 + 40 + 1 + 50 = 95` characters (operation keys are `^[a-z][a-z0-9-]{0,49}$`). **In a plan** (spec p2/31) or a bundle: the planned `apis` items' tool rows are derived in memory before flows are validated; steps run `egress-hosts`, then `credentials`, then `apis`, then `flows`; removing an operation in the same plan as the flows that stop using it is checked against the planned graph. `egress-hosts` and `apis` items are in the tenant tree and bundles like any config item; a credential is there without its secret (spec p3/05 C3). A flow task that names an api tool is a graph edge to the tool row, so removing an operation or an API that an active or inactive flow uses answers `409 IN_USE` at `/data/attributes/operations/<i>` or on the delete. A package check refuses any package `flow-tools` key that starts `api.` (`toolKeyReserved`), and tenant subflow keys start `tenant.` (spec p3/02 C11), so no key collides. A task naming an `api.` key that no row has is `422 FLOW_TOOL_UNKNOWN` at `/data/attributes/definition/states/<state>/tool` (spec p3/02 C3). The `flow-tools` schema's `api-operation` kind stops being reserved. | yes | spec p3 design call 4. One write of the API gives the designer its tools, and the flow validator stays unchanged: "the task's tool exists and its parameters match its `inputSchema`" (spec p3/02 C3) |
 | C4 | **The task's parameters** are the api tool's `inputSchema` (Annex B): `path`, `query`, `headers` and `body`, each present only when the operation declares it. Dynamic values are `.$` queries over the run state (spec p3/02 C2). A top-level task reads `$.input.<key>` (spec p3/03 C2: every trigger starts the run as `{input, trigger, run}`); a task in a map item reads `$.item` and `$.context` (spec p3/03 C10). Example, the moving tenant's step after conversion: `{"type": "task", "tool": "api.catalog.get-detail", "parameters": {"path": {"id.$": "$.item.id"}}, "resultSelector": {"detail.$": "$.body"}, "resultPath": "$.detail", "catch": [...], "next": "Parse"}`. A missing path fails the step `States.PathNotFound` (spec p3/03 C7); resolved parameters outside the schema fail it `States.ParametersInvalid` before anything is sent. | yes | One run-state shape (CLAUDE.md pitfall). Today the step read `${$.url}` from whatever the state held |
@@ -152,7 +153,7 @@ body and an API key or bearer token, 5 of them to a plain `http` host inside the
 |---|---|---|---|
 | C18 | **`kn-egress` changes** (kn-sdk-rust, a security path): `Request`'s `Debug` shows scheme, host, port and path only, never the query; `Request::secret_header(name, value)` adds a header marked sensitive; `Request::query_pair_secret(name, value)` appends a query parameter that `Debug` and every error leave out; the secret is held as a `Secret` and joined into the URL only when the request is handed to reqwest, and the built request is dropped right after `send`. `EgressError` already holds no URL. | no | The API key may be in the query |
 | C19 | **`core.flows.http-callout` is merged here.** A raw call is an API with one operation. Its row becomes `drop` with the note "done by p6/10" when this slice is built. | — | One outbound tool, one egress and credential path (`README.md` → Cut or merged) |
-| C20 | **The echo API stand-in.** The test stacks' `github-stand-in` gains a second host name `api-stand-in` (a SAN of its test leaf certificate) whose HTTPS listener serves `/echo/**`: it answers `{method, path, query, headers, body}` of the request as JSON, the status given by the query parameter `status` (default 200; with `failTimes=n`, only for the first `n` requests of a tag, then 200), after `delayMs` (≤ 60000), `Content-Type` from `type` (`json`, `text`, `binary`), `size` bytes of padding when asked, and `redirect` as a `302`. It records each request, query and headers included, on its admin API (`GET /_admin/echo/requests?tag=…`, filtered by an `X-Acc-Tag` header the case sets), so a case reads what was actually sent. The test overlays put `api-stand-in:443` in `apis.call.private-hosts` (not `net.egress.allowed-hosts`) and map the name to the stand-in. A third name, `api-stand-in-private`, also a SAN of the certificate, maps to the same stand-in and is in neither list, so its private address stays blocked; a regression would show as a recorded request, not a TLS failure. | no | Design call 11: no case reaches the internet; one pinned stand-in, already in every test stack |
+| C20 | **The echo API stand-in.** The test stacks' `github-stand-in` gains a second host name `api.stand-in.test` (a SAN of its test leaf certificate) whose HTTPS listener serves `/echo/**`: it answers `{method, path, query, headers, body}` of the request as JSON, the status given by the query parameter `status` (default 200; with `failTimes=n`, only for the first `n` requests of a tag, then 200), after `delayMs` (≤ 60000), `Content-Type` from `type` (`json`, `text`, `binary`), `size` bytes of padding when asked, and `redirect` as a `302`. It records each request, query and headers included, on its admin API (`GET /_admin/echo/requests?tag=…`, filtered by an `X-Acc-Tag` header the case sets), so a case reads what was actually sent. The test overlays put `api.stand-in.test:443` in `apis.call.private-hosts` (not `net.egress.allowed-hosts`) and map the name to the stand-in. A third name, `api-private.stand-in.test`, also a SAN of the certificate, maps to the same stand-in and is in neither list, so its private address stays blocked; a regression would show as a recorded request, not a TLS failure. | no | Design call 11: no case reaches the internet; one pinned stand-in, already in every test stack |
 
 ## 4. Not ported
 
@@ -192,8 +193,8 @@ Q1 and Q2 are decided as recommended (Craig, 2026-11-19: "Yes, as recommended").
 ### Black-box (`acceptance/automation/tests/api-operations.spec.ts`, `forSlice('p6/10')`)
 
 Environment: support/api.ts and support/apis.ts (`API_STAND_IN_URL`, the stand-in's admin API;
-`API_STAND_IN_HOST`, default `api-stand-in`; `API_STAND_IN_PRIVATE_HOST`, default
-`api-stand-in-private`; `ADMIN_PAT` for the PAT case).
+`API_STAND_IN_HOST`, default `api.stand-in.test`; `API_STAND_IN_PRIVATE_HOST`, default
+`api-private.stand-in.test`; `ADMIN_PAT` for the PAT case).
 
 | Rule | Test |
 |---|---|
@@ -288,6 +289,79 @@ Environment: support/api.ts and support/apis.ts (`API_STAND_IN_URL`, the stand-i
 | C16 | `kn_core::authz_it::apis::the_apis_view_needs_manage_workflows` | kn-core |
 | C1, C2 | the metadata-contract round trip for `apis` and `egress-hosts` | `acceptance/metadata-contract/` (by rule) |
 
+### As built (2026-11-22)
+
+What the code does where the text above leaves room or says otherwise. Each line is a design call
+made while building; the rules it touches are named.
+
+- **C2, C20: the stand-in's names.** A single-label name (`api-stand-in`) fails C2's host grammar
+  (at least two labels), so the stand-in's echo host is `api.stand-in.test` and the private one
+  `api-private.stand-in.test` (`.test` is RFC 6761's). The certificates (`github-stand-in/gen-certs.sh`),
+  the compose overlays and the acceptance defaults use them. The test CA's name constraint lists
+  both, so the CA bundle `compose/test-ca-bundle.test-only.pem` is rebuilt; the stand-in image is
+  pinned by digest, so the stacks take the new certificates once the image is re-pinned.
+- **C15: a PAT's delete of a host.** The text allows it. Every config delete on a PAT already asks
+  spec p2/31 R49's consent (core-authz `PatConsent`), and making one type the exception would be a
+  special case in a generic rule, so a PAT's delete of an `egress-hosts` item asks it too. Only
+  the add and the `host`/`port` change are new (`EgressHostConsent`); the plan step that adds a
+  host is destructive (core-config `plan::opens_egress`). Test
+  `authz_it::apis::a_pat_may_delete_a_host` checks the consent both ways.
+- **C1, C15: who reads `apis`.** A credential's `name` and `properties` are read by the checks
+  over the `apis` items that name it (the reference guard, the binding check). Under spec p2/24's
+  closure a field read by a check over a collection the caller cannot read is read-only, so a
+  `MANAGE_CREDENTIALS` holder without `VIEW_SETUP` could not create any credential. `apis`'
+  `readPermission` therefore adds `MANAGE_CREDENTIALS`, as `oidc-providers`' does for the same
+  reason. The other way round, an author who names a credential reads it (its type and binding,
+  never its secret), so naming one needs `VIEW_CREDENTIALS` besides `MANAGE_WORKFLOWS`, as an
+  `oidc-providers` writer needs; an API without a credential needs `MANAGE_WORKFLOWS` only. Test
+  `authz_it::apis::three_roles_each_write_their_own_part`.
+- **C15: a delegated caller never writes `apis`.** `MANAGE_WORKFLOWS` is delegation-grantable
+  (kn-mcp asks for it, spec p5/15 C1), and an `apis` item names where a tenant's data goes out.
+  Who may send data out is a person's decision (`MANAGE_EGRESS` is not delegation-grantable), and
+  spec p5/15 C1's list is the consent's meaning, so `apis` joins `setting-values` in core-authz
+  `delegated::REFUSED_TYPES`: the record gate refuses it, a config plan reports its steps
+  `unwritable` (`delegated`), and the types list serves it `writable: false`. An agent may still
+  write a flow that calls an existing API, saved inactive (spec p5/15 C9). Tests
+  `core_authz::delegated::tests::one_refused_types_constant` and kn-core
+  `tests::config_types_opened_by_kn_mcps_grants`.
+- **C5, C6: the deny list** is core-vault's `headers` (`DENIED_HEADERS`, `DENIED_HEADER_PREFIXES`,
+  `header_denied`), shared by the `apis` validator, the request builder and the `api-key` type's
+  `name` check (`422 headerNotAllowed` at `/name`). It also holds `Forwarded`.
+- **C6: `api-key`'s `in`** is a `pattern` (`^(header|query)$`), not an `enum`: the vault's member
+  keyword subset (spec p3/05) has no `enum`. A secret's 8-byte minimum counts characters
+  (`minLength`), which for the ASCII secrets APIs issue is the same.
+- **C6: where the capability lives.** The checks are core-vault's
+  `capabilities::flows_api_operation` (missing, wrong type, inactive, binding mismatch, no secret,
+  in that order); the read is kn-core's `vault::api_operation::Reader` (its own `TenantTx`, the
+  read window and `lastUsedAt`, refusals counted and never audited).
+- **C11: causes.** `Api.Unreachable` carries `no-address`, `connect` or `tls`;
+  `Api.DestinationBlocked` `not-approved` or `blocked`; `Api.InvalidResponse` `content-encoding`,
+  `media-type`, `not-utf8`, `not-json` or `header-value`; `Api.ResponseTooLarge` `too-large`;
+  `Api.BudgetExceeded` `budget`; `Api.CredentialUnavailable` the capability's reason (`missing`,
+  `inactive`, `no-secret`, `wrong-type`, `binding-mismatch`, `cannot-open`). kn-egress's own
+  timeout is `States.Timeout`, like the engine's outer timer.
+- **C7: the resolver.** The api tools' `kn-egress` client resolves through the process's resolver
+  seam (`Wiring.module_lookup`, the system's in production), without `NeverLocal`: the policy
+  (`apis.call.private-hosts` and `net.egress.denied-cidrs`) decides every address.
+- **C8: test locations.** The save rule's chain is `core_metadata::flows::tests::api_rows_read_the_timeout_chain`
+  (the flow save rules live there, not in `core_flows::validate`); the lease bound is
+  `core_flow_runs::engine::tests::lease_exceeds_the_largest_task_timeout` (the step job's timeout
+  is the flow engine's, not core-jobs').
+- **C13, C14: metrics and quotas.** The metrics are the OTel instruments `kn.api.calls` (label
+  `outcome`, with `deferred` besides the call outcomes) and `kn.api.call.duration` (seconds),
+  exported as `kn_api_calls_total` and `kn_api_call_duration_seconds`. `quota.apis` and
+  `quota.egress-hosts` allow the scopes platform, tier and tenant, as every quota does.
+- **§7: contracts.** Besides the two config type schemas, kn-protocol holds
+  `schemas/flows/api-operations.v1` (an operation), `api-tool-io.v1` (the derived row's input and
+  output) and its vectors. `/api/apis` and `/api/egress-hosts` are the generic config resources,
+  described by `schemas/config/types/*`: no per-type OpenAPI file.
+- **§6: DB tests through the process.** `kn_core::api_calls::tests::process::*` run the
+  `authz_it::apis::bodies` cases: a local HTTPS API on the test certificate's `stand-in.test`,
+  reached through the resolver seam. A crash resume is a step job whose lease ran out
+  (`a_crash_resume_sends_the_same_key`). The two "second pod" tests start a second core process
+  on the same database and NATS; approvals are never held in memory, so the removed-host case
+  deletes the row behind both pods.
+
 ## 7. Contracts touched
 
 - **P `schemas/config/types/apis.v1.schema.json`** (new) with Annex A's operation shape;
@@ -365,7 +439,7 @@ Reviewer bot on kelta-io/kn-dev#698 (review of `813ebdea`). Every finding is acc
 | N2 | C7's recheck named an impossible case (delete is `409`) | Accepted. C7 names the real cases: a port edit and a plan that slips past the graph |
 | N3 | Encoding and content headers were missing from the deny list | Accepted. C5 adds them and sends `identity`; C7 makes another encoding `Api.InvalidResponse` |
 | N4 | Whether any author may name any bound credential was unstated | Accepted. C6 states it; §4 lists a per-credential consumers list as not ported |
-| N5 | `api-stand-in-private` without a SAN would fail on TLS, hiding a regression | Accepted. C20 adds the SAN |
+| N5 | `api-private.stand-in.test` without a SAN would fail on TLS, hiding a regression | Accepted. C20 adds the SAN |
 | N6 | README row 10's text predates the spec | Accepted. Rewritten |
 | N7 | The secret query value lived in the URL string | Accepted. C18 holds it as a `Secret` until send and drops the request after |
 | N8 | The timeout case measured wall time in the test | Accepted. The case measures from the run's and the step's times |

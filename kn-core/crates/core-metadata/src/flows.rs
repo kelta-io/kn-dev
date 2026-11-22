@@ -336,6 +336,16 @@ impl Rules {
             .delete_guard(FLOW_TOOLS, TOOL_NAME, tools)
     }
 
+    /// `apis.call.max-timeout-seconds` in the tenant's context (kn-dev spec p6/10 C8).
+    async fn api_max_timeout(&self, tx: &Tx<'_, '_>) -> Result<u64, WriteError> {
+        let view = self
+            .0
+            .tenant(tenant_of(tx)?)
+            .await
+            .map_err(|e| WriteError::Internal(e.to_string()))?;
+        Ok(view.u64_or(crate::apis::MAX_TIMEOUT, crate::apis::DEFAULT_MAX_TIMEOUT))
+    }
+
     /// The `flows.definition.*` limits in the tenant's context (C12).
     async fn limits(&self, tx: &Tx<'_, '_>) -> Result<Limits, WriteError> {
         let view = self
@@ -507,6 +517,7 @@ impl Rules {
         context: &HookContext<'_>,
         tx: &mut Tx<'_, '_>,
         definition: &Value,
+        api_max_timeout: u64,
     ) -> Result<BTreeMap<String, Tool>, WriteError> {
         let catalog = collection(context, FLOW_TOOLS)?;
         let flows = collection(context, FLOWS)?;
@@ -538,11 +549,22 @@ impl Rules {
                     kind,
                     input_schema,
                     trigger_types,
-                    max_timeout_seconds: row.get("maxTimeoutSeconds").and_then(Value::as_u64),
+                    max_timeout_seconds: tool_max_timeout(&row, api_max_timeout),
                 },
             );
         }
         Ok(tools)
+    }
+}
+
+/// The largest task `timeoutSeconds` the tool `row` allows: its `maxTimeoutSeconds`, or for an
+/// `api-operation` row, whose `maxTimeoutSeconds` is empty, `apis.call.max-timeout-seconds`
+/// (`api_max`; kn-dev spec p6/10 C8, amending spec p3/02 C3).
+pub fn tool_max_timeout(row: &Record, api_max: u64) -> Option<u64> {
+    if text(row, "kind") == Some(crate::apis::TOOL_KIND) {
+        Some(api_max)
+    } else {
+        row.get("maxTimeoutSeconds").and_then(Value::as_u64)
     }
 }
 
@@ -564,7 +586,8 @@ impl ValidatorHook for Rules {
             let mut flow = Context::new(trigger_type.as_ref().and_then(|row| text(row, "key")));
             flow.limits = self.limits(tx).await?;
             flow.signals = signals;
-            flow.tools = Self::tools(&context, tx, definition).await?;
+            let api_max = self.api_max_timeout(tx).await?;
+            flow.tools = Self::tools(&context, tx, definition, api_max).await?;
             let mut problems = core_flows::validate(definition, &flow);
             if problems.is_empty() {
                 problems = self.templates(&context, tx, definition, &flow.tools).await?;
@@ -649,9 +672,27 @@ impl ValidatorHook for Rules {
 #[derive(Debug, Default)]
 pub struct ToolRules;
 
-/// Whether `actor` may write a tool of `kind`: a package writer any, everyone else subflow tools.
+/// Whether `actor` may write a tool of `kind`: a package writer any but a derived one, everyone
+/// else subflow tools.
 fn may_write(context: &HookContext<'_>, kind: Option<&str>) -> bool {
-    matches!(context.actor, crate::actor::Actor::Platform(_)) || kind == Some(SUBFLOW)
+    kind != Some(crate::apis::TOOL_KIND)
+        && (matches!(context.actor, crate::actor::Actor::Platform(_)) || kind == Some(SUBFLOW))
+}
+
+/// Kn-dev spec p6/10 C3: a derived `api-operation` row changes only through its `apis` item's
+/// write (`API_TOOLS`), and goes with the item's delete (its cascade runs as `DEFINITIONS`). Every
+/// other writer, every apply included, is `403 derivedRow`.
+fn derived_problem(context: &HookContext<'_>, kind: Option<&str>, delete: bool) -> Option<WriteError> {
+    use crate::actor::{Actor, PlatformWriter};
+    if kind != Some(crate::apis::TOOL_KIND) {
+        return None;
+    }
+    let deriving = *context.actor == Actor::Platform(PlatformWriter::API_TOOLS);
+    let cascading = delete && *context.actor == crate::definitions::DEFINITIONS;
+    (!deriving && !cascading).then(|| WriteError::Refused {
+        code: crate::apis::DERIVED_ROW,
+        detail: "An api tool is derived from its API's operation; change the API instead".to_owned(),
+    })
 }
 
 /// C2: `owner` against `kind`: `core` on a core tool, `module:<id>` on a port and on a module
@@ -667,6 +708,8 @@ fn owner_problem(kind: Option<&str>, owner: Option<&str>) -> Option<FieldError> 
             "A port tool's owner is module:<id>, the module that runs it",
         ),
         Some(SUBFLOW) => (owner.is_none(), "A subflow tool has no owner"),
+        // Kn-dev spec p6/10 C3: core runs every api tool.
+        Some(crate::apis::TOOL_KIND) => (owner == Some(CORE_OWNER), "An api tool's owner is core"),
         // Kn-dev spec p4/04 C1: a module action's row is owned by its module.
         Some("module") => (
             owner
@@ -677,6 +720,22 @@ fn owner_problem(kind: Option<&str>, owner: Option<&str>) -> Option<FieldError> 
         _ => (true, ""),
     };
     (!fits).then(|| FieldError::new("owner", TOOL_OWNER_INVALID, rule))
+}
+
+/// Kn-dev spec p6/10 C3: `api.` keys are the derived rows'; no package or tenant row takes one
+/// (`toolKeyReserved`), so no key collides.
+pub fn derived_key_problem(kind: Option<&str>, creating: bool, key: &str) -> Option<FieldError> {
+    let reserved = kind != Some(crate::apis::TOOL_KIND) && creating && key.starts_with(crate::apis::TOOL_PREFIX);
+    reserved.then(|| {
+        FieldError::new(
+            "key",
+            TOOL_KEY_RESERVED,
+            format!(
+                "Tool keys starting '{}' are derived from APIs",
+                crate::apis::TOOL_PREFIX
+            ),
+        )
+    })
 }
 
 fn packaged_only() -> WriteError {
@@ -693,11 +752,37 @@ impl ValidatorHook for ToolRules {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
             let kind = text(after, "kind");
-            if !may_write(&context, kind) || before.is_some_and(|row| !may_write(&context, text(row, "kind"))) {
+            let stored = before.and_then(|row| text(row, "kind"));
+            if let Some(refused) =
+                derived_problem(&context, kind, false).or_else(|| derived_problem(&context, stored, false))
+            {
+                return Err(refused);
+            }
+            let derived = kind == Some(crate::apis::TOOL_KIND);
+            if !derived
+                && (!may_write(&context, kind) || before.is_some_and(|row| !may_write(&context, text(row, "kind"))))
+            {
                 return Err(packaged_only());
             }
             let limit = backtrack_limit(context.collection, "key");
             let mut errors: Vec<FieldError> = owner_problem(kind, text(after, "owner")).into_iter().collect();
+            let key = text(after, "key").unwrap_or_default();
+            errors.extend(derived_key_problem(kind, before.is_none(), key));
+            for field in [crate::apis::TOOL_API, crate::apis::TOOL_OPERATION] {
+                match (derived, present(after, field)) {
+                    (true, false) => errors.push(FieldError::new(
+                        field,
+                        "required",
+                        "An api tool names its API and operation",
+                    )),
+                    (false, true) => errors.push(FieldError::new(
+                        field,
+                        "reserved",
+                        "Only an api tool names an API and operation",
+                    )),
+                    _ => {}
+                }
+            }
             if kind != Some(SUBFLOW) {
                 for field in ["inputSchema", "outputSchema"] {
                     if !present(after, field) {
@@ -710,7 +795,6 @@ impl ValidatorHook for ToolRules {
                 }
                 return Ok(errors);
             }
-            let key = text(after, "key").unwrap_or_default();
             if before.is_none() && context.actor.is_api_caller() && !key.starts_with(TENANT_TOOL_PREFIX) {
                 errors.push(FieldError::new(
                     "key",
@@ -755,7 +839,16 @@ impl ValidatorHook for ToolRules {
                 let mut reads = StoredRead::each(
                     trigger,
                     FLOW_TOOLS,
-                    &["key", "kind", "owner", "inputSchema", "outputSchema", "flow"],
+                    &[
+                        "key",
+                        "kind",
+                        "owner",
+                        "inputSchema",
+                        "outputSchema",
+                        "flow",
+                        "api",
+                        "operation",
+                    ],
                 );
                 reads.extend(StoredRead::each(trigger, FLOWS, &["name", "inputSchema"]));
                 reads
@@ -773,7 +866,10 @@ impl DeleteGuard for ToolRules {
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         async move {
-            if may_write(&context, text(record, "kind")) {
+            let kind = text(record, "kind");
+            if let Some(refused) = derived_problem(&context, kind, true) {
+                Err(refused)
+            } else if kind == Some(crate::apis::TOOL_KIND) || may_write(&context, kind) {
                 Ok(())
             } else {
                 Err(packaged_only())
@@ -798,6 +894,32 @@ mod tests {
             Value::Object(map) => map,
             _ => unreachable!("a test record is an object"),
         }
+    }
+
+    /// Kn-dev spec p6/10 C8: an api tool's task timeout is bounded by the current
+    /// `apis.call.max-timeout-seconds`; every other tool by its own `maxTimeoutSeconds`.
+    #[test]
+    fn api_rows_read_the_timeout_chain() {
+        let api = record(json!({"kind": "api-operation", "maxTimeoutSeconds": null}));
+        assert_eq!(tool_max_timeout(&api, 120), Some(120));
+        assert_eq!(tool_max_timeout(&api, 30), Some(30));
+        let core = record(json!({"kind": "core", "maxTimeoutSeconds": 60}));
+        assert_eq!(tool_max_timeout(&core, 120), Some(60));
+        assert_eq!(tool_max_timeout(&record(json!({"kind": "core"})), 120), None);
+        let tool = Tool {
+            kind: "api-operation".into(),
+            input_schema: None,
+            trigger_types: Vec::new(),
+            max_timeout_seconds: tool_max_timeout(&api, 30),
+        };
+        let mut context = Context::new(None);
+        context.tools.insert("api.a.b".into(), tool);
+        let definition = json!({"startAt": "A", "states": {"A": {"type": "task", "tool": "api.a.b", "timeoutSeconds": 31, "end": true}}});
+        let problems = core_flows::validate(&definition, &context);
+        assert!(
+            problems.iter().any(|p| p.pointer.ends_with("/timeoutSeconds")),
+            "{problems:?}"
+        );
     }
 
     #[test]

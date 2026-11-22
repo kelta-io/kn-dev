@@ -1,5 +1,6 @@
-// The test-only CA (spec p3/15 C17): name-constrained to DNS:github-stand-in, its key never
-// committed; the leaf for github-stand-in only, verified against it.
+// The test-only CA (spec p3/15 C17, p6/10 C20): name-constrained to the stand-in's three names
+// (DNS:github-stand-in, DNS:api.stand-in.test, DNS:api-private.stand-in.test), its key never committed; the
+// leaf for those three names only, verified against it.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -16,6 +17,7 @@ import { CA, start } from './helpers.mjs';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ca = new X509Certificate(readFileSync(CA_FILE));
 const leaf = new X509Certificate(readFileSync(CERT_FILE));
+const NAMES = ['github-stand-in', 'api.stand-in.test', 'api-private.stand-in.test'];
 
 // A minimal DER reader: enough to find a certificate's extensions.
 function tlv(buf, offset) {
@@ -89,7 +91,7 @@ describe('the CA certificate', () => {
     assert.equal(bits.bytes[1], 0x06, 'keyCertSign and cRLSign');
   });
 
-  test('has a critical name constraint permitting only DNS:github-stand-in', () => {
+  test("has a critical name constraint permitting only the stand-in's three names", () => {
     const constraint = extensions.get(OIDS.nameConstraints);
     assert.ok(constraint, 'nameConstraints is present');
     assert.equal(constraint.critical, true);
@@ -100,11 +102,14 @@ describe('the CA certificate', () => {
       'permittedSubtrees only, no excludedSubtrees',
     );
     const permitted = children(constraint.value, subtrees[0]);
-    assert.equal(permitted.length, 1, 'one permitted subtree');
-    const [base, ...rest] = children(constraint.value, permitted[0]);
-    assert.deepEqual(rest, [], 'no minimum or maximum');
-    assert.equal(base.tag, 0x82, 'a dNSName');
-    assert.equal(base.bytes.toString('ascii'), 'github-stand-in');
+    assert.equal(permitted.length, NAMES.length, 'one permitted subtree per name');
+    const names = permitted.map((subtree) => {
+      const [base, ...rest] = children(constraint.value, subtree);
+      assert.deepEqual(rest, [], 'no minimum or maximum');
+      assert.equal(base.tag, 0x82, 'a dNSName');
+      return base.bytes.toString('ascii');
+    });
+    assert.deepEqual(names, NAMES);
   });
 
   test('is ECDSA P-256 and valid for at least ten more years', () => {
@@ -125,9 +130,11 @@ describe('the leaf certificate', () => {
     assert.equal(leaf.ca, false);
   });
 
-  test('names github-stand-in only, for server authentication', () => {
-    assert.equal(leaf.subjectAltName, 'DNS:github-stand-in');
-    assert.equal(leaf.checkHost('github-stand-in'), 'github-stand-in');
+  test("names the stand-in's three names only, for server authentication", () => {
+    assert.equal(leaf.subjectAltName, NAMES.map((name) => `DNS:${name}`).join(', '));
+    for (const name of NAMES) assert.equal(leaf.checkHost(name), name);
+    assert.equal(leaf.checkHost('api.stand-in.test.example'), undefined);
+    assert.equal(leaf.checkHost('sub.api.stand-in.test'), undefined);
     assert.equal(leaf.checkHost('api.github.com'), undefined);
     assert.equal(leaf.checkHost('evil.github-stand-in'), undefined);
     assert.deepEqual(leaf.keyUsage, ['1.3.6.1.5.5.7.3.1']);
@@ -197,8 +204,8 @@ describe('TLS', () => {
       socket.on('error', (error) => resolve(error.code));
     });
 
-  test('a client that trusts only the CA connects to github-stand-in', async () => {
-    assert.equal(await handshake('github-stand-in'), 'ok');
+  test("a client that trusts only the CA connects to each of the stand-in's names", async () => {
+    for (const name of NAMES) assert.equal(await handshake(name), 'ok', name);
   });
 
   test('the same certificate is refused for any other name', async () => {

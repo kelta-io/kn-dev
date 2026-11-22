@@ -162,8 +162,23 @@ impl CredentialType {
 
     /// Every failing keyword of `properties` under the type's `propertiesSchema`, pointers below
     /// `properties`. A property is not secret, so a detail may name the rule.
+    ///
+    /// An `api-key` sent in a header (kn-dev spec p6/10 C6) also refuses a `name` on the header
+    /// deny list ([`crate::headers`]) with `headerNotAllowed` at `/name`.
     pub fn validate_properties(&self, properties: &Value, backtrack_limit: usize) -> Vec<Violation> {
-        json_schema::validate(&self.properties_schema, properties, backtrack_limit)
+        let mut violations = json_schema::validate(&self.properties_schema, properties, backtrack_limit);
+        if self.key == API_KEY
+            && properties.get("in").and_then(Value::as_str) == Some("header")
+            && let Some(name) = properties.get("name").and_then(Value::as_str)
+            && crate::headers::header_denied(name)
+        {
+            violations.push(Violation {
+                path: "/name".to_owned(),
+                code: HEADER_NOT_ALLOWED,
+                message: "is a header the platform sets itself".to_owned(),
+            });
+        }
+        violations
     }
 
     /// Every refusal of `secret` under the type's `secretSchema`, plus its size against
@@ -212,6 +227,11 @@ impl CredentialType {
         errors
     }
 }
+
+/// The `api-key` type (kn-dev spec p6/10 C6).
+pub const API_KEY: &str = "api-key";
+/// `400`: an `api-key` header name on the deny list.
+pub const HEADER_NOT_ALLOWED: &str = "headerNotAllowed";
 
 /// The pointer of a violation, kept only when its first token is a member the schema defines.
 fn defined_pointer(path: &str, defined: Option<&Map<String, Value>>) -> String {

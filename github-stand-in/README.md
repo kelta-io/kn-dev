@@ -2,15 +2,21 @@
 
 The subset of GitHub's REST API that the git connector calls (spec
 [`p3/15`](../specs/p3/15-git-connector.md) §7, C17), for the Phase 3 test stacks: no test reaches
-github.com. One file, `server.mjs`, on Node 24 with no dependency, state in memory.
+github.com. One file, `server.mjs`, on Node 24 with no dependency, state in memory. From Phase 6 it
+also serves the echo API that the API-call cases call (spec
+[`p6/10`](../specs/p6/10-api-operations.md) C20).
 
 - **API**: HTTPS on `HTTPS_PORT` (default `443`) for the host `github-stand-in`, with the committed
   test-only leaf certificate. Paths relative to `/repos/<owner>/<name>`, as spec §7 lists them.
+- **Echo API**: the same listener and certificate, for the hosts `api.stand-in.test` and
+  `api-private.stand-in.test` (chosen by the `Host` header, else the TLS server name; every other name is
+  the GitHub API). See [The echo API](#the-echo-api-spec-p610-c20).
 - **Admin API**: plain HTTP on `ADMIN_PORT` (default `8080`), for tests only (spec Annex A). The
   two listeners never serve each other's routes; the edge never routes either.
 - Blob and tree ids are git's (SHA-1 over git's object encoding), so the connector's blob-id
   comparison is real. The tests compare them with `git` on the same files.
-- Nothing that holds a token is logged or answered. Request bodies above 64 MiB answer `413`.
+- Nothing that holds a token is logged, and the GitHub API never answers one (the echo API echoes
+  headers by design). Request bodies above 64 MiB answer `413`.
 
 ## Run it
 
@@ -86,7 +92,8 @@ Plain HTTP, JSON in and out. Admin calls are never in `/_admin/requests`.
 | `POST /_admin/repos/<o>/<n>/pulls/<number>/merge` `{deleteBranch?}` | `200 {commit}`: a merge commit on the base with parents `[baseHead, headCommit]` and the head's tree; closes the pull request; deletes the head branch when asked. `409` when not open |
 | `PATCH /_admin/repos/<o>/<n>` `{latencyMs?, truncateTrees?, redirect?, rateLimited?, addTokens?}` | `200` with the knobs (below) |
 | `GET /_admin/requests?repo=<owner>/<name>` | `200`, a bare array of every API call to that repository: `[{method, path, authorized, ref?, force?}]`. `path` as requested (query included), `authorized` whether the token was accepted for the repository, `ref` the `refs/heads/…` a ref write targets (decoded), `force` a ref update's flag. Never a token |
-| `POST /_admin/reset` | `204`: forgets every repository, token and request |
+| `GET /_admin/echo/requests?tag=<tag>` | `200 {requests: [{method, path, query, headers, body}]}`: the echo API's requests that carried `X-Acc-Tag: <tag>`, oldest first (below); `400` without `tag` |
+| `POST /_admin/reset` | `204`: forgets every repository, token and request, and the echo API's record and `failTimes` counts |
 
 Knobs, per repository:
 
@@ -99,18 +106,57 @@ Knobs, per repository:
   `retry-after: 3600`; `null` ends it. Applied after the token check.
 - `addTokens`: `[{token, push}]` more tokens for the repository.
 
+## The echo API (spec p6/10 C20)
+
+On the hosts `api.stand-in.test` and `api-private.stand-in.test`, `/echo` and every path under it, with any
+method (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, …), answer the request as JSON
+(`Content-Type: application/json; charset=utf-8`):
+
+- `method`; `path`, the request path as received, without the query and not decoded
+  (`/echo/items/a%2Fb%3Fc%23d`); `query`, the parsed query, a repeated name as an array of its
+  values (`tags=a&tags=b` is `{"tags": ["a", "b"]}`); `headers`, every request header by its
+  lower-case name (repeated ones joined with `, `); `body`, the request body parsed as JSON when it
+  parses, else its text, `null` when empty. Bodies above 4 MiB answer `413`.
+
+Query parameters steer the answer (they are echoed too):
+
+| Parameter | Does |
+|---|---|
+| `status` | The answer's status, `200`–`599` (default `200`); `204` and `304` have no body |
+| `failTimes=<n>` | Only the first `n` requests with this request's `X-Acc-Tag` (untagged requests count together) answer `status`; later ones `200` |
+| `delayMs` | Waits that long before answering, `0`–`60000` |
+| `type` | `json` (default); `text`: `text/plain`, the line `<method> <path>`; `binary`: `application/octet-stream` |
+| `size` | That many padding bytes added to the answer (`json`: a `padding` string member), `0`–`16777216` |
+| `redirect=<location>` | Answers `302` with `Location: <location>`, whatever `status` says |
+| `echoQuery` | Also answers `rawQuery`, the query string as received (any value but `false` or `0`) |
+
+An invalid value is `400 {message}`; the request is still recorded. Any other path on these hosts
+is `404`.
+
+Every request that carries an `X-Acc-Tag` header is recorded before it is answered (so a request
+whose answer is delayed past the caller's timeout is in it): `{method, path, query, headers,
+body}`, the same members as the answer, read with `GET /_admin/echo/requests?tag=<tag>`. The
+record is bounded: at most 10000 requests and 64 MiB, the oldest dropped first; `failTimes` keeps
+the counts of the last 10000 tags. Unlike the GitHub API's record, this one holds the headers as
+sent, `Authorization` included: the cases check what a credential put on the wire, and every
+credential they send is a test value.
+
 ## The test-only CA
 
 `certs/` holds `ca.test-only.pem` (the CA certificate the test stacks trust, `KN_TLS_EXTRA_CA_FILE`),
 `github-stand-in.test-only.pem` and `github-stand-in-key.test-only.pem` (the leaf and its key, for
-the host `github-stand-in` only: SAN `DNS:github-stand-in`, EKU serverAuth). ECDSA P-256, valid for
-about 20 years.
+the stand-in's three names only: SAN `DNS:github-stand-in, DNS:api.stand-in.test,
+DNS:api-private.stand-in.test`, EKU serverAuth). ECDSA P-256, valid for about 20 years.
 
-The CA can vouch for one name: `nameConstraints=critical,permitted;DNS:github-stand-in`, with
+The CA can vouch for those three names only: `nameConstraints=critical,permitted;DNS:github-stand-in,
+permitted;DNS:api.stand-in.test,permitted;DNS:api-private.stand-in.test`, with
 `basicConstraints=critical,CA:TRUE,pathlen:0` and `keyUsage=critical,keyCertSign,cRLSign`. Its
 private key existed only in a `mktemp -d` directory while `gen-certs.sh` ran, and was never written
 under the repository or committed: no one can mint another certificate under it. To rotate, run
-`./gen-certs.sh` (it replaces all three files with a new CA) and commit them. Only test overlays
+`./gen-certs.sh` (it replaces all three files with a new CA), rebuild
+`compose/test-ca-bundle.test-only.pem` as `compose.p4.test.yaml` says, and commit them; the test
+stacks trust the new CA only once `compose/github-stand-in.yaml` pins an image built with the new
+leaf. Only test overlays
 mount the CA; a dev stack never trusts it (spec C18).
 
 ## Conformance against github.com

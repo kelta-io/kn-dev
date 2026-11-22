@@ -1851,7 +1851,7 @@ constraints:
     description: "A `runAs` user that is not an `ACTIVE` user of the tenant, where the row needs one: an active flow whose trigger type has `requiresRunAs` (kn-dev spec p3/02 C7), a scheduled job of a `runsAs: user` job type (spec p3/01 C16). A missing one is `required`. Pointer `/data/attributes/runAs`."
   - code: toolKeyReserved
     since: p3/02
-    description: "A tenant-created `flow-tools` key that does not start `tenant.`: package keys never do, so an upgrade never collides with a tenant tool (kn-dev spec p3/02 C11). Pointer `/data/attributes/key`."
+    description: "A tenant-created `flow-tools` key that does not start `tenant.`: package keys never do, so an upgrade never collides with a tenant tool (kn-dev spec p3/02 C11). Pointer `/data/attributes/key`. (kn-dev spec p6/10 C3) A package `flow-tools` key that starts `api.`, the prefix of the rows core derives from `apis` items."
   - code: toolOwnerInvalid
     since: p3/10
     description: "A `flow-tools` `owner` that does not fit its `kind`: a `core` row without `owner` `core`, a `port` row without `owner` `module:<id>`, or a `flow` row with an `owner` (kn-dev spec p3/10 C2). Pointer `/data/attributes/owner`."
@@ -1939,6 +1939,30 @@ constraints:
   - code: directNotAsync
     since: p5/16
     description: "A module manifest's action with `direct: true` and `async` (`INVALID_MANIFEST`, kn-dev spec p5/16 C1): a direct call answers in one request. `meta.pointer` is `/actions/<n>/direct`."
+  - code: egressHostNotApproved
+    since: p6/10
+    description: "An `apis` write whose `baseUrl`'s host and port (443 when it names none) are not an `egress-hosts` item of the tenant (kn-dev spec p6/10 C1, C2). Pointer `/data/attributes/baseUrl`."
+  - code: credentialBindingMismatch
+    since: p6/10
+    description: "An `apis` write whose `credential` names a credential whose `baseUrl` property, normalized, is not the API's `baseUrl` (kn-dev spec p6/10 C1, C6): a secret is sent only to the base URL it is bound to. A missing credential, one of another tenant or of another type is `reference` at the same pointer, checked first. Pointer `/data/attributes/credential`."
+  - code: portNotAllowed
+    since: p6/10
+    description: "An `egress-hosts` `port` that the platform setting `net.egress.allowed-ports` does not list (kn-dev spec p6/10 C2). Pointer `/data/attributes/port`."
+  - code: headerNotAllowed
+    since: p6/10
+    description: "A header name an outside call may not set (kn-dev spec p6/10 C5, C6): an `apis` operation's `parameters.headers` property on the deny list (`Authorization`, `Proxy-Authorization`, `Cookie`, `Host`, `Content-Length`, `Content-Type`, `Content-Encoding`, `Accept-Encoding`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Idempotency-Key`, `Forwarded`, `Proxy-*`, `Sec-*`, `X-Forwarded-*`, any case) or equal to the API key credential's header `name`, pointer at the property in `/data/attributes/operations/<n>/parameters/headers/properties`; or an `api-key` credential whose `properties.name` is on the deny list while `properties.in` is `header`, pointer `/data/attributes/properties/name`."
+  - code: derivedRow
+    since: p6/10
+    description: "A write of a `flow-tools` row of kind `api-operation` by anyone but core's write of its `apis` item: a records write, a plan's apply or a bundle (kn-dev spec p6/10 C3). The row changes only with its item. Status `403`, pointer `/data/attributes/kind`."
+  - code: pathNotAllowed
+    since: p6/10
+    description: "An `apis` operation's `path` template with a literal segment that is empty, `.` or `..`, or that holds `%2e` (any case), `%2f` or `%5c`, so a call could leave the credential's bound base path (kn-dev spec p6/10 C5). Pointer `/data/attributes/operations/<n>/path`."
+  - code: pathParameterMismatch
+    since: p6/10
+    description: "An `apis` operation whose `path` placeholders and `parameters.path` disagree: a placeholder used twice, one that is not a required property of `parameters.path`, or a `parameters.path` property the template does not use (kn-dev spec p6/10 Annex A). Pointer `/data/attributes/operations/<n>/path` or `/data/attributes/operations/<n>/parameters/path`."
+  - code: bodyNotAllowed
+    since: p6/10
+    description: "An `apis` operation that declares a `body` while its `method` is not `POST`, `PUT` or `PATCH` (kn-dev spec p6/10 Annex A). Pointer `/data/attributes/operations/<n>/body`."
 meta:
   - key: conflicting
     since: p6/03

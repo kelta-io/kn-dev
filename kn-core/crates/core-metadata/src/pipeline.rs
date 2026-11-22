@@ -1002,6 +1002,7 @@ impl Pipeline {
         federation_scope(request.actor, collection)?;
         portal_signup_scope(request.actor, collection)?;
         sandbox_scope(request.actor, collection)?;
+        api_tools_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2264,6 +2265,18 @@ fn sandbox_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteErro
             Actor::Platform(writer) => writer.label(),
             _ => "sandbox",
         },
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p6/10 C3: `API_TOOLS`' scope is closed: it writes `flow-tools` rows only (which
+/// kind is [`crate::flows::ToolRules`]'s: `api-operation`).
+fn api_tools_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::API_TOOLS) || collection.name() == crate::flows::FLOW_TOOLS {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The api tools writer does not write {}",
         collection.name()
     )))
 }

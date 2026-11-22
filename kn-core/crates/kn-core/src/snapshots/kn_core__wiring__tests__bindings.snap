@@ -6,6 +6,11 @@ expression: "hooks.bindings().join(\"\\n\")"
 * rules validation-rules
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
+apis normalize api-rules
+apis validator api-rules
+apis validator reference-guard
+apis effect api-rules
+apis delete-guard reference-guard
 approval-processes validator reference-guard
 approval-processes delete-guard reference-guard
 auth-methods normalize auth-method-rules
@@ -49,6 +54,11 @@ credentials delete-guard reference-guard
 credentials delete-guard vault-connected
 credentials delete-guard vault-deleted
 credentials delete-guard webhook-secret-in-use
+egress-hosts validator egress-host-rules
+egress-hosts validator reference-guard
+egress-hosts effect egress-host-audit
+egress-hosts delete-guard reference-guard
+egress-hosts delete-guard egress-host-audit
 event-types validator reference-guard
 event-types delete-guard reference-guard
 field-types validator tenant-field-types
@@ -98,6 +108,7 @@ flow-tools validator flow-tool-rules
 flow-tools validator reference-guard
 flow-tools delete-guard reference-guard
 flow-tools delete-guard flow-tool-rules
+flow-tools ownership api-rules
 flows validator flow-rules
 flows validator record-tool-literals
 flows validator webhook-flow-secret
