@@ -37,17 +37,26 @@ function octal(value, width) {
   return `${value.toString(8).padStart(width - 1, '0')}\0`
 }
 
-function header(path, size) {
+/** The ustar name and prefix of `bytes`, or null when no split at a `/` fits. */
+function split(bytes) {
+  if (bytes.length <= 100) return { name: bytes, prefix: Buffer.alloc(0) }
+  const cut = bytes.lastIndexOf(0x2f, 155)
+  if (cut <= 0 || bytes.length - cut - 1 > 100) return null
+  return { name: bytes.subarray(cut + 1), prefix: bytes.subarray(0, cut) }
+}
+
+/** The pax `path` record of `path`: `<length> path=<path>\n`, the length counting itself. */
+export function paxPath(path) {
+  const base = Buffer.byteLength(` path=${path}\n`, 'utf8')
+  let length = base + 1
+  while (String(length).length + base !== length) length += 1
+  return Buffer.from(`${length} path=${path}\n`, 'utf8')
+}
+
+function header(path, size, type = '0') {
   const block = Buffer.alloc(512)
   const bytes = Buffer.from(path, 'utf8')
-  let name = bytes
-  let prefix = Buffer.alloc(0)
-  if (bytes.length > 100) {
-    const cut = bytes.lastIndexOf(0x2f, 155)
-    if (cut <= 0 || bytes.length - cut - 1 > 100) throw new Error(`path too long for ustar: ${path}`)
-    prefix = bytes.subarray(0, cut)
-    name = bytes.subarray(cut + 1)
-  }
+  const { name, prefix } = split(bytes) ?? { name: bytes.subarray(0, 100), prefix: Buffer.alloc(0) }
   name.copy(block, 0)
   block.write(octal(0o644, 8), 100, 'ascii')
   block.write(octal(0, 8), 108, 'ascii')
@@ -55,7 +64,7 @@ function header(path, size) {
   block.write(octal(size, 12), 124, 'ascii')
   block.write(octal(0, 12), 136, 'ascii')
   block.write('        ', 148, 'ascii')
-  block.write('0', 156, 'ascii')
+  block.write(type, 156, 'ascii')
   block.write('ustar\0', 257, 'ascii')
   block.write('00', 263, 'ascii')
   block.write(octal(0, 8), 329, 'ascii')
@@ -67,12 +76,19 @@ function header(path, size) {
   return block
 }
 
-/** The ustar a pack writes before gzip: regular files only, sorted by path bytes, two zero blocks. */
+/** The ustar a pack writes before gzip: regular files only, sorted by path bytes, two zero blocks; a
+ * path longer than ustar holds gets a pax `path` record before its entry. */
 export function tar(files) {
   const sorted = [...files].sort((a, b) => Buffer.compare(Buffer.from(a.path, 'utf8'), Buffer.from(b.path, 'utf8')))
   const parts = []
   for (const file of sorted) {
     const content = Buffer.from(file.content, 'utf8')
+    if (split(Buffer.from(file.path, 'utf8')) === null) {
+      // A path no ustar name and prefix can hold: a pax extended header (type `x`, name
+      // `PaxHeader`) carries it, and the entry's own name is its first 100 bytes.
+      const record = paxPath(file.path)
+      parts.push(header('PaxHeader', record.length, 'x'), record, Buffer.alloc((512 - (record.length % 512)) % 512))
+    }
     parts.push(header(file.path, content.length), content, Buffer.alloc((512 - (content.length % 512)) % 512))
   }
   parts.push(Buffer.alloc(1024))

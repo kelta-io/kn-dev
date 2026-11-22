@@ -84,6 +84,44 @@ describe('bundle', () => {
     expect(await refusal(packBundle(MANIFEST, tree.slice(1)))).toContain('config-tree.json');
   });
 
+  it('packs a path longer than ustar holds in a pax header and reads it back', async () => {
+    // An export's file names grow with escaped keys: `k~%47…` triples every upper-case letter.
+    const long = `profiles/k~${'%4C'.repeat(40)}ong.json`;
+    const tree = [
+      { path: 'config-tree.json', content: '{}' },
+      { path: long, content: '{"name": "x"}' },
+    ];
+    const seed = [{ collection: 'accounts', key: 'a'.repeat(179), attributes: {} }];
+    const packed = await packBundle(MANIFEST, tree, seed);
+    const read = await readBundle(blob(packed), OPTIONS);
+    expect(read.files.map((file) => file.path)).toEqual(['config-tree.json', long]);
+    expect(read.files[1]?.content).toBe('{"name": "x"}');
+    expect(read.bundle.seed.map((record) => record.key)).toEqual(['a'.repeat(179)]);
+  });
+
+  it('refuses a pax header with another record, a global header, or one with no entry after it', async () => {
+    const long = `tree/profiles/k~${'%4C'.repeat(40)}ong.json`;
+    const bytes = tar([...sealed(), { path: long, content: '{}' }]);
+    // The pax header: the one entry of kind `x`, right before the long path's.
+    let at = 0;
+    while (bytes[at + 156] !== 0x78) {
+      at += 1024;
+    }
+    const record = new TextDecoder().decode(bytes.subarray(at + 512, at + 1024)).replace(/\0+$/, '');
+    const swap = (from: string, to: string): Uint8Array => {
+      const out = bytes.slice();
+      out.set(new TextEncoder().encode(record.replace(from, to)), at + 512);
+      return out;
+    };
+    expect(await refusal(readBundle(blob(gzipSync(swap(' path=', ' size=1'))), OPTIONS))).toContain('pax');
+    const global = bytes.slice();
+    global.set(withKind(bytes.subarray(at, at + 512), 0x67), at);
+    expect(await refusal(readBundle(blob(gzipSync(global)), OPTIONS))).toContain('not a regular file');
+    const dangling = new Uint8Array(512 * 4);
+    dangling.set(bytes.subarray(at, at + 1024));
+    expect(await refusal(readBundle(blob(gzipSync(dangling)), OPTIONS))).toContain('not a ustar');
+  });
+
   it('rejects_links_and_traversal', async () => {
     const link = new Uint8Array(512 * 3);
     link.set(withKind(tar([{ path: 'tree/collections/k~a.json', content: '' }]).subarray(0, 512), 0x32));
