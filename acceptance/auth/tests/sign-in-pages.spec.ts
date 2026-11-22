@@ -87,7 +87,7 @@ test.describe('P5.02 tenant sign-in pages', forSlice('p5/02'), () => {
 
   test("a label row translates the method's label", async ({ request }) => {
     const key = 'label.auth-methods.password.label';
-    const made = await api(request, 'POST', '/api/ui-messages', jsonapi('ui-messages', { key, locale: 'fr', area: 'identity', text: 'Mot de passe' }));
+    const made = await api(request, 'POST', '/api/ui-messages', jsonapi('ui-messages', { key, locale: 'fr', text: 'Mot de passe' }));
     expect(made.status, show(made)).toBe(201);
     const id = String(isRecord(made.body.data) ? made.body.data.id : '');
     undo.add(async () => { await api(request, 'DELETE', `/api/ui-messages/${id}`); });
@@ -136,7 +136,7 @@ test.describe('P5.02 tenant sign-in pages', forSlice('p5/02'), () => {
     const logo = `https://logo-${unique('o')}.example.com/brand.png`;
     await activateTheme(request, undo, { logo: { light: logo } });
     const blocked = await signInPage(request);
-    expect(blocked.text, 'no logo from an origin edge.image-origins does not list').not.toContain(logo);
+    expect(decodeEntities(blocked.text), 'no logo from an origin edge.image-origins does not list').not.toContain(logo);
     expect(blocked.text).toContain('id="brand-name"');
     expect(directive(blocked, 'img-src')).toEqual(["'none'"]);
 
@@ -157,7 +157,8 @@ test.describe('P5.02 tenant sign-in pages', forSlice('p5/02'), () => {
       expect((await patch([...current, origin])).status).toBe(200);
       undo.add(async () => { await patch(current); });
     }
-    await expect.poll(async () => (await signInPage(request)).text.includes(logo), { timeout: 30_000 }).toBe(true);
+    // The page is autoescaped (`/` is `&#x2f;`): compare the decoded text.
+    await expect.poll(async () => decodeEntities((await signInPage(request)).text).includes(logo), { timeout: 30_000 }).toBe(true);
     const allowed = await signInPage(request);
     expect(allowed.text).toMatch(/<img id="brand-logo"[^>]*referrerpolicy="no-referrer"/);
     expect(directive(allowed, 'img-src')).toContain(origin);

@@ -291,13 +291,21 @@ function b64url(bytes: Buffer): string {
   return bytes.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/**
+ * OIDC_REDIRECT_URI moved to `issuer`'s tenant: the client's callback under that tenant's slug, so
+ * another tenant's flow passes kn-identity's `origin-tenant-callback` redirect rule.
+ */
+export function redirectUriFor(issuer: string = env.issuer): string {
+  return env.redirectUri.replace(`/${slugOf(env.issuer)}/`, `/${slugOf(issuer)}/`);
+}
+
 /** The authorization URL of a fresh code flow with PKCE for `issuer`. */
 export function authorizeUrl(issuer: string = env.issuer, extra: Record<string, string> = {}): string {
   const verifier = b64url(randomBytes(32));
   const query = new URLSearchParams({
     response_type: 'code',
     client_id: env.clientId,
-    redirect_uri: env.redirectUri.replace(`/${slugOf(env.issuer)}/`, `/${slugOf(issuer)}/`),
+    redirect_uri: redirectUriFor(issuer),
     scope: 'openid profile email',
     state: b64url(randomBytes(16)),
     nonce: b64url(randomBytes(16)),

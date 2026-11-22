@@ -306,6 +306,52 @@ export const portalMember: Client | null =
       };
 
 /**
+ * Gives the portal member's profile read on `kn_billing_subscriptions` as tenant A's admin, waits
+ * until the member reads the collection, and answers the undo. The install grants no profile
+ * anything (spec p4/12 C5), so the owner-scope case grants the read itself; the owner scope still
+ * hides every other member's row.
+ */
+export async function grantPortalRead(
+  request: APIRequestContext,
+  portal: Client,
+): Promise<() => Promise<void>> {
+  const me = await call(request, admin, "GET", `/api/users/${await userIdOf(request, portal)}`);
+  expect(me.status, show(me)).toBe(200);
+  const profile = resourceOf(me).relationships?.profileId?.data;
+  expect(isRecord(profile) && typeof profile.id === "string", `the portal member's profile: ${show(me)}`).toBe(true);
+  const collections = await call(
+    request,
+    admin,
+    "GET",
+    `/api/collections?filter[name][eq]=${SUBSCRIPTIONS}`,
+  );
+  expect(collections.status, show(collections)).toBe(200);
+  const [collection] = resourcesOf(collections);
+  expect(collection, `the ${SUBSCRIPTIONS} collection: ${show(collections)}`).toBeDefined();
+  const grant = await call(request, admin, "POST", "/api/profile-object-permissions", {
+    data: {
+      type: "profile-object-permissions",
+      attributes: { canCreate: false, canRead: true, canEdit: false, canDelete: false },
+      relationships: {
+        profileId: { data: { type: "profiles", id: String((profile as Record<string, unknown>).id) } },
+        collectionId: { data: { type: "collections", id: collection.id } },
+      },
+    },
+  });
+  expect(grant.status, show(grant)).toBe(201);
+  const id = resourceOf(grant).id;
+  const reads = await until(
+    async () => (await call(request, portal, "GET", `/api/${SUBSCRIPTIONS}?page[size]=1`)).status,
+    (status) => status === 200,
+    15_000,
+  );
+  expect(reads, "the portal member reads the subscriptions once the grant lands").toBe(200);
+  return async () => {
+    await call(request, admin, "DELETE", `/api/profile-object-permissions/${id}`);
+  };
+}
+
+/**
  * Null when the shell's `UI_USERNAME` is the API admin the cases subscribe (support/browser.ts says it
  * must be); else why a browser case skips, since it would see another user's account page.
  */

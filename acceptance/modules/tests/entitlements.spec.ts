@@ -440,7 +440,9 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
       request,
       admin,
       installed().webhookSecret,
-      stripeEvent('customer.subscription.deleted', subscriptionObject({ id: ids.subscription, customer: ids.customer, status: 'canceled', price: String(from.attributes.stripePriceId), user: buyer })),
+      // One second after the create: an event no newer than the last applied one is an older
+      // event and changes nothing (spec p4/12), and the create may have been sent this second.
+      stripeEvent('customer.subscription.deleted', subscriptionObject({ id: ids.subscription, customer: ids.customer, status: 'canceled', price: String(from.attributes.stripePriceId), user: buyer }), Math.floor(Date.now() / 1000) + 1),
     );
     await awaitRecords(request, admin, SUBSCRIPTIONS, 'stripeSubscriptionId', ids.subscription, (rows) => rows[0]?.attributes.status === 'canceled');
   }

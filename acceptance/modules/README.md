@@ -261,11 +261,12 @@ only, against `kn-notify-conformance` (`compose.split.p4.gate.yaml`). kn-notify 
 kit signs for `kn-native://kn-notify`, sends no token and serves its keys at
 `/internal/modules/module-call-jwks` behind the replica's internal token, which
 `KN_NOTIFY_MODULE_CALL_JWKS_URL` points the replica at. A native module serves no manifest:
-`conformance/inputs/kn-notify/` is kn-notify's own `kn-module.json` and `kn-package.json` at the
-pinned tag (`distribution.py check` refuses another version). Before the run the probe copies
+`conformance/inputs/kn-notify/` is kn-protocol's `modules/kn-notify/kn-module.json` and
+`kn-package.json`, byte for byte (`distribution.py check` refuses a stale copy, as for kn-mcp's and
+kn-observability's). Before the run the probe copies
 tenant A's row into the replica's database, recreates the replica (it reads
 `platform.public-base-url`, the issuer it checks), and seeds a volume with the manifest, the
-fixtures (tenant A) and the token. 35 checks pass; the lifecycle, async, event, route, token and
+fixtures (tenant A) and the token. 34 checks pass; the lifecycle, async, event, route (`route.ui-claim` too: kn-notify has no HTTP route), token and
 UI/wasm/settings/routes version checks skip (`conformance/kn-notify.json`).
 
 The `kn-mcp` and `kn-observability` targets (kn-dev spec p5/23 C9, `conformance-p5.sh`) run the

@@ -64,7 +64,7 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   - the Playwright image differs from `@playwright/test` in a suite of `acceptance/`;
   - the conformance probe's copy of kn-notify's manifest differs in version from
     `kn-protocol/modules/kn-notify/`;
-  - from phase 5, a file of the probe's copies of kn-mcp's and kn-observability's version files
+  - from phase 5, a file of the probe's copies of kn-mcp's, kn-observability's and kn-notify's version files
     (`acceptance/modules/conformance/inputs/<module>/`) differs from kn-protocol's, byte for byte,
     or a copy lacks `kn-module.json` or `kn-package.json` (spec p5/23 C9);
   - an `infrastructure.oidf-*` pin (the OpenID conformance suite's server, nginx and mongo, which

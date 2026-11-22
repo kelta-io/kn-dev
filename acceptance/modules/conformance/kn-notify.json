@@ -52,7 +52,7 @@
     "port.idempotent": "passed",
     "health.ok": "passed",
     "route.raw-body": "skipped",
-    "route.ui-claim": "passed",
+    "route.ui-claim": "skipped",
     "route.acts-for": "skipped",
     "route.answer-media": "skipped",
     "route.sse-stream": "skipped",

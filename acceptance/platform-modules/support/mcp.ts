@@ -350,7 +350,13 @@ export interface Scratch {
 }
 
 /** Creates a user collection with text fields `fields` and waits until its record route answers. */
-export async function scratchCollection(request: APIRequestContext, client: Client, name: string, fields: readonly string[]): Promise<Scratch> {
+export async function scratchCollection(
+  request: APIRequestContext,
+  client: Client,
+  name: string,
+  fields: readonly string[],
+  trackHistory = false,
+): Promise<Scratch> {
   const created = await call(request, client, 'POST', '/api/collections', {
     // `ownerScope: NONE` (spec p2/25 R1): every reader with the grant sees every row, whoever made it.
     data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, ownerScope: 'NONE' } },
@@ -368,6 +374,13 @@ export async function scratchCollection(request: APIRequestContext, client: Clie
     });
     expect(added.status, show(added)).toBe(201);
     fieldIds[field] = resourceOf(added).id;
+  }
+  if (trackHistory) {
+    // A collection keeps record history only with `trackHistory`.
+    const tracked = await call(request, client, 'PATCH', `/api/collections/${id}`, {
+      data: { type: 'collections', id, attributes: { trackHistory: true } },
+    });
+    expect(tracked.status, show(tracked)).toBe(200);
   }
   const deadline = Date.now() + 60_000;
   let ready = await call(request, client, 'GET', `/api/${name}?page[size]=1`);

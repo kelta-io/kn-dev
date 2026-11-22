@@ -16,9 +16,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
-import { formWith, type Browser, type Form, type Page } from './auth';
+import { appOrigin, formWith, type Browser, type Form, type Page } from './auth';
 import {
-  admin, api, attrs, createRow, dropRow, env, isRecord, optional, rowBy, rows, show, unique, Undo, type Client, type Json,
+  admin, api, attrs, createRow, dropRow, env, isRecord, optional, redirectUriFor, rowBy, rows, show, unique, Undo, type Client, type Json,
 } from './sign-in';
 import { decodeEntities } from './entities';
 
@@ -249,7 +249,7 @@ export interface Authorization {
 export function authorization(issuer: string = env.issuer, extra: Record<string, string> = {}): Authorization {
   const verifier = b64url(randomBytes(32));
   const query = new URLSearchParams({
-    response_type: 'code', client_id: env.clientId, redirect_uri: env.redirectUri, scope: 'openid profile email',
+    response_type: 'code', client_id: env.clientId, redirect_uri: redirectUriFor(issuer), scope: 'openid profile email',
     state: b64url(randomBytes(16)), nonce: b64url(randomBytes(16)),
     code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...extra,
   });
@@ -370,7 +370,7 @@ export async function federatedSignIn(browser: Browser, kc: Keycloak, method: st
 export async function redeem(request: APIRequestContext, code: URL, verifier: string, issuer: string = env.issuer): Promise<Json> {
   const answer = await request.post(`${issuer}/oauth2/token`, {
     form: { grant_type: 'authorization_code', code: String(code.searchParams.get('code')), redirect_uri: env.redirectUri, client_id: env.clientId, code_verifier: verifier },
-    headers: { Accept: 'application/json' }, failOnStatusCode: false,
+    headers: { Accept: 'application/json', Origin: appOrigin() }, failOnStatusCode: false,
   });
   expect(answer.status(), (await answer.text()).slice(0, 300)).toBe(200);
   const json = (await answer.json()) as Json;

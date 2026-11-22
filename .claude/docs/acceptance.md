@@ -25,6 +25,14 @@ platform settings, so run that file alone (`--workers=1`).
   README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs
   counts` (with each gate suite `npm ci`-installed) prints the right numbers from `playwright test
   --list`. Rebase before you push: a parallel PR may have changed a count.
+- A `503` with `Retry-After` is the platform refusing an attempt while a replica converges
+  (`DATABASE_BUSY`, an admission that is busy); the attempt changed nothing. Setup and helper calls
+  retry it after its `Retry-After` within a bounded window (the fixtures, #433; `config`'s `call`,
+  `platform-modules`' `whileBusy`, `auth`'s `claimPassword`); the call a case asserts on retries
+  it only when the case does not expect a `503`. Any other refusal fails at once.
+- A code redemption with the shell's client (`kelta-platform`, a refresh-cookie client) sends the
+  app's `Origin` (`auth`'s `appOrigin()`), as a browser does: kn-identity refuses a cookie client's
+  token request without a listed one.
 - `python3 inventory/gen/extract_acceptance.py --sync-features` reads the README tables into
   `inventory/sources/acceptance-tests.json` (ids `kn-dev:acceptance/<suite>/<test>`) and adds them
   to the rows' `tests`. kn-acceptance's retired reference suites are frozen in

@@ -47,9 +47,20 @@ export const env = {
   },
 };
 
+/**
+ * The app's origin, the `Origin` a browser sends with the token request. OIDC_CLIENT_ID may be a
+ * refresh-cookie client (the shell's `kelta-platform`), whose token requests need a listed
+ * Origin (kn-identity `oidc::token::checked_client`, spec p1/09b → Refresh cookie).
+ */
+export function appOrigin(redirectUri: string = env.redirectUri): string {
+  return new URL(redirectUri).origin;
+}
+
 export const ALLOW_MUTATION = optional('ALLOW_MUTATION') === '1';
 /** How long a change may take to reach every replica (rule 3). */
 export const SETTLE_MS = Number(optional('SETTLE_MS') ?? '2000');
+/** How long a helper retries a `503` with `Retry-After` from its first refusal. */
+const CONVERGE_MS = 30_000;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -498,7 +509,7 @@ export async function signIn(browser: Browser, username: string, password: strin
       grant_type: 'authorization_code', code: String((attempt.callback as URL).searchParams.get('code')),
       redirect_uri: env.redirectUri, client_id: env.clientId, code_verifier: attempt.verifier,
     },
-    headers: { Accept: 'application/json' }, failOnStatusCode: false, maxRedirects: 0,
+    headers: { Accept: 'application/json', Origin: appOrigin() }, failOnStatusCode: false, maxRedirects: 0,
   }), 'POST'));
   expect(response.status, response.text.slice(0, 300)).toBe(200);
   return String(response.json.access_token);
@@ -527,7 +538,16 @@ export async function claimPassword(
   api: ApiClient,
   user: TestUser,
 ): Promise<string> {
-  const minted = await issuerCommand(request, api, 'claim-links', { userId: user.id });
+  // A 503 with Retry-After is core's admission refusing while its authorization converges
+  // ("core-authz database busy", gate run 44772572476): nothing was minted, so wait and ask again
+  // until CONVERGE_MS from the first refusal, as the fixtures do (#433).
+  let minted = await issuerCommand(request, api, 'claim-links', { userId: user.id });
+  const deadline = Date.now() + CONVERGE_MS;
+  while (minted.status === 503 && minted.headers['retry-after'] !== undefined && Date.now() < deadline) {
+    const seconds = Number(minted.headers['retry-after']);
+    await new Promise((resolve) => setTimeout(resolve, Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 5_000) : 250));
+    minted = await issuerCommand(request, api, 'claim-links', { userId: user.id });
+  }
   expect(minted.status, show(minted)).toBe(201);
   const url = new URL(String(attributesOf(minted).url));
   const token = url.hash.replace(/^#/, '');

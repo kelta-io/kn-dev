@@ -8,7 +8,7 @@ import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@play
 import { credentialRequest } from '../../support/credential-results';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
 import {
-  adminForMutation, as, attemptSignIn, call, claimPassword, createUser, env, follow, formWith, isRecord, randomToken, show, withBrowser,
+  adminForMutation, appOrigin, as, attemptSignIn, call, claimPassword, createUser, env, follow, formWith, isRecord, randomToken, show, withBrowser,
   type ApiClient, type ApiResult, type Attempt, type Browser, type Form, type Page, type TestUser,
 } from './auth';
 import { attrs, changeRow, createRow, dropRow, passwordMethod, type Json } from './sign-in';
@@ -164,7 +164,7 @@ export async function redeem(browser: Browser, attempt: Attempt, callback: URL):
       grant_type: 'authorization_code', code: String(callback.searchParams.get('code')),
       redirect_uri: env.redirectUri, client_id: env.clientId, code_verifier: attempt.verifier,
     },
-    headers: { Accept: 'application/json' }, failOnStatusCode: false, maxRedirects: 0,
+    headers: { Accept: 'application/json', Origin: appOrigin() }, failOnStatusCode: false, maxRedirects: 0,
   }), 'POST');
   const text = await answer.text();
   expect(answer.status(), text.slice(0, 300)).toBe(200);

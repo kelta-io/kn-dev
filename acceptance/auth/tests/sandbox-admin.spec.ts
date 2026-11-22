@@ -13,7 +13,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
-import { Browser, formWith, newPassword, type Form, type Page } from '../support/auth';
+import { appOrigin, Browser, formWith, newPassword, type Form, type Page } from '../support/auth';
 import { hasId, mailIds, needsMailpit, nextLinkMail, requestReset, setPassword } from '../support/recovery';
 import { admin, api, attrs, codes, env, isRecord, passwordMethod, patchRow, rows, show, type Client, type Json } from '../support/sign-in';
 import { forSlice } from '../support/slices';
@@ -114,7 +114,7 @@ async function signInToSandbox(browser: Browser, slug: string, email: string, pa
   expect(code, `no code; the post answered ${current.status}`).not.toBeNull();
   const answer = await browser.request.post(`${issuer}/oauth2/token`, {
     form: { grant_type: 'authorization_code', code: String(code), redirect_uri: redirectUri, client_id: env.clientId, code_verifier: verifier },
-    headers: { Accept: 'application/json' }, failOnStatusCode: false,
+    headers: { Accept: 'application/json', Origin: appOrigin(redirectUri) }, failOnStatusCode: false,
   });
   expect(answer.status()).toBe(200);
   const token = String(((await answer.json()) as Json).access_token);

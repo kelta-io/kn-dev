@@ -51,7 +51,8 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
 
   test.beforeAll(async ({ request }) => {
     installId = await ensureInstalled(request, admin);
-    scratch = await scratchCollection(request, admin, uniqueName('acc_mcp'), ['title', 'secret']);
+    // History on: the via-kn-mcp case reads the record's history.
+    scratch = await scratchCollection(request, admin, uniqueName('acc_mcp'), ['title', 'secret'], true);
   });
 
   test.afterAll(async ({ request }) => {

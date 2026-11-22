@@ -639,13 +639,14 @@ test.describe('P5.05 audit, settings and pages', forSlice('p5/05'), () => {
       data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } },
     });
     // C10: the guessing limits are platform scope only, even for the platform admin; the tenant
-    // admin cannot write them either (nothing is stored, so nothing to clean up)
+    // admin cannot write them either: to it the key is hidden, so its write is 404 like its read
+    // (nothing is stored, so nothing to clean up)
     for (const [key, value] of Object.entries(guessing)) {
       const refused = await write(operator, key, value);
       expect(refused.status, `${key}: ${show(refused)}`).toBe(400);
       expect(errorCodes(refused), key).toContain('SCOPE_NOT_ALLOWED');
       const hidden = await write(api, key, value);
-      expect(hidden.status, `${key} as the tenant admin: ${show(hidden)}`).toBe(400);
+      expect(hidden.status, `${key} as the tenant admin: ${show(hidden)}`).toBe(404);
     }
     // out of bounds is refused (nothing is stored, so nothing to clean up)
     for (const [key, value] of [

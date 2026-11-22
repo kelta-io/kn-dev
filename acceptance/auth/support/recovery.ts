@@ -163,7 +163,8 @@ export async function setPassword(browser: Browser, link: string, password: stri
 /** The "Link expired" page of the claim page: `400`, with the way to a new link. */
 export function expectLinkExpired(page: Page): void {
   expect(page.status, page.text.slice(0, 200)).toBe(400);
-  expect(page.text, 'the expired page offers a new link').toMatch(/href="[^"]*\/forgot-password[^"]*"/);
+  // The page is autoescaped (`/` is `&#x2f;`): match the decoded text.
+  expect(decodeEntities(page.text), 'the expired page offers a new link').toMatch(/href="[^"]*\/forgot-password[^"]*"/);
 }
 
 export interface Landing {
