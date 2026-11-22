@@ -667,6 +667,8 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
                 flow_run: None,
                 bulk,
                 suppressed,
+                headers: None,
+                message_id: None,
             },
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
@@ -1065,6 +1067,8 @@ impl Api {
                 flow_run: Some(call.run_id),
                 bulk,
                 suppressed,
+                headers: None,
+                message_id: None,
             },
             &EventContext {
                 correlation_id: Some(call.run_id.to_string()),

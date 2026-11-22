@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
-const FIELDS: [&str; 16] = [
+const FIELDS: [&str; 19] = [
     "to",
     "templateKey",
     "locale",
@@ -20,13 +20,16 @@ const FIELDS: [&str; 16] = [
     "source",
     "module",
     "relay",
+    "replyTo",
+    "fromAddress",
+    "autoSubmitted",
     "createdAt",
     "sentAt",
     "record",
     "sentBy",
     "flowRun",
 ];
-const SELECT: &str = "id,recipient,template_key,locale,subject,status,suppression_reason,attempts,last_error,source,module,relay,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
+const SELECT: &str = "id,recipient,template_key,locale,subject,status,suppression_reason,attempts,last_error,source,module,relay,reply_to,from_address,auto_submitted,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
 fn invalid(name: &str, text: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", text)
         .with_source(Source::Parameter(name.to_owned()))
@@ -209,6 +212,9 @@ struct Row {
     source: String,
     module: Option<String>,
     relay: Option<String>,
+    reply_to: Option<String>,
+    from_address: Option<String>,
+    auto_submitted: String,
     record_type: Option<String>,
     record_id: Option<Uuid>,
     sent_by: Option<Uuid>,
@@ -242,6 +248,9 @@ impl Row {
             ("source".to_owned(), json!(self.source)),
             ("module".to_owned(), json!(self.module)),
             ("relay".to_owned(), json!(self.relay)),
+            ("replyTo".to_owned(), json!(self.reply_to)),
+            ("fromAddress".to_owned(), json!(self.from_address)),
+            ("autoSubmitted".to_owned(), json!(self.auto_submitted)),
             ("createdAt".to_owned(), json!(timestamp(self.created_us)?)),
             (
                 "sentAt".to_owned(),

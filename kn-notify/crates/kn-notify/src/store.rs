@@ -71,6 +71,10 @@ pub struct Summary {
     pub locale: String,
     /// Whether the existing durable message was returned.
     pub replayed: bool,
+    /// The Message-ID fixed when it was queued (kn-dev spec p6/06 C13); `None` for mail queued
+    /// without one (the public send, flow mail, or no From address), whose attempt derives it.
+    #[serde(skip)]
+    pub message_id: Option<String>,
 }
 /// Validated enqueue input. No Debug implementation retains mail content.
 pub struct New<'a> {
@@ -104,6 +108,12 @@ pub struct New<'a> {
     pub bulk: bool,
     /// The suppression that stops it (C3): stored `SUPPRESSED`, with no body and no work.
     pub suppressed: Option<crate::core_client::Reason>,
+    /// The caller's checked headers (`kn-notify.send` version 2, kn-dev spec p6/06 C13); `None`
+    /// stores the defaults (`Auto-Submitted: auto-generated`, nothing else).
+    pub headers: Option<&'a crate::admission::Headers>,
+    /// The Message-ID fixed now (C13), `<{id}@{From domain}>`; `None` lets each attempt derive
+    /// it from the From address then in effect.
+    pub message_id: Option<&'a str>,
 }
 /// A rolling-hour send cap and the mail it counts (kn-dev spec p3/10 C13): each counts its own
 /// source only, so API sends and flow mail never use each other's budget; system mail is uncapped.
@@ -134,7 +144,7 @@ pub async fn replay(
     key: &str,
 ) -> Result<Option<Summary>, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row=sqlx::query("SELECT id,status,locale FROM notify.email_message WHERE tenant_id=$1 AND source=$2 AND idempotency_key=$3")
+    let row=sqlx::query("SELECT id,status,locale,message_id FROM notify.email_message WHERE tenant_id=$1 AND source=$2 AND idempotency_key=$3")
         .bind(tenant).bind(source).bind(key).fetch_optional(tx.conn()).await?;
     row.map(|row| {
         Ok(Summary {
@@ -142,6 +152,7 @@ pub async fn replay(
             status: row.try_get("status")?,
             locale: row.try_get("locale")?,
             replayed: true,
+            message_id: row.try_get("message_id")?,
         })
     })
     .transpose()
@@ -150,7 +161,7 @@ pub async fn replay(
 /// `Idempotency-Key` queued in the tenant, whatever its source. Core scopes the key by caller.
 pub async fn replay_call(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Summary>, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row = sqlx::query("SELECT id,status,locale FROM notify.email_message WHERE tenant_id=$1 AND idempotency_key=$2 AND source NOT IN ('api','flow') ORDER BY created_at LIMIT 1")
+    let row = sqlx::query("SELECT id,status,locale,message_id FROM notify.email_message WHERE tenant_id=$1 AND idempotency_key=$2 AND source NOT IN ('api','flow') ORDER BY created_at LIMIT 1")
         .bind(tenant).bind(key).fetch_optional(tx.conn()).await?;
     row.map(|row| {
         Ok(Summary {
@@ -158,6 +169,7 @@ pub async fn replay_call(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Summ
             status: row.try_get("status")?,
             locale: row.try_get("locale")?,
             replayed: true,
+            message_id: row.try_get("message_id")?,
         })
     })
     .transpose()
@@ -215,11 +227,18 @@ pub async fn enqueue(
                 .map(|part| part.expose().as_bytes()),
         )
     };
-    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id,module,bulk,status,suppression_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE($18,'QUEUED'),$19)")
+    let headers = input.headers;
+    let auto_submitted = headers.map_or(crate::admission::AutoSubmitted::Generated, |headers| {
+        headers.auto_submitted
+    });
+    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id,module,bulk,status,suppression_reason,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE($18,'QUEUED'),$19,$20,$21,$22,$23,$24,$25,$26)")
         .bind(input.id).bind(tenant).bind(input.recipient.expose()).bind(input.template_key).bind(input.locale).bind(input.version)
         .bind(input.rendered.subject.expose()).bind(html).bind(text)
         .bind(input.source).bind(input.idempotency_key).bind(input.record.map(|record|record.0)).bind(input.record.map(|record|record.1)).bind(input.sent_by).bind(input.flow_run).bind(input.module)
-        .bind(input.bulk).bind(suppressed.map(|_| "SUPPRESSED")).bind(suppressed).execute(tx.conn()).await?;
+        .bind(input.bulk).bind(suppressed.map(|_| "SUPPRESSED")).bind(suppressed)
+        .bind(headers.and_then(|h| h.reply_to.as_deref())).bind(headers.and_then(|h| h.from_name.as_deref())).bind(headers.and_then(|h| h.from_address.as_deref()))
+        .bind(headers.and_then(|h| h.in_reply_to.as_deref())).bind(headers.and_then(|h| h.references.as_deref())).bind(auto_submitted.as_str()).bind(input.message_id)
+        .execute(tx.conn()).await?;
     if suppressed.is_some() {
         return Ok((
             Summary {
@@ -227,6 +246,7 @@ pub async fn enqueue(
                 status: "SUPPRESSED".to_owned(),
                 locale: input.locale.to_owned(),
                 replayed: false,
+                message_id: input.message_id.map(str::to_owned),
             },
             None,
         ));
@@ -258,6 +278,7 @@ pub async fn enqueue(
             status: "QUEUED".to_owned(),
             locale: input.locale.to_owned(),
             replayed: false,
+            message_id: input.message_id.map(str::to_owned),
         },
         Some(pending),
     ))
@@ -277,6 +298,10 @@ pub struct Attempt {
     pub recipient: Secret<String>,
     /// The committed rendered parts.
     pub rendered: Rendered,
+    /// The stored caller headers (kn-dev spec p6/06 C13), the defaults for mail without them.
+    pub headers: crate::admission::Headers,
+    /// The Message-ID fixed when it was queued (C13), else `None`.
+    pub message_id: Option<String>,
 }
 /// Broker disposition after inspecting durable state.
 pub enum Claim {
@@ -290,7 +315,7 @@ pub enum Claim {
     /// Active lease/backoff retains broker work until this delay.
     Defer(Duration),
     /// Commit the claim transaction, then start the SMTP attempt.
-    Send(Attempt),
+    Send(Box<Attempt>),
 }
 /// Atomically claims due work. Redelivery during a live SENDING lease never acknowledges it.
 pub async fn claim(
@@ -300,7 +325,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,subject,body_html,body_text,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,subject,body_html,body_text,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -348,7 +373,7 @@ pub async fn claim(
                     .map(Secret::new)
                     .map_err(|_| Error::Integrity)
             };
-            Ok(Claim::Send(Attempt {
+            Ok(Claim::Send(Box::new(Attempt {
                 id,
                 fence,
                 source: row.try_get("source")?,
@@ -359,7 +384,19 @@ pub async fn claim(
                     html: decode(html.ok_or(Error::Integrity)?)?,
                     text: text.map(decode).transpose()?,
                 },
-            }))
+                headers: crate::admission::Headers {
+                    reply_to: row.try_get("reply_to")?,
+                    from_name: row.try_get("from_name")?,
+                    from_address: row.try_get("from_address")?,
+                    in_reply_to: row.try_get("in_reply_to")?,
+                    references: row.try_get("reference_ids")?,
+                    auto_submitted: crate::admission::AutoSubmitted::parse(
+                        row.try_get("auto_submitted")?,
+                    )
+                    .ok_or(Error::Integrity)?,
+                },
+                message_id: row.try_get("message_id")?,
+            })))
         }
     }
 }

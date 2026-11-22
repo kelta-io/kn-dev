@@ -1,6 +1,7 @@
 //! The port `kn-notify.send` v1 (kn-protocol `schemas/ports/kn-notify.send.v1.schema.json`, kn-dev
-//! spec p4/07 C22), kn-notify's one provided port. A security path (CODEOWNERS): it decides the
-//! source a caller sends as, and what a caller that is not a system module may send.
+//! spec p4/07 C22) and v2 (`.v2.schema.json`, kn-dev spec p6/06 C13), kn-notify's one provided
+//! port. A security path (CODEOWNERS): it decides the source a caller sends as, what a caller that
+//! is not a system module may send, and which headers a caller may set.
 //!
 //! Core's broker calls `POST /modules/kn-notify/ports/kn-notify.send/send` as a signed native call
 //! (kn-protocol `port-call.v1`), after it checked the caller's consent to the port. The body names
@@ -18,6 +19,11 @@
 //! - **Dedupe** on (tenant, `Idempotency-Key`): a repeat answers the first message with
 //!   `replayed: true`, renders nothing and sends nothing.
 //! - No `SEND_EMAIL` is read: the admin's consent to the caller's `requires` is the grant.
+//! - **Version 2** (spec p6/06 C13) adds six optional header members (`admission::Headers`),
+//!   checked against their grammar before anything is stored; `fromAddress` only through the
+//!   tenant's own relay and in its From domain ([`from_address`]). The Message-ID is fixed when the
+//!   message is queued ([`message_id`]), stored, and answered as `messageId`. A version 1 call is
+//!   served as before: the six members are unknown to it and its output has no `messageId`.
 //! - The input, the variables and the rendered parts are never logged, nor put in an error.
 use crate::{admission, api::Api, core_client, metrics, module_calls, store, tools};
 use core_api::ApiError;
@@ -33,8 +39,9 @@ use uuid::Uuid;
 pub const PORT: &str = "kn-notify.send";
 /// Its one operation.
 pub const OP: &str = "send";
-/// The version kn-notify provides; it serves every version up to it.
-pub const VERSION: u64 = 1;
+/// The version kn-notify provides; it serves every version up to it (kn-dev spec p4/07 C1):
+/// version 2 (spec p6/06 C13) adds the header members and the output's `messageId`.
+pub const VERSION: u64 = 2;
 /// The operation's route below the native address.
 pub const PATH: &str = "/modules/kn-notify/ports/kn-notify.send/send";
 /// The `source` of the mail of a caller that is not a system module.
@@ -78,6 +85,8 @@ pub struct Call {
     pub call_id: Uuid,
     /// The caller.
     pub caller: Caller,
+    /// The version the caller requires (1 or 2): it decides the input members and the output.
+    pub version: u64,
     /// The `send` input.
     pub input: Secret<Value>,
     /// The call's deadline.
@@ -122,6 +131,7 @@ impl Call {
         Ok(Self {
             call_id: request.call_id,
             caller,
+            version: request.version,
             input: Secret::new(request.input),
             deadline: Duration::from_millis(request.timeout_ms),
         })
@@ -155,16 +165,25 @@ pub async fn send(
     sent_by: Option<Uuid>,
 ) -> Result<Value, ApiError> {
     let platform = api.settings.platform();
-    let input = match admission::port(call.input.expose(), platform.variable_bytes()) {
-        Ok(input) => input,
-        Err(refusal) => return tools::refusal(refusal).map(refused),
-    };
+    let (input, headers) =
+        match admission::port(call.input.expose(), platform.variable_bytes(), call.version) {
+            Ok(input) => input,
+            Err(refusal) => return tools::refusal(refusal).map(refused),
+        };
     let typed = TenantId::from_uuid(tenant.id).map_err(|_| crate::api::unavailable())?;
     let values = api
         .settings
         .tenant(typed)
         .await
         .map_err(|_| crate::api::unavailable())?;
+    let relay = values.relay();
+    if let Some(from) = headers.from_address.as_deref()
+        && !from_address(&relay, from)
+    {
+        return Ok(error("Notify.Invalid", FROM_ADDRESS_REFUSED.to_owned()));
+    }
+    let id = Uuid::now_v7();
+    let message_id = message_id(id, headers.from_address.as_deref(), &relay);
     let key = call.call_id.to_string();
     let scope = store::scope(typed);
     let mut tx = api
@@ -180,7 +199,7 @@ pub async fn send(
         .map_err(|_| crate::api::unavailable())?
     {
         tx.commit().await.map_err(|_| crate::api::unavailable())?;
-        return Ok(output(&summary));
+        return Ok(output(&summary, call.version));
     }
     let (source, module, system) = match &call.caller {
         Caller::System(id) => (id.as_str(), None, true),
@@ -216,7 +235,7 @@ pub async fn send(
         &mut tx,
         &api.outbox,
         store::New {
-            id: Uuid::now_v7(),
+            id,
             recipient: &input.recipient,
             template_key: &input.key,
             locale: &locale,
@@ -233,6 +252,8 @@ pub async fn send(
             flow_run: None,
             bulk,
             suppressed,
+            headers: Some(&headers),
+            message_id: message_id.as_deref(),
         },
         &EventContext {
             correlation_id: Some(key.clone()),
@@ -246,13 +267,52 @@ pub async fn send(
         .await
         .map_err(|_| crate::api::unavailable())?;
     metrics::transition(source, metrics::status(&summary));
-    Ok(output(&summary))
+    Ok(output(&summary, call.version))
 }
 
-/// The output (`$defs/output`): the queued message, or on a replay the first one.
-pub fn output(summary: &store::Summary) -> Value {
-    json!({"output": {"id": summary.id, "status": summary.status, "locale": summary.locale, "replayed": summary.replayed}})
+/// The cause of a `fromAddress` the tenant may not send from (kn-dev spec p6/06 C13).
+pub const FROM_ADDRESS_REFUSED: &str = "tenantRelay at /fromAddress";
+
+/// Whether `from` may be a message's From (kn-dev spec p6/06 C13): only through the tenant's own
+/// relay (`notify.relay.host` set, spec p5/12), and only in the domain of
+/// `notify.relay.from-address`, ignoring case. The platform relay's domain is never a tenant's to
+/// vary. Checked when the message is queued and again on every attempt.
+pub fn from_address(relay: &crate::settings::Relay, from: &str) -> bool {
+    let (Some(from), Some(own)) = (
+        crate::smtp::address(from),
+        relay.settings().from_address.and_then(crate::smtp::address),
+    ) else {
+        return false;
+    };
+    relay.tenant().is_some() && from.domain().eq_ignore_ascii_case(own.domain())
+}
+
+/// The Message-ID of message `id`, fixed when it is queued (kn-dev spec p6/06 C13):
+/// `<{id}@{From domain}>`, the From being the caller's `fromAddress` or else the relay's From
+/// address now in effect. `None` without a From address (the attempt then fails
+/// `RELAY_NOT_CONFIGURED`, or derives it if one is set by then).
+pub fn message_id(
+    id: Uuid,
+    from_address: Option<&str>,
+    relay: &crate::settings::Relay,
+) -> Option<String> {
+    let from = crate::smtp::address(from_address.or(relay.settings().from_address)?)?;
+    let message_id = format!("<{id}@{}>", from.domain());
+    admission::msg_id(&message_id).then_some(message_id)
+}
+
+/// The output (`$defs/output`): the queued message, or on a replay the first one. Version 2
+/// adds `messageId` (kn-dev spec p6/06 C13), `null` when none was fixed; version 1's is closed.
+pub fn output(summary: &store::Summary, version: u64) -> Value {
+    let mut output = json!({"id": summary.id, "status": summary.status, "locale": summary.locale, "replayed": summary.replayed});
+    if version >= 2 {
+        output["messageId"] = json!(summary.message_id);
+    }
+    json!({"output": output})
 }
 
 #[cfg(test)]
 pub(crate) mod it;
+
+#[cfg(test)]
+mod tests;

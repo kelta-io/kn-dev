@@ -87,6 +87,8 @@ pub(crate) async fn add(
             module: None,
             bulk: false,
             suppressed: None,
+            headers: None,
+            message_id: None,
         },
         &EventContext::default(),
     )
@@ -175,6 +177,8 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
             module: None,
             bulk: false,
             suppressed: None,
+            headers: None,
+            message_id: None,
         },
         &EventContext::default(),
     )
@@ -420,6 +424,8 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
                 module: None,
                 bulk: false,
                 suppressed: None,
+                headers: None,
+                message_id: None,
             },
             &EventContext::default(),
         )

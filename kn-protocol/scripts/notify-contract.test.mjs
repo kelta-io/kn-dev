@@ -152,7 +152,10 @@ test('GET projections allow exact sparse fields while POST guarantees the comple
   assert.equal(sparse(resource), false)
   const record = ajv.compile({ $ref: `${schema.$id}#/$defs/recordIdentifier` })
   assert.equal(record({ type: `a${'b'.repeat(99)}`, id }), true)
-  assert.equal(record({ type: 'invalid_collection', id }), false)
+  // A collection name, underscores included (a tenant collection such as `kn_support_threads`,
+  // kn-dev spec p6/06 C13); upper case, a leading digit or a dot is not one.
+  assert.equal(record({ type: 'kn_support_threads', id }), true)
+  for (const type of ['Invalid', '1cases', 'a.b', `a${'b'.repeat(100)}`]) assert.equal(record({ type, id }), false, type)
 })
 
 

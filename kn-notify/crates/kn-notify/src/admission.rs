@@ -271,20 +271,243 @@ pub fn public(bytes: &[u8], max: usize) -> Result<Send, ApiError> {
     }
     attributes(attrs, related, max)
 }
-/// The `send` input of the port `kn-notify.send` v1 (kn-protocol
-/// `schemas/ports/kn-notify.send.v1.schema.json`, kn-dev spec p4/07 C22): closed, spec p2/07's
-/// checks for each member. Each refusal is a field error at its member (`/to`, `/record/id`).
-pub fn port(input: &Value, max: usize) -> Result<Send, ApiError> {
+/// The `send` input of the port `kn-notify.send` (kn-protocol
+/// `schemas/ports/kn-notify.send.v1.schema.json`, kn-dev spec p4/07 C22, and `.v2`, spec p6/06
+/// C13): closed, spec p2/07's checks for each member. Version 2 adds the six header members of
+/// [`Headers`], each checked against its grammar before anything is stored; a version 1 call
+/// that names one is refused like any unknown member. Each refusal is a field error at its
+/// member (`/to`, `/record/id`, `/references/2`): the send's own members first, then the
+/// headers'.
+pub fn port(input: &Value, max: usize, version: u64) -> Result<(Send, Headers), ApiError> {
     let Some(object) = input.as_object() else {
         return Err(field("_record", "type", "The input must be an object"));
     };
     let mut object = object.clone();
+    let headers = if version >= 2 {
+        Headers::take(&mut object)
+    } else {
+        Ok(Headers::default())
+    };
     let record = object
         .remove("record")
         .map(|value| record(value, "/record"))
         .transpose()?
         .flatten();
-    attributes(object, record, max)
+    let send = attributes(object, record, max)?;
+    let headers = headers.map_err(|errors| ApiError::from(WriteError::Validation(errors)))?;
+    Ok((send, headers))
+}
+
+/// `autoSubmitted` (kn-dev spec p6/06 C13): the `Auto-Submitted` header of the message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AutoSubmitted {
+    /// `auto-generated`: the default, and every mail before version 2.
+    #[default]
+    Generated,
+    /// `auto-replied`.
+    Replied,
+    /// `no`: a human's mail; no `Auto-Submitted` header is written.
+    No,
+}
+
+impl AutoSubmitted {
+    /// The stored and served value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Generated => "auto-generated",
+            Self::Replied => "auto-replied",
+            Self::No => "no",
+        }
+    }
+    /// A stored or given value; anything else is `None`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto-generated" => Some(Self::Generated),
+            "auto-replied" => Some(Self::Replied),
+            "no" => Some(Self::No),
+            _ => None,
+        }
+    }
+}
+
+/// The header members of `kn-notify.send` version 2 (kn-dev spec p6/06 C13), checked. Stored on
+/// the message and used by every delivery attempt. No Debug: addresses are the caller's data.
+#[derive(Default)]
+pub struct Headers {
+    /// `replyTo`: one addr-spec.
+    pub reply_to: Option<String>,
+    /// `fromName`: the display name for this message in place of `notify.from.name`.
+    pub from_name: Option<String>,
+    /// `fromAddress`: one addr-spec. The tenant relay rule needs the tenant's settings: the port
+    /// checks it (`ports::from_address`).
+    pub from_address: Option<String>,
+    /// `inReplyTo`: one msg-id.
+    pub in_reply_to: Option<String>,
+    /// `references`: 1–20 msg-ids joined by single spaces.
+    pub references: Option<String>,
+    /// `autoSubmitted`.
+    pub auto_submitted: AutoSubmitted,
+}
+
+/// The most msg-ids of `references`.
+const MAX_REFERENCES: usize = 20;
+/// The most characters of `references` joined by single spaces (RFC 5322's line limit).
+const MAX_REFERENCES_CHARS: usize = 998;
+/// The most characters of `fromName`.
+const MAX_FROM_NAME: usize = 100;
+
+/// One byte of a msg-id's left or right part: `[!-;=?-~]` (printable ASCII but space, `<`, `>`).
+fn msg_id_byte(byte: u8) -> bool {
+    matches!(byte, b'!'..=b';' | b'=' | b'?'..=b'~')
+}
+
+/// A msg-id (kn-dev spec p6/06 C13): `<` + 1–250 of `[!-;=?-~]` + `@` + 1–250 of the same + `>`.
+pub fn msg_id(value: &str) -> bool {
+    let Some(inner) = value
+        .strip_prefix('<')
+        .and_then(|rest| rest.strip_suffix('>'))
+    else {
+        return false;
+    };
+    let bytes = inner.as_bytes();
+    bytes.iter().all(|byte| msg_id_byte(*byte))
+        && bytes.iter().enumerate().any(|(at, byte)| {
+            *byte == b'@' && (1..=250).contains(&at) && (1..=250).contains(&(bytes.len() - at - 1))
+        })
+}
+
+/// `fromName`: 1–100 characters, no control character.
+pub fn display_name(value: &str) -> bool {
+    let count = value.chars().count();
+    (1..=MAX_FROM_NAME).contains(&count) && !value.chars().any(char::is_control)
+}
+
+/// One string member of the headers: absent, a value that passes `check`, or a refusal.
+fn header(
+    object: &mut Map<String, Value>,
+    errors: &mut Vec<FieldError>,
+    name: &str,
+    check: fn(&str) -> bool,
+    code: &str,
+    detail: &str,
+) -> Option<String> {
+    match object.remove(name) {
+        None => None,
+        Some(Value::String(value)) if check(&value) => Some(value),
+        Some(Value::String(_)) => {
+            errors.push(FieldError::new(name, code, detail));
+            None
+        }
+        Some(_) => {
+            errors.push(FieldError::new(name, "type", "The member must be a string"));
+            None
+        }
+    }
+}
+
+fn addr_spec(value: &str) -> bool {
+    crate::smtp::address(value).is_some()
+}
+
+impl Headers {
+    /// Removes and checks the six members; each refusal is a field error at its member.
+    fn take(object: &mut Map<String, Value>) -> Result<Self, Vec<FieldError>> {
+        let mut errors = Vec::new();
+        let reply_to = header(
+            object,
+            &mut errors,
+            "replyTo",
+            addr_spec,
+            "format",
+            "Reply-To must be one addr-spec of at most 254 characters",
+        );
+        let from_name = header(
+            object,
+            &mut errors,
+            "fromName",
+            display_name,
+            "format",
+            "The sender name must be 1-100 characters without a control character",
+        );
+        let from_address = header(
+            object,
+            &mut errors,
+            "fromAddress",
+            addr_spec,
+            "format",
+            "The From address must be one addr-spec of at most 254 characters",
+        );
+        let in_reply_to = header(
+            object,
+            &mut errors,
+            "inReplyTo",
+            msg_id,
+            "format",
+            "In-Reply-To must be one msg-id",
+        );
+        let auto_submitted = header(
+            object,
+            &mut errors,
+            "autoSubmitted",
+            |value| AutoSubmitted::parse(value).is_some(),
+            "enum",
+            "Auto-Submitted must be auto-generated, auto-replied or no",
+        );
+        let references = match object.remove("references") {
+            None => None,
+            Some(Value::Array(items)) => {
+                if items.is_empty() || items.len() > MAX_REFERENCES {
+                    errors.push(FieldError::new(
+                        "references",
+                        "size",
+                        "References must hold 1-20 msg-ids",
+                    ));
+                }
+                let mut ids = Vec::with_capacity(items.len());
+                for (at, item) in items.iter().enumerate() {
+                    match item.as_str() {
+                        Some(id) if msg_id(id) => ids.push(id),
+                        _ => errors.push(FieldError::new(
+                            &format!("references/{at}"),
+                            "format",
+                            "Each reference must be one msg-id",
+                        )),
+                    }
+                }
+                let joined = ids.join(" ");
+                if joined.len() > MAX_REFERENCES_CHARS {
+                    errors.push(FieldError::new(
+                        "references",
+                        "maxLength",
+                        "References joined by spaces must be at most 998 characters",
+                    ));
+                }
+                Some(joined)
+            }
+            Some(_) => {
+                errors.push(FieldError::new(
+                    "references",
+                    "type",
+                    "References must be an array of msg-ids",
+                ));
+                None
+            }
+        };
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        Ok(Self {
+            reply_to,
+            from_name,
+            from_address,
+            in_reply_to,
+            references,
+            auto_submitted: auto_submitted
+                .as_deref()
+                .and_then(AutoSubmitted::parse)
+                .unwrap_or_default(),
+        })
+    }
 }
 /// What a flow's email step links its mail to (kn-dev spec p3/10 C9).
 pub enum Link {
@@ -405,14 +628,14 @@ mod tests {
     fn the_port_input_is_closed_and_record_linkage_is_opaque() {
         let id = Uuid::now_v7();
         let mut input = json!({"to":"ada@example.com","templateKey":"user.invite","locale":"en_US","record":{"type":"users","id":id}});
-        let parsed = port(&input, 65536).unwrap();
+        let (parsed, _) = port(&input, 65536, 1).unwrap();
         assert_eq!(parsed.record.unwrap().id, id);
         assert_eq!(parsed.locale.as_deref(), Some("en-us"));
         for member in ["tenantId", "source", "idempotencyKey", "unexpected"] {
             input[member] = "kn-identity".into();
-            assert!(port(&input, 65536).is_err(), "{member}");
+            assert!(port(&input, 65536, 1).is_err(), "{member}");
             input.as_object_mut().unwrap().remove(member);
         }
-        assert!(port(&json!([]), 65536).is_err());
+        assert!(port(&json!([]), 65536, 1).is_err());
     }
 }

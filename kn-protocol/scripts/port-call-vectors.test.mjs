@@ -86,14 +86,14 @@ test('the public request, the internal request and the result (C8, C9)', () => {
   assert.equal(result({ ...schema.examples[1].attributes, output: {} }), false, 'an error outcome has no output')
 })
 
-test('kn-notify provides kn-notify.send v1, kn-identity requires it optionally (C19, C22)', () => {
+test('kn-notify provides kn-notify.send v2 (which serves v1), kn-identity requires v1 optionally (C19, C22; p6/06 C13)', () => {
   const notify = read('modules/kn-notify/kn-module.json')
   const identity = read('modules/kn-identity/kn-module.json')
-  assert.equal(notify.version, '2.9.0')
+  assert.equal(notify.version, '2.10.0')
   assert.deepEqual(notify.provides, [
     {
       port: 'kn-notify.send',
-      version: 1,
+      version: 2,
       description: 'Sends email from your tenant with its message templates.',
       operations: [{ op: 'send', runtime: 'native', timeoutMs: 10000 }],
     },
@@ -119,6 +119,61 @@ test('the kn-notify.send contract: a closed input without tenant, source or key,
   assert.ok(!output({ id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02', status: 'QUEUED', locale: 'en' }), 'replayed is always said')
   assert.deepEqual(port.$defs.errorName.enum, ['Notify.UnknownTemplate', 'Notify.Invalid', 'Notify.LimitExceeded'])
   for (const name of port.$defs.errorName.enum) assert.ok(answer({ error: { name } }), name)
+})
+
+test('kn-notify.send v2: v1 plus six checked header members, and messageId in the output (p6/06 C13)', () => {
+  const v1 = read('schemas/ports/kn-notify.send.v1.schema.json')
+  const port = read('schemas/ports/kn-notify.send.v2.schema.json')
+  const portAjv = new Ajv2020({ strict: false })
+  addFormats(portAjv)
+  for (const path of ['schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
+  portAjv.addSchema(v1)
+  portAjv.addSchema(port)
+  const input = portAjv.getSchema(port.$id)
+  const inputV1 = portAjv.getSchema(v1.$id)
+  const output = portAjv.getSchema(`${port.$id}#/$defs/output`)
+  for (const example of port.examples) assert.ok(input(example), JSON.stringify(input.errors))
+  // Every v1 input is a v2 input; the header members are v2's only.
+  for (const example of v1.examples) assert.ok(input(example), JSON.stringify(input.errors))
+  const [reply] = port.examples
+  assert.ok(!inputV1(reply), 'v1 is closed: the header members are unknown to it')
+  assert.deepEqual(Object.keys(port.$defs.input.properties).sort(), [...Object.keys(v1.$defs.input.properties), 'replyTo', 'fromName', 'fromAddress', 'inReplyTo', 'references', 'autoSubmitted'].sort())
+  // A record of a tenant collection with underscores (kn_support_threads) is a valid linkage, in v1 and v2.
+  assert.ok(inputV1({ to: 'ada@example.com', templateKey: 'acc_shop.welcome', record: { type: 'kn_support_threads', id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901' } }))
+  assert.ok(!inputV1({ to: 'ada@example.com', templateKey: 'acc_shop.welcome', record: { type: 'Threads', id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901' } }))
+  const good = { to: 'ada@example.com', templateKey: 'acc_shop.welcome' }
+  const vectors = [
+    ['inReplyTo', '<a@b>', true],
+    ['inReplyTo', `<${'a'.repeat(250)}@${'b'.repeat(250)}>`, true],
+    ['inReplyTo', `<${'a'.repeat(251)}@b>`, false],
+    ['inReplyTo', 'a@b', false],
+    ['inReplyTo', '<a b@c>', false],
+    ['inReplyTo', '<a@b>\r\nBcc: x@example.com', false],
+    ['inReplyTo', '<ab>', false],
+    ['inReplyTo', '<a<b@c>', false],
+    ['references', ['<a@b>'], true],
+    ['references', [], false],
+    ['references', Array.from({ length: 21 }, (_, n) => `<${n}@b>`), false],
+    ['references', ['<a@b>', 'x'], false],
+    ['replyTo', 'support+r.k1@reply.example.com', true],
+    ['replyTo', 'x'.repeat(255), false],
+    ['fromName', 'Example Support', true],
+    ['fromName', '', false],
+    ['fromName', 'x'.repeat(101), false],
+    ['fromName', 'Evil\r\nBcc: x@example.com', false],
+    ['autoSubmitted', 'no', true],
+    ['autoSubmitted', 'auto-replied', true],
+    ['autoSubmitted', 'auto-notified', false],
+  ]
+  for (const [member, value, valid] of vectors) assert.equal(input({ ...good, [member]: value }), valid, `${member} ${JSON.stringify(value).slice(0, 60)}`)
+  const [answer0] = port.$defs.output.examples
+  assert.ok(output(answer0), JSON.stringify(output.errors))
+  assert.match(answer0.messageId, /^<[^<>@ ]+@[^<>@ ]+>$/, 'messageId carries its angle brackets')
+  assert.ok(output({ ...answer0, messageId: null }))
+  const { messageId, ...v1Shape } = answer0
+  assert.ok(!output(v1Shape), 'messageId is always said')
+  assert.ok(portAjv.getSchema(`${v1.$id}#/$defs/output`)(v1Shape), 'without it, the output is v1\'s')
+  assert.deepEqual(port.$defs.errorName.enum, v1.$defs.errorName.enum)
 })
 
 test('module mail has its own hourly cap, which a tenant may only lower (C22)', () => {
