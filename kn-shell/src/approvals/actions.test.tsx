@@ -31,6 +31,12 @@ async function actionLabels(approval: unknown): Promise<string[]> {
 const writesOf = (requests: readonly ApiRequest[]) =>
   requests.filter((request) => request.method === 'POST' || request.method === 'PATCH');
 
+/**
+ * The two looping tests render the record page once per action, about a second each locally; on
+ * a loaded CI runner they pass the default 5 s and time out.
+ */
+const LOOP_TIMEOUT_MS = 30_000;
+
 describe('approval actions (kn-dev spec p3/12 C2)', () => {
   it('each action is visible from meta.approval', async () => {
     expect(await actionLabels(NOTHING_PENDING)).toEqual(['Submit for approval']);
@@ -134,7 +140,7 @@ describe('approval actions (kn-dev spec p3/12 C2)', () => {
       );
       shell.unmount();
     }
-  });
+  }, LOOP_TIMEOUT_MS);
 
   it('sends no comment when the user wrote none', async () => {
     const shell = renderShell(RECORD, {
@@ -227,5 +233,5 @@ describe('approval actions (kn-dev spec p3/12 C2)', () => {
       }
       shell.unmount();
     }
-  });
+  }, LOOP_TIMEOUT_MS);
 });
