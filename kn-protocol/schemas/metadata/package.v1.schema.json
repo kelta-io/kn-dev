@@ -44513,7 +44513,8 @@
       ],
       "readPermission": [
         "VIEW_SETUP",
-        "MANAGE_WORKFLOWS"
+        "MANAGE_WORKFLOWS",
+        "MANAGE_CREDENTIALS"
       ],
       "table": "api",
       "writePermission": [

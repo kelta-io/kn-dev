@@ -20,6 +20,7 @@ fn phase1_types() {
         names,
         [
             "activity-sources",
+            "apis",
             "approval-processes",
             "auth-methods",
             "collections",
@@ -27,6 +28,7 @@ fn phase1_types() {
             "connected-apps",
             "credential-types",
             "credentials",
+            "egress-hosts",
             "event-types",
             "field-types",
             "fields",

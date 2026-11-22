@@ -567,6 +567,96 @@ async fn egress_hosts_need_manage_egress(pool: PgPoolOptions, connect: PgConnect
     f.approve(HOST).await;
 }
 
+/// C15: each of the three roles writes its part with its own permission only. A credential
+/// manager writes a credential an API names, and an egress manager edits a host an API uses,
+/// without the workflow permission (the closure of spec p2/24 must not lock them out).
+#[sqlx::test(migrations = false)]
+async fn three_roles_each_write_their_own_part(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let h = &f.h;
+    let egress = user_with(
+        h,
+        "Egress",
+        "egress@tenant-a.example.com",
+        &["API_ACCESS", "MANAGE_EGRESS"],
+    )
+    .await;
+    // The keeper of the webhook suites: reading flows and users is what any credential write
+    // asks (a webhook secret's run-as check, spec p3/05 C4), not the API's part.
+    let keeper = h
+        .on_profile(
+            &h.a,
+            "Keeper",
+            &["API_ACCESS", "VIEW_CREDENTIALS", "MANAGE_CREDENTIALS"],
+        )
+        .await;
+    let profile = h.profile(&h.a, "Keeper").await;
+    for collection in ["users", "flows"] {
+        let id = h.collection_id(&h.a, collection).await;
+        let read = json!({"profileId": profile, "collectionId": id, "canRead": true});
+        let (status, body) = h.post(&h.a, h.a.admin, "profile-object-permissions", read).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let author = user_with(
+        h,
+        "Author",
+        "writer@tenant-a.example.com",
+        &["API_ACCESS", "MANAGE_WORKFLOWS"],
+    )
+    .await;
+    // Naming a credential reads it (its type and binding, never its secret), so the author who
+    // names one also holds `VIEW_CREDENTIALS`, as an `oidc-providers` writer does.
+    let namer = user_with(
+        h,
+        "Namer",
+        "namer@tenant-a.example.com",
+        &["API_ACCESS", "MANAGE_WORKFLOWS", "VIEW_CREDENTIALS"],
+    )
+    .await;
+    let body = create_body(EGRESS, json!({"host": HOST, "port": f.api.port}));
+    let (status, approved) = as_amr(
+        h,
+        Method::POST,
+        &api_path(&h.a, EGRESS),
+        &h.a,
+        egress,
+        "oidc",
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{approved}");
+    let host = resource_id(&approved);
+    let base = f.base(HOST);
+    let credential = json!({"name": "shop-token", "credentialType": "bearer-token",
+        "properties": {"baseUrl": base}, "secret": {"token": "keeper-token-value"}});
+    let (status, created) = h.post(&h.a, keeper, "credentials", credential).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let credential = resource_id(&created);
+    let open = json!({"name": "open", "displayName": "Open", "baseUrl": base, "operations": [get_item()]});
+    let (status, body) = h.post(&h.a, author, APIS, open).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let api = json!({"name": "shop", "displayName": "Shop", "baseUrl": base, "credential": "shop-token",
+        "operations": [get_item()]});
+    let (status, body) = h.post(&h.a, author, APIS, api.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) = h.post(&h.a, namer, APIS, api).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .patch(
+            &h.a,
+            keeper,
+            "credentials",
+            &credential,
+            json!({"secret": {"token": "next-token-value"}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let path = api_path(&h.a, &format!("{EGRESS}/{host}"));
+    let described = json!({"data": {"type": EGRESS, "id": host, "attributes": {"description": "The shop."}}});
+    let (status, body) = as_amr(h, Method::PATCH, &path, &h.a, egress, "oidc", Some(described)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 /// C15: a PAT approves a host only with the tenant's consent to destructive PAT writes.
 #[sqlx::test(migrations = false)]
 async fn a_pat_adds_a_host_only_with_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
