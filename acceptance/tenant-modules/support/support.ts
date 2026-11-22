@@ -718,12 +718,27 @@ export async function attachmentsOf(request: APIRequestContext, collection: stri
 
 const FINAL_JOB_STATUSES = ['SUCCEEDED', 'FAILED', 'SKIPPED', 'TIMED_OUT', 'CANCELLED'];
 
-/** Runs the packaged `kn-support-redrive` now and waits until the run is final; returns it. */
-export async function runRedrive(request: APIRequestContext, client: Client = admin): Promise<Resource> {
-  const found = await call(request, client, 'GET', `/api/scheduled-jobs?filter[name][eq]=${REDRIVE_JOB}`);
+/** The packaged schedule `name` (`kn-support-redrive`, `kn-support-sla`, `kn-support-auto-reply`). */
+export async function scheduleOf(request: APIRequestContext, name: string, client: Client = admin): Promise<Resource> {
+  const found = await call(request, client, 'GET', `/api/scheduled-jobs?filter[name][eq]=${name}`);
   expect(found.status, show(found)).toBe(200);
   const schedule = resourcesOf(found)[0];
-  expect(schedule, 'the packaged redrive schedule').toBeDefined();
+  expect(schedule, `the packaged schedule ${name}`).toBeDefined();
+  return schedule;
+}
+
+/** Pauses or resumes a packaged schedule (the tenant may, spec p4/04 C16); asserts 200. */
+export async function setScheduleActive(request: APIRequestContext, name: string, active: boolean, client: Client = admin): Promise<void> {
+  const schedule = await scheduleOf(request, name, client);
+  const patched = await call(request, client, 'PATCH', `/api/scheduled-jobs/${schedule.id}`, {
+    data: { type: 'scheduled-jobs', id: schedule.id, attributes: { active } },
+  });
+  expect(patched.status, show(patched)).toBe(200);
+}
+
+/** Runs the packaged schedule `name` now (a paused one runs too) and waits until the run is final; returns it. */
+export async function runJob(request: APIRequestContext, name: string, client: Client = admin): Promise<Resource> {
+  const schedule = await scheduleOf(request, name, client);
   const queued = await until(
     () => create(request, client, '/api/job-runs', 'job-runs', {}, { scheduledJob: { data: { type: 'scheduled-jobs', id: schedule.id } } }),
     // The scheduled run may be going (`overlap: skip`).
@@ -741,6 +756,11 @@ export async function runRedrive(request: APIRequestContext, client: Client = ad
   const run = resourceOf(final);
   expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
   return run;
+}
+
+/** Runs the packaged `kn-support-redrive` now and waits until the run is final; returns it. */
+export function runRedrive(request: APIRequestContext, client: Client = admin): Promise<Resource> {
+  return runJob(request, REDRIVE_JOB, client);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -865,4 +885,23 @@ export async function suppressAs(request: APIRequestContext, address: string, re
   const created = await create(request, admin, '/api/email-suppressions', 'email-suppressions', { address: address.toLowerCase(), reason });
   expect(created.status, show(created)).toBe(201);
   return resourceOf(created).id;
+}
+
+// ---------------------------------------------------------------------------------------------
+// SLAs, escalation and auto-reply (kn-dev specs/p6/07-support-sla-auto-reply.md C3–C15)
+// ---------------------------------------------------------------------------------------------
+
+export const ESCALATION_CONTACTS = 'kn_support_escalation_contacts';
+export const ESCALATIONS = 'kn_support_escalations';
+export const ESCALATION_DELIVERIES = 'kn_support_escalation_deliveries';
+export const REPLY_TEMPLATES = 'kn_support_reply_templates';
+export const AUTO_REPLY_DECISIONS = 'kn_support_auto_reply_decisions';
+
+/** The packaged schedules of the two jobs (p6/07 C9, C12). */
+export const SLA_JOB = 'kn-support-sla';
+export const AUTO_REPLY_JOB = 'kn-support-auto-reply';
+
+/** Every row of `collection` the admin lists with `query`. */
+export function listedRows(request: APIRequestContext, collection: string, query = '', client: Client = admin): Promise<Resource[]> {
+  return listed(request, client, collection, query);
 }
