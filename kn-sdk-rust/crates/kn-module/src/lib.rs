@@ -42,9 +42,9 @@ mod router;
 mod verify;
 
 pub use call::{Call, RecordRef, RunRef};
-/// The `caller` claim of a call (kn-jose), so a module names it without depending on kn-jose.
-pub use kn_jose::call::{Caller, CallerVia};
 pub use client::{ClientError, CredentialRead, PlatformClient, etag_of};
 pub use config::{Audience, ConfigError, Jwks, ModuleConfig};
+/// The `caller` claim of a call (kn-jose), so a module names it without depending on kn-jose.
+pub use kn_jose::call::{Caller, CallerVia};
 pub use module::{BuildError, Builder, Module};
 pub use pack::{Packed, VersionFiles};
