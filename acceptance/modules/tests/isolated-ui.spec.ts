@@ -798,14 +798,18 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     await expect(page.getByTestId('view-node-heading')).toBeVisible();
     const before = documents;
     // Count every frame the shell inserts from here: Retry makes exactly one, and that one
-    // reloads again and is torn down again (the mode reloads on every start).
+    // reloads again and is torn down again (the mode reloads on every start). The shell inserts
+    // the frame inside a wrapper with its source label, so an added node counts every frame in
+    // its subtree, itself included.
     await page.evaluate(() => {
       const scope = globalThis as unknown as { __accFrames: number };
+      const frame = '[data-testid="view-node-mod-module-frame"]';
       scope.__accFrames = 0;
       new MutationObserver((changes) => {
         for (const change of changes) {
           for (const node of Array.from(change.addedNodes)) {
-            if (node instanceof Element && node.matches('[data-testid="view-node-mod-module-frame"]')) scope.__accFrames += 1;
+            if (!(node instanceof Element)) continue;
+            scope.__accFrames += (node.matches(frame) ? 1 : 0) + node.querySelectorAll(frame).length;
           }
         }
       }).observe(document.body, { childList: true, subtree: true });
