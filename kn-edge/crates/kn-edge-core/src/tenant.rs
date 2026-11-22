@@ -125,6 +125,18 @@ impl Snapshot {
     }
 }
 
+/// What [`Tenants::learn`] found out about a slug.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Learned {
+    /// Core knows the slug and the tenant is routable.
+    Found(TenantDoc),
+    /// Core answered: no such slug, or a tenant that is not routable (`404 TENANT_NOT_FOUND`).
+    NotFound,
+    /// No answer: core failed or timed out, or the registry is not loaded
+    /// (`503` with `Retry-After: 1`, never a `404`).
+    Unavailable,
+}
+
 /// The tenant registry.
 #[derive(Clone)]
 pub struct Tenants {
@@ -209,26 +221,34 @@ impl Tenants {
     /// Spec p2/14 → Read-your-writes across replicas. A slug this registry does not know asks
     /// core once before the `404`: a tenant created through another replica is routable at once.
     /// What core does not know is remembered for 100 ms, so unknown slugs cost core at most ten
-    /// calls a second each.
-    pub async fn learn(&self, slug: &str) -> Option<TenantDoc> {
+    /// calls a second each. Only core's confirmed answer is [`Learned::NotFound`]: a call that
+    /// failed or timed out, or a registry not loaded yet, is [`Learned::Unavailable`] (a `503`,
+    /// never a `404`) and is not remembered.
+    pub async fn learn(&self, slug: &str) -> Learned {
         const UNKNOWN_FOR: std::time::Duration = std::time::Duration::from_millis(100);
         if !self.is_loaded() {
-            return None;
+            return Learned::Unavailable;
         }
         if let Ok(unknown) = self.unknown.lock()
             && unknown.get(slug).is_some_and(|at| at.elapsed() < UNKNOWN_FOR)
         {
-            return None;
+            return Learned::NotFound;
         }
         match self.core.tenant_by_slug(slug).await {
             Ok(tenant) if tenant.is_routable() => {
                 let _apply = self.apply.lock().await;
-                let current = self.current.load_full()?;
+                let Some(current) = self.current.load_full() else {
+                    return Learned::Unavailable;
+                };
                 let mut next = (*current).clone();
                 next.upsert(tenant.clone());
                 let routable = next.routable(&tenant);
                 self.current.store(Some(Arc::new(next)));
-                routable.then_some(tenant)
+                if routable {
+                    Learned::Found(tenant)
+                } else {
+                    Learned::NotFound
+                }
             }
             Ok(_) | Err(CallError::NotFound) => {
                 if let Ok(mut unknown) = self.unknown.lock() {
@@ -237,9 +257,12 @@ impl Tenants {
                         unknown.insert(slug.to_owned(), std::time::Instant::now());
                     }
                 }
-                None
+                Learned::NotFound
             }
-            Err(_) => None,
+            Err(error) => {
+                tracing::warn!(%error, "tenant lookup by slug failed; answering 503");
+                Learned::Unavailable
+            }
         }
     }
 
@@ -401,13 +424,36 @@ mod tests {
         let tenants = Tenants::new(core.clone());
         tenants.load().await.unwrap();
         assert!(tenants.routable("later").is_none());
-        assert!(tenants.learn("later").await.is_none(), "core does not know it either");
+        assert_eq!(
+            tenants.learn("later").await,
+            Learned::NotFound,
+            "core does not know it either"
+        );
         let asked = core.tenant_calls();
-        assert!(tenants.learn("later").await.is_none());
+        assert_eq!(tenants.learn("later").await, Learned::NotFound);
         assert_eq!(core.tenant_calls(), asked, "unknown is remembered for 100 ms");
         let id = core.add_tenant("later", "ACTIVE");
         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-        assert_eq!(tenants.learn("later").await.map(|t| t.id), Some(id));
+        assert!(matches!(tenants.learn("later").await, Learned::Found(t) if t.id == id));
         assert!(tenants.routable("later").is_some(), "now in the registry");
+    }
+
+    /// Gate diagnostic 2: a starved core timed out on `learn`, and the edge answered
+    /// `404 TENANT_NOT_FOUND` for a tenant that exists. A failed call is unavailable, never
+    /// not-found, and it is not remembered as unknown.
+    #[tokio::test]
+    async fn a_core_failure_during_learn_is_unavailable_and_not_remembered() {
+        let core = Arc::new(FakeCore::default());
+        let tenants = Tenants::new(core.clone());
+        assert_eq!(tenants.learn("later").await, Learned::Unavailable, "not loaded yet");
+        tenants.load().await.unwrap();
+        let id = core.add_tenant("later", "ACTIVE");
+        core.fail_endpoint("tenants", true);
+        assert_eq!(tenants.learn("later").await, Learned::Unavailable);
+        core.fail_endpoint("tenants", false);
+        assert!(
+            matches!(tenants.learn("later").await, Learned::Found(t) if t.id == id),
+            "the failure was not cached as unknown"
+        );
     }
 }
