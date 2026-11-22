@@ -2,9 +2,9 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const CA: &str = include_str!("../../../tests/fixtures/sns-ca.test-only.pem");
-const SIGNING: &str = include_str!("../../../tests/fixtures/sns-signing.test-only.pem");
-const SHORT: &str = include_str!("../../../tests/fixtures/rsa-1024.test-only.pem");
+const CA: &str = include_str!("../../tests/fixtures/sns-ca.test-only.pem");
+const SIGNING: &str = include_str!("../../tests/fixtures/sns-signing.test-only.pem");
+const SHORT: &str = include_str!("../../tests/fixtures/rsa-1024.test-only.pem");
 /// `openssl dgst -sha1 -sign` and `-sha256 -sign` of [`notification`]'s string to sign with the
 /// key of `sns-signing.test-only.pem` (the key is not kept).
 const V1: &str = "AEO28E0tYc0MHHx/GEgwamGAedueSMLzEirsqFzt0/lpUk1UCEugcEMw3NxR1GzCvX1vnuePVfSAKf3lJy2G5ldbAbnk3khbB57hyjs7pYLLaULOVPU1xRGPqcBf3Khz87zagvtJsvwZw8bcRlzY4z0KpozMytdPVIpQz9O+OcuWkoZlmFOENoDWYhRm2sKqGluksX+ewz0klvc0JTx2QqnptbmtmeaQ/9QRhdz/Ro2yYzp/dIsBcBHLBIf0cmQAiyaZ0vAJ/WjwyvkD9cMWMLz6Sh43xFBCFwGatIhVYmLV7dIZ+z33KXD4nV35zZq27xmMU9B0LN0OE7MhjyPMvQ==";
@@ -36,11 +36,7 @@ fn envelope(value: &serde_json::Value) -> Envelope {
 
 fn anchors(pem: &str) -> Vec<TrustAnchor<'static>> {
     CertificateDer::pem_slice_iter(pem.as_bytes())
-        .map(|der| {
-            webpki::anchor_from_trusted_cert(&der.unwrap())
-                .unwrap()
-                .to_owned()
-        })
+        .map(|der| webpki::anchor_from_trusted_cert(&der.unwrap()).unwrap().to_owned())
         .collect()
 }
 
@@ -83,11 +79,7 @@ fn aws_vectors_v1_v2() {
         ));
     }
     // Each signature verifies only under its own version, and nothing else is a version.
-    let message = envelope(&notification(
-        Some("Amazon SES Email Event Notification"),
-        "2",
-        V2,
-    ));
+    let message = envelope(&notification(Some("Amazon SES Email Event Notification"), "2", V2));
     let signed = message.string_to_sign();
     assert!(!verify(&cert, "1", signed.as_bytes(), V2));
     assert!(!verify(&cert, "2", signed.as_bytes(), V1));
@@ -122,12 +114,7 @@ fn subject_only_when_present() {
     let empty = envelope(&notification(Some(""), "2", V2));
     assert!(empty.string_to_sign().contains("Subject\n\nTimestamp"));
     // A signature over a message with a subject does not verify once it is dropped.
-    assert!(!verify(
-        &signing_cert(),
-        "2",
-        without.string_to_sign().as_bytes(),
-        V2
-    ));
+    assert!(!verify(&signing_cert(), "2", without.string_to_sign().as_bytes(), V2));
     // Not an SNS message.
     for body in [&b"[]"[..], b"{}", b"{\"Type\":\"Other\"}", b"not json"] {
         assert!(Envelope::parse(body).is_none());
@@ -154,18 +141,10 @@ fn untrusted_chain_refused() {
     // Another root.
     let other = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/ca.test-only.pem"
+        "/tests/fixtures/other-ca.test-only.pem"
     ))
     .unwrap();
-    assert!(
-        check_certificate(
-            SIGNING.as_bytes(),
-            &anchors(&other),
-            &subjects,
-            UnixTime::now()
-        )
-        .is_none()
-    );
+    assert!(check_certificate(SIGNING.as_bytes(), &anchors(&other), &subjects, UnixTime::now()).is_none());
     // No root at all.
     assert!(check_certificate(SIGNING.as_bytes(), &[], &subjects, UnixTime::now()).is_none());
     // Expired: far past the fixture's validity.
@@ -237,11 +216,7 @@ fn counting(body: Option<Vec<u8>>, delay: Duration) -> (Fetch, Arc<AtomicUsize>)
 }
 
 fn accept() -> Check {
-    Arc::new(|bytes: &[u8]| {
-        (!bytes.is_empty()).then(|| Cert {
-            der: bytes.to_vec(),
-        })
-    })
+    Arc::new(|bytes: &[u8]| (!bytes.is_empty()).then(|| Cert { der: bytes.to_vec() }))
 }
 
 fn url(n: usize) -> Url {
@@ -253,25 +228,37 @@ fn url(n: usize) -> Url {
 
 const TTL: Duration = Duration::from_secs(3600);
 
+fn lookup<'a>(url: &'a Url, scope: &'a str, ttl: Duration) -> Lookup<'a> {
+    Lookup {
+        url,
+        subjects: &[],
+        scope,
+        ttl,
+    }
+}
+
 #[tokio::test]
 async fn cache_is_bounded() {
     let (fetch, calls) = counting(Some(b"cert".to_vec()), Duration::ZERO);
     let certs = Certs::new(fetch);
     for n in 0..MAX_ENTRIES + 8 {
-        certs.get(&url(n), TTL, accept()).await.unwrap();
+        certs.get(&lookup(&url(n), "s", TTL), accept()).await.unwrap();
     }
     assert_eq!(certs.len(), MAX_ENTRIES);
     assert_eq!(calls.load(Ordering::SeqCst), MAX_ENTRIES + 8);
     // The most recent is kept, the least recently used is gone.
     certs
-        .get(&url(MAX_ENTRIES + 7), TTL, accept())
+        .get(&lookup(&url(MAX_ENTRIES + 7), "s", TTL), accept())
         .await
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), MAX_ENTRIES + 8);
-    certs.get(&url(0), TTL, accept()).await.unwrap();
+    certs.get(&lookup(&url(0), "s", TTL), accept()).await.unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), MAX_ENTRIES + 9);
     // An expired entry is fetched again.
-    certs.get(&url(0), Duration::ZERO, accept()).await.unwrap();
+    certs
+        .get(&lookup(&url(0), "s", Duration::ZERO), accept())
+        .await
+        .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), MAX_ENTRIES + 10);
 }
 
@@ -282,7 +269,7 @@ async fn fetches_are_single_flight() {
     let mut joins = tokio::task::JoinSet::new();
     for _ in 0..20 {
         let certs = certs.clone();
-        joins.spawn(async move { certs.get(&url(1), TTL, accept()).await.is_ok() });
+        joins.spawn(async move { certs.get(&lookup(&url(1), "s", TTL), accept()).await.is_ok() });
     }
     while let Some(ok) = joins.join_next().await {
         assert!(ok.unwrap());
@@ -293,40 +280,96 @@ async fn fetches_are_single_flight() {
     let certs = Arc::new(Certs::new(fetch));
     let first = {
         let certs = certs.clone();
-        tokio::spawn(async move { certs.get(&url(2), TTL, accept()).await.is_ok() })
+        tokio::spawn(async move { certs.get(&lookup(&url(2), "s", TTL), accept()).await.is_ok() })
     };
     tokio::time::sleep(Duration::from_millis(10)).await;
     first.abort();
-    assert!(certs.get(&url(2), TTL, accept()).await.is_ok());
+    assert!(certs.get(&lookup(&url(2), "s", TTL), accept()).await.is_ok());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn fifth_concurrent_fetch_is_503() {
+async fn fifth_concurrent_fetch_is_busy() {
     let (fetch, calls) = counting(Some(b"cert".to_vec()), Duration::from_millis(200));
     let certs = Arc::new(Certs::new(fetch));
     let mut running = Vec::new();
     for n in 0..MAX_FETCHES {
         let certs = certs.clone();
         running.push(tokio::spawn(async move {
-            certs.get(&url(n), TTL, accept()).await
+            let scope = format!("scope-{n}");
+            certs.get(&lookup(&url(n), &scope, TTL), accept()).await
         }));
     }
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(
-        certs.get(&url(99), TTL, accept()).await.err(),
+        certs.get(&lookup(&url(99), "other", TTL), accept()).await.err(),
         Some(CertError::Busy)
     );
     // A post for a URL already being fetched joins it instead.
     let joined = certs.clone();
-    let joined = tokio::spawn(async move { joined.get(&url(0), TTL, accept()).await.is_ok() });
+    let joined = tokio::spawn(async move { joined.get(&lookup(&url(0), "other", TTL), accept()).await.is_ok() });
     for task in running {
         assert!(task.await.unwrap().is_ok());
     }
     assert!(joined.await.unwrap());
     assert_eq!(calls.load(Ordering::SeqCst), MAX_FETCHES);
     // Once they finish, a new fetch runs.
-    assert!(certs.get(&url(99), TTL, accept()).await.is_ok());
+    assert!(certs.get(&lookup(&url(99), "other", TTL), accept()).await.is_ok());
+}
+
+#[tokio::test]
+async fn one_scope_holds_one_fetch_slot() {
+    let (fetch, calls) = counting(Some(b"cert".to_vec()), Duration::from_millis(200));
+    let certs = Arc::new(Certs::new(fetch));
+    let first = {
+        let certs = certs.clone();
+        tokio::spawn(async move { certs.get(&lookup(&url(1), "a", TTL), accept()).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    // The scope's one slot is taken: its next miss is busy, another scope's is not.
+    assert_eq!(
+        certs.get(&lookup(&url(2), "a", TTL), accept()).await.err(),
+        Some(CertError::Busy)
+    );
+    let other = {
+        let certs = certs.clone();
+        tokio::spawn(async move { certs.get(&lookup(&url(3), "b", TTL), accept()).await })
+    };
+    // The same URL in flight is joined, whatever the scope.
+    assert!(certs.get(&lookup(&url(1), "a", TTL), accept()).await.is_ok());
+    assert!(first.await.unwrap().is_ok());
+    assert!(other.await.unwrap().is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // Once the scope's fetch ends, its slot is free again.
+    assert!(certs.get(&lookup(&url(2), "a", TTL), accept()).await.is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn cache_is_keyed_by_subjects() {
+    let (fetch, calls) = counting(Some(b"cert".to_vec()), Duration::ZERO);
+    let certs = Certs::new(fetch);
+    let u = url(1);
+    let wide = vec!["a.example".to_owned(), "b.example".to_owned()];
+    let reordered = vec!["b.example".to_owned(), "a.example".to_owned(), "a.example".to_owned()];
+    let narrow = vec!["a.example".to_owned()];
+    async fn get(certs: &Certs, url: &Url, subjects: &[String]) -> bool {
+        let lookup = Lookup {
+            url,
+            subjects,
+            scope: "s",
+            ttl: TTL,
+        };
+        certs.get(&lookup, accept()).await.is_ok()
+    }
+    assert!(get(&certs, &u, &wide).await);
+    // The same list in another order is the same key.
+    assert!(get(&certs, &u, &reordered).await);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    // A narrowed list is another key: the certificate is fetched and checked again.
+    assert!(get(&certs, &u, &narrow).await);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(certs.len(), 2);
 }
 
 #[tokio::test(start_paused = true)]
@@ -334,23 +377,23 @@ async fn failed_fetch_remembered_60s() {
     let (fetch, calls) = counting(None, Duration::ZERO);
     let certs = Certs::new(fetch);
     assert_eq!(
-        certs.get(&url(1), TTL, accept()).await.err(),
+        certs.get(&lookup(&url(1), "s", TTL), accept()).await.err(),
         Some(CertError::Refused)
     );
     assert_eq!(
-        certs.get(&url(1), TTL, accept()).await.err(),
+        certs.get(&lookup(&url(1), "s", TTL), accept()).await.err(),
         Some(CertError::Refused)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     tokio::time::advance(FAILED_FOR - Duration::from_secs(1)).await;
     assert_eq!(
-        certs.get(&url(1), TTL, accept()).await.err(),
+        certs.get(&lookup(&url(1), "s", TTL), accept()).await.err(),
         Some(CertError::Refused)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     tokio::time::advance(Duration::from_secs(2)).await;
     assert_eq!(
-        certs.get(&url(1), TTL, accept()).await.err(),
+        certs.get(&lookup(&url(1), "s", TTL), accept()).await.err(),
         Some(CertError::Refused)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -358,11 +401,11 @@ async fn failed_fetch_remembered_60s() {
     let (fetch, calls) = counting(Some(Vec::new()), Duration::ZERO);
     let certs = Certs::new(fetch);
     assert_eq!(
-        certs.get(&url(2), TTL, accept()).await.err(),
+        certs.get(&lookup(&url(2), "s", TTL), accept()).await.err(),
         Some(CertError::Refused)
     );
     assert_eq!(
-        certs.get(&url(2), TTL, accept()).await.err(),
+        certs.get(&lookup(&url(2), "s", TTL), accept()).await.err(),
         Some(CertError::Refused)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);

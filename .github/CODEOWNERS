@@ -131,6 +131,8 @@
 /kn-sdk-rust/crates/kn-revocation/ @cklinker
 # spec p3/05: kn-egress decides which outbound destinations a tenant can reach (spec p3/05 C18).
 /kn-sdk-rust/crates/kn-egress/ @cklinker
+# spec p6/05: the SNS signature verifier kn-notify and kn-support share: topic pin, certificate URL, chain and subject, signature and the SubscribeURL check (kn-dev spec p6/05 C17, p5/13 C14-C18).
+/kn-sdk-rust/crates/kn-sns/ @cklinker
 # spec p4/10: kn-jose signs and verifies the platform's module calls and core's principal grant requests; kn-module (kn-dev spec p4/10) verifies calls in a module (kn-dev spec p4/02).
 /kn-sdk-rust/crates/kn-jose/ @cklinker
 # spec rule 10: kn-sdk-rust security path (rule 10)
@@ -173,7 +175,7 @@
 /kn-mcp/crates/ @cklinker
 # spec p5/13: the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list
 /kn-notify/crates/kn-notify/src/unsubscribe/ @cklinker
-# spec p5/13: the SNS signature verifier: the only authenticator of a public route that writes a tenant's suppression list
+# spec p5/13: the SNS feedback route, which uses kn-sns: the only authenticator of a public route that writes a tenant's suppression list
 /kn-notify/crates/kn-notify/src/feedback/ @cklinker
 # spec p4/11: Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths).
 /kn-protocol/wit/ @cklinker

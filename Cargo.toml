@@ -104,6 +104,7 @@ kn-revocation = {path = "kn-sdk-rust/crates/kn-revocation"}
 kn-routes = {path = "kn-sdk-rust/crates/kn-routes"}
 kn-service = {path = "kn-sdk-rust/crates/kn-service"}
 kn-settings = {path = "kn-sdk-rust/crates/kn-settings"}
+kn-sns = {path = "kn-sdk-rust/crates/kn-sns"}
 kn-telemetry = {path = "kn-sdk-rust/crates/kn-telemetry"}
 kn-template = {path = "kn-sdk-rust/crates/kn-template"}
 lettre = {version = "=0.11.24", default-features = false}

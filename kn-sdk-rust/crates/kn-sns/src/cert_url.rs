@@ -1,7 +1,8 @@
-//! The SNS host rule (kn-dev spec p5/13 C16, a security path): which `SigningCertURL` (and, by the
-//! host alone, which `SubscribeURL`) kn-notify may fetch. Pure: no I/O.
+//! The SNS host rule (kn-dev spec p5/13 C16, p6/05 C17, a security path): which `SigningCertURL`
+//! (and, by the host alone, which `SubscribeURL`) a caller may fetch. Pure: no I/O.
 //!
-//! An entry of `notify.feedback.ses.cert-hosts` is a literal `host[:port]` in which the one token
+//! An entry of the caller's host list (kn-notify's `notify.feedback.ses.cert-hosts`, kn-support's
+//! `KN_SUPPORT_SNS_CERT_HOSTS`) is a literal `host[:port]` in which the one token
 //! `{region}` may stand for exactly one DNS label shaped like an AWS region
 //! (`^[a-z]{2}(-[a-z]+)+-[0-9]+$`). There is no other wildcard.
 use url::Url;
@@ -33,8 +34,7 @@ pub fn host_matches(entry: &str, authority: &str) -> bool {
         None => entry == authority,
         Some(at) => {
             let (prefix, suffix) = (&entry[..at], &entry[at + REGION.len()..]);
-            if suffix.contains(REGION) || prefix.contains(['{', '}']) || suffix.contains(['{', '}'])
-            {
+            if suffix.contains(REGION) || prefix.contains(['{', '}']) || suffix.contains(['{', '}']) {
                 return false;
             }
             // The token is a whole label: a dot (or the start) before it, a dot (or `:`/end) after.
@@ -66,8 +66,7 @@ pub fn host_allowed(url: &Url, hosts: &[String]) -> bool {
     url.scheme() == "https"
         && url.username().is_empty()
         && url.password().is_none()
-        && authority(url)
-            .is_some_and(|authority| hosts.iter().any(|entry| host_matches(entry, &authority)))
+        && authority(url).is_some_and(|authority| hosts.iter().any(|entry| host_matches(entry, &authority)))
 }
 
 /// C16's whole rule for a `SigningCertURL`: the host rule, no query or fragment, and a path
@@ -79,8 +78,7 @@ pub fn cert_url(value: &str, hosts: &[String]) -> Option<Url> {
         .strip_prefix("/SimpleNotificationService-")
         .and_then(|rest| rest.strip_suffix(".pem"))?;
     let shaped = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    (shaped && url.query().is_none() && url.fragment().is_none() && host_allowed(&url, hosts))
-        .then_some(url)
+    (shaped && url.query().is_none() && url.fragment().is_none() && host_allowed(&url, hosts)).then_some(url)
 }
 
 #[cfg(test)]
@@ -149,39 +147,15 @@ mod tests {
             );
         }
         let literal = vec!["sns-fixture:8444".to_owned()];
-        assert!(
-            cert_url(
-                "https://sns-fixture:8444/SimpleNotificationService-x.pem",
-                &literal
-            )
-            .is_some()
-        );
-        assert!(
-            cert_url(
-                "https://other-fixture:8444/SimpleNotificationService-x.pem",
-                &literal
-            )
-            .is_none()
-        );
+        assert!(cert_url("https://sns-fixture:8444/SimpleNotificationService-x.pem", &literal).is_some());
+        assert!(cert_url("https://other-fixture:8444/SimpleNotificationService-x.pem", &literal).is_none());
     }
 
     #[test]
     fn port_must_match() {
         let literal = vec!["sns-fixture:8444".to_owned()];
-        assert!(
-            cert_url(
-                "https://sns-fixture/SimpleNotificationService-x.pem",
-                &literal
-            )
-            .is_none()
-        );
-        assert!(
-            cert_url(
-                "https://sns-fixture:8445/SimpleNotificationService-x.pem",
-                &literal
-            )
-            .is_none()
-        );
+        assert!(cert_url("https://sns-fixture/SimpleNotificationService-x.pem", &literal).is_none());
+        assert!(cert_url("https://sns-fixture:8445/SimpleNotificationService-x.pem", &literal).is_none());
         let regional = defaults();
         assert!(
             cert_url(

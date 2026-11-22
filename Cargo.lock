@@ -3966,6 +3966,7 @@ dependencies = [
  "kn-routes",
  "kn-service",
  "kn-settings",
+ "kn-sns",
  "kn-telemetry",
  "kn-template",
  "lettre",
@@ -3974,7 +3975,6 @@ dependencies = [
  "reqwest",
  "rustls",
  "rustls-pki-types",
- "rustls-webpki",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4142,6 +4142,21 @@ dependencies = [
  "trybuild",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "kn-sns"
+version = "0.42.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "futures",
+ "jiff",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

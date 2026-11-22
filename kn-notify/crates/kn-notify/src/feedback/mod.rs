@@ -1,13 +1,12 @@
 //! SES bounce and complaint feedback over SNS (kn-dev spec p5/13 C14–C20, a security path):
 //! `POST /{slug}/notify/ses-feedback`.
 //!
-//! Every check that needs no certificate runs before the certificate is fetched: the shape, the
-//! tenant's topic pin, the signature version, the timestamp and the certificate URL. Every
-//! refusal answers with no body. Logs and metrics carry the SNS type and the outcome, never an
+//! The verifier is kn-sdk-rust's `kn-sns` (kn-dev spec p6/05 C17, C18): every check that needs no
+//! certificate runs before the certificate is fetched: the shape, the tenant's topic pin, the
+//! signature version, the timestamp and the certificate URL. This module builds its `Policy`
+//! from the tenant's settings per request, with the tenant as the fetch scope. Every refusal
+//! answers with no body. Logs and metrics carry the SNS type and the outcome, never an
 //! address, a topic or a tenant.
-pub mod cert_url;
-pub mod signature;
-
 use crate::{
     api::Api,
     core_client::{Reason, Suppression},
@@ -22,9 +21,9 @@ use axum::{
 };
 use futures::FutureExt as _;
 use kn_egress::{Egress, Limits};
+use kn_sns::{Envelope, Kind, Policy, Refusal};
 use serde_json::Value;
-use signature::{CertError, Certs, Envelope, Kind};
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use url::Url;
 use uuid::Uuid;
 
@@ -34,36 +33,41 @@ pub const PATH: &str = "/{slug}/notify/ses-feedback";
 pub const MAX_BODY: usize = 524_288;
 /// The most recipients taken from one notification (C19): a bound of the parser.
 pub const MAX_RECIPIENTS: usize = 100;
-/// How far ahead of this replica's clock a `Timestamp` may be (C14): clock-skew tolerance.
-const FUTURE_SKEW: Duration = Duration::from_secs(300);
-
-/// The certificate cache of `Api` (C17): fetches through kn-egress under the platform's
-/// `net.egress.*` policy and `notify.feedback.ses.cert-timeout-ms`, no redirect, at most
-/// [`signature::MAX_CERT_BYTES`].
-pub fn certs(egress: Option<Arc<Egress>>, settings: NotifySettings) -> Certs {
-    Certs::new(Arc::new(move |url: Url| {
-        let egress = egress.clone();
-        let values = settings.platform();
-        async move {
-            let egress = egress?;
-            let policy = values.egress_policy()?;
-            let timeout = values.feedback_cert_timeout();
-            let answer = egress
-                .send(
-                    &policy,
-                    kn_egress::Request::get(url),
-                    Limits {
-                        connect: timeout,
-                        total: timeout,
-                        max_body: signature::MAX_CERT_BYTES,
-                    },
-                )
-                .await
-                .ok()?;
-            answer.status.is_success().then(|| answer.body.to_vec())
-        }
-        .boxed()
-    }))
+/// The SNS verifier of `Api` (C17): trusts `roots`, fetches through kn-egress under the
+/// platform's `net.egress.*` policy and `notify.feedback.ses.cert-timeout-ms`, no redirect, at
+/// most [`kn_sns::MAX_CERT_BYTES`].
+pub fn verifier(
+    roots: &crate::tls::Roots,
+    egress: Option<Arc<Egress>>,
+    settings: NotifySettings,
+) -> kn_sns::Verifier {
+    let anchors = roots.store().roots.clone();
+    kn_sns::Verifier::new(
+        anchors,
+        Arc::new(move |url: Url| {
+            let egress = egress.clone();
+            let values = settings.platform();
+            async move {
+                let egress = egress?;
+                let policy = values.egress_policy()?;
+                let timeout = values.feedback_cert_timeout();
+                let answer = egress
+                    .send(
+                        &policy,
+                        kn_egress::Request::get(url),
+                        Limits {
+                            connect: timeout,
+                            total: timeout,
+                            max_body: kn_sns::MAX_CERT_BYTES,
+                        },
+                    )
+                    .await
+                    .ok()?;
+                answer.status.is_success().then(|| answer.body.to_vec())
+            }
+            .boxed()
+        }),
+    )
 }
 
 /// A bodiless answer.
@@ -162,57 +166,25 @@ async fn handle(api: &Api, slug: &str, tenant: Uuid, body: Body) -> Step<(Option
         .tenant_values(tenant)
         .await
         .map_err(|()| (None, Outcome::Unavailable))?;
-    // (1) The shape.
-    let envelope = Envelope::parse(&body).ok_or((None, Outcome::Invalid))?;
-    let kind = Some(envelope.kind);
-    // (2) The topic pin (C15): an empty list refuses every message.
-    if !values.feedback_topics().contains(&envelope.topic_arn) {
-        return Err((kind, Outcome::RefusedTopic));
-    }
-    // (3) The signature version.
-    let version = match envelope.signature_version.as_str() {
-        "1" => 1,
-        "2" => 2,
-        _ => return Err((kind, Outcome::RefusedSignature)),
-    };
-    if version < values.feedback_min_signature_version() {
-        return Err((kind, Outcome::RefusedSignature));
-    }
-    // (4) The timestamp.
-    if !fresh(
-        &envelope.timestamp,
-        values.feedback_max_age(),
-        jiff::Timestamp::now(),
-    ) {
-        return Err((kind, Outcome::Stale));
-    }
-    // (5) The certificate URL (C16).
+    // C14 steps 1-6 (kn-sns), with the tenant's policy; the kind is known once the shape parsed.
     let hosts = values.feedback_cert_hosts();
-    let url = cert_url::cert_url(&envelope.signing_cert_url, &hosts)
-        .ok_or((kind, Outcome::RefusedCert))?;
-    // (6) The signature (C17).
-    let subjects = values.feedback_cert_subjects();
-    let anchors = api.roots.store().roots.clone();
-    let check: signature::Check = Arc::new(move |pem: &[u8]| {
-        signature::check_certificate(pem, &anchors, &subjects, rustls_pki_types::UnixTime::now())
-    });
-    let cert = match api
-        .certs
-        .get(&url, values.feedback_cert_cache(), check)
-        .await
-    {
-        Ok(cert) => cert,
-        Err(CertError::Refused) => return Err((kind, Outcome::RefusedCert)),
-        Err(CertError::Busy) => return Err((kind, Outcome::Unavailable)),
+    let policy = Policy {
+        scope: tenant.to_string(),
+        topics: values.feedback_topics(),
+        min_signature_version: values.feedback_min_signature_version(),
+        max_age: values.feedback_max_age(),
+        cert_hosts: hosts.clone(),
+        cert_subjects: values.feedback_cert_subjects(),
+        cert_cache: values.feedback_cert_cache(),
     };
-    if !signature::verify(
-        &cert,
-        &envelope.signature_version,
-        envelope.string_to_sign().as_bytes(),
-        &envelope.signature,
-    ) {
-        return Err((kind, Outcome::RefusedSignature));
-    }
+    let envelope = match api.sns.verify(&policy, &body).await {
+        Ok(verified) => verified.envelope,
+        Err(refusal) => {
+            let kind = Envelope::parse(&body).map(|envelope| envelope.kind);
+            return Err((kind, refused(refusal)));
+        }
+    };
+    let kind = Some(envelope.kind);
     // (7) By type.
     let outcome = match envelope.kind {
         Kind::SubscriptionConfirmation => confirm(api, &envelope, &hosts, &values).await,
@@ -226,15 +198,16 @@ async fn handle(api: &Api, slug: &str, tenant: Uuid, body: Body) -> Step<(Option
     Ok((kind, outcome))
 }
 
-/// C14 (4): RFC 3339, at most `max_age` old and at most [`FUTURE_SKEW`] ahead of `now`.
-fn fresh(timestamp: &str, max_age: Duration, now: jiff::Timestamp) -> bool {
-    let Ok(at) = timestamp.parse::<jiff::Timestamp>() else {
-        return false;
-    };
-    let age = now.duration_since(at);
-    let max_age = jiff::SignedDuration::try_from(max_age).unwrap_or(jiff::SignedDuration::MAX);
-    let skew = jiff::SignedDuration::try_from(FUTURE_SKEW).unwrap_or(jiff::SignedDuration::ZERO);
-    age <= max_age && -age <= skew
+/// The outcome of a kn-sns refusal (C22's labels, unchanged by the move).
+fn refused(refusal: Refusal) -> Outcome {
+    match refusal {
+        Refusal::Invalid => Outcome::Invalid,
+        Refusal::Topic => Outcome::RefusedTopic,
+        Refusal::Signature => Outcome::RefusedSignature,
+        Refusal::Stale => Outcome::Stale,
+        Refusal::Cert => Outcome::RefusedCert,
+        Refusal::Busy => Outcome::Unavailable,
+    }
 }
 
 /// C18: a `SubscribeURL` of a listed host, `Action=ConfirmSubscription` and this topic, fetched
@@ -245,7 +218,7 @@ async fn confirm(
     hosts: &[String],
     values: &crate::settings::Values,
 ) -> Outcome {
-    let Some(url) = subscribe_url(envelope, hosts) else {
+    let Some(url) = kn_sns::subscribe_url(envelope, hosts) else {
         return Outcome::RefusedCert;
     };
     let (Some(egress), Some(policy)) = (api.egress.as_ref(), values.egress_policy()) else {
@@ -259,7 +232,7 @@ async fn confirm(
             Limits {
                 connect: timeout,
                 total: timeout,
-                max_body: signature::MAX_CERT_BYTES,
+                max_body: kn_sns::MAX_CERT_BYTES,
             },
         )
         .await
@@ -267,27 +240,6 @@ async fn confirm(
         Ok(answer) if answer.status.is_success() => Outcome::Confirmed,
         _ => Outcome::Unavailable,
     }
-}
-
-/// The checked `SubscribeURL` of a confirmation (C18), else `None`.
-fn subscribe_url(envelope: &Envelope, hosts: &[String]) -> Option<Url> {
-    let url = Url::parse(envelope.subscribe_url.as_deref()?).ok()?;
-    if !cert_url::host_allowed(&url, hosts) || url.fragment().is_some() {
-        return None;
-    }
-    let mut action = None;
-    let mut topic = None;
-    for (name, value) in url.query_pairs() {
-        match name.as_ref() {
-            "Action" if action.is_none() => action = Some(value.into_owned()),
-            "TopicArn" if topic.is_none() => topic = Some(value.into_owned()),
-            "Action" | "TopicArn" => return None,
-            _ => {}
-        }
-    }
-    (action.as_deref() == Some("ConfirmSubscription")
-        && topic.as_deref() == Some(envelope.topic_arn.as_str()))
-    .then_some(url)
 }
 
 /// What a notification suppresses (C19). No Debug: it holds addresses.

@@ -1,6 +1,8 @@
 # P6.05 — kn-support: the repo, mailboxes and inbound mail (security)
 
-> **Status:** ⚪ Draft, 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
+> **Status:** 🔵 Building, 2026-11-22: the kn-dev part (`kn-sns`, kn-notify on it, kn-files'
+> `message/rfc822` tests, the security path) is built; kn-support, its stack service and the
+> black-box cases follow on the SDK release. Drafted 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
 > its Q1 the same day: two of the tenants due to move use support mailboxes, so support (04–07) is
 > built (`README.md` → Decisions). **Security slice**: the reviewer bot reviews this spec on its PR
 > before Craig does, and §9 answers each finding. §5's one product question, Q1, is decided as
