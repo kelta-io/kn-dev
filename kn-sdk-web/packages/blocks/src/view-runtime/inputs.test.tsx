@@ -66,7 +66,7 @@ describe('view inputs in a view (kn-dev spec p6/06 C17)', () => {
   it('a dialog input feeds an invoke input; setState clears it and closeDialog closes it', async () => {
     const user = userEvent.setup();
     const reply = vi.fn<(input: Readonly<Record<string, unknown>>) => Promise<void>>(async () => {});
-    const adapters: ViewAdapters = { module: { 'support.reply': reply } };
+    const adapters: ViewAdapters = { module: (operation) => (operation === 'support.reply' ? reply : undefined) };
     const definition = view({
       state: { replyBody: { schema: { type: 'string', maxLength: 4000 }, default: '' } },
       actions: {
@@ -138,7 +138,7 @@ describe('view inputs in a view (kn-dev spec p6/06 C17)', () => {
         view={definition}
         routeParams={{}}
         principalKey="tenant:one"
-        adapters={{ module: { 'demo.run': choose } }}
+        adapters={{ module: () => choose }}
         preview={{ onInert }}
       />,
       { server: sampleServer() },
