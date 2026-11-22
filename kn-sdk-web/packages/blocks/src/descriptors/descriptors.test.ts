@@ -25,6 +25,9 @@ describeDescriptors({
     'kn.record-form': {
       controls: "A view host's submit and draft hooks: functions, never metadata.",
     },
+    'kn.record-detail': {
+      relatedGroups: "The shell's grouped related lists, rendered: never metadata.",
+    },
     'kn.record-page-provider': {
       slotActions: "The shell's resolved `detail.actions` rows.",
       tabs: "The shell's `detail.tab` rows, each with its rendered content.",
