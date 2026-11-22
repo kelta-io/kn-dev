@@ -45,6 +45,8 @@ impl State {
 struct Current {
     state: State,
     built_from: Option<(StoreSettings, Vec<url::Url>)>,
+    /// Whether a rebuild has set the state (the first one always logs a refusal).
+    rebuilt: bool,
 }
 
 /// The slot. Clone freely: clones share it.
@@ -61,6 +63,7 @@ impl StoreSlot {
             current: Arc::new(RwLock::new(Current {
                 state: State::Unconfigured,
                 built_from: None,
+                rebuilt: false,
             })),
             core: Some(core),
         }
@@ -72,6 +75,7 @@ impl StoreSlot {
             current: Arc::new(RwLock::new(Current {
                 state: State::Ready(store),
                 built_from: None,
+                rebuilt: false,
             })),
             core: None,
         }
@@ -83,6 +87,7 @@ impl StoreSlot {
             current: Arc::new(RwLock::new(Current {
                 state,
                 built_from: None,
+                rebuilt: false,
             })),
             core: None,
         }
@@ -91,7 +96,7 @@ impl StoreSlot {
     /// Replaces the state (tests: a stack's store goes bad).
     #[cfg(test)]
     pub(crate) fn replace(&self, state: State) {
-        self.set(state, None);
+        let _ = self.set(state, None);
     }
 
     /// The store, when ready.
@@ -113,18 +118,28 @@ impl StoreSlot {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn set(&self, state: State, built_from: Option<(StoreSettings, Vec<url::Url>)>) {
-        if let Some(code) = state.code() {
+    /// Replaces the state; warns on the first refusal and on each change to another, not on
+    /// every rebuild.
+    fn set(&self, state: State, built_from: Option<(StoreSettings, Vec<url::Url>)>) -> bool {
+        let mut current = self
+            .current
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let warn = state
+            .code()
+            .filter(|code| !current.rebuilt || current.state.code() != Some(code));
+        if let Some(code) = warn {
             tracing::warn!(
                 code,
                 "kn-files' store is not usable: every route answers 424 until it is"
             );
         }
-        let mut current = self
-            .current
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *current = Current { state, built_from };
+        *current = Current {
+            state,
+            built_from,
+            rebuilt: true,
+        };
+        warn.is_some()
     }
 
     /// Rebuilds from `values`: the `ConfigChanged` handler and the initial load only. `force`
@@ -134,7 +149,7 @@ impl StoreSlot {
             return;
         };
         let Some(settings) = values.store() else {
-            self.set(State::Unconfigured, None);
+            let _ = self.set(State::Unconfigured, None);
             return;
         };
         let origins = values.platform_origins();
@@ -146,11 +161,11 @@ impl StoreSlot {
             return;
         }
         if same_site(&settings.public_endpoint, &origins) {
-            self.set(State::SameSite, Some(from));
+            let _ = self.set(State::SameSite, Some(from));
             return;
         }
         let state = build(core, settings).await;
-        self.set(state, Some(from));
+        let _ = self.set(state, Some(from));
     }
 }
 
@@ -178,5 +193,26 @@ async fn build(core: &Core, settings: StoreSettings) -> State {
         Ok(()) => State::Ready(Arc::new(store)),
         Err(SelfTestError::Unsafe(why)) => State::Unsafe(why),
         Err(SelfTestError::Unavailable(_)) => State::Unavailable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_warns_once_per_change() {
+        let slot = StoreSlot::with_state(State::Unconfigured);
+        assert!(
+            slot.set(State::Unconfigured, None),
+            "the first rebuild warns"
+        );
+        assert!(
+            !slot.set(State::Unconfigured, None),
+            "unchanged: no warning"
+        );
+        assert!(slot.set(State::Unavailable, None), "a new refusal warns");
+        assert!(!slot.set(State::Unavailable, None));
+        assert!(slot.set(State::Unconfigured, None));
     }
 }

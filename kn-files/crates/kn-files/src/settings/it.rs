@@ -82,4 +82,24 @@ async fn a_setting_change_applies_from_config_changed(
         "{:?}",
         refused.err()
     );
+
+    // A tenant's settings event never rebuilds the store, which reads platform values only.
+    let reads = || s.core.unanswered.load(std::sync::atomic::Ordering::Relaxed);
+    let before = reads();
+    let tenant = kn_nats::testing::config_delivery(
+        kn_settings::SETTING_VALUES,
+        Some(s.tenant),
+        uuid::Uuid::now_v7(),
+        kn_nats::config::ConfigChange::Updated,
+    );
+    crate::wiring::on_settings(&tenant, &s.files).await.unwrap();
+    assert_eq!(reads(), before, "no credential read");
+    crate::wiring::on_settings(&kn_nats::testing::reloaded_delivery(), &s.files)
+        .await
+        .unwrap();
+    assert_eq!(
+        reads(),
+        before + 1,
+        "a platform rebuild reads the credential again"
+    );
 }
