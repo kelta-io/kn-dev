@@ -505,7 +505,7 @@ impl Prepared {
             .send(&policy, request, limits)
             .await
             .map_err(egress_failed)?;
-        tracing::Span::current().record("http.response.status_code", answer.status.as_u16());
+        tracing::Span::current().record("http.response.status_code", i64::from(answer.status.as_u16()));
         interpret(&self.operation, answer, &injected)
             .map(ApiAnswer::Output)
             .map_err(failed)

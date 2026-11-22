@@ -74,6 +74,14 @@ pub(crate) fn stamp(span: &Span, stamp: &Stamp) {
     }
 }
 
+/// Records the answered status on the entry span as an integer. tracing-opentelemetry has no
+/// `record_u64`, so a `u16` would go through `record_debug` and export as the string `"200"`:
+/// Tempo's `select()` then answers `nil` for it and `status_code = 200` never matches (kn-dev
+/// spec p5/17 C2, C9).
+pub(crate) fn status(span: &Span, status: u16) {
+    span.record("http.response.status_code", i64::from(status));
+}
+
 /// The span context of a W3C `traceparent` (already checked by kn-edge-core) and `tracestate`.
 fn remote(traceparent: &str, tracestate: Option<&str>) -> Option<SpanContext> {
     let mut parts = traceparent.split('-');
@@ -213,6 +221,24 @@ mod tests {
         });
         assert_eq!(traced.tenant("edge.request"), None);
         assert_eq!(traced.attribute("edge.request", "kn.user.id"), None);
+    }
+
+    /// C2, C9: the status exports as an OTLP integer, so Tempo's `select()` returns it and
+    /// `status_code = 401` matches it; a string `"401"` does neither.
+    #[test]
+    fn entry_span_status_is_an_integer() {
+        let traced = kn_telemetry::testing::Traced::new();
+        tracing::dispatcher::with_default(traced.dispatch(), || {
+            let span = request_span("GET", b"/acme/api/users");
+            status(&span, 401);
+        });
+        let exported = traced.span("edge.request");
+        let value = exported
+            .attributes
+            .iter()
+            .find(|attribute| attribute.key.as_str() == "http.response.status_code")
+            .map(|attribute| attribute.value.clone());
+        assert_eq!(value, Some(opentelemetry::Value::I64(401)));
     }
 
     /// kn-dev spec p5/18 C1: a standard method as is, any other as `_OTHER`, never the raw token.

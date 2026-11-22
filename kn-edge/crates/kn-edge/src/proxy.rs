@@ -353,7 +353,7 @@ impl ProxyHttp for EdgeProxy {
                 ctx.counted = true;
                 let span = trace::request_span(&head.method, &head.target);
                 trace::stamp(&span, &reply.stamp);
-                span.record("http.response.status_code", reply.status.as_u16());
+                trace::status(&span, reply.status.as_u16());
                 ctx.label = Some(reply.stamp.label.clone());
                 ctx.span = Some(span);
                 write_reply(session, &reply, ctx.head_request).await?;
@@ -406,7 +406,7 @@ impl ProxyHttp for EdgeProxy {
             .and_then(|address| address.as_inet())
             .map(|address| address.ip());
         let reply = self.edge.early_reply(refusal, head, client);
-        span.record("http.response.status_code", reply.status.as_u16());
+        trace::status(&span, reply.status.as_u16());
         let body = if head_request { Bytes::new() } else { reply.body.clone() };
         let written = match response_header(&reply) {
             Ok(response) => session.write_error_response(response, body).await,
@@ -654,7 +654,7 @@ impl ProxyHttp for EdgeProxy {
             Err(_) => 0,
         };
         if let Some(span) = &ctx.span {
-            span.record("http.response.status_code", reply.status.as_u16());
+            trace::status(span, reply.status.as_u16());
         }
         FailToProxy {
             error_code,
@@ -678,7 +678,7 @@ impl ProxyHttp for EdgeProxy {
             return;
         };
         if let Some(span) = &ctx.span {
-            span.record("http.response.status_code", status.as_u16());
+            trace::status(span, status.as_u16());
         }
         if let (Some(started), Some(method)) = (ctx.started, ctx.method.as_deref()) {
             let label = ctx.label.as_deref().unwrap_or("-");
