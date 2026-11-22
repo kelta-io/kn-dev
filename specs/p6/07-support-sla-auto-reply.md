@@ -1,8 +1,8 @@
 # P6.07 — kn-support: SLAs, escalation and auto-reply
 
 > **Status:** ⚪ Draft, 2026-11-22. Craig approved the Phase 6 slice list on 2026-11-19 and decided
-> its Q1 the same day: support (04–07) is built (`README.md` → Decisions). He reviews this spec
-> and answers §5's two questions; the spec is written to their recommendations.
+> its Q1 the same day: support (04–07) is built (`README.md` → Decisions). He decided §5's two
+> questions on 2026-11-22 ("Q1 no, Q2 yes"), as recommended.
 > **Security paths:** not a security slice in the README's list. Its code PRs touch:
 > - kn-dev: kn-notify (listed whole) gains the reserved variable `tenant.appUrl` (C16); that PR
 >   waits for Craig's review (CLAUDE.md rule 10);
@@ -167,12 +167,14 @@ the slice builds it safe, shadowed and visible, not rich.
 | The auto-reply report endpoint | C15's view | `MAC:420-440` |
 | The template guard's variable lists | C12 sends three variables only, so no template can reach more | `MTG` |
 
-## 5. Open questions
+## 5. Questions (decided)
 
-| # | Question | Recommendation |
+Craig, 2026-11-22: "Q1 no, Q2 yes".
+
+| # | Question | Decision |
 |---|---|---|
-| Q1 | **Does an auto-reply stop the first-response clock?** The reference counted it. | **No.** The clock is what wakes the escalation contacts; a keyword-matched answer that missed the point would silence them, and with 0 auto-replies ever sent nobody knows how often that happens. The report's follow-up count shows it; if it is low, a mailbox setting can let auto-replies count later. |
-| Q2 | **Escalation by push** (15 of 45 deliveries in prod) is not built: email only until Kelta Next has a push channel. Is that acceptable for the move? | **Yes.** Contacts keep getting email, which every contact already receives for `breach`; push returns as a channel of contacts when the platform has push. |
+| Q1 | **Does an auto-reply stop the first-response clock?** The reference counted it. | **No** (decided). The clock is what wakes the escalation contacts; a keyword-matched answer that missed the point would silence them, and with 0 auto-replies ever sent nobody knows how often that happens. The report's follow-up count shows it; if it is low, a mailbox setting can let auto-replies count later. |
+| Q2 | **Escalation by push** (15 of 45 deliveries in prod) is not built: email only until Kelta Next has a push channel. Is that acceptable for the move? | **Yes** (decided). Contacts keep getting email, which every contact already receives for `breach`; push returns as a channel of contacts when the platform has push. |
 
 ## 6. Test map
 
