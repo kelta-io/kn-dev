@@ -78,7 +78,9 @@ it('every bound prop of a packaged view is bindable in its descriptor', () => {
     }
     Object.values(node).forEach(walk);
   };
-  read('ui-views.json').forEach((view) => walk(view.definition));
+  for (const view of read('ui-views.json')) {
+    walk(view.definition ?? null);
+  }
   expect(bound.length).toBeGreaterThan(0);
   expect(bound.filter((entry) => entry.endsWith(':false'))).toEqual([]);
 });
