@@ -60,7 +60,7 @@ use crate::settings::{
     JWKS_MIN_REFRESH, KEEPALIVE_TIMEOUT, MAX_CONNECTIONS, MAX_HEADER_BYTES, MAX_TARGET_BYTES, PROXY_HEADER_TIMEOUT,
     REVOCATION_MAX_STALE, UPSTREAM_IDLE_TIMEOUT, Values, WRITE_IDLE_TIMEOUT,
 };
-use crate::tenant::{TENANTS, TenantDoc, Tenants};
+use crate::tenant::{Learned, TENANTS, TenantDoc, Tenants};
 use crate::tenant_policies::{GuestGate, ModuleRoutes};
 use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
@@ -1198,13 +1198,20 @@ impl Edge {
             Scope::NotFound => return self.refuse(&answer, &not_found),
             Scope::Tenantless { base, with_root } => (*base, *with_root, None),
             Scope::Tenant { base, slug } => {
-                let known = match self.inner.tenants.routable(slug) {
-                    Some(tenant) => Some(tenant),
+                let tenant = match self.inner.tenants.routable(slug) {
+                    Some(tenant) => tenant,
                     // Spec p2/14: a tenant created through another replica is routable at once.
-                    None => self.inner.tenants.learn(slug).await,
-                };
-                let Some(tenant) = known else {
-                    return self.refuse(&answer, &EdgeError::TenantNotFound(slug.clone()));
+                    // Only core's confirmed answer is a `404`; no answer is a `503`.
+                    None => match self.inner.tenants.learn(slug).await {
+                        Learned::Found(tenant) => tenant,
+                        Learned::NotFound => {
+                            return self.refuse(&answer, &EdgeError::TenantNotFound(slug.clone()));
+                        }
+                        Learned::Unavailable => {
+                            let unavailable = EdgeError::ServiceUnavailable { retry_after: Some(1) };
+                            return self.refuse(&answer, &unavailable);
+                        }
+                    },
                 };
                 answer.stamp.tenant = Some(tenant.id);
                 if routing::is_reserved_after_slug(&location.rest) {
@@ -3994,6 +4001,31 @@ mod tests {
                 .await,
             Decision::Forward(_)
         ));
+    }
+
+    /// Gate diagnostic 2: core timed out while the edge learned a slug it did not hold, and the
+    /// edge answered `404 TENANT_NOT_FOUND` for a tenant that exists. No answer from core is
+    /// `503` with `Retry-After: 1`, never a `404`; core's confirmed not-found stays `404`.
+    #[tokio::test]
+    async fn a_core_failure_while_learning_a_slug_is_503_never_404() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        builder.core.add_tenant("beta", "ACTIVE");
+        builder.core.fail_endpoint("tenants", true);
+        let head = testing::head("GET", "/beta/api/tenants", &[]);
+        let answer = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (503, "SERVICE_UNAVAILABLE")
+        );
+        assert_eq!(answer.headers.get("retry-after").unwrap(), "1");
+        builder.core.fail_endpoint("tenants", false);
+        let head = testing::head("GET", "/gamma/api/tenants", &[]);
+        let answer = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (404, "TENANT_NOT_FOUND")
+        );
     }
 
     #[tokio::test]

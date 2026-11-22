@@ -171,7 +171,11 @@ It decides nothing itself.
   a deny. `Edge::report_denial` runs on the check's final answer, after confirm-before-deny. The
   report never changes or delays an answer: `Reporter::record` takes a short lock and makes no call.
 - **Fail closed.** A refused first route table, policy set or a missing bucket keeps the edge
-  not ready. Any Cedar construction or evaluation error is `403 Access denied`; a snapshot that
+  not ready. A slug the registry does not hold is asked of core once (`Tenants::learn` →
+  `tenant::Learned`): only core's confirmed not-found is `404 TENANT_NOT_FOUND`; a failed or
+  timed-out call (or a registry not loaded) is `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`
+  and is not remembered as unknown (`tenant::tests::a_core_failure_during_learn_is_unavailable_and_not_remembered`,
+  `pipeline::tests::a_core_failure_while_learning_a_slug_is_503_never_404`). Any Cedar construction or evaluation error is `403 Access denied`; a snapshot that
   is not usable is `503`, and neither is ever an allow. A setting outside its schema reads as the
   compiled default.
 - **Tests use fake names only** (`acme`, `app.example.test`, `auth.example.test`); keys are
