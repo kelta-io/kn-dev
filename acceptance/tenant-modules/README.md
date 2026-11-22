@@ -7,7 +7,7 @@ reference stack (Guiding rule 1).
 | Folder | Module | Spec |
 |---|---|---|
 | `kn-alerting/` | kn-alerting: targets, watches, member watches, the watch cap, packaged rules, the pages; the ingest route, matching, dispatch, entitlement gating and the summary event | `specs/p6/01-alerting-watches.md`, `specs/p6/02-alerting-dispatch.md` |
-| `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page | `specs/p6/05-support-inbound.md` |
+| `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page; the console's direct actions (claim, assign, status, reply), replies through kn-notify, the console pages and the sandboxed mail body | `specs/p6/05-support-inbound.md`, `specs/p6/06-support-console.md` |
 
 Each case is declared with `forSlice('p6/NN')` (`support/slices.ts`) and skips until its slice is
 built. No gate list names this suite until spec p6/11.
@@ -62,6 +62,13 @@ signed with the `Inbound-Signature` header; raw mails are the files in `kn-suppo
 two redrive cases run last and wait until their deliveries are two minutes idle, so
 `kn-support/inbound.spec.ts` takes several minutes.
 
+The console cases (spec p6/06 §6, `kn-support/console.spec.ts`) also create a manager (the agent's
+grants plus `KN_SUPPORT__MANAGER`; the agent holds `KN_SUPPORT__AGENT`), a user holding
+`KN_SUPPORT__AGENT` without read on threads, and a portal and an inactive user as refused assignees.
+They call the actions through `POST /api/module-action-calls`, read replies in Mailpit, add
+`BOUNCE` and `UNSUBSCRIBE` suppressions (deleted in `afterAll`), and edit the packaged
+`kn_support.reply` template for one case (restored after it).
+
 A suite never imports another suite's Playwright files (two `@playwright/test` instances break
 the run), so `support/api.ts` and `support/browser.ts` are lean copies of acceptance/modules'.
 Only framework-free files of other folders are imported: the module fixture, the run secrets and
@@ -80,3 +87,4 @@ reads this table as `kn-dev:acceptance/tenant-modules/<test>`.
 | `kn-alerting/dispatch.spec.ts` | `alerting.availability-matcher` |
 | `kn-support/mailboxes.spec.ts` | `support.mailbox-admin` |
 | `kn-support/inbound.spec.ts` | `support.inbound-ingest` |
+| `kn-support/console.spec.ts` | `support.console` |

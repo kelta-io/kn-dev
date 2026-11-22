@@ -788,3 +788,81 @@ export const ALL = { canCreate: true, canRead: true, canEdit: true, canDelete: t
 
 /** The agents' grants (spec C21): read on mailboxes, threads and messages. */
 export const AGENT_GRANTS = { [MAILBOXES]: READ, [THREADS]: READ, [MESSAGES]: READ };
+
+// ---------------------------------------------------------------------------------------------
+// The console's direct actions (kn-dev specs/p6/06-support-console.md C5–C11)
+// ---------------------------------------------------------------------------------------------
+
+/** The agent's and the manager's module permissions (p6/06 C5). */
+export const AGENT_PERMISSION = 'KN_SUPPORT__AGENT';
+export const MANAGER_PERMISSION = 'KN_SUPPORT__MANAGER';
+
+/** The four direct actions (p6/06 C6–C11), as `module-action-calls` names them. */
+export const CLAIM = `${SUPPORT_ID}.claim`;
+export const ASSIGN = `${SUPPORT_ID}.assign`;
+export const SET_STATUS = `${SUPPORT_ID}.set-status`;
+export const REPLY = `${SUPPORT_ID}.reply`;
+export const ACTIONS = [CLAIM, ASSIGN, SET_STATUS, REPLY] as const;
+
+/** The packaged reply template (p6/06 C14). */
+export const REPLY_TEMPLATE = 'kn_support.reply';
+
+/** What one action call answered: its HTTP answer, and on `201` its outcome. */
+export interface ActionAnswer {
+  readonly result: ApiResult;
+  readonly outcome: 'output' | 'error' | null;
+  readonly output: Record<string, unknown>;
+  /** The error's `name` on `outcome: error`, else null. */
+  readonly error: string | null;
+}
+
+/**
+ * `POST /api/module-action-calls` (spec p5/16 C4) of `action` on thread `thread` as `client`;
+ * asserts nothing. `record` may name another collection, for the refusal cases.
+ */
+export async function actionCall(
+  request: APIRequestContext,
+  client: Client,
+  action: string,
+  thread: string | null,
+  parameters: Record<string, unknown> = {},
+  options: { idempotencyKey?: string; collection?: string } = {},
+): Promise<ActionAnswer> {
+  const attributes: Record<string, unknown> = { action, parameters };
+  if (options.idempotencyKey !== undefined) attributes.idempotencyKey = options.idempotencyKey;
+  const data: Record<string, unknown> = { type: 'module-action-calls', attributes };
+  if (thread !== null) data.relationships = { record: { data: { type: options.collection ?? THREADS, id: thread } } };
+  const result = await call(request, client, 'POST', '/api/module-action-calls', { data });
+  if (result.status !== 201) return { result, outcome: null, output: {}, error: null };
+  const answered = resourceOf(result).attributes;
+  const output = isRecord(answered.output) ? answered.output : {};
+  const error = isRecord(answered.error) && typeof answered.error.name === 'string' ? answered.error.name : null;
+  const outcome = answered.outcome === 'output' || answered.outcome === 'error' ? answered.outcome : null;
+  return { result, outcome, output, error };
+}
+
+/** Asserts `answer` is `201` with `outcome: output`; returns the output. */
+export function expectOutput(answer: ActionAnswer): Record<string, unknown> {
+  expect(answer.result.status, show(answer.result)).toBe(201);
+  expect(answer.outcome, show(answer.result)).toBe('output');
+  return answer.output;
+}
+
+/** Asserts `answer` is `201` with `outcome: error` named `name`. */
+export function expectActionError(answer: ActionAnswer, name: string): void {
+  expect(answer.result.status, show(answer.result)).toBe(201);
+  expect(answer.outcome, show(answer.result)).toBe('error');
+  expect(answer.error, show(answer.result)).toBe(name);
+}
+
+/** The outbound messages of `thread`, oldest first. */
+export async function outboundOf(request: APIRequestContext, thread: string, client: Client = admin): Promise<Resource[]> {
+  return listed(request, client, MESSAGES, `filter[thread][eq]=${thread}&filter[direction][eq]=outbound&sort=createdAt`);
+}
+
+/** Adds a suppression of `address` with `reason` (spec p5/13 C1); asserts 201; returns its id. */
+export async function suppressAs(request: APIRequestContext, address: string, reason: 'BOUNCE' | 'UNSUBSCRIBE'): Promise<string> {
+  const created = await create(request, admin, '/api/email-suppressions', 'email-suppressions', { address: address.toLowerCase(), reason });
+  expect(created.status, show(created)).toBe(201);
+  return resourceOf(created).id;
+}
