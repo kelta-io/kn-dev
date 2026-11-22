@@ -3,6 +3,7 @@ export {
   compatible,
   contractProblems,
   limitProblems,
+  stateRefProblems,
   structureProblems,
   type ViewComponentContract,
   type ViewProblem,

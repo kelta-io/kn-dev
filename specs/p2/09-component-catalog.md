@@ -124,8 +124,9 @@ contract; its `examples` are `kn.button`, `core.users.sign-in-link` and `kn.reco
 `additionalProperties` (false or a prop), `anyOf`; and the annotations `x-kn-ref` (spec p2/08:
 `collection` → `collections` by key), `x-kn-widget` (the inspector control, spec p2/08 and slice
 19), `x-kn-order` (the inspector order), `x-kn-bindable` (a view or route may bind the value;
-spec p1/11's `{"$route": …}`, slice 29's kinds) and `x-kn-writes` (the collection or config type
-the component writes, spec p2/41 R16). No `$ref`, `if`/`then`, `allOf`, `oneOf` or
+spec p1/11's `{"$route": …}`, slice 29's kinds), `x-kn-writes` (the collection or config type
+the component writes, spec p2/41 R16) and `x-kn-state` (the prop names a view state entry the
+block writes, spec p6/06 C17). No `$ref`, `if`/`then`, `allOf`, `oneOf` or
 `patternProperties`: every schema stands alone and slice 19's form generator renders it. Every
 `x-kn-` keyword is an annotation and never changes what validates (spec p2/08).
 

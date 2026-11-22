@@ -736,6 +736,48 @@ export function contractProblems(
 }
 
 /**
+ * The concrete type of a state entry's schema: its one type other than `null`, or `null` when it
+ * has none or more than one (kn-dev spec p6/06 C17).
+ */
+export function stateEntryType(entry: unknown): string | null {
+  const schema = isRecord(entry) && isRecord(entry.schema) ? entry.schema : null;
+  const type = schema?.type;
+  const types: readonly unknown[] = Array.isArray(type) ? type : [type];
+  const concrete = types.filter((name) => name !== 'null');
+  return concrete.length === 1 && typeof concrete[0] === 'string' ? concrete[0] : null;
+}
+
+/**
+ * What a node's `x-kn-state` props break (kn-dev spec p6/06 C17): each literal names an entry of
+ * the view's `state` (`VIEW_STATE_UNRESOLVED`) whose concrete type is the one the prop writes
+ * (`VIEW_STATE_ASSIGNMENT`). Core's validator reports the same, at the same pointers.
+ */
+export function stateRefProblems(
+  node: Readonly<Record<string, unknown>>,
+  contract: ViewComponentContract,
+  state: Readonly<Record<string, unknown>>,
+  pointer: string,
+): ViewProblem[] {
+  const props = isRecord(node.props) ? node.props : {};
+  const problems: ViewProblem[] = [];
+  for (const [name, schema] of Object.entries(contract.props.properties ?? {})) {
+    const writes = schema['x-kn-state'];
+    const value = Object.hasOwn(props, name) ? props[name] : undefined;
+    if (writes === undefined || typeof value !== 'string') {
+      continue;
+    }
+    const at = `${pointer}/props/${name}`;
+    const entry = Object.hasOwn(state, value) ? state[value] : undefined;
+    if (!isRecord(entry)) {
+      problems.push({ code: 'VIEW_STATE_UNRESOLVED', pointer: at });
+    } else if (stateEntryType(entry) !== writes) {
+      problems.push({ code: 'VIEW_STATE_ASSIGNMENT', pointer: at });
+    }
+  }
+  return problems;
+}
+
+/**
  * Every node against the catalog, as the server's validator reports it. The runtime applies these
  * node by node instead (a placeholder or a node-local error, spec p2/29 R7): skew must not take a
  * page down.
@@ -759,6 +801,7 @@ export function catalogProblems(
       problems.push({ code: 'VIEW_COMPONENT_VERSION', pointer: `${pointer}/componentVersion` });
     } else {
       problems.push(...contractProblems(node, contract, pointer));
+      problems.push(...stateRefProblems(node, contract, isRecord(definition.state) ? definition.state : {}, pointer));
     }
   }
   return problems;

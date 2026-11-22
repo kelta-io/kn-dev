@@ -254,6 +254,8 @@ export const blocksMessages: Messages = {
   'blocks.value.no': 'No',
   'blocks.value.geolocation': '{lat}, {lng}',
   'blocks.reference.search': 'Search {collection}',
+  'blocks.choiceInput.none': 'Choose…',
+  'blocks.recordInput.search': 'Search…',
   'blocks.delete.title': 'Delete this record?',
   'blocks.delete.description': 'This cannot be undone.',
   'blocks.delete.confirm': 'Delete',

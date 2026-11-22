@@ -1,5 +1,6 @@
 export { ActionButton, type ActionButtonProps } from './ActionButton.tsx';
 export { type ApprovalState, approvalState, type PendingApproval } from './approval.ts';
+export { ChoiceInput, type ChoiceInputProps, type ChoiceOption } from './ChoiceInput.tsx';
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog.tsx';
 export {
   type BlocksContextValue,
@@ -71,6 +72,7 @@ export {
   type RecordFormProps,
 } from './RecordForm.tsx';
 export { RecordHeader, type RecordHeaderProps } from './RecordHeader.tsx';
+export { RecordInput, type RecordInputProps } from './RecordInput.tsx';
 export {
   type FilterOption,
   type FilterSpec,
@@ -90,5 +92,6 @@ export {
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
+export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
 export { isUserToken, type UserToken, withUser } from './userToken.ts';

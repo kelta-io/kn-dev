@@ -31,7 +31,7 @@ import {
 } from './check.ts';
 import { FormulaHost, type FormulaLoader, fieldTypeOf } from './formula.ts';
 import { createViewState, type ViewState } from './state.ts';
-import { canonical, deepFreeze, isRecord, ownValue } from './values.ts';
+import { canonical, deepFreeze, isRecord, ownValue, type ValueSchema } from './values.ts';
 
 /** What a binding resolved to. Missing or denied data stays missing; nothing coerces it. */
 export type Resolved =
@@ -684,6 +684,30 @@ export class ViewController {
       throw new TypeError('A source answered more rows than its page');
     }
     return deepFreeze({ data: rows, meta: page.document.meta });
+  }
+
+  // ---- state a block writes ---------------------------------------------------------------
+
+  /** An entry's current value; undefined when the view declares no such entry. */
+  stateValue(name: string): unknown {
+    return this.state.declared(name) ? this.state.values()[name] : undefined;
+  }
+
+  /** An entry's frozen schema; undefined when the view declares no such entry. */
+  stateSchema(name: string): ValueSchema | undefined {
+    return this.state.schemaOf(name);
+  }
+
+  /**
+   * A view input's edit (kn-dev spec p6/06 C17): validates and commits one entry, as `setState`
+   * would. `false` leaves the old value. Local to the page, so a preview writes too.
+   */
+  writeState(name: string, value: unknown): boolean {
+    if (!this.live || !this.state.replace(name, value)) {
+      return false;
+    }
+    this.changed();
+    return true;
   }
 
   // ---- nodes ------------------------------------------------------------------------------

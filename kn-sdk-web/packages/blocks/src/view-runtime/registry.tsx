@@ -21,6 +21,7 @@ import {
 } from '@kn/ui';
 import type { ComponentType, ReactNode } from 'react';
 import { ActionButton, type ActionButtonProps } from '../ActionButton.tsx';
+import { ChoiceInput, type ChoiceInputProps } from '../ChoiceInput.tsx';
 import type { RouteNames } from '../context.tsx';
 import { FavoriteToggle } from '../FavoriteToggle.tsx';
 import { MenuTree } from '../MenuTree.tsx';
@@ -30,9 +31,11 @@ import { RecordDetail } from '../RecordDetail.tsx';
 import { RecordField, type RecordFieldProps } from '../RecordField.tsx';
 import { type FieldControlOptions, RecordForm, type RecordFormControls } from '../RecordForm.tsx';
 import { RecordHeader, type RecordHeaderProps } from '../RecordHeader.tsx';
+import { RecordInput, type RecordInputProps } from '../RecordInput.tsx';
 import { RecordList, type RecordListProps } from '../RecordList.tsx';
 import { RecordSection, type RecordSectionProps } from '../RecordSection.tsx';
 import { RelatedList, type RelatedListProps } from '../RelatedList.tsx';
+import { TextInput, type TextInputProps } from '../TextInput.tsx';
 import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
@@ -195,6 +198,16 @@ const IMPLEMENTATIONS: Readonly<
   'kn.action-button': { Component: ({ props }) => <ActionButton {...as<ActionButtonProps>(props)} /> },
   'kn.module-route-button': {
     Component: ({ props }) => <ModuleRouteButton {...as<ModuleRouteButtonProps>(props)} />,
+  },
+  // The view inputs (kn-dev spec p6/06 C17) read and write their entry through `ViewStateContext`.
+  'kn.text-input': {
+    Component: ({ props, testId }) => <TextInput {...as<TextInputProps>(props)} testId={`${testId}-field`} />,
+  },
+  'kn.choice-input': {
+    Component: ({ props, testId }) => <ChoiceInput {...as<ChoiceInputProps>(props)} testId={`${testId}-field`} />,
+  },
+  'kn.record-input': {
+    Component: ({ props, testId }) => <RecordInput {...as<RecordInputProps>(props)} testId={`${testId}-field`} />,
   },
 };
 
