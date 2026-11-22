@@ -215,10 +215,11 @@ Spec p6/05's collections keep every field; this slice adds these (spec p6/05 §5
 
 ## 5. Open questions
 
-None. Every call above is a design call. Spec p6/05 Q1 (per-mailbox teams wait; access is profile
-grants) is decided and this spec follows it.
+The spec as written had none: every call above is a design call, and spec p6/05 Q1 (per-mailbox
+teams wait; access is profile grants) is decided and this spec follows it. Q1 below was found while
+building 06 and is the only open question.
 
-**Q1 (found while building, not blocking 06): remote images in mail stay blocked even after Load
+**Q1 (not blocking 06): remote images in mail stay blocked even after Load
 images.** The `srcdoc` frame inherits the shell's CSP, so a remote image loads only from an origin
 in the edge setting `edge.image-origins` (`{imageOrigins}` in the `shell` profile of
 `edge.response-headers`). Its default is empty, and an origin allow-list cannot name arbitrary
