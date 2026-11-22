@@ -218,6 +218,19 @@ Spec p6/05's collections keep every field; this slice adds these (spec p6/05 §5
 None. Every call above is a design call. Spec p6/05 Q1 (per-mailbox teams wait; access is profile
 grants) is decided and this spec follows it.
 
+**Q1 (found while building, not blocking 06): remote images in mail stay blocked even after Load
+images.** The `srcdoc` frame inherits the shell's CSP, so a remote image loads only from an origin
+in the edge setting `edge.image-origins` (`{imageOrigins}` in the `shell` profile of
+`edge.response-headers`). Its default is empty, and an origin allow-list cannot name arbitrary
+senders' hosts, so on a default deployment **Load images** rewrites the tags (`data-kn-remote-src`
+to `src`) but the browser loads nothing. 06 does not widen the default. **Recommendation:** an
+image proxy, a later generic slice: on an agent's **Load images**, the server (kn-files, or the
+module through kn-files' port) fetches each remote image under egress rules, keeps only a sniffed
+image type within a size cap, stores it as an attachment of the message, and the frame shows it
+from the store's one origin, which an operator can list in `edge.image-origins`. Until then remote
+images stay blocked, which is also the privacy-safe default (no read receipt to the sender). The
+browser case checks only that the tags are rewritten.
+
 ## 6. Test map
 
 ### Black-box (`acceptance/tenant-modules/kn-support/console.spec.ts`, `forSlice('p6/06')`)
@@ -252,7 +265,7 @@ skips without `KN_SUPPORT_URL`; the mail cases without `MAILPIT_URL`; the browse
 | R7, C11 | `› an empty body or one over 100000 characters is 400 and sends nothing` |
 | C14 | `› an edited kn_support.reply template is what the customer receives` |
 | R15, C6 | `› tenant B's agent cannot act on tenant A's thread: 404` |
-| R1, R2, R13, C16, C17 | `› (browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and its remote images load only on request` |
+| R1, R2, R13, C16, C17 | `› (browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and Load images puts the remote image tags in place (none load under the default image origins)` |
 | C15, C17 | `› (browser) an agent claims and replies from the thread page and the reply shows in the thread` |
 
 ### Internal (kn-support)

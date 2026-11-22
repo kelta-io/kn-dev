@@ -566,7 +566,7 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
   // R1, R2, R13, C15–C17: the console in the browser
   // -------------------------------------------------------------------------------------------
 
-  test('(browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and its remote images load only on request', async ({ page, request }) => {
+  test('(browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and Load images puts the remote image tags in place (none load under the default image origins)', async ({ page, request }) => {
     test.skip(!browserConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_USERNAME and UI_PASSWORD');
     const subject = `Console html ${randomBytes(3).toString('hex')}`;
     const { message, thread: opened } = await customerMail(request, { fixture: 'html.eml', subject });
