@@ -3,6 +3,7 @@
 | Layer | Tool | Where | Runs in |
 |---|---|---|---|
 | Unit and component | Vitest + Testing Library (jsdom) | `packages/*/src/**/*.test.{ts,tsx}` | `pnpm run test`, CI TypeScript job |
+| The harness's Trusted Types `default` policy | Vitest | `harness/trustedTypes.test.ts` (the same cases as kn-shell's `src/boot/trustedTypes.test.ts`) | `pnpm run test` |
 | Stories under the shell CSP | Playwright over the story harness | `tests/browser/stories.spec.ts` | `scripts/browser.sh`, CI Browser job |
 | Visual baselines | Playwright `toHaveScreenshot` | `tests/browser/stories.spec.ts-snapshots/` | same |
 | Descriptors (spec p2/09) | Vitest + the TypeScript compiler API, ajv 2020 | `packages/{ui,blocks}/src/descriptors/descriptors.test.ts` (K1–K4, K6, through `scripts/descriptor-suite.tsx`), `scripts/catalog.test.ts` (K5), `scripts/catalog-versions.test.ts` (K8) | `pnpm run test` |
