@@ -9,13 +9,14 @@
 import type { FormulaEnvironment } from '@kn/formula';
 import type { ApiClient, ViewDefinitionComponentNode, ViewDefinitionNode, ViewDefinitionTextNode } from '@kn/sdk';
 import { ApiProvider, useApi } from '@kn/sdk/react';
-import { Button, Dialog, ErrorMessage, Skeleton, type ToastTone, toast, useT } from '@kn/ui';
+import { Button, Dialog, ErrorMessage, Skeleton, Tabs, type ToastTone, toast, useT } from '@kn/ui';
 import {
   Component,
   createContext,
   type ErrorInfo,
   type MouseEvent,
   type ReactNode,
+  useCallback,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -25,6 +26,7 @@ import {
 } from 'react';
 import { BlocksProvider, useBlocks } from '../context.tsx';
 import type { RecordFormControls } from '../RecordForm.tsx';
+import { type SectionTab, type SectionTabRegister, SectionTabs } from '../record-page.tsx';
 import { isUserToken } from '../userToken.ts';
 import { compatible, contractProblems, isBinding } from './check.ts';
 import {
@@ -387,7 +389,57 @@ function nodeFormControls(
   };
 }
 
+// Nested sections in the record detail tabs slot describe a vertical group of peer tabs.
+const GroupIds = createContext<ReadonlySet<string> | undefined>(undefined);
+
+function RelatedGroup({ title, collapsed, children }: { title: string; collapsed: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(!collapsed);
+  const [tabs, setTabs] = useState<readonly SectionTab[]>([]);
+  const [selected, select] = useState('');
+  const register = useCallback<SectionTabRegister>((tab) => {
+    setTabs((prior) => [...prior, tab]);
+    return () => setTabs((prior) => prior.filter((entry) => entry.name !== tab.name));
+  }, []);
+  return (
+    <section className="min-w-0 rounded-lg border border-border bg-surface">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left font-semibold hover:bg-muted"
+        >
+          {title}
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        </button>
+      </h2>
+      {open && (
+        <div className="min-w-0 px-4 pb-4">
+          <Tabs
+            wrap
+            label={title}
+            value={tabs.some((tab) => tab.name === selected) ? selected : (tabs[0]?.name ?? '')}
+            onValueChange={select}
+            tabs={tabs.map((tab) => ({ value: tab.name, label: tab.label }))}
+          >
+            <SectionTabs.Provider value={register}>{children}</SectionTabs.Provider>
+          </Tabs>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function isTabGroup(node: ViewDefinitionNode): boolean {
+  if (node.kind !== 'component' || node.type !== 'kn.record-section') return false;
+  const members = node.slots.children ?? [];
+  return (
+    members.length > 0 && members.every((child) => child.kind === 'component' && child.type === 'kn.record-section')
+  );
+}
+
 function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode }): ReactNode {
+  const groupIds = useContext(GroupIds);
   const { controller, registry, setupRoute, drafts, storagePrefix } = useRuntime();
   const t = useT();
   const testId = `view-node-${node.id}`;
@@ -434,11 +486,29 @@ function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode })
         </Table.Provider>,
       ]),
   );
+  if (node.type === 'kn.record-detail') {
+    const tabs = node.slots.tabs ?? [];
+    const groups = tabs.filter(isTabGroup);
+    if (groups.length) {
+      const flat = tabs.filter((child) => !isTabGroup(child));
+      if (flat.length) slots.tabs = <NodeList nodes={flat} />;
+      else delete slots.tabs;
+      slots.relatedGroups = (
+        <GroupIds.Provider value={new Set(groups.map((group) => group.id))}>
+          <NodeList nodes={groups} />
+        </GroupIds.Provider>
+      );
+    }
+  }
   const on = Object.fromEntries(
     Object.keys(node.events).map((event) => [event, () => void controller.dispatch(node.id, event)]),
   );
   const pending = Object.keys(node.events).some((event) => controller.isPending(node.id, event));
-  const rendered = (
+  const rendered = groupIds?.has(node.id) ? (
+    <RelatedGroup title={String(outcome.props.title)} collapsed={outcome.props.collapsed === true}>
+      {slots.children}
+    </RelatedGroup>
+  ) : (
     <entry.Component
       testId={testId}
       nodeId={node.id}
@@ -455,7 +525,7 @@ function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode })
   }
   return (
     <Fit>
-      <div data-testid={testId} className="contents">
+      <div data-testid={testId} data-component={node.type} className="contents">
         {rendered}
         <ActionFailureNotice nodeId={node.id} />
       </div>

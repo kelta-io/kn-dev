@@ -163,6 +163,7 @@ const IMPLEMENTATIONS: Readonly<
         actions={as<readonly string[] | undefined>(props.actions)}
         header={slots.header}
         body={slots.body}
+        relatedGroups={slots.relatedGroups}
         tabs={slots.tabs}
         rail={slots.rail}
       />

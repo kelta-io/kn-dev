@@ -3,10 +3,12 @@
 // the user menu. The active menu is the one `ui.nav.menu` names, else the first. A choice writes
 // the user's own value; a user value that names no visible menu is removed.
 import { useApi } from '@kn/sdk/react';
-import { Button, Icon, Menu, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Icon, Menu, Popover, useT } from '@kn/ui';
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+
 import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
+import { parseTarget } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { ChromeSlots } from '../slots/slots.tsx';
 import { removeOwnSetting, writeOwnSetting } from '../theme/settings.ts';
@@ -15,18 +17,28 @@ import { appChromeArea } from './menus.ts';
 import { Brand, Main, SkipLinks } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
+const HierarchyFrame = lazy(() => import('../pages/HierarchyPage.tsx').then((m) => ({ default: m.HierarchyFrame })));
 const NAV_SETTING = 'ui.nav.menu';
 
 export function AppChrome(): ReactNode {
   const t = useT();
   const api = useApi();
-  const { menus, settings } = useShell();
+  const { menus, settings, workspace, routes } = useShell();
   const stored = settings[NAV_SETTING];
   const [chosen, setChosen] = useState(typeof stored === 'string' ? stored : null);
   const rows = useMemo(() => menus.filter((row) => row.region === 'app'), [menus]);
   const active = rows.find((row) => row.name === chosen) ?? rows[0];
   // Kn-dev spec p5/10: on a `portal` row the chrome shows the portal's items.
   const area = appChromeArea(useCurrentRow()?.area);
+  const home = parseTarget(routes.get('core.app.home')?.target);
+  const directory =
+    area === 'app' &&
+    home.kind === 'component' &&
+    home.params.view === 'customer-directory-tree' &&
+    typeof home.params.collection === 'string'
+      ? home.params
+      : null;
+  const [showViews, setShowViews] = useState(false);
   const items = useRegionItems('app', area, active?.name);
   // A choice made in this page replaces the stored value: it is never removed as stale.
   const choiceMade = useRef(false);
@@ -50,8 +62,10 @@ export function AppChrome(): ReactNode {
   return (
     <div className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation />
-      <header className="sticky top-0 z-20 flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 md:flex-nowrap border-border border-b bg-surface px-3 py-2 sm:px-4">
-        <Brand />
+      <header className="kn-app-bar sticky top-0 z-20 flex min-h-12 items-center gap-1 sm:gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
+        <div className="shrink-0 max-sm:[&_a>span]:sr-only">
+          <Brand />
+        </div>
         {rows.length > 1 ? (
           <Menu
             items={rows.map((row) => ({
@@ -62,24 +76,44 @@ export function AppChrome(): ReactNode {
             }))}
             trigger={
               <Button variant="ghost" size="sm" testId="menu-switcher" aria-label={t('shell.nav.switcher')}>
-                {active?.displayName}
+                <span className="max-w-28 truncate">{active?.displayName}</span>
                 <Icon name="chevron-down" />
               </Button>
             }
           />
         ) : null}
-        <nav
-          id="main-navigation"
-          aria-label={t('shell.nav.objects')}
-          className="order-last min-w-0 basis-full md:order-none md:flex-1"
-        >
-          <MenuItems items={items} area={area} layout="bar" />
+        <nav id="main-navigation" aria-label={t('shell.nav.objects')} className="kn-app-nav min-w-fit flex-1">
+          <Popover
+            open={showViews}
+            onOpenChange={setShowViews}
+            trigger={
+              <Button size="sm" variant="ghost">
+                {t('shell.nav.views')} <Icon name="chevron-down" />
+              </Button>
+            }
+          >
+            <div className="max-h-[60vh] min-w-48 max-w-[80vw] overflow-y-auto">
+              <MenuItems items={items} area={area} layout="sidebar" onSelect={() => setShowViews(false)} />
+            </div>
+          </Popover>
         </nav>
         <CommandPalette items={items} />
         <ChromeSlots slot="shell.header" area="app" />
         <UserMenu area={area} />
       </header>
-      <Main />
+      {directory ? (
+        <Suspense fallback={null}>
+          <HierarchyFrame
+            key={workspace.slug}
+            collection={String(directory.collection)}
+            title={String(directory.title ?? 'Hierarchy')}
+          >
+            <Main />
+          </HierarchyFrame>
+        </Suspense>
+      ) : (
+        <Main />
+      )}
       <ChromeSlots slot="shell.overlay" area="app" />
     </div>
   );

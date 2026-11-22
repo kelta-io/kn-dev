@@ -34,10 +34,12 @@ function MenuLink({
   item,
   layout,
   counted,
+  onSelect,
 }: {
   readonly item: UiMenuItemsItem;
   readonly layout: MenuItemsProps['layout'];
   readonly counted: Counted;
+  readonly onSelect?: (() => void) | undefined;
 }): ReactNode {
   const navigation = useShellNavigation();
   const { routes } = useShell();
@@ -57,6 +59,7 @@ function MenuLink({
       {...(active ? { 'aria-current': 'page' as const } : {})}
       className={cn(LINK[layout], active ? 'bg-primary/10 font-medium text-primary' : 'text-muted-fg hover:text-fg')}
       onClick={(event) => {
+        onSelect?.();
         if (external === null && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
           event.preventDefault();
           navigation.navigate(route, item.params, { query: item.query });
@@ -74,10 +77,12 @@ function MenuGroup({
   item,
   layout,
   counted,
+  onSelect,
 }: {
   readonly item: UiMenuItemsItem;
   readonly layout: MenuItemsProps['layout'];
   readonly counted: Counted;
+  readonly onSelect?: (() => void) | undefined;
 }): ReactNode {
   const [open, setOpen] = useState(layout === 'sidebar');
   return (
@@ -100,7 +105,7 @@ function MenuGroup({
         >
           {(item.children ?? []).map((child) => (
             <li key={child.key}>
-              <MenuLink item={child} layout={layout} counted={counted} />
+              <MenuLink item={child} layout={layout} counted={counted} onSelect={onSelect} />
             </li>
           ))}
         </ul>
@@ -109,7 +114,7 @@ function MenuGroup({
   );
 }
 
-export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
+export function MenuItems({ items, layout, onSelect }: MenuItemsProps & { onSelect?: () => void }): ReactNode {
   const list = useRef<HTMLUListElement>(null);
   const counted = useMenuCountSlots(items, list);
   // The bar wraps: a tenant with many collections would otherwise run its links under the search
@@ -124,7 +129,7 @@ export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
         if (item.children !== undefined) {
           return [
             <li key={item.key}>
-              <MenuGroup item={item} layout={layout} counted={counted} />
+              <MenuGroup item={item} layout={layout} counted={counted} onSelect={onSelect} />
             </li>,
           ];
         }
@@ -132,7 +137,7 @@ export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
           ? []
           : [
               <li key={item.key}>
-                <MenuLink item={item} layout={layout} counted={counted} />
+                <MenuLink item={item} layout={layout} counted={counted} onSelect={onSelect} />
               </li>,
             ];
       })}

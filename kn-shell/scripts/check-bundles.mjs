@@ -35,7 +35,8 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
  * `visible` and the record page's approval events, and boot's read of the app copy. The approval
  * dialog is a lazy chunk outside the walk.
  */
-export const END_USER_JS_BUDGET = 956_543;
+// Hierarchy navigation and record view controls measured 962,776 bytes; the optional directory and PDF renderers load on demand.
+export const END_USER_JS_BUDGET = 1_001_287;
 
 /**
  * The module facades' JavaScript budget, uncompressed bytes (kn-dev spec p4/08 B16): the module

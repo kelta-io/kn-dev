@@ -6,3 +6,190 @@
 /* The flow canvas's structural rules (kn-dev spec p3/13 D1): the setup bundle ships no stylesheet. */
 @import "@xyflow/react/dist/base.css";
 @source "./";
+
+.pdf-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.pdf-actions > :first-child {
+  margin-inline-end: auto;
+  overflow-wrap: anywhere;
+}
+.pdf-actions button {
+  padding: 0.45rem 0.85rem;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+.pdf-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pdf-document {
+  width: 100%;
+}
+.pdf-document dialog {
+  margin: auto;
+  padding: 0;
+  width: min(54rem, 96vw);
+  max-height: 94dvh;
+  overflow: auto;
+  color: CanvasText;
+  background: Canvas;
+  border: 1px solid GrayText;
+  border-radius: 0.5rem;
+}
+.pdf-document dialog::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+.pdf-document dialog header {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+  padding: 0.8rem;
+  border-bottom: 1px solid GrayText;
+}
+.pdf-document dialog img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Registered module blocks share the shell stylesheet and theme. */
+[data-component="kn-files.attachments"] > section {
+  container-type: inline-size;
+  min-width: 0;
+}
+[data-component="kn-files.attachments"] {
+  & section > p:has(input[type="file"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin: 0.5rem 0 1rem;
+  }
+  & input[type="file"] {
+    max-width: 100%;
+    font-size: 0.875rem;
+  }
+  & input::file-selector-button,
+  & td button {
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--kn-color-border);
+    border-radius: 0.375rem;
+    background: var(--kn-color-surface);
+    cursor: pointer;
+    font-weight: 500;
+  }
+  & input::file-selector-button {
+    margin-right: 0.75rem;
+  }
+  & table {
+    width: 100%;
+    font-size: 0.875rem;
+  }
+  & th,
+  & td {
+    padding: 0.625rem 0.75rem;
+    text-align: left;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--kn-color-border);
+  }
+  & th {
+    color: var(--kn-color-muted-fg);
+    background: var(--kn-color-muted);
+  }
+  & td:first-child {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  & td:nth-child(3) {
+    color: var(--kn-color-muted-fg);
+    overflow-wrap: anywhere;
+  }
+  & td:last-child {
+    text-align: right;
+  }
+  & td button {
+    margin: 0.2rem;
+  }
+  & td button:hover,
+  & input::file-selector-button:hover {
+    background: var(--kn-color-accent);
+  }
+  & [data-testid="kn-files-download"] {
+    background: var(--kn-color-primary);
+    color: var(--kn-color-primary-fg);
+  }
+  & [data-testid="kn-files-download"]:hover {
+    background: var(--kn-color-primary-hover);
+  }
+}
+@container (max-width: 43rem) {
+  [data-component="kn-files.attachments"] {
+    & table,
+    & tbody {
+      display: block;
+    }
+    & thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    & tbody tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0.5rem 1rem;
+      margin: 0.5rem 0;
+      padding: 0.875rem;
+      border: 1px solid var(--kn-color-border);
+      border-radius: 0.5rem;
+    }
+    & td {
+      border: 0;
+      padding: 0;
+    }
+    & td:first-child,
+    & td:last-child {
+      grid-column: 1 / -1;
+      text-align: left;
+    }
+    & td:last-child {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    & td button {
+      margin: 0;
+    }
+  }
+}
+
+.hierarchy-breadcrumb {
+  padding: 0.45rem 0.75rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.875rem;
+}
+.hierarchy-breadcrumb ol,
+.hierarchy-breadcrumb li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.hierarchy-breadcrumb li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hierarchy-breadcrumb a {
+  color: var(--color-link, inherit);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.hierarchy-breadcrumb [aria-hidden] {
+  opacity: 0.65;
+}

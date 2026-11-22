@@ -84,6 +84,8 @@ export interface RecordDetailProps {
   readonly header?: ReactNode;
   /** Replaces the field list and the related lists. */
   readonly body?: ReactNode;
+  /** Vertical groups of related tabs below the record fields. */
+  readonly relatedGroups?: ReactNode;
   /** Each `kn.record-section` in it is a tab after the body's. */
   readonly tabs?: ReactNode;
   /** A column beside the body, shown only when something in it shows. */
@@ -110,6 +112,7 @@ export function RecordDetail({
   actions,
   header,
   body,
+  relatedGroups,
   tabs,
   rail,
 }: RecordDetailProps): ReactNode {
@@ -143,6 +146,7 @@ export function RecordDetail({
       actions={actions ?? page.actions ?? NO_ACTIONS}
       header={header}
       body={body}
+      relatedGroups={relatedGroups}
       tabs={tabs}
       rail={rail}
       schema={schema.data}
@@ -202,7 +206,7 @@ function versionParam(raw: string | null | undefined): number | null {
   return Number.isInteger(version) && version > 0 ? version : null;
 }
 
-interface BodyProps extends Pick<RecordDetailProps, 'header' | 'body' | 'tabs' | 'rail'> {
+interface BodyProps extends Pick<RecordDetailProps, 'header' | 'body' | 'relatedGroups' | 'tabs' | 'rail'> {
   readonly collection: string;
   readonly routes: Partial<RouteNames>;
   readonly actions: readonly string[];
@@ -220,6 +224,7 @@ function RecordDetailBody({
   actions,
   header,
   body,
+  relatedGroups,
   tabs,
   rail,
   schema,
@@ -331,7 +336,7 @@ function RecordDetailBody({
       )}
     </>
   );
-  const main = body ?? (
+  const fieldsAndLists = body ?? (
     <>
       <dl
         data-testid="field-values"
@@ -355,6 +360,14 @@ function RecordDetailBody({
         />
       ))}
     </>
+  );
+  const main = relatedGroups ? (
+    <div className="flex min-w-0 flex-col gap-3">
+      {fieldsAndLists}
+      {relatedGroups}
+    </div>
+  ) : (
+    fieldsAndLists
   );
   const slotRail = page.rail;
   const tracked = schema.trackHistory === true;

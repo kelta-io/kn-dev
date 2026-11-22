@@ -2,6 +2,15 @@ import type { Messages } from '@kn/ui';
 
 /** `@kn/blocks`' English messages. The shell merges `{...uiMessages, ...blocksMessages, ...shellMessages}`. */
 export const blocksMessages: Messages = {
+  'blocks.pdf.image': '{name}, page {page}',
+  'blocks.pdf.page': 'Page {current} of {total}',
+  'blocks.pdf.failure': 'Could not download this PDF. Please try again.',
+  'blocks.pdf.close': 'Close',
+  'blocks.pdf.next': 'Next',
+  'blocks.pdf.previous': 'Previous',
+  'blocks.pdf.download': 'Download',
+  'blocks.pdf.view': 'View',
+  'blocks.pdf.unavailable': 'PDF unavailable',
   'blocks.reference.unavailable': 'Record unavailable',
   'blocks.reference.open': 'Open record',
   'blocks.reference.unknownUser': 'Unknown user',

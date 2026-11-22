@@ -122,6 +122,7 @@ export function MenuRadioGroup({ value, onValueChange, options }: MenuRadioGroup
 }
 
 export interface TabsProps {
+  readonly wrap?: boolean;
   readonly value: string;
   readonly onValueChange: (value: string) => void;
   readonly tabs: readonly { readonly value: string; readonly label: string; readonly testId?: string }[];
@@ -134,12 +135,15 @@ export interface TabsProps {
  * Tabs (Radix Tabs). Keyboard: Left and Right move between tabs and select them; Home and End
  * jump. ARIA: `tablist` (labelled), `tab` with `aria-selected`, `tabpanel`.
  */
-export function Tabs({ value, onValueChange, tabs, label, testId, children }: TabsProps): ReactNode {
+export function Tabs({ value, onValueChange, tabs, label, testId, children, wrap }: TabsProps): ReactNode {
   return (
     <RadixTabs.Root value={value} onValueChange={onValueChange} data-testid={testId}>
       <RadixTabs.List
         aria-label={label}
-        className="inline-flex max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-muted p-1"
+        className={cn(
+          'inline-flex max-w-full gap-1 rounded-lg border border-border bg-muted p-1',
+          wrap ? 'flex-wrap' : 'overflow-x-auto',
+        )}
       >
         {tabs.map((tab) => (
           <RadixTabs.Trigger

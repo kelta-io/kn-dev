@@ -44,22 +44,28 @@ describe('menus', () => {
         ]),
       ],
     });
+    await view.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-home')).toHaveAttribute('aria-current', 'page');
     const group = screen.getByTestId('nav-group-g');
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    await view.user.click(group);
     expect(group).toHaveAttribute('aria-expanded', 'false');
     await view.user.click(group);
     expect(screen.getByTestId('nav-item-inner')).toBeInTheDocument();
   });
 
-  it('the bar wraps its links instead of running them under the controls beside it', async () => {
+  it('keeps a long list of views behind a single header control', async () => {
     const items = Array.from({ length: 20 }, (_, index) => ({
       key: `c${index}`,
       label: `Collection ${index}`,
       route: 'core.app.home',
     }));
-    renderShell('/app/home', { api: API, menus: [row('default', 'app', items)] });
+    const view = renderShell('/app/home', { api: API, menus: [row('default', 'app', items)] });
+    expect(screen.queryByTestId('nav-item-c19')).toBeNull();
+    await view.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-c19')).toBeInTheDocument();
-    expect(screen.getByTestId('nav-list-bar')).toHaveClass('flex-wrap');
+    await view.user.keyboard('{Escape}');
+    expect(screen.queryByTestId('nav-item-c19')).toBeNull();
   });
 
   it('a link carries its query to the URL', async () => {
@@ -71,6 +77,7 @@ describe('menus', () => {
         ]),
       ],
     });
+    await view.user.click(await screen.findByRole('button', { name: 'Views' }));
     await view.user.click(await screen.findByTestId('nav-item-list'));
     await waitFor(() => expect(view.router.state.location.search).toBe('?a=1'));
     expect(view.router.state.location.pathname).toBe('/acme-co/app/o/tasks');
@@ -86,6 +93,7 @@ describe('menus', () => {
     });
     await view.user.click(await screen.findByTestId('menu-switcher'));
     await view.user.click(await screen.findByTestId('menu-switcher-two'));
+    await view.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-second')).toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-first')).toBeNull();
     // The choice is the user's own value, so it follows the user to another session.
@@ -106,6 +114,7 @@ describe('menus', () => {
     const id = view.ownValues.get('ui.nav.menu')?.id;
     await view.user.click(await screen.findByTestId('menu-switcher'));
     await view.user.click(await screen.findByTestId('menu-switcher-one'));
+    await view.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-first')).toBeInTheDocument();
     await waitFor(() => expect(view.ownValues.get('ui.nav.menu')).toEqual({ id, value: 'one' }));
     expect(view.requests.some((r) => r.method === 'DELETE')).toBe(false);
@@ -123,6 +132,7 @@ describe('menus', () => {
       ownValues: { 'ui.nav.menu': 'gone', 'ui.density': 'normal' },
     });
     const id = stale.ownValues.get('ui.nav.menu')?.id;
+    await stale.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-first')).toBeInTheDocument();
     await waitFor(() => expect(stale.ownValues.has('ui.nav.menu')).toBe(false));
     expect(stale.ownValues.get('ui.density')?.value).toBe('normal');
@@ -137,6 +147,7 @@ describe('menus', () => {
       settings: { 'ui.nav.menu': 'two' },
       ownValues: { 'ui.nav.menu': 'two' },
     });
+    await kept.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-second')).toBeInTheDocument();
     expect(kept.requests.some((r) => r.path.startsWith('/api/me/setting-values'))).toBe(false);
     expect(kept.ownValues.get('ui.nav.menu')?.value).toBe('two');
@@ -145,6 +156,7 @@ describe('menus', () => {
   it('a stale value that is not the user’s own (tenant or profile) deletes nothing', async () => {
     const menus = [row('one', 'app', [{ key: 'first', label: 'First', route: 'core.app.home' }])];
     const view = renderShell('/app/home', { api: API, menus, settings: { 'ui.nav.menu': 'gone' } });
+    await view.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-first')).toBeInTheDocument();
     await waitFor(() =>
       expect(view.requests.some((r) => r.method === 'GET' && r.path === '/api/me/setting-values')).toBe(true),
@@ -158,9 +170,11 @@ describe('menus', () => {
       row('two', 'app', [{ key: 'second', label: 'Second', route: 'core.app.home' }], 1),
     ];
     const named = renderShell('/app/home', { api: API, menus, settings: { 'ui.nav.menu': 'two' } });
+    await named.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-second')).toBeInTheDocument();
     named.unmount();
-    renderShell('/app/home', { api: API, menus, settings: { 'ui.nav.menu': 'gone' } });
+    const fallback = renderShell('/app/home', { api: API, menus, settings: { 'ui.nav.menu': 'gone' } });
+    await fallback.user.click(await screen.findByRole('button', { name: 'Views' }));
     expect(await screen.findByTestId('nav-item-first')).toBeInTheDocument();
   });
 

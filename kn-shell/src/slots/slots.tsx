@@ -28,6 +28,7 @@ export const SLOT_COMPONENTS: Readonly<Record<string, ComponentType<SlotProps>>>
 };
 
 interface AssignedViewProps {
+  readonly params?: Readonly<Record<string, string>>;
   readonly name: string;
   readonly area: string;
   readonly notFound?: ReactNode;

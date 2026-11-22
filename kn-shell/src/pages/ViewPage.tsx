@@ -225,10 +225,20 @@ export function SlotView({
   name,
   area,
   notFound,
+  params,
 }: {
   readonly name: string;
+  readonly params?: Readonly<Record<string, string>>;
   readonly area: string;
   readonly notFound?: ReactNode;
 }): ReactNode {
-  return <MountedView name={name} setupRoute={area === 'setup'} refuseSetup={area !== 'setup'} notFound={notFound} />;
+  return (
+    <MountedView
+      name={name}
+      params={params}
+      setupRoute={area === 'setup'}
+      refuseSetup={area !== 'setup'}
+      notFound={notFound}
+    />
+  );
 }
