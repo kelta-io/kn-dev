@@ -853,14 +853,80 @@
   },
   {
     "events": [],
+    "key": "kn.quota-action",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "enum": [
+            "set",
+            "reset"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.quota-column",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": [
+            "quota",
+            "used",
+            "limit",
+            "status",
+            "source",
+            "actions"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "slots": [
+      {
+        "multiple": true,
+        "name": "actions"
+      }
+    ],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.quotas",
     "props": {
       "additionalProperties": false,
       "properties": {},
       "type": "object"
     },
-    "slots": [],
-    "version": "1.0.0"
+    "slots": [
+      {
+        "multiple": false,
+        "name": "heading"
+      },
+      {
+        "multiple": true,
+        "name": "columns"
+      }
+    ],
+    "version": "1.1.0"
   },
   {
     "events": [],

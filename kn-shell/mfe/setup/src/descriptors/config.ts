@@ -171,10 +171,54 @@ export const settingsDescriptor: ComponentDescriptor = {
 export const quotasDescriptor: ComponentDescriptor = {
   ...COMMON,
   key: 'kn.quotas',
+  version: '1.1.0',
+  slots: [
+    { name: 'heading', description: 'The table heading.', multiple: false },
+    { name: 'columns', description: 'Quota columns in display order.', multiple: true },
+  ],
   icon: 'gauge',
   displayName: 'Quotas',
   description: "Each quota's usage, limit, state and source; unknown usage is never shown as zero.",
   propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+  a11y: TABLE_A11Y,
+};
+
+export const quotaColumnDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.quota-column',
+  slots: [{ name: 'actions', description: 'Controls of an actions column.', multiple: true }],
+  displayName: 'Quota column',
+  description: 'One column of the quota table.',
+  icon: 'columns',
+  propsSchema: {
+    type: 'object',
+    properties: {
+      field: { type: 'string', title: 'Quota field', enum: ['quota', 'used', 'limit', 'status', 'source', 'actions'] },
+      label: {
+        type: 'string',
+        title: 'Column heading',
+        description: 'Overrides the default heading.',
+        'x-kn-bindable': true,
+      },
+    },
+    required: ['field'],
+    additionalProperties: false,
+  },
+  a11y: TABLE_A11Y,
+};
+
+export const quotaActionDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.quota-action',
+  displayName: 'Quota action',
+  icon: 'settings',
+  description: 'Sets a tenant limit or restores the inherited limit for a writable quota.',
+  propsSchema: {
+    type: 'object',
+    properties: { operation: { type: 'string', title: 'Operation', enum: ['set', 'reset'] } },
+    required: ['operation'],
+    additionalProperties: false,
+  },
   a11y: TABLE_A11Y,
 };
 

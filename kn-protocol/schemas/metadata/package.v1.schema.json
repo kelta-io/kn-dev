@@ -8172,6 +8172,114 @@
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
+          "description": "Sets a tenant limit or restores the inherited limit for a writable quota.",
+          "displayName": "Quota action",
+          "events": [],
+          "icon": "settings",
+          "key": "kn.quota-action",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "enum": [
+                  "set",
+                  "reset"
+                ],
+                "title": "Operation",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "One column of the quota table.",
+          "displayName": "Quota column",
+          "events": [],
+          "icon": "columns",
+          "key": "kn.quota-column",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": [
+                  "quota",
+                  "used",
+                  "limit",
+                  "status",
+                  "source",
+                  "actions"
+                ],
+                "title": "Quota field",
+                "type": "string"
+              },
+              "label": {
+                "description": "Overrides the default heading.",
+                "title": "Column heading",
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "Controls of an actions column.",
+              "multiple": true,
+              "name": "actions"
+            }
+          ],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
           "description": "Each quota's usage, limit, state and source; unknown usage is never shown as zero.",
           "displayName": "Quotas",
           "events": [],
@@ -8185,12 +8293,23 @@
             "properties": {},
             "type": "object"
           },
-          "slots": [],
+          "slots": [
+            {
+              "description": "The table heading.",
+              "multiple": false,
+              "name": "heading"
+            },
+            {
+              "description": "Quota columns in display order.",
+              "multiple": true,
+              "name": "columns"
+            }
+          ],
           "testIds": {
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -34882,21 +35001,141 @@
           "active": true,
           "area": "setup",
           "definition": {
+            "schemaVersion": 1,
+            "state": {},
+            "sources": {},
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "quotas",
                 "kind": "component",
+                "id": "quotas",
+                "type": "kn.quotas",
+                "componentVersion": "1.1.0",
                 "props": {},
-                "slots": {},
-                "type": "kn.quotas"
+                "slots": {
+                  "heading": [
+                    {
+                      "kind": "component",
+                      "id": "heading",
+                      "type": "kn.page-header",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "title": {
+                          "$message": "core.quotas.title"
+                        }
+                      },
+                      "slots": {
+                        "description": [
+                          {
+                            "kind": "text",
+                            "id": "summary",
+                            "value": {
+                              "$message": "core.quotas.description"
+                            }
+                          }
+                        ]
+                      },
+                      "events": {}
+                    }
+                  ],
+                  "columns": [
+                    {
+                      "id": "column-quota",
+                      "kind": "component",
+                      "type": "kn.quota-column",
+                      "props": {
+                        "field": "quota"
+                      },
+                      "slots": {},
+                      "events": {},
+                      "componentVersion": "1.0.0"
+                    },
+                    {
+                      "id": "column-limit",
+                      "kind": "component",
+                      "type": "kn.quota-column",
+                      "props": {
+                        "field": "limit",
+                        "label": "Effective limit"
+                      },
+                      "slots": {},
+                      "events": {},
+                      "componentVersion": "1.0.0"
+                    },
+                    {
+                      "id": "column-used",
+                      "kind": "component",
+                      "type": "kn.quota-column",
+                      "props": {
+                        "field": "used"
+                      },
+                      "slots": {},
+                      "events": {},
+                      "componentVersion": "1.0.0"
+                    },
+                    {
+                      "id": "column-status",
+                      "kind": "component",
+                      "type": "kn.quota-column",
+                      "props": {
+                        "field": "status"
+                      },
+                      "slots": {},
+                      "events": {},
+                      "componentVersion": "1.0.0"
+                    },
+                    {
+                      "id": "column-source",
+                      "kind": "component",
+                      "type": "kn.quota-column",
+                      "props": {
+                        "field": "source"
+                      },
+                      "slots": {},
+                      "events": {},
+                      "componentVersion": "1.0.0"
+                    },
+                    {
+                      "id": "column-actions",
+                      "kind": "component",
+                      "type": "kn.quota-column",
+                      "props": {
+                        "field": "actions"
+                      },
+                      "slots": {
+                        "actions": [
+                          {
+                            "kind": "component",
+                            "id": "set-limit",
+                            "type": "kn.quota-action",
+                            "componentVersion": "1.0.0",
+                            "props": {
+                              "operation": "set"
+                            },
+                            "slots": {},
+                            "events": {}
+                          },
+                          {
+                            "kind": "component",
+                            "id": "reset-limit",
+                            "type": "kn.quota-action",
+                            "componentVersion": "1.0.0",
+                            "props": {
+                              "operation": "reset"
+                            },
+                            "slots": {},
+                            "events": {}
+                          }
+                        ]
+                      },
+                      "events": {},
+                      "componentVersion": "1.0.0"
+                    }
+                  ]
+                },
+                "events": {}
               }
-            ],
-            "schemaVersion": 1,
-            "sources": {},
-            "state": {}
+            ]
           },
           "description": "Usage against each limit.",
           "displayName": "Quotas",

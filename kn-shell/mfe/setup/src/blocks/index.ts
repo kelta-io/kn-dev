@@ -15,7 +15,7 @@ import { ConfigEditor } from './config/ConfigEditor.tsx';
 import { ConfigGit } from './config/ConfigGit.tsx';
 import { CredentialEditor } from './config/CredentialEditor.tsx';
 import { PlatformCredentials } from './config/PlatformCredentials.tsx';
-import { Quotas } from './config/Quotas.tsx';
+import { QuotaAction, QuotaColumn, Quotas } from './config/Quotas.tsx';
 import { SettingsEditor } from './config/SettingsEditor.tsx';
 import { SetupAudit } from './config/SetupAudit.tsx';
 import { Tenants } from './config/Tenants.tsx';
@@ -62,6 +62,8 @@ export const mfaRuleBlock = defineBlock('core.auth-methods.mfa-rule', MfaRuleBlo
 export const configAuditBlock = defineBlock('kn.config-audit', SetupAudit);
 export const configDictionaryBlock = defineBlock('kn.config-dictionary', ConfigDictionary);
 export const settingsBlock = defineBlock('kn.settings', SettingsEditor);
+export const quotaActionBlock = defineBlock('kn.quota-action', QuotaAction);
+export const quotaColumnBlock = { ...defineBlock('kn.quota-column', QuotaColumn), role: 'cell' as const };
 export const quotasBlock = defineBlock('kn.quotas', Quotas);
 export const tenantsBlock = defineBlock('kn.tenants', Tenants);
 

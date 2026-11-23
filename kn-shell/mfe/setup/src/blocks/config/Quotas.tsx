@@ -21,9 +21,9 @@ import {
   useT,
 } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type QuotaState, quotaReading, sourceScope, tenantWritable } from './model.ts';
-import { readSettings, removeOverride, saveOverride } from './settings.ts';
+import { readSettings, removeOverride, type Setting, type StoredValue, saveOverride } from './settings.ts';
 
 const TONES: Readonly<Record<QuotaState, 'neutral' | 'success' | 'warning' | 'danger'>> = {
   unlimited: 'neutral',
@@ -33,7 +33,155 @@ const TONES: Readonly<Record<QuotaState, 'neutral' | 'success' | 'warning' | 'da
   over: 'danger',
 };
 
-export function Quotas(_: ViewComponentProps): ReactNode {
+const columnNames = ['quota', 'used', 'limit', 'status', 'source', 'actions'] as const;
+type Column = (typeof columnNames)[number];
+interface Row {
+  readonly setting: Setting;
+  readonly override?: StoredValue | undefined;
+  readonly editing: boolean;
+  readonly limit: string;
+  readonly failed: boolean;
+  readonly edit: () => void;
+  readonly cancel: () => void;
+  readonly setLimit: (value: string) => void;
+  readonly save: () => void;
+  readonly reset: () => void;
+}
+const CurrentRow = createContext<Row | null>(null);
+
+function RowAction({ operation }: { operation: string }) {
+  const row = useContext(CurrentRow);
+  const t = useT();
+  if (!row || !tenantWritable(row.setting.attributes.definition)) return null;
+  if (operation === 'reset')
+    return row.override && !row.editing ? (
+      <Button size="sm" variant="secondary" onClick={row.reset}>
+        {t('core.quotas.reset')}
+      </Button>
+    ) : null;
+  if (operation !== 'set') return null;
+  return row.editing ? (
+    <>
+      <Button size="sm" onClick={row.save}>
+        {t('core.quotas.save')}
+      </Button>
+      <Button size="sm" variant="secondary" onClick={row.cancel}>
+        {t('core.quotas.cancel')}
+      </Button>
+    </>
+  ) : (
+    <Button size="sm" variant="secondary" onClick={row.edit}>
+      {t('core.quotas.edit')}
+    </Button>
+  );
+}
+export function QuotaAction({ props }: ViewComponentProps) {
+  return <RowAction operation={String(props.operation)} />;
+}
+
+function ColumnCell({
+  field,
+  label,
+  testId,
+  actions,
+}: {
+  field: Column;
+  label: string;
+  testId?: string;
+  actions?: ReactNode;
+}) {
+  const row = useContext(CurrentRow);
+  const t = useT();
+  if (!row) return <TableHeaderCell testId={testId}>{label}</TableHeaderCell>;
+  const { key, value, definition, source } = row.setting.attributes;
+  const used = row.setting.meta?.usage?.used;
+  switch (field) {
+    case 'quota':
+      return (
+        <TableCell>
+          <div className="font-medium">{definition?.label ?? key}</div>
+          <div className="text-xs text-muted-fg">{key}</div>
+        </TableCell>
+      );
+    case 'used':
+      return (
+        <TableCell data-testid="quota-used">
+          {typeof used === 'number' ? used : t('core.quotas.unknownUsage')}
+        </TableCell>
+      );
+    case 'limit':
+      return (
+        <TableCell data-testid="quota-limit">
+          {row.editing ? (
+            <Field
+              id={`quota-${key}`}
+              label={t('core.quotas.newLimit')}
+              error={row.failed ? t('core.quotas.saveError') : null}
+            >
+              {(aria) => (
+                <Input
+                  {...aria}
+                  inputMode="numeric"
+                  value={row.limit}
+                  placeholder={t('core.quotas.unlimited')}
+                  onChange={(event) => row.setLimit(event.target.value)}
+                />
+              )}
+            </Field>
+          ) : value === null ? (
+            t('core.quotas.unlimited')
+          ) : (
+            String(value)
+          )}
+        </TableCell>
+      );
+    case 'status': {
+      const reading = quotaReading(value, used);
+      const state = t(`core.quotas.state.${reading.state}`);
+      return (
+        <TableCell>
+          <Badge tone={TONES[reading.state]} testId="quota-state">
+            {reading.percent === null ? state : t('core.quotas.percent', { state, percent: reading.percent })}
+          </Badge>
+        </TableCell>
+      );
+    }
+    case 'source':
+      return (
+        <TableCell>
+          <Badge>{sourceScope(source)}</Badge>
+        </TableCell>
+      );
+    case 'actions':
+      return (
+        <TableCell>
+          <div className="flex gap-1">
+            {actions ?? (
+              <>
+                <RowAction operation="set" />
+                <RowAction operation="reset" />
+              </>
+            )}
+          </div>
+        </TableCell>
+      );
+  }
+}
+
+export function QuotaColumn({ props, testId, slots }: ViewComponentProps) {
+  const t = useT();
+  const field = props.field as Column;
+  return (
+    <ColumnCell
+      field={field}
+      actions={slots.actions}
+      testId={testId}
+      label={String(props.label || t(`core.quotas.${field}`))}
+    />
+  );
+}
+
+export function Quotas({ slots }: ViewComponentProps): ReactNode {
   const t = useT();
   const api = useApi();
   const client = useQueryClient();
@@ -47,9 +195,12 @@ export function Quotas(_: ViewComponentProps): ReactNode {
     await client.invalidateQueries({ queryKey: ['admin-settings'] });
   };
   const rows = read.data?.settings.filter((setting) => setting.attributes.definition?.quota !== undefined) ?? [];
+  const columns =
+    slots.columns ??
+    columnNames.map((field) => <ColumnCell key={field} field={field} label={t(`core.quotas.${field}`)} />);
   return (
     <Page testId="quotas">
-      <PageHeader title={t('core.quotas.title')} description={t('core.quotas.description')} />
+      {slots.heading ?? <PageHeader title={t('core.quotas.title')} description={t('core.quotas.description')} />}
       {read.isPending ? <Skeleton /> : null}
       {read.isError ? (
         <ErrorMessage title={t('core.quotas.error')} onRetry={() => void read.refetch()} testId="error-message" />
@@ -60,14 +211,7 @@ export function Quotas(_: ViewComponentProps): ReactNode {
       {rows.length === 0 ? null : (
         <Table>
           <thead>
-            <TableRow>
-              <TableHeaderCell>{t('core.quotas.quota')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.quotas.used')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.quotas.limit')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.quotas.status')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.quotas.source')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.quotas.actions')}</TableHeaderCell>
-            </TableRow>
+            <TableRow>{columns}</TableRow>
           </thead>
           <tbody>
             {rows.map((setting) => {
@@ -77,92 +221,32 @@ export function Quotas(_: ViewComponentProps): ReactNode {
               const override = read.data?.overrides.get(key);
               return (
                 <TableRow key={key} data-testid="quota-row" data-key={key} data-state={reading.state}>
-                  <TableCell>
-                    <div className="font-medium">{setting.attributes.definition?.label ?? key}</div>
-                    <div className="text-xs text-muted-fg">{key}</div>
-                  </TableCell>
-                  <TableCell data-testid="quota-used">
-                    {typeof used === 'number' ? used : t('core.quotas.unknownUsage')}
-                  </TableCell>
-                  <TableCell data-testid="quota-limit">
-                    {editing === key ? (
-                      <Field
-                        id={`quota-${key}`}
-                        label={t('core.quotas.newLimit')}
-                        error={failed ? t('core.quotas.saveError') : null}
-                      >
-                        {(aria) => (
-                          <Input
-                            {...aria}
-                            inputMode="numeric"
-                            value={limit}
-                            placeholder={t('core.quotas.unlimited')}
-                            onChange={(event) => setLimit(event.target.value)}
-                          />
-                        )}
-                      </Field>
-                    ) : setting.attributes.value === null ? (
-                      t('core.quotas.unlimited')
-                    ) : (
-                      String(setting.attributes.value)
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge tone={TONES[reading.state]} testId="quota-state">
-                      {reading.percent === null
-                        ? t(`core.quotas.state.${reading.state}`)
-                        : t('core.quotas.percent', {
-                            state: t(`core.quotas.state.${reading.state}`),
-                            percent: reading.percent,
-                          })}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Badge>{sourceScope(setting.attributes.source)}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {!tenantWritable(setting.attributes.definition) ? null : editing === key ? (
-                      <div className="flex gap-1">
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            void saveOverride(api, key, override, limit.trim() === '' ? null : Number(limit)).then(
-                              refresh,
-                              () => setFailed(true),
-                            )
-                          }
-                        >
-                          {t('core.quotas.save')}
-                        </Button>
-                        <Button size="sm" variant="secondary" onClick={() => setEditing(null)}>
-                          {t('core.quotas.cancel')}
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex gap-1">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setEditing(key);
-                            setFailed(false);
-                            setLimit(setting.attributes.value === null ? '' : String(setting.attributes.value));
-                          }}
-                        >
-                          {t('core.quotas.edit')}
-                        </Button>
-                        {override === undefined ? null : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => void removeOverride(api, override).then(refresh)}
-                          >
-                            {t('core.quotas.reset')}
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </TableCell>
+                  <CurrentRow.Provider
+                    value={{
+                      setting,
+                      override,
+                      editing: editing === key,
+                      limit,
+                      failed,
+                      setLimit,
+                      edit: () => {
+                        setEditing(key);
+                        setFailed(false);
+                        setLimit(setting.attributes.value === null ? '' : String(setting.attributes.value));
+                      },
+                      cancel: () => setEditing(null),
+                      save: () =>
+                        void saveOverride(api, key, override, limit.trim() === '' ? null : Number(limit)).then(
+                          refresh,
+                          () => setFailed(true),
+                        ),
+                      reset: () => {
+                        if (override) void removeOverride(api, override).then(refresh, () => setFailed(true));
+                      },
+                    }}
+                  >
+                    {columns}
+                  </CurrentRow.Provider>
                 </TableRow>
               );
             })}
