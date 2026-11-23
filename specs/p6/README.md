@@ -11,7 +11,7 @@ to slices too, and each of those slices waits for Q1.
 
 **Status (2026-11-19):** ⚪ Slice list approved by Craig (2026-11-19). Q2–Q4 are decided as
 recommended, and Q1 is decided (→ Decisions). Phase 6 builds 01–07 and 10. 08 and 09 stay
-`later`. Specs 01–07 and 10 are written. Legend of the Spec
+`later`. Specs 01–07, 10 and 11 are written. Legend of the Spec
 column: ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 **Scope.** Today's tenant-module jobs, each with the simplest design that does the job:
@@ -101,7 +101,7 @@ the mapping only.
 | 08 | kn-campaigns. A new out-of-tree repo. A campaign names a collection, its email field, a filter and a `message-templates` row. The recipients are resolved through the public API as the install's principal. A send is a module job that claims batches and mails each one through `notify.send` as non-transactional mail, so kn-notify's suppression list, one-click unsubscribe and bounce feedback apply (spec p5/13). It runs under a per-second throttle setting and the `campaignEmailsPerDay` quota. Stats come from the recipients' delivery states. Test send, schedule and cancel are included. The suppression admin page is a view of kn-notify's `email-suppressions`. | kn-campaigns, kn-dev | module repo | `campaigns.campaigns`, `campaigns.suppressions` (`later`, Q1) | — | none in kn-dev | ⚪ |
 | 09 | Bulk record jobs (security). A core job type `records.bulk`: insert, update, upsert or delete from an uploaded CSV or JSON file. Each row goes through the write pipeline as the caller, so permissions, field security, validation and hooks apply to every row, unlike today's `MANAGE_DATA` bypass. Per-row results are a log collection, downloadable as CSV, and a job can be aborted. The jobs page is a seeded view. | kn-core, kn-protocol, kn-shell, kn-dev | core | `dataops.bulk-jobs` (`later`, Q1) | — | kn-core's write pipeline (`core-metadata/src/pipeline.rs`), record tools | ⚪ |
 | 10 | API calls and the `api-operation` tool (security). A tenant config type `apis` holds a base URL, an optional vault credential (`api-key`, `basic-auth`, `bearer-token`, bound to the base URL) and hand-written operations; each operation becomes a derived `flow-tools` row `api.<api>.<operation>` of kind `api-operation` (spec p3 design call 4). Core sends it through `kn-egress` to hosts an admin approves in `egress-hosts` (`MANAGE_EGRESS`), https and public addresses only. The call id is the idempotency key, the timeout is enforced, and secrets are redacted from results. The APIs page is a view. OpenAPI import (`api-specs`) stays later (spec Q1). | kn-core, kn-protocol, kn-sdk-rust, kn-dev | core | `external-data.call-api` (`port`, Q1); `external-data.api-specs` stays `later` | — | kn-core vault and flow tools; kn-sdk-rust `kn-egress` | ✅ [spec](10-api-operations.md) |
-| 11 | Module gates: `acceptance/gate/p6.yaml` and the runner wiring. Each built module's black-box suite, its inbound webhook cases and `kn-conformance` against it. The modules and their stand-ins join the gate stacks through Phase 6 overlays: MinIO, and signed SNS and HMAC test senders. | kn-dev | — | — | each module it gates | the test senders' keys and CAs, if any (rule 10, kn-dev's own) | ⚪ |
+| 11 | Module gates: `acceptance/gate/p6.yaml` and the runner wiring. Each built module's black-box suite, its inbound webhook cases and `kn-conformance` against it. The modules and their stand-ins join the gate stacks through Phase 6 overlays: MinIO, and signed SNS and HMAC test senders. | kn-dev | — | — | each module it gates | the test senders' keys and CAs, if any (rule 10, kn-dev's own) | ⚪ [spec](11-module-gates.md) |
 
 **Security slices:** 03, 04, 05, 09 and 10. Each spec gets the reviewer bot before Craig's
 review. Each code PR names the security paths it touches and waits for Craig's GitHub review
@@ -265,7 +265,10 @@ Each item is one slice when its first tenant needs it. The seam that keeps it ch
 ## The gate
 
 Slice 11 reuses the phase-generalized runner (specs p2/39 to p5/23). Only what Phase 6 adds is
-new:
+new. Spec [11](11-module-gates.md) holds the detail: one gate group per job a moving tenant
+needs (`alerting`, `sandboxes`, `files`, `support`, `api-calls`), so the core slices 03, 04 and 10
+get groups of their own rather than joining a module's (its D2), and 08 and 09 wait in
+`notGated:` until built:
 
 - **The gate list** `acceptance/gate/p6.yaml`, with `env: { KN_PHASE: "6" }`. It holds one group
   of entries per built module: its `acceptance/tenant-modules/<module>/` cases, its inbound webhook
