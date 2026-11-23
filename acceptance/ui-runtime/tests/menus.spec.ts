@@ -1,4 +1,5 @@
 /** Draft P2/22 cases (specs/p2/22-menus.md): menus, favorites, the palette. None has run. */
+import type { Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
 import { api, expect, required, signIn, test, type Json } from '../support/runtime';
 import {
@@ -10,6 +11,12 @@ import {
 const home: Json = { key: 'home', route: 'core.app.home' };
 const setup: Json = { key: 'users', route: 'core.users' };
 const menuBody = (items: Json[], extra: Json = {}) => ({ name: unique('menu'), displayName: 'Acceptance menu', items, ...extra });
+
+/** Opens the app bar's Views popover (`nav-views`, spec p2/22 → Navigation): the app links mount only while it is open. */
+async function openViews(page: Page): Promise<void> {
+  await page.getByTestId('nav-views').click();
+  await page.getByTestId('nav-views-panel').waitFor();
+}
 
 test.describe('P2.22 menus', forSlice('p2/22'), () => {
   const owned = new Map<string, string[]>();
@@ -259,10 +266,12 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
       await signIn(page, true);
       await page.getByTestId('menu-switcher').click();
       await page.getByTestId(`menu-switcher-${two.name}`).click();
+      await openViews(page);
       await expect(page.getByTestId('nav-item-second-home')).toBeVisible();
       await expect(page.getByTestId('nav-item-first-home')).toHaveCount(0);
       const other = await second.newPage();
       await signIn(other, true);
+      await openViews(other);
       await expect(other.getByTestId('nav-item-second-home')).toBeVisible();
     } finally {
       await first.close();
@@ -280,8 +289,8 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
     const id = await createRow(request, '/api/ui-menus', 'ui-menus', body);
     try {
       await signIn(page, true);
-      await page.getByTestId('nav-group-group').focus();
-      await page.keyboard.press('Enter');
+      // The Views popover renders its groups open (MenuItems layout "sidebar").
+      await openViews(page);
       await expect(page.getByTestId('nav-group-group')).toHaveAttribute('aria-expanded', 'true');
       await page.getByTestId('nav-item-list').click();
       await expect(page).toHaveURL(new RegExp(`/app/o/${collection.name}\\?pageSize=10$`));

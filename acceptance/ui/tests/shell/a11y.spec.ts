@@ -6,6 +6,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { forSlice } from '../../support/slices';
 import { expect, requireSlices, tenantPath, test } from '../../support/ui';
+import { openAppNav } from '../../support/pages';
 
 test.describe('Accessibility', () => {
   requireSlices('07');
@@ -57,7 +58,7 @@ test.describe('Accessibility', () => {
     await page.goto(tenantPath('/app/home'));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
-    await page.locator('#main-navigation').getByRole('link', { name: collection.displayName }).click();
+    await (await openAppNav(page)).getByRole('link', { name: collection.displayName }).click();
     await expect(page).toHaveURL(new RegExp(`/app/o/${collection.name}$`));
 
     const heading = page.getByRole('heading', { level: 1 });
@@ -68,7 +69,8 @@ test.describe('Accessibility', () => {
 
   test('a crowded top bar keeps every link clear of the controls beside it', forSlice('p2/22'), async ({ page, data }) => {
     // Gate p2-b10: with many collections the app bar's links ran under the search button and the
-    // user menu (axe target-size, "partially obscured"). The bar wraps instead.
+    // user menu (axe target-size, "partially obscured"). Since #741 the bar holds one Views control
+    // and the links are in its popover: the header passes target-size, and every link there is clear.
     test.setTimeout(300_000);
     const collections = [];
     for (let index = 0; index < 20; index += 1) {
@@ -77,7 +79,9 @@ test.describe('Accessibility', () => {
     await page.goto(tenantPath('/app/home'));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    const nav = page.locator('#main-navigation');
+    const results = await new AxeBuilder({ page }).include('header').withRules(['target-size']).analyze();
+    expect(results.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(' ')))).toEqual([]);
+    const nav = await openAppNav(page);
     await expect(nav.getByRole('link', { name: collections[19]!.displayName })).toBeAttached();
 
     const obscured = await nav.locator('a[data-testid^="nav-item-"]').evaluateAll((links) =>
@@ -94,9 +98,6 @@ test.describe('Accessibility', () => {
         })
         .filter((testId) => testId !== null),
     );
-    expect(obscured, 'top-bar links another element covers').toEqual([]);
-
-    const results = await new AxeBuilder({ page }).include('header').withRules(['target-size']).analyze();
-    expect(results.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(' ')))).toEqual([]);
+    expect(obscured, 'Views links another element covers').toEqual([]);
   });
 });

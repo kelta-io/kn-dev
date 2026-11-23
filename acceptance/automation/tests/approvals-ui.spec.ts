@@ -726,6 +726,8 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     const shown = (count: number): string => (count > 99 ? '99+' : String(count));
     await signIn(page);
     await page.goto(uiPath('/app/home'));
+    // The app links are in the Views popover (spec p2/22 → Navigation); its counts load once it opens.
+    await page.getByTestId('nav-views').click();
     await expect(page.getByTestId('nav-item-approvals')).toBeVisible();
     const badge = page.getByTestId('nav-count-approvals');
     await expect(badge).toHaveText(shown(before), { timeout: 15_000 });
