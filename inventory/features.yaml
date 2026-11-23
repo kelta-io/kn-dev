@@ -6234,10 +6234,10 @@
 - id: campaigns.campaigns
   name: "Mass-email campaigns: create, schedule, send, stats"
   area: campaigns
-  decision: later
-  decisionSource: draft
-  why: "2 tenants, 6 requests in 30 days"
-  target: { repo: kn-campaigns, phase: null }
+  decision: port
+  decisionSource: reviewed
+  why: "2 tenants, 6 requests in 30 days; Craig 2026-11-23: build it (\"do 8 and 9\")"
+  target: { repo: kn-campaigns, phase: 6 }
   status: complete
   owns:
     - "system-collection:campaigns"
@@ -6276,8 +6276,15 @@
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › POST /api/admin/campaigns/{id}/test"
     - "kn-acc:api/tests/harness/campaign-create.spec.ts"
     - "kn-acc:ui/tests/admin/automation/campaigns.spec.ts"
+    - "kn-dev:acceptance/tenant-modules/kn-campaigns/campaigns.spec.ts"
   notes: |
     Security — not auto-merged.
+    Craig 2026-11-23: un-parked with p6/09 ("do 8 and 9"), built although no tenant due to move has sent a campaign.
+    spec: specs/p6/08-campaigns.md (draft, waits for Craig's review): kn-campaigns, an out-of-tree tenant module; a campaign names a
+    collection, an address field, a filter and a bulk `message-templates` key; a send is its own record (one active per campaign);
+    the job kn-campaigns.run resolves recipients as the principal (VIEW_ALL_DATA) and mails batches through kn-notify.send under
+    `send.per-second` and the module quota kn-campaigns.quota.emails-per-day (module quotas in core); delivery states through
+    kn-notify.send v3 `statuses`; unsubscribe, bounce and complaint from kn-notify's email-suppressions.
     planned: slice p6/08
 
 - id: campaigns.tracking
@@ -6303,14 +6310,15 @@
     - "kn-acc:api/tests/endpoints/apps-track.spec.ts › Endpoint index: campaign tracking › POST /api/track/unsubscribe"
   notes: |
     Public HMAC-signed links; URLs are a black-box contract (links in sent mail).
+    Spec p6/08 §4: open and click tracking stay `later` (0 requests); the unsubscribe part is kn-notify's one-click unsubscribe (spec p5/13).
 
 - id: campaigns.suppressions
   name: "Campaign suppression list admin"
   area: campaigns
-  decision: later
-  decisionSource: draft
-  why: "5 requests in 30 days; follows campaigns.campaigns"
-  target: { repo: kn-campaigns, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "5 requests in 30 days; campaign suppression routes → kn-notify's one `email-suppressions` list (spec p5/13 C1), linked from kn-campaigns' menu"
+  target: { repo: kn-campaigns, phase: 6 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/campaigns/suppressions"
@@ -6322,7 +6330,9 @@
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › DELETE /api/admin/campaigns/suppressions"
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › GET /api/admin/campaigns/suppressions"
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › POST /api/admin/campaigns/suppressions"
+    - "kn-dev:acceptance/tenant-modules/kn-campaigns/campaigns.spec.ts"
   notes: |
+    Craig 2026-11-23: built with p6/08. spec: specs/p6/08-campaigns.md C18 (the menu item to core's generated list) and §4.
     planned: slice p6/08
 
 - id: analytics.reports

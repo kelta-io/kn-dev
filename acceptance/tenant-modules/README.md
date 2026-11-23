@@ -7,6 +7,7 @@ reference stack (Guiding rule 1).
 | Folder | Module | Spec |
 |---|---|---|
 | `kn-alerting/` | kn-alerting: targets, watches, member watches, the watch cap, packaged rules, the pages; the ingest route, matching, dispatch, entitlement gating and the summary event | `specs/p6/01-alerting-watches.md`, `specs/p6/02-alerting-dispatch.md` |
+| `kn-campaigns/` | kn-campaigns: campaigns, sends and recipients; send now, schedule, test send and cancel; the daily quota, suppression, one-click unsubscribe, delivery states and counts; the pages (cases skip until slice p6/08 is built) | `specs/p6/08-campaigns.md` |
 | `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page; the console's direct actions (claim, assign, status, reply), replies through kn-notify, the console pages and the sandboxed mail body; SLA due times and escalation, reply templates and auto-reply | `specs/p6/05-support-inbound.md`, `specs/p6/06-support-console.md`, `specs/p6/07-support-sla-auto-reply.md` |
 
 Each case is declared with `forSlice('p6/NN')` (`support/slices.ts`) and skips until its slice is
@@ -38,6 +39,7 @@ services). The suite runs one worker: the module fixture
 | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | yes | A platform admin: a tenant module is a registered version. Every case skips without both |
 | `KN_ALERTING_URL` | yes | kn-alerting's own address (`http://localhost:${KN_DEV_ALERTING_PORT:-8093}`), the upstream of the fixture's `/kn-alerting` proxy. Every kn-alerting case skips without it |
 | `KN_SUPPORT_URL` | p6/05 | kn-support's own address (`http://localhost:${KN_DEV_SUPPORT_PORT:-8094}`), the upstream of the fixture's `/kn-support` proxy. Every kn-support case skips without it |
+| `KN_CAMPAIGNS_URL` | p6/08 | kn-campaigns' own address (`http://localhost:${KN_DEV_CAMPAIGNS_PORT:-8095}`), the upstream of the fixture's `/kn-campaigns` proxy. Every kn-campaigns case skips without it |
 | `MINIO_URL` | no | The Phase 6 test overlay's MinIO as this machine reaches it (`http://localhost:${KN_DEV_MINIO_PORT:-9000}`): the kn-support cases that put SES mail into the bucket `ses-inbound` skip without it |
 | `SNS_FIXTURE_HOST`, `SNS_FIXTURE_PORT`, `SNS_FIXTURE_BIND`, `SNS_FIXTURE_CERTS` | no | The kn-support cases' SNS fixture (`support/sns-fixture.ts`, a copy of spec p5/13 Annex B's with its certificates): default `sns-fixture`, 8444, `0.0.0.0`, `support/certs` |
 | `TENANT_B_BASE_URL`, `TENANT_B_TOKEN` | no | Tenant B and its admin: the C1 plan cases and the cross-tenant case skip without both |
@@ -81,6 +83,14 @@ file takes several minutes; each escalation case makes its own mailbox and conta
 counts only its mail. The auto-reply cases post SES mail through the SNS fixture with every verdict
 `PASS`, and create their own message templates (deleted in `afterAll`).
 
+The kn-campaigns cases (spec p6/08 §6, `kn-campaigns/campaigns.spec.ts`) install kn-campaigns in
+tenants A and B, pause the packaged schedule `kn-campaigns-run` for the run and start job runs
+themselves. They make a scratch collection (`email`, `firstName`, `lang`), put each case's records
+in a segment of their own, create bulk message templates (deleted in `afterAll`), add
+`UNSUBSCRIBE` suppressions (deleted in `afterAll`), and, as the platform admin, set tenant A's
+value of `kn-campaigns.quota.emails-per-day` for the quota case (removed after it). The delivery
+case waits a minute for the delivery states (spec C14).
+
 A suite never imports another suite's Playwright files (two `@playwright/test` instances break
 the run), so `support/api.ts` and `support/browser.ts` are lean copies of acceptance/modules'.
 Only framework-free files of other folders are imported: the module fixture, the run secrets and
@@ -97,6 +107,7 @@ reads this table as `kn-dev:acceptance/tenant-modules/<test>`.
 | `kn-alerting/watches.spec.ts` | `alerting.watch-model`, `alerting.member-watches` |
 | `kn-alerting/ingest.spec.ts` | `alerting.availability-matcher` |
 | `kn-alerting/dispatch.spec.ts` | `alerting.availability-matcher` |
+| `kn-campaigns/campaigns.spec.ts` | `campaigns.campaigns`, `campaigns.suppressions` |
 | `kn-support/mailboxes.spec.ts` | `support.mailbox-admin` |
 | `kn-support/inbound.spec.ts` | `support.inbound-ingest` |
 | `kn-support/console.spec.ts` | `support.console` |
