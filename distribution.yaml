@@ -6,21 +6,22 @@
 schema: 2
 phase: 5
 name: phase-5
-platform: { commit: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
+platform: { commit: bb31b058a18946f71b6af348057ee8be7275d142 }
 images:                      # ghcr.io/kelta-io/<name>:<platform.commit>, by digest
-  kn:                 { digest: sha256:b1e9fe7bcd35601f9ebfa9a103340934a640062767f73fbe9d11378985ee4a9d, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-cli:             { digest: sha256:898c8e90d0a09f931050658f770e5a6ec12a8f0ba06ffb1d2162b3c7fc66ae28, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281, files: { darwin-arm64: { sha256: 6d23b248681110b2d6df3015c3677d20fc9f6fa629a4bbc9d953821eb3dd035a, size: 89440610 }, linux-arm64: { sha256: 9f40b428464a5aa44c73f68b8b3bd68a407f7ee877f8d4426166ec21066d66f4, size: 109497336 }, linux-x64: { sha256: 450309be280815548b49e964d16d268d703f6bfa1723e17441bc0828e850191b, size: 109410480 } } }
-  kn-conformance:     { digest: sha256:6da8b3e9d4afb1e0de1bcec215e8b913b743994392010f44c79a8ee576bd3fd1, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-core:            { digest: sha256:57b4b51a05d1dd3087b4b3311f5cfed52e711240b4c4450891081ac9cd020a47, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-edge:            { digest: sha256:af89e2e1ef8c9ae4a3ce5130a9a8a095c67d769fbedb4aed2bdc5ed2ba474f56, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-github-stand-in: { digest: sha256:efaca25918c68e5c19126dde73ed3bcbfc66eddfa0513fb4464cf527f208aac4, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-identity:        { digest: sha256:8c3e73ab4c5626bfd33bb8d3eb883b13594a26383cbb8d62162bcf7c260e9da4, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-mcp:             { digest: sha256:b36c2991fe3fef15e677a25e4d64a2ef0fd2464a91a96fbaf2a44bd5dd3583ad, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-module-stub:     { digest: sha256:b1c19651a6b95a989e2a067f152fd1cb4f5c6c386c4a6461ca741f4183eb8bc0, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-notify:          { digest: sha256:9c61db12bf4d75ab419c5f2f4ddf3576e5bfaf4f7dcab31fc1c50cda1ae3912f, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-observability:   { digest: sha256:c5e83d054f810e56c595d8fcd0da86434b4956003429a11c27c0e413d689f242, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-postgres-clock:  { digest: sha256:61cd879c8f6a7df31b40c266eac08402440f98ec09ad68b5c9518c696cf7895e, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
-  kn-shell:           { digest: sha256:9805c04e68c578b46645e0a484428375e78770e889ee89aeb520e97548c30164, builtFrom: 5728db4f876ba040eb38870c7345d5e78c1fd281 }
+  kn:                 { digest: sha256:93ba6f1a6427d9a6c25428b68a62cf3d74b7679a006579fad34911ec98dd0c15, builtFrom: 3febdc50a3f840a57c57cea84d1de501c982e16e }
+  kn-cli:             { digest: sha256:ecb10781f8fe707efd37002a4346b07444ec62d637e4226ddf8ade473a17dd80, builtFrom: 3545b227d3cf3ffb98d38d67bdece42f096c5095, files: { darwin-arm64: { sha256: f37cb312aa3da4e3349f9164fb49249da039cf190b122d45a56736a5771b0a09, size: 89440610 }, linux-arm64: { sha256: c684983010566862c4b0bbd00d839ac075af29a11a99eccf942351aa27b2c09c, size: 109497336 }, linux-x64: { sha256: 18deb40e3817bb39251bf73dbe6b18accda3390204744bb405087b2596120e0c, size: 109410480 } } }
+  kn-conformance:     { digest: sha256:9220022f790431293db95e5beae0780571ba46e6d83d1d7ced714daf0517c3ab, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-core:            { digest: sha256:a406f2e29a3e1cb26fbea08f7a442c0521c32a3fa8d2008aadb2b643805b4cea, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-edge:            { digest: sha256:8212dc58b3382f325c6ce946b3b815d352c043f540fdfbb9dc5b46f83a228388, builtFrom: b0629d11332b91a08f3c952b8d41a93b463c870c }
+  kn-files:           { digest: sha256:1610d1fa708f05950ed72048a1d3ef9f402182d07f302fb94a53995c4f393df1, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-github-stand-in: { digest: sha256:19b6f345530dd4bddce48caf18f89b40c5da7d169a260d7ff8246ac958b7f3cd, builtFrom: 3545b227d3cf3ffb98d38d67bdece42f096c5095 }
+  kn-identity:        { digest: sha256:4afb95834141fb6b9f00d8bca76e3a175824131ac95a2f55749f267ad7ef4d95, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-mcp:             { digest: sha256:d970afbb37c8f1f2e2850eabfe7441d76c8d83226eaee778a86bfb30855acde2, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-module-stub:     { digest: sha256:bf22eca0979fe0af73b1a35ce078125a1cdac9c94e6f3d1a0d33cc2b9956f222, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-notify:          { digest: sha256:fe7a4991faa09c1aca9c254201315ce011e6c871aa18d8db4b9fa37e2814a720, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-observability:   { digest: sha256:fc431f71d61564757650aa59f41840fec30baef53c77179f73f5569c8dc35ba1, builtFrom: 12f50bc06db4103c9bf863724186078efe3a5320 }
+  kn-postgres-clock:  { digest: sha256:c2f25c3e25a6064e66dbdb0185c258f850540daae17a62a2811fb3257e13f62c, builtFrom: 3545b227d3cf3ffb98d38d67bdece42f096c5095 }
+  kn-shell:           { digest: sha256:714da0828f50c1933a2abc51aa7d5b7ee345f4712b6d058c794e113b2df39bfb, builtFrom: 3545b227d3cf3ffb98d38d67bdece42f096c5095 }
 modules:                     # out-of-tree modules: tag, commit, image by digest
   kn-billing: { repo: kelta-io/kn-billing, tag: v0.2.3, commit: 20048ce440f9952db042bfb9becc73165cfede81, digest: sha256:12d6a9f3ce18c8790108419dbd242c08c715e6c33f3f86a977b71aa61d8e3872 }
 infrastructure:              # third-party images of the stacks
