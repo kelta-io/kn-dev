@@ -48,6 +48,28 @@ describe('user menu', () => {
     await waitFor(() => expect(view.router.state.location.pathname).toBe('/acme-co/account/tokens'));
   });
 
+  it.each([
+    ['tokens', 'api-tokens-page'],
+    ['apps', 'app-consents-page'],
+    ['password', 'change-password-page'],
+  ])('renders the %s account page inside the hierarchy frame', async (item, page) => {
+    const rows = SEED_ROUTES.map((row) =>
+      row.name === 'core.app.home'
+        ? {
+            ...row,
+            target: {
+              kind: 'component' as const,
+              ref: 'kn.record-list',
+              params: { collection: 'directory', view: 'customer-directory-tree' },
+            },
+          }
+        : row,
+    );
+    const view = await openMenu(rows);
+    await view.user.click(screen.getByTestId(`user-menu-${item}`));
+    expect(await screen.findByTestId(page)).toBeVisible();
+  });
+
   it('with self-service off, offers API tokens only to a caller who holds one', async () => {
     const off = { 'pat.self-service-enabled': false };
     await openMenu(SEED_ROUTES, off, { 'GET /api/me/tokens': () => list([]) });
