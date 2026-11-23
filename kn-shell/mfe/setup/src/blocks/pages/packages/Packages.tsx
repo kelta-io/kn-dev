@@ -3,7 +3,8 @@
 // manifest), planned (`POST /api/admin/config/plans`, always a merge) and shown with destructive
 // steps and the tenant's kept changes apart from the rest. A destructive plan needs the explicit
 // tick; an apply (`POST /api/admin/config/applies`) is never sent while the plan is stale (the file
-// or the seed choice changed since, or the server answered `PLAN_STALE`) or blocked. A seed failure
+// or the seed choice changed since, or the server answered `PLAN_STALE`) or blocked. A plan or apply
+// answered `503` with `Retry-After` is sent again within a bounded window (`retryBusy`, R28). A seed failure
 // after the config committed shows as the error it is, and the history (`GET
 // /api/admin/config/applies`) shows the row with its actor. Export calls `config-exports` and packs a
 // sealed bundle with no seeds in the browser. Needs `VIEW_SETUP` to plan and `CUSTOMIZE_APPLICATION`
@@ -41,7 +42,7 @@ import {
 } from '@kn/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useId, useState } from 'react';
-import { type ApplyBlock, applyBlock, type PackagePlan, readApply, readPlan } from './model.ts';
+import { type ApplyBlock, applyBlock, type PackagePlan, readApply, readPlan, retryBusy } from './model.ts';
 import { PlanView } from './PlanView.tsx';
 
 const PLANS: `/api/${string}` = '/api/admin/config/plans';
@@ -197,9 +198,11 @@ export function Packages({ props }: ViewComponentProps): ReactNode {
         throw new Error(t('core.packages.tooLarge'));
       }
       const read = await readBundle(new Uint8Array(await picked.arrayBuffer()), { environment, noSeed: !withSeed });
-      const answer = await client.post<{ data?: JsonApiResource }>(PLANS, {
-        data: { type: 'config-plans', attributes: { files: read.files, environment, bundle: read.bundle } },
-      });
+      const answer = await retryBusy(() =>
+        client.post<{ data?: JsonApiResource }>(PLANS, {
+          data: { type: 'config-plans', attributes: { files: read.files, environment, bundle: read.bundle } },
+        }),
+      );
       const parsed = readPlan(answer.data.data?.attributes);
       if (parsed === null) {
         throw new Error(t('core.packages.planFailed'));
@@ -217,20 +220,22 @@ export function Packages({ props }: ViewComponentProps): ReactNode {
 
   const apply = useMutation({
     mutationFn: async (current: NonNullable<typeof planned>) => {
-      const answer = await client.post<{ data?: JsonApiResource; meta?: Record<string, unknown> }>(APPLIES, {
-        data: {
-          type: 'config-applies',
-          attributes: {
-            files: current.read.files,
-            environment: current.plan.environment,
-            mode: current.plan.mode,
-            planDigest: current.plan.digest,
-            touchesAdministrators: current.plan.touchesAdministrators,
-            allowDestructive: current.plan.destructive.length > 0,
-            bundle: current.read.bundle,
+      const answer = await retryBusy(() =>
+        client.post<{ data?: JsonApiResource; meta?: Record<string, unknown> }>(APPLIES, {
+          data: {
+            type: 'config-applies',
+            attributes: {
+              files: current.read.files,
+              environment: current.plan.environment,
+              mode: current.plan.mode,
+              planDigest: current.plan.digest,
+              touchesAdministrators: current.plan.touchesAdministrators,
+              allowDestructive: current.plan.destructive.length > 0,
+              bundle: current.read.bundle,
+            },
           },
-        },
-      });
+        }),
+      );
       return answer.data;
     },
     onSuccess: (document) => {

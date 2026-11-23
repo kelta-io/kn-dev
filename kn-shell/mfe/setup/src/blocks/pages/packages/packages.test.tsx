@@ -1,4 +1,4 @@
-import { type BundleManifest, packBundle } from '@kn/sdk';
+import { ApiError, type BundleManifest, MAX_READ_RETRIES, MAX_RETRY_WAIT_MS, packBundle } from '@kn/sdk';
 import { act, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { UiRouteRow } from '../../../../../../src/boot/loads.ts';
@@ -12,7 +12,7 @@ import {
   viewRender,
 } from '../../../../../../src/testing/shell.tsx';
 import { renderBlock, renderSetup, SETUP_CHROME_DEFINITION } from '../../../testing.tsx';
-import { applyBlock, readPlan } from './model.ts';
+import { applyBlock, readPlan, retryBusy } from './model.ts';
 import { Packages } from './Packages.tsx';
 
 const DIGEST = 'a'.repeat(64);
@@ -188,6 +188,89 @@ describe('packages (kn-dev spec p2/36 R23, R24)', () => {
     await user.click(await screen.findByTestId('packages-apply'));
     expect(await screen.findByTestId('packages-result-error')).toHaveTextContent('seed records failed');
     await waitFor(() => expect(screen.getByTestId('packages-history')).toHaveTextContent('partial'));
+  });
+
+  // kn-dev spec p2/36 R28 (Craig 2026-11-23): a busy plan or apply is sent again in a bounded window.
+  const busy = (code = 'SCHEMA_BUSY') =>
+    jsonApi(503, { errors: [{ status: '503', code, detail: 'The tenant is busy' }] }, { 'Retry-After': '0' });
+
+  it('a busy apply with Retry-After is sent again and applies', async () => {
+    let applies = 0;
+    const { user } = setup({
+      'POST /api/admin/config/plans': () => plan({ destructive: true, steps: [step('delete', 'old', true)] }),
+      'POST /api/admin/config/applies': () => {
+        applies += 1;
+        return applies === 1
+          ? busy('DATABASE_BUSY')
+          : jsonApi(201, { data: applyRow('applied'), meta: { outcome: 'applied' } });
+      },
+    });
+    await user.upload(await screen.findByTestId('packages-file'), await bundleFile());
+    await user.click(screen.getByTestId('packages-plan-button'));
+    await user.click(await screen.findByTestId('packages-destructive-tick'));
+    await user.click(screen.getByTestId('packages-apply'));
+    expect(await screen.findByTestId('packages-result')).toHaveTextContent('Applied');
+    expect(applies).toBe(2);
+    expect(screen.queryByTestId('packages-result-error')).not.toBeInTheDocument();
+  });
+
+  it('a plan or apply still busy after the window shows the error', async () => {
+    let plans = 0;
+    let applies = 0;
+    const { user } = setup({
+      'POST /api/admin/config/plans': () => {
+        plans += 1;
+        return plans === 1 ? busy() : plan();
+      },
+      'POST /api/admin/config/applies': () => {
+        applies += 1;
+        return busy();
+      },
+    });
+    await user.upload(await screen.findByTestId('packages-file'), await bundleFile());
+    await user.click(screen.getByTestId('packages-plan-button'));
+    await user.click(await screen.findByTestId('packages-apply'));
+    expect(await screen.findByTestId('packages-result-error')).toHaveTextContent('The tenant is busy');
+    expect(plans).toBe(2);
+    expect(applies).toBe(1 + MAX_READ_RETRIES);
+  });
+
+  it('retryBusy retries only a 503 with Retry-After, at most MAX_READ_RETRIES times', async () => {
+    const answered = (status: number, retryAfterMs: number | null) =>
+      new ApiError({ kind: 'http', status, retryAfterMs, errors: [{ status: String(status), code: 'X' }] });
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
+    let sends = 0;
+    await expect(
+      retryBusy(async () => {
+        sends += 1;
+        if (sends < 3) throw answered(503, 60_000);
+        return 'ok';
+      }, sleep),
+    ).resolves.toBe('ok');
+    expect(waits).toEqual([MAX_RETRY_WAIT_MS, MAX_RETRY_WAIT_MS]);
+
+    for (const error of [answered(503, null), answered(409, 1000), new Error('x')]) {
+      sends = 0;
+      await expect(
+        retryBusy(async () => {
+          sends += 1;
+          throw error;
+        }, sleep),
+      ).rejects.toBe(error);
+      expect(sends).toBe(1);
+    }
+
+    sends = 0;
+    await expect(
+      retryBusy(async () => {
+        sends += 1;
+        throw answered(503, 0);
+      }, sleep),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(sends).toBe(1 + MAX_READ_RETRIES);
   });
 
   it('reads the history without a sort, which core does not support', async () => {
