@@ -112,7 +112,9 @@ test.describe('Setup MFE (member)', forSlice('p2/09a'), () => {
     await page.goto(tenantPath('/app/home'));
     const response = await answer;
     expect(response.status()).toBe(200);
-    expect(response.headers()['cache-control'] ?? '').toContain('no-store');
+    // Spec p2/09a: `private, no-cache` with an ETag, revalidated (304 on a match).
+    expect(response.headers()['cache-control'] ?? '').toBe('private, no-cache');
+    expect(response.headers().etag ?? '').not.toBe('');
 
     // A JSON:API document (spec p2/40): the `ui-manifests` singleton, its two relationships always
     // included, `included` in each relationship's order.
