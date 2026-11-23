@@ -8,15 +8,15 @@
  * `KN_BILLING_URL`, `PLATFORM_*` and the fixture's proxy, and until slices p4/01–p4/06 are built.
  * They run in order: each leaves tenant A's admin without a granting subscription.
  *
- * The buyer is tenant A's admin, whose profile holds every permission, so it holds
- * `KN_BILLING__MEMBER` once the package adds it. The member (`MEMBER_TOKEN`) holds none of
- * billing's permissions.
+ * The buyer is tenant A's admin (System Administrator), which holds `KN_BILLING__MEMBER` by the
+ * package's grant to every built-in profile (spec C5, amended 2026-11-23). The cases that need a
+ * caller without it make a user on a custom profile with `API_ACCESS` only (`nonMember`).
  *
  * The two redirect-answer cases (spec C19) use a fixture module, not kn-billing, so they need only
  * slices p4/01–p4/06.
  *
  * `PORTAL_TOKEN` (optional) is a portal user of tenant A; the owner-scope case grants its profile
- * read on `kn_billing_subscriptions` for the case (the install grants none, spec C5) and skips
+ * read on `kn_billing_subscriptions` for the case (the install grants no data, spec C5) and skips
  * without it. The browser cases skip unless
  * `UI_USERNAME` is the `API_TOKEN` user, whom the cases subscribe.
  *
@@ -29,7 +29,6 @@ import {
   call,
   errorsOf,
   expectError,
-  member,
   need,
   platformAdmin,
   resourceOf,
@@ -71,6 +70,7 @@ import {
   subscriptionObject,
   userIdOf,
   grantPortalRead,
+  nonMember,
   portalMember,
   uiUserMismatch,
   BILLING_ID,
@@ -495,16 +495,20 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       kind: "redirect",
       hosts: [PORTAL_HOST],
     });
-    const caller = need(member, "needs MEMBER_TOKEN");
-    const theirs = await uiManifest(request, caller);
-    const memberData = theirs.body.data as
-      { attributes?: { moduleRoutes?: Record<string, unknown>[] } } | undefined;
-    expect(
-      (memberData?.attributes?.moduleRoutes ?? []).filter(
-        (r) => r.module === BILLING_ID,
-      ),
-      "no KN_BILLING__MEMBER, no routes",
-    ).toEqual([]);
+    const { client: caller, cleanup } = await nonMember(request);
+    try {
+      const theirs = await uiManifest(request, caller);
+      const memberData = theirs.body.data as
+        { attributes?: { moduleRoutes?: Record<string, unknown>[] } } | undefined;
+      expect(
+        (memberData?.attributes?.moduleRoutes ?? []).filter(
+          (r) => r.module === BILLING_ID,
+        ),
+        "no KN_BILLING__MEMBER, no routes",
+      ).toEqual([]);
+    } finally {
+      await cleanup();
+    }
   });
 
   // ------------------------------------------------------------------------------------------
@@ -597,10 +601,14 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     request,
   }) => {
     installed();
-    const caller = need(member, "needs MEMBER_TOKEN");
     const plan = await createPlan(request, admin);
-    const answer = await checkout(request, caller, plan.id);
-    expect(answer.status, answer.body.toString("utf8")).toBe(403);
+    const { client: caller, cleanup } = await nonMember(request);
+    try {
+      const answer = await checkout(request, caller, plan.id);
+      expect(answer.status, answer.body.toString("utf8")).toBe(403);
+    } finally {
+      await cleanup();
+    }
   });
 
   test("checkout without the Stripe credential says billing is not configured", async ({
