@@ -301,8 +301,8 @@ and #68, and this spec's kn-dev PR.
   The run settled the cases: the member's collections get their own record-access grant; the
   refusal cases use a profile without `MANAGE_LISTVIEWS` (Standard User holds it, and a built-in
   profile cannot lose it), by a new user's PAT for the API and by moving the browser member for the
-  shell; the refused move is refused by a validation rule (a stale `If-Match` races the realtime update that refreshes the card); the calendar names the record by id (the fixture
-  has no display field). With one worker it passed 21 of 21 twice in a row. On a loaded host, metadata writes need the
+  shell; the refused move is refused by a validation rule (a stale `If-Match` races the realtime update that refreshes the card); the calendar names the record by the collection's label since #740 (the fixture
+  has no display field), so the case finds its record by the item's link. With one worker it passed 21 of 21 twice in a row. On a loaded host, metadata writes need the
   30 s timeout `createCollection` uses. Once the edge's tenant policy reload failed (`obsolete or
   below-watermark tenant policy reply`), it answered `503` to every metadata write until `kn`
   restarted: a kn-edge follow-up, not this slice.

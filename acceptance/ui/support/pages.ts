@@ -292,6 +292,11 @@ export class RecordDetailPage {
     await waitForContentReady(this.page, this.fieldValues);
   }
 
+  /** Opens the record page's Activity section: collapsed below the fields, its timeline loaded on open (#740). */
+  async openActivity(): Promise<void> {
+    await this.page.locator('summary', { hasText: /^Activity$/ }).click();
+  }
+
   async delete(): Promise<void> {
     await this.moreActions.click();
     await this.page.getByTestId('delete-button').click();

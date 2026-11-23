@@ -333,8 +333,9 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
       await open(page, collection, '?mode=calendar');
       await expect(page.getByTestId('calendar-grid')).toBeVisible();
       for (let step = 0; step < 24 && (await page.getByTestId('calendar-day-2026-11-17').count()) === 0; step += 1) await page.getByTestId('calendar-next').click();
-      // The fixture collection has no display field, so an item is labelled with its record's id.
-      await expect(page.getByTestId('calendar-day-2026-11-17'), '23:30 UTC is the next day in Tokyo').toContainText(records[0]);
+      // The fixture collection has no display field, so an item is labelled with the collection's
+      // label (#740); its link names the record.
+      await expect(page.getByTestId('calendar-day-2026-11-17').locator(`a[href$="/${records[0]}"]`), '23:30 UTC is the next day in Tokyo').toBeVisible();
     } finally { await context.close(); }
   });
 

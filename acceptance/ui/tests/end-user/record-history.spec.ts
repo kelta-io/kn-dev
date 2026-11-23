@@ -67,6 +67,7 @@ test.describe('Record history', forSlice('p2/30'), () => {
     const id = await versioned(request, data, collection);
     const detail = new RecordDetailPage(page);
     await detail.goto(collection.name, id);
+    await detail.openActivity();
 
     const entry = page.getByTestId('activity-entry').filter({ hasText: 'Updated 1 field' });
     await expect(entry).toContainText('title');
@@ -79,6 +80,7 @@ test.describe('Record history', forSlice('p2/30'), () => {
     const id = await data.createRecord(collection, { title: 'Stamped' });
     const detail = new RecordDetailPage(page);
     await detail.goto(collection.name, id);
+    await detail.openActivity();
     await expect(page.getByTestId('activity-entry').first()).toContainText(/created/i);
   });
 
@@ -94,6 +96,7 @@ test.describe('Record history', forSlice('p2/30'), () => {
     const id = await versioned(request, data, collection);
     const detail = new RecordDetailPage(page);
     await detail.goto(collection.name, id);
+    await detail.openActivity();
     await expect(page.getByTestId('activity-entry').first()).toBeVisible();
     await expect(page.getByText('Some activity could not be loaded.')).toHaveCount(0);
   });
