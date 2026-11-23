@@ -377,7 +377,11 @@ macro_rules! field_select {
         field_select!("", $from)
     };
     ($with:literal, $from:literal) => {
+        field_select!("", $with, $from)
+    };
+    ($prefix:literal, $with:literal, $from:literal) => {
         concat!(
+            $prefix,
             $with,
             "SELECT f.id, f.collection_id, f.name, coalesce(f.column_name, ''), f.type, \
                 coalesce(f.unique_constraint, false), coalesce(f.active, true), coalesce(f.required, false), \
@@ -400,26 +404,43 @@ const FIELDS: &str = field_select!(
      ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
 );
 
-// Follow only master-detail edges to discover other delete targets. Lookup edges lead to
-// surviving rows to update, so they are included in the final selection but not followed.
-const CASCADE_FIELDS: &str = field_select!(
-    "WITH RECURSIVE targets(name) AS ( \
-       SELECT $2::text UNION \
-       SELECT c.name FROM targets t \
-       JOIN field f ON f.tenant_id = $1 AND f.reference_target = t.name \
-       JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
-       WHERE c.system_collection IS NOT TRUE AND coalesce(c.active, true) \
-         AND coalesce(f.active, true) AND f.type = ANY($3) \
-     ), referrers(id) AS ( \
-       SELECT DISTINCT c.id FROM field f \
-       JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
-       JOIN targets t ON t.name = f.reference_target \
-       WHERE c.tenant_id = $1 AND c.system_collection IS NOT TRUE \
-         AND coalesce(c.active, true) AND coalesce(f.active, true) \
-     ) ",
-    "FROM field f JOIN referrers r ON r.id = f.collection_id WHERE f.tenant_id = $1 \
-     ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
-);
+// [`CASCADE_FIELDS`] after `$prefix`.
+macro_rules! cascade_fields {
+    ($prefix:literal) => {
+        field_select!(
+            $prefix,
+            "WITH RECURSIVE targets(name) AS ( \
+           SELECT $2::text UNION \
+           SELECT c.name FROM targets t \
+           JOIN field f ON f.tenant_id = $1 AND f.reference_target = t.name \
+           JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+           WHERE c.system_collection IS NOT TRUE AND coalesce(c.active, true) \
+             AND coalesce(f.active, true) AND f.type = ANY($3) \
+         ), referrers(id) AS MATERIALIZED ( \
+           SELECT DISTINCT c.id FROM field f \
+           JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+           JOIN targets t ON t.name = f.reference_target \
+           WHERE c.tenant_id = $1 AND c.system_collection IS NOT TRUE \
+             AND coalesce(c.active, true) AND coalesce(f.active, true) \
+         ) ",
+            "FROM field f JOIN referrers r ON r.id = f.collection_id WHERE f.tenant_id = $1 \
+         ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
+        )
+    };
+}
+
+/// The statement of [`cascade_referrers`] (`$1` tenant, `$2` root, `$3` master-detail types).
+/// Follow only master-detail edges to discover other delete targets. Lookup edges lead to
+/// surviving rows to update, so they are included in the final selection but not followed.
+///
+/// `referrers` is `MATERIALIZED`: computed once per statement. Inlined, a planner that estimates
+/// the tenant's fields at one row (statistics older than the tenant's definitions) ran it inside
+/// a nested loop once per field: about 785 000 index scans of `collection` for a fresh tenant's
+/// ~900 fields, seven seconds on a loaded host, which a delete's wasm write budget never survives.
+pub const CASCADE_FIELDS: &str = cascade_fields!("");
+
+/// [`CASCADE_FIELDS`] under `EXPLAIN (ANALYZE, FORMAT JSON)`: what its plan test reads.
+pub const EXPLAIN_CASCADE_FIELDS: &str = cascade_fields!("EXPLAIN (ANALYZE, FORMAT JSON) ");
 
 const COLLECTION_FIELDS: &str = field_select!(
     "FROM field f WHERE f.tenant_id = $1 AND f.collection_id = $2 ORDER BY f.field_order NULLS LAST, f.name"
