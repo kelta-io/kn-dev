@@ -173,8 +173,8 @@ export const quotasDescriptor: ComponentDescriptor = {
   key: 'kn.quotas',
   version: '1.1.0',
   slots: [
-    { name: 'heading', description: 'The table heading.', multiple: false },
     { name: 'columns', description: 'Quota columns in display order.', multiple: true },
+    { name: 'heading', description: 'The table heading.', multiple: false },
   ],
   icon: 'gauge',
   displayName: 'Quotas',

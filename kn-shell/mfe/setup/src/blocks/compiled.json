@@ -918,12 +918,12 @@
     },
     "slots": [
       {
-        "multiple": false,
-        "name": "heading"
-      },
-      {
         "multiple": true,
         "name": "columns"
+      },
+      {
+        "multiple": false,
+        "name": "heading"
       }
     ],
     "version": "1.1.0"

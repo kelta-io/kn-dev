@@ -7019,14 +7019,14 @@
       },
       "slots": [
         {
-          "description": "The table heading.",
-          "multiple": false,
-          "name": "heading"
-        },
-        {
           "description": "Quota columns in display order.",
           "multiple": true,
           "name": "columns"
+        },
+        {
+          "description": "The table heading.",
+          "multiple": false,
+          "name": "heading"
         }
       ],
       "testIds": {
