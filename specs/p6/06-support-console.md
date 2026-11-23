@@ -178,6 +178,25 @@ Spec p6/05's collections keep every field; this slice adds these (spec p6/05 §5
 - No view component writes user input into view state yet: a dialog's fields reach `parameters`
   only through `$state` bindings (`input: {body: {$state: "replyBody"}}`) once a component writes
   that state, which C17 needs (Assign, Status, Reply).
+- **The server-side admission** (kn-core, 2026-11-22). kn-core's view checker
+  (`Catalog::adapter`, core-authz `views.rs`) admits `adapter: "module"` with an operation of the
+  form `<moduleId>.<key>` when it is a direct action of an install: the key is in the install's
+  `tenant_module.direct_actions` (its version's direct actions as tool keys, the same filter as a
+  call's, written by the apply with the version; migration `0108` fills it for existing installs)
+  and the module's own `flow-tools` row of kind `module` exists (`owner` `module:<moduleId>`), so
+  the operation's first segment alone admits nothing. It is one query on the caller's
+  transaction, bound to the operations the definition names. Any other operation (a flow-only
+  action, an action the module does not declare, a module no install has) is
+  `VIEW_ADAPTER_UNAVAILABLE` at `/actions/<id>/adapter`, a draft's warning and a publish's error;
+  `service` stays refused. No name oracle: a caller without `VIEW_SETUP` (the read of installed
+  manifests) gets every well-formed key answered as found, as a flow name without
+  `MANAGE_WORKFLOWS` (spec p3/12 C13). **Install ordering:** a package apply writes the package's
+  rows before the install row, so the apply carries its version's direct actions
+  (`PackageTree::direct_actions`, `ApplyContext::direct_actions`), and an operation of the module
+  being installed or upgraded is checked against those alone, never the old install's list. A
+  module's own views therefore validate in the apply that installs it, whatever order its
+  `flow-tools` and `ui-views` rows are written in (DB tests
+  `authz_it::module_installs::view_actions`).
 
 ## 4. Not ported
 
@@ -257,7 +276,7 @@ skips without `KN_SUPPORT_URL`; the mail cases without `MAILPIT_URL`; the browse
 | Rule | Test |
 |---|---|
 | C13 | `kn_notify::ports::tests::send_v2_members_checked_against_their_grammar`, `::from_address_needs_the_tenant_relay_and_its_domain`, `::auto_submitted_no_sends_no_header`, `::message_id_fixed_at_queue_and_answered`, `::v1_calls_unchanged`; `kn_notify::smtp::tests::reply_headers_written`; kn-protocol `kn-notify.send.v2` vectors |
-| C15 | `kn-sdk-web` `view-runtime/module.test.ts` (record from `collection` and `id`, parameters, a fresh `idempotencyKey` each run, error message key, `404` → `VIEW_ADAPTER_UNAVAILABLE`, sources read again on success, inert in preview); kn-shell `src/views/adapters.test.ts` (`module` installed) |
+| C15 | `kn-sdk-web` `view-runtime/module.test.ts` (record from `collection` and `id`, parameters, a fresh `idempotencyKey` each run, error message key, `404` → `VIEW_ADAPTER_UNAVAILABLE`, sources read again on success, inert in preview); kn-shell `src/views/adapters.test.ts` (`module` installed); kn-core `core_authz::views::tests::the_module_adapter_offers_the_direct_actions_read`, `core_views::tests::module_invokes_name_each_module_operation_once` and `authz_it::module_installs::view_actions` (a package view invokes its own direct action in the installing apply; a flow-only action, another module's undeclared action and an uninstalled module refuse the apply; an upgrade checks the new version's list) |
 | C17 (view inputs) | `kn-sdk-web` `TextInput.test.tsx`, `ChoiceInput.test.tsx`, `RecordInput.test.tsx` (the label names the control; typing, choosing and picking set the entry); `view-runtime/inputs.test.tsx` (a dialog's `kn.text-input` feeds an `invoke` input, then `setState` clears it and `closeDialog` closes it; a preview edits and invokes nothing; an undeclared or non-string entry is a node-local error; the checker's `VIEW_STATE_UNRESOLVED` and `VIEW_STATE_ASSIGNMENT`); kn-core `core_views::tests::a_view_input_names_a_declared_string_state_entry` and the corpus cases |
 
 Every rule of §2 and every change of §3 has a test above.

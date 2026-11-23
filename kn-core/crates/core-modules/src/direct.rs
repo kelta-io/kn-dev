@@ -433,6 +433,13 @@ fn direct_of(module_id: &str, manifest: &Value) -> Vec<(String, Action)> {
         .collect()
 }
 
+/// The tool keys of `manifest`'s direct actions, the ones a call may name (C1, C4): what the
+/// install row records (`tenant_module.direct_actions`) and a package apply carries, so a view's
+/// `module` invoke is admitted by the same rule as the call (kn-dev spec p6/06 C15).
+pub fn tool_keys(module_id: &str, manifest: &Value) -> std::collections::BTreeSet<String> {
+    direct_of(module_id, manifest).into_iter().map(|(key, _)| key).collect()
+}
+
 /// C6: whether the request may call an action that needs `permission`; a converging bundle
 /// refuses.
 fn may_call(state: &ModulesState, caller: &RequestCaller, permission: &str) -> bool {

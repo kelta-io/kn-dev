@@ -92,7 +92,9 @@ pub trait Catalog {
     /// Whether a `ui-routes` row `name` exists.
     fn route(&self, name: &str) -> bool;
     /// Whether a registered adapter (`module`, `service` or `flow`) offers `operation`. Slice 29
-    /// registers none: their owning slices install them (Q2).
+    /// registers none: their owning slices install them (Q2). kn-core offers `flow.launch`
+    /// (kn-dev spec p3/12 C13) and, for `module`, the tenant's direct actions (kn-dev spec p6/06
+    /// C15).
     fn adapter(&self, adapter: &str, operation: &str) -> bool;
     /// Whether a flow named `name` exists, for the `flow` adapter's `flow.launch` (kn-dev spec
     /// p3/12 C13). A caller that may not learn flow names answers true.

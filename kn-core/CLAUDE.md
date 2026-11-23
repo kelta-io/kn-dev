@@ -896,7 +896,9 @@ guest refusal in `read_scope::cedar_access`, `menu_counts` and `author::FlowLaun
 - **Settings** (C14): `ui.menus.max-counts` and `ui.realtime.min-refetch-ms` (client exposure).
 - **`flow.launch`** (C13): `core_views` checks the input, and `Catalog::flow` resolves the name.
   `FlowLaunchAuthor` (`MANAGE_WORKFLOWS`) is bound before the view checks. `graph::view_edges`
-  turns a literal flow into an edge.
+  turns a literal flow into an edge. The `module` adapter's operations are the tenant's direct
+  actions (kn-dev spec p6/06 C15; `core_views::module_invokes`, `tenant_module.direct_actions`,
+  `docs/modules.md` → A view's `module` invoke).
 - **Timeline sources** (C9): `activity-sources` gained `titleMessage`, `titleVariant` and
   `detailField` (migration `0064`). `core_model::activity_sources::copy_problems` requires a
   message for every variant value a row can serve. App copy lives in

@@ -66,6 +66,9 @@ pub struct PackageTree {
     pub keep: BTreeSet<NodeId>,
     /// An uninstall: `package_install` and every provenance row left are deleted (C29).
     pub uninstall: bool,
+    /// The version's direct actions, by tool key (kn-dev spec p6/06 C15): a view of the package
+    /// may invoke them in the apply that installs them. Empty for an uninstall.
+    pub direct_actions: BTreeSet<String>,
 }
 
 /// A computed package plan and what it was computed from. The snapshot, the provenance and the
@@ -392,7 +395,10 @@ impl<'db> ApplySession<'db> {
             .with_definitions(self.admission.definitions.clone())
             // Kn-dev spec p4/08 C13: the writes carry the package key, so a module's own apply
             // may create names in its namespace.
-            .with_package(installed.key.clone()),
+            .with_package(installed.key.clone())
+            // Kn-dev spec p6/06 C15: the version's direct actions, which a package view may
+            // invoke before the install row that records them is written.
+            .with_direct_actions(tree.direct_actions.clone()),
         );
         let actor = Actor::User {
             tenant_id: self.caller.tenant.id,

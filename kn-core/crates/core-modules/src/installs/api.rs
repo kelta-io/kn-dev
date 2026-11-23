@@ -655,6 +655,10 @@ async fn assemble(
         host_types: plan::host_types(session.types()),
         keep: BTreeSet::new(),
         uninstall: operation == Operation::Uninstall,
+        // Kn-dev spec p6/06 C15: a package view may invoke the version's own direct actions.
+        direct_actions: target
+            .map(|t| crate::direct::tool_keys(&module_id, &t.manifest))
+            .unwrap_or_default(),
     };
 
     // C24, C27, C28: the removals' fixed point.
@@ -1486,6 +1490,8 @@ async fn apply_in(
                 &assembled.settings_kept,
             )
             .await?;
+            // Kn-dev spec p6/06 C15: the direct actions a view's `module` invoke may name.
+            store::set_direct_actions(session.tx(), install_id, &assembled.tree.direct_actions).await?;
             // Kn-dev spec p5/01 C6: the delegation profile, held by no user.
             if let Some(delegated) = &assembled.delegated {
                 let profile = parts
@@ -1598,6 +1604,8 @@ async fn apply_in(
                 actor_id,
             )
             .await?;
+            // Kn-dev spec p6/06 C15: the new version's direct actions.
+            store::set_direct_actions(session.tx(), install.id, &assembled.tree.direct_actions).await?;
             // Kn-dev spec p5/01 C5, C6: the new version's delegated grants; a version that declares
             // none and has no acting route leaves the profile with `API_ACCESS` alone, so a token
             // minted before the upgrade keeps no more than that until its `exp`.

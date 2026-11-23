@@ -937,6 +937,22 @@ action still runs from flows. Source: `core_modules::direct` (**security path**)
 - **Settings** (C7; platform scope, guard settings): `modules.actions.max-direct-calls-per-minute`
   (1–6000, default 60) and `modules.actions.max-direct-calls-per-minute-per-install` (1–60000,
   default 600).
+- **A view's `module` invoke** (kn-dev spec p6/06 C15, core-authz `views::TenantCatalog`,
+  `Catalog::adapter`): the view checker admits `adapter: "module"` with operation
+  `<moduleId>.<key>` when it is a direct action of an install. The install row records its
+  version's direct actions as tool keys, `tenant_module.direct_actions` (migration `0108`,
+  `direct::tool_keys`: the same filter as a call's), written by the apply with the version; a
+  registered version's manifest is a platform row, so the checker reads this column. One query
+  on the caller's transaction, bound to the operations the definition names, needs the key in
+  the install's `direct_actions` and the module's own `flow-tools` row of kind `module`
+  (`owner = module:<moduleId>`). Anything else is `VIEW_ADAPTER_UNAVAILABLE` at
+  `/actions/<id>/adapter` (a draft's warning, a publish's error). A caller without `VIEW_SETUP`
+  (the read of installed manifests) learns no direct action: every well-formed key answers as
+  found, as a flow name does without `MANAGE_WORKFLOWS` (spec p3/12 C13). The install row is
+  written after the package's rows, so a package apply carries its version's direct actions
+  (`PackageTree::direct_actions`, `ApplyContext::direct_actions`): an operation of the module
+  being installed or upgraded is checked against them alone, never the old row. `service` stays
+  refused. DB tests: `authz_it::module_installs::view_actions`.
 
 ## Module UI (kn-dev spec p4/08)
 

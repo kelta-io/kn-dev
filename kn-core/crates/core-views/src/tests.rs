@@ -283,6 +283,22 @@ fn an_uninstalled_adapter_is_a_draft_warning_and_a_publish_error() {
     );
 }
 
+/// Kn-dev spec p6/06 C15: the catalog is asked about each `module` invoke's operation once, and
+/// about nothing another adapter or action kind names.
+#[test]
+fn module_invokes_name_each_module_operation_once() {
+    let view = json!({"actions": {
+        "claim": {"kind": "invoke", "adapter": "module", "operation": "acc-assist.claim"},
+        "again": {"kind": "invoke", "adapter": "module", "operation": "acc-assist.claim"},
+        "reply": {"kind": "invoke", "adapter": "module", "operation": "acc-assist.reply"},
+        "launch": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch"},
+        "service": {"kind": "invoke", "adapter": "service", "operation": "acc-assist.other"},
+        "toast": {"kind": "toast", "operation": "acc-assist.toast", "message": "x"},
+    }});
+    assert_eq!(crate::module_invokes(&view), ["acc-assist.claim", "acc-assist.reply"]);
+    assert!(crate::module_invokes(&json!({})).is_empty());
+}
+
 fn field(name: &str, must_supply: bool, references: Option<&str>) -> CollectionField {
     CollectionField {
         name: name.to_owned(),
