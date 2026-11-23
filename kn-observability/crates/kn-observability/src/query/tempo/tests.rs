@@ -97,6 +97,49 @@ async fn detail_is_scoped_before_it_is_fetched() {
     assert_eq!(received[0].param("limit"), Some("1"));
 }
 
+/// C15, C17 (Craig, 2026-11-23): once the scoped search matched, Tempo's `422` (the trace is
+/// over its size limit) is `TELEMETRY_ANSWER_TOO_LARGE`, not `404`; a trace that expired between
+/// the search and the fetch (`404`) is still not found, and a `5xx` is unavailable.
+#[tokio::test]
+async fn detail_trace_refused_as_too_large_is_too_large() {
+    let tenant = Uuid::now_v7().hyphenated().to_string();
+    let search = search_answer(&[(
+        TRACE,
+        search_span(
+            "00f067aa0ba902b7",
+            Some(&tenant),
+            "core.api.records",
+            now_ns(),
+        ),
+    )]);
+    let scope = TenantScope::for_tests(Uuid::parse_str(&tenant).unwrap());
+    for (status, expected) in [
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            QueryError::TooLarge(Backend::Traces),
+        ),
+        (StatusCode::NOT_FOUND, QueryError::NotFound),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            QueryError::Unavailable(Backend::Traces),
+        ),
+    ] {
+        let stub = tempo(search.clone(), move || {
+            (status, "trace exceeds max size").into_response()
+        })
+        .await;
+        let backends = backends(&[(TRACES_URL, json!(stub.url))]).await;
+        let error = backends
+            .request(&scope, &TraceId::parse(TRACE).unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(error, expected, "{status}");
+        let received = stub.received();
+        assert_eq!(received.len(), 2, "{status}");
+        assert_eq!(received[1].path, format!("/api/traces/{TRACE}"));
+    }
+}
+
 #[tokio::test]
 async fn detail_drops_other_tenants_spans() {
     let tenant = Uuid::now_v7().hyphenated().to_string();

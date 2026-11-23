@@ -78,7 +78,11 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
-        '424': { $ref: '#/components/responses/Error' }
+        '424':
+          description: '`TELEMETRY_UNAVAILABLE`, `TELEMETRY_QUERY_FAILED` or `TELEMETRY_ANSWER_TOO_LARGE`, `meta.backend` `traces`. `TELEMETRY_ANSWER_TOO_LARGE` also when Tempo refuses the tenant''s trace as over its size limit (`422`): the trace exists, so it is not `404` (kn-dev spec p5/17 C15).'
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
   /logs:
     get:
       operationId: listLogs

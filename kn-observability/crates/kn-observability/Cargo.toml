@@ -1,7 +1,7 @@
 [package]
 name = "kn-observability"
 description = "Kelta Next tenant telemetry: the request log, a request's spans and the log viewer, read from the platform's trace and log backends."
-version = "1.1.1" # the module version in module/kn-module.json (kn-dev spec p5/17 C9), as kn-notify keeps its own
+version = "1.1.2" # the module version in module/kn-module.json (kn-dev spec p5/17 C9), as kn-notify keeps its own
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true

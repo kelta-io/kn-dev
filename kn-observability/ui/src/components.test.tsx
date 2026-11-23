@@ -222,6 +222,18 @@ describe('request detail', () => {
     expect(routes.calls).toHaveLength(1);
   });
 
+  it('shows too large, not not found, for a 424 TELEMETRY_ANSWER_TOO_LARGE', async () => {
+    routes.answer = () => ({
+      status: 424,
+      body: { errors: [{ status: '424', code: 'TELEMETRY_ANSWER_TOO_LARGE', meta: { backend: 'traces' } }] },
+    });
+    render(<RequestDetail {...props({ traceId: TRACE })} />);
+    expect(await screen.findByTestId('kn-observability-too-large')).toHaveTextContent(
+      'module.kn-observability.detail.too-large',
+    );
+    expect(screen.queryByTestId('kn-observability-not-found')).toBeNull();
+  });
+
   it('lists the spans as a waterfall and the trace logs', async () => {
     routes.answer = (call) =>
       call.path.endsWith('/logs')
