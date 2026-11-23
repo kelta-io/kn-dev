@@ -338,6 +338,7 @@ async fn tenant_page(
         template::Context {
             tenant_name: &found.name,
             tenant_slug: &found.slug,
+            tenant_app_url: &values.tenant_app_url(&found.slug),
             tenant_brand: &template::Brand::checked(
                 templates.brand.logo_url.as_deref(),
                 templates.brand.primary_color.as_deref(),

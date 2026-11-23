@@ -282,6 +282,7 @@ impl Api {
             template::Context {
                 tenant_name: &tenant.name,
                 tenant_slug: &tenant.slug,
+                tenant_app_url: &values.tenant_app_url(&tenant.slug),
                 tenant_brand: &template::Brand::checked(
                     brand.logo_url.as_deref(),
                     brand.primary_color.as_deref(),
