@@ -108,7 +108,9 @@
 #                          kn-module-stub's and kn-billing's /livez on kn-module's probe port 8081,
 #                          as the runner reaches them on the stack's network). Not /readyz: an
 #                          http module answers 503 there until it first fetches the platform's
-#                          keys, which it does on its first call (spec p4/10 C8).
+#                          keys, which it does on its first call (spec p4/10 C8). From phase 6
+#                          the default adds kn-alerting's, kn-alerting-previous' and kn-support's
+#                          (spec p6/11 C5).
 #   KN_GATE_MODULE_READY_SECONDS
 #                          how long they may take to answer 200 together (default 120).
 #   HTTP_TIMEOUT           seconds per request (default 30).
@@ -474,7 +476,9 @@ wait_ready() {
   done
 }
 if ((KN_PHASE >= 4)); then
-  read -r -a module_ready <<<"${KN_GATE_MODULE_READY-http://kn-module-stub:8081/livez http://kn-billing:8081/livez}"
+  module_default="http://kn-module-stub:8081/livez http://kn-billing:8081/livez"
+  ((KN_PHASE < 6)) || module_default+=" http://kn-alerting:8081/livez http://kn-alerting-previous:8081/livez http://kn-support:8081/livez"
+  read -r -a module_ready <<<"${KN_GATE_MODULE_READY-$module_default}"
   ready_seconds="${KN_GATE_MODULE_READY_SECONDS:-120}"
   [[ "$ready_seconds" =~ ^[0-9]+$ ]] || die "KN_GATE_MODULE_READY_SECONDS must be a number of seconds"
   step "the module services' readiness: ${module_ready[*]}"

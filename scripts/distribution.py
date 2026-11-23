@@ -8,6 +8,7 @@ Usage (from the kn-dev root):
     eval "$(python3 scripts/distribution.py env)"
     python3 scripts/distribution.py get platform.commit
     python3 scripts/distribution.py stack-files <topology> --phase N
+    python3 scripts/distribution.py platform-hash [--phase N]
 
 Every command takes `--file` (default: distribution.yaml at the repo root).
 
@@ -18,7 +19,8 @@ A platform version is one kn-dev commit plus its image digests:
     name: phase-5
     platform: {commit: <kn-dev main sha>, version: 2026.11.1}   # version only on a release
     images:   {kn-core: {digest: sha256:…, builtFrom: <sha>}, …}  # every image of monorepo/affects.toml
-    modules:  {kn-billing: {repo: kelta-io/kn-billing, tag: v0.2.1, commit: …, digest: sha256:…}}
+    modules:  {kn-billing: {repo: kelta-io/kn-billing, tag: v0.2.1, commit: …, digest: sha256:…},
+               kn-alerting-previous: {repo: kelta-io/kn-alerting, tag: v0.1.0, …}, …}
     infrastructure: {postgres: <image@digest>, …}                 # the compose files' literal images
     gate:     {playwright: <image@digest>}
 
@@ -26,8 +28,12 @@ A platform version is one kn-dev commit plus its image digests:
   `main` whose `ghcr.io/kelta-io/<image>:<commit>` exists for every image (CI's Images job pushes
   a complete set on every main push, re-tagging what it did not rebuild). Each image's
   `builtFrom` is its `org.opencontainers.image.revision` label. Out-of-tree modules are the image
-  variables the phase's compose files read that no in-tree image provides (kn-billing): each by
-  tag (`--module NAME=TAG`, else the current file's), peeled commit and digest. The
+  variables the phase's compose files read that no in-tree image provides (kn-billing; from
+  phase 6 kn-alerting, kn-alerting-previous and kn-support): each by tag (`--module NAME=TAG`,
+  else the current file's), peeled commit and digest. A module key is the variable's name, its
+  image `ghcr.io/<repo>`, so two keys may share a repo (kn-alerting and kn-alerting-previous, the
+  version before it, spec p6/11 C7). A key with no current entry defaults to the repo
+  `kelta-io/<key>` with a trailing `-previous` removed. The
   infrastructure images are the compose files' literal ones; the Playwright image is the version
   every suite of this checkout's `acceptance/` pins. `--phase N` writes `phase: N` and
   `name: phase-N` (unless `--name`); without it the file keeps its phase. `--version` writes
@@ -42,11 +48,18 @@ A platform version is one kn-dev commit plus its image digests:
   an image variable `env` does not export; the Playwright image differs from `@playwright/test` in
   a suite of `acceptance/`; the conformance probe's copy of kn-notify's manifest differs in
   version from `kn-protocol/modules/kn-notify/`; an OpenID conformance suite image
-  (`infrastructure.oidf-*`, compose/oidf.yaml) differs from kn-identity/conformance/pins.env's.
-  `pin` refuses that drift too.
-- **env** prints `export <NAME>_IMAGE=<image@digest>` for every image and module (the name
-  upper-cased, `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`, `KN_BILLING_IMAGE`, …
+  (`infrastructure.oidf-*`, compose/oidf.yaml) differs from kn-identity/conformance/pins.env's
+  (`pin` refuses that drift too); a module's conformance target
+  (`acceptance/modules/conformance/<key>.json`) records a `moduleVersion` other than its pinned
+  tag without the `v` (spec p6/11 C6).
+- **env** prints `export <NAME>_IMAGE=<image@digest>` for every image and module (the name, a
+  module's key, upper-cased, `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`, `KN_BILLING_IMAGE`,
+  `KN_ALERTING_PREVIOUS_IMAGE`, …
 - **get** prints one value by its dotted key; **stack-files** the gate's compose files.
+- **platform-hash** (spec p6/11 Q1) prints the SHA-256 of what phase N's stacks run (default 5):
+  `platform.commit`, every image's digest, the digests of the modules those stacks read, the
+  infrastructure they run and the Playwright image. A later phase's additions leave it unchanged,
+  so a Phase 6 group's exit can prove the Phase 5 pass ran the same platform.
 
 The multi-repository form (schema 1, phases 1-4: `services`, `libraries`) is history:
 reports/p*-gate.json name distributions of it. `env`, `get` and `stack-files` read it; `pin`
@@ -128,8 +141,20 @@ def tag_prefix() -> str:
 
 
 def repository(name: str) -> str:
-    """`kn-core` → `ghcr.io/kelta-io/kn-core`: every image and module is a package of the org."""
+    """`kn-core` → `ghcr.io/kelta-io/kn-core`: every in-tree image is a package of the org."""
     return f"ghcr.io/{OWNER}/{name}"
+
+
+def module_repository(module: dict[str, Any]) -> str:
+    """A module's image repository is its git repo's package: `kelta-io/kn-alerting` →
+    `ghcr.io/kelta-io/kn-alerting`, whatever its key (kn-alerting-previous shares it)."""
+    return f"ghcr.io/{module['repo']}"
+
+
+def default_module_repo(key: str) -> str:
+    """The repo `pin` assumes for a module key with no current entry: `kelta-io/<key>`, a trailing
+    `-previous` removed (`kn-alerting-previous` is kn-alerting at the tag before the pinned one)."""
+    return f"{OWNER}/{key.removesuffix('-previous')}"
 
 
 # --- the file -------------------------------------------------------------------------------
@@ -178,7 +203,7 @@ def pinned_images(data: dict[str, Any]) -> dict[str, str]:
     if not is_current(data):
         return {name: s.get("image", "") for name, s in data["services"].items()}
     found = {name: f"{repository(name)}@{entry['digest']}" for name, entry in data["images"].items()}
-    found.update({name: f"{repository(name)}@{entry['digest']}" for name, entry in data.get("modules", {}).items()})
+    found.update({name: f"{module_repository(entry)}@{entry['digest']}" for name, entry in data.get("modules", {}).items()})
     return found
 
 
@@ -785,9 +810,9 @@ def module_problems(data: dict[str, Any], sources: Sources) -> list[str]:
         if peeled != commit:
             problems.append(f"modules.{name}: {repo} {module['tag']} is {peeled or 'not a tag'}, not {commit}")
             continue
-        digest, how = sources.digest(repository(name), commit)
+        digest, how = sources.digest(module_repository(module), commit)
         if digest != module["digest"]:
-            problems.append(f"modules.{name}: {repository(name)}:{commit} is {digest or 'unresolved'} ({how}), not {module['digest']}")
+            problems.append(f"modules.{name}: {module_repository(module)}:{commit} is {digest or 'unresolved'} ({how}), not {module['digest']}")
         sdk_tags = set()
         for path in sources.files(repo, commit):
             parts = path.split("/")
@@ -906,7 +931,7 @@ def notify_manifest_problems(data: dict[str, Any], root: Path) -> list[str]:
     return []
 
 
-# Spec p5/23 C9: the conformance probe's copies of kn-mcp's, kn-observability's and kn-notify's
+# Spec p5/23 C9: the conformance probe's copies of kn-mcp's, kn-observability's, kn-notify's (and kn-files', p6/11)
 # version files (a native module serves none) are kn-protocol's files as they are, byte for byte:
 # the kit checks the copy's digests, and the twin runs the version the same commit pins. kn-notify's
 # copy went stale once (#609; gate run 44772572476 `version.digests`).
@@ -917,6 +942,8 @@ NATIVE_COPIES = {
         Path("acceptance/modules/conformance/inputs/kn-observability"),
         Path("kn-protocol/modules/kn-observability"),
     ),
+    # Spec p6/11 C6: kn-files' twin (conformance-files.sh), from phase 6 when kn-files is pinned.
+    "kn-files": (Path("acceptance/modules/conformance/inputs/kn-files"), Path("kn-protocol/modules/kn-files")),
 }
 
 
@@ -936,6 +963,30 @@ def native_copy_problems(data: dict[str, Any], root: Path) -> list[str]:
             if not original.is_file() or original.read_bytes() != (root / copy / relative).read_bytes():
                 problems.append(f"{copy / relative}: differs from {source / relative}: copy it from there")
     return problems
+
+# Spec p6/11 C6: a module's conformance target, `acceptance/modules/conformance/<key>.json`, holds the
+# outcomes of the kit's report at the pinned tag. `moduleVersion` is the version that report names
+# (the report's `module.version`, the manifest's): it must be the pinned tag without its `v`, so a
+# pin that moves a module also moves its expected outcomes. A target without it records none.
+CONFORMANCE_TARGETS = Path("acceptance/modules/conformance")
+
+
+def conformance_target_problems(data: dict[str, Any], root: Path) -> list[str]:
+    problems = []
+    for name, module in data.get("modules", {}).items():
+        path = CONFORMANCE_TARGETS / f"{name}.json"
+        if not (root / path).is_file():
+            continue
+        try:
+            recorded = json.loads((root / path).read_text(encoding="utf-8")).get("moduleVersion")
+        except (json.JSONDecodeError, AttributeError):
+            problems.append(f"{path}: not a JSON object")
+            continue
+        want = str(module["tag"]).removeprefix("v")
+        if recorded is not None and recorded != want:
+            problems.append(f"{path}: moduleVersion {recorded}, but modules.{name} pins {module['tag']}: take the outcomes from its report at that tag")
+    return problems
+
 
 # The OpenID conformance suite's services in the Phase 5 gate stacks (compose/oidf.yaml, spec p5/23
 # C8) and the kn-identity/conformance/pins.env variable each must run: the gate proves the images
@@ -1013,6 +1064,7 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
     problems += native_copy_problems(data, root)
     problems += compose_problems(data, root)
     problems += oidf_problems(data["infrastructure"], root)
+    problems += conformance_target_problems(data, root)
     want_version = playwright_image_version(data["gate"]["playwright"])
     for path, version in acceptance_playwright(root).items():
         if version.lstrip("=") != want_version:
@@ -1113,16 +1165,16 @@ def pin(
         raise Problem(f"--module names no module the stacks run: {', '.join(sorted(unknown))} (modules: {', '.join(wanted) or 'none'})")
     pinned_modules: dict[str, dict[str, Any]] = {}
     for key in wanted:
-        entry = known.get(key, {"repo": f"{OWNER}/{key}"})
+        entry = known.get(key, {"repo": default_module_repo(key)})
         tag = sets.get(key) or entry.get("tag")
         if not tag:
             raise Problem(f"modules.{key}: the stacks run it and no tag is known: --module {key}=<tag>")
         peeled = sources.peel(entry["repo"], tag)
         if peeled is None:
             raise Problem(f"{entry['repo']} has no tag {tag}")
-        digest, how = sources.digest(repository(key), peeled)
+        digest, how = sources.digest(module_repository(entry), peeled)
         if not digest:
-            raise Problem(f"{repository(key)}:{peeled} ({entry['repo']} {tag}): {how}")
+            raise Problem(f"{module_repository(entry)}:{peeled} ({entry['repo']} {tag}): {how}")
         pinned_modules[key] = {"repo": entry["repo"], "tag": tag, "commit": peeled, "digest": digest}
         log(f"distribution: module {key} {tag} = {peeled[:12]}: {digest}")
 
@@ -1159,6 +1211,35 @@ def pin(
         "infrastructure": dict(sorted(infra.items())),
         "gate": {"playwright": f"mcr.microsoft.com/playwright:{tag}@{digest}"},
     }
+
+
+# --- platform hash --------------------------------------------------------------------------
+
+
+def platform_hash(data: dict[str, Any], root: Path = ROOT, phase: int = 5) -> str:
+    """Spec p6/11 Q1: the SHA-256 (hex) of what phase `phase`'s stacks run on this distribution.
+
+    The canonical document is JSON (sorted keys, separators `,` `:`, UTF-8 unescaped) of
+    `{commit, images, modules, infrastructure, playwright}`: `platform.commit`; every image's
+    digest by name (one commit pins one in-tree set); the digest of each module whose key a compose
+    file through `phase` reads (`platform_service_names`); the pinned image of each infrastructure
+    service a compose file through `phase` runs (`compose_infrastructure`); and `gate.playwright`.
+    A later phase's modules and infrastructure are left out, so a phase 6 pin and the phase 5 pin
+    of the same commit hash the same at phase 5. Both hashes must be taken with the same checkout's
+    compose files (`root`). A compose conflict is `check`'s to report: only the services count."""
+    if not is_current(data):
+        raise Problem("platform-hash reads only the current form (schema 2)")
+    read = set(platform_service_names(root, phase))
+    ran, _ = compose_infrastructure(root, phase)
+    document = {
+        "commit": data["platform"]["commit"],
+        "images": {name: entry["digest"] for name, entry in data["images"].items()},
+        "modules": {name: entry["digest"] for name, entry in data.get("modules", {}).items() if name in read},
+        "infrastructure": {svc: image for svc, image in data["infrastructure"].items() if svc in ran},
+        "playwright": data["gate"]["playwright"],
+    }
+    text = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 # --- main -----------------------------------------------------------------------------------
@@ -1198,7 +1279,17 @@ def main(argv: list[str] | None = None) -> int:
     p_stack = sub.add_parser("stack-files", help="print the phase-bound gate compose files")
     p_stack.add_argument("topology", choices=("all-in-one", "split"))
     p_stack.add_argument("--phase", required=True, type=int)
+    p_hash = sub.add_parser("platform-hash", help="print the hash of what a phase's stacks run (spec p6/11 Q1)")
+    p_hash.add_argument("--phase", type=int, default=5, help="the stacks' phase (default 5)")
     args = parser.parse_args(argv)
+
+    if args.command == "platform-hash":
+        try:
+            print(platform_hash(load_file(args.file), ROOT, args.phase))
+        except Problem as error:
+            print(f"distribution: {error}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.command == "stack-files":
         try:

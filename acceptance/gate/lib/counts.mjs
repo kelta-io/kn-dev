@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { exclusionFor, InputError, kindOf, laterPhaseOf, selectionOf } from "./list.mjs";
-import { testsOf } from "./run.mjs";
+import { groupTagsOf, testsOf } from "./run.mjs";
 
 /**
  * Runs `npx playwright test --list --reporter=json` for one entry in <root>/<dir> and returns the
@@ -46,12 +46,22 @@ export function countsOf(loaded, root, lister = listWithPlaywright) {
     if (kindOf(suite) !== "playwright") continue;
     const listed = testsOf(lister(root, suite, { ...list.env, ...(suite.env ?? {}) }), suite);
     const later = listed.filter((t) => laterPhaseOf(t.tags, list.phase).later !== null);
+    // Grouped lists (spec p6/11 C2, C9): every other case is of this entry's group or not gated.
+    const problems = [];
+    const notGated = [];
+    for (const t of listed) {
+      if (later.includes(t)) continue;
+      const grouped = groupTagsOf(list, suite, t);
+      problems.push(...grouped.problems);
+      if (grouped.notGated) notGated.push(t);
+    }
     const gate = {};
     for (const topology of list.topologies) {
       if (suite.topologies && !suite.topologies.includes(topology)) continue;
-      gate[topology] = listed.filter((t) => !later.includes(t) && exclusionFor(list, t.id, topology) === null).length;
+      gate[topology] = listed.filter((t) => !later.includes(t) && !notGated.includes(t) && exclusionFor(list, t.id, topology) === null).length;
     }
-    rows.push({ id: suite.id, dir: suite.dir, expected: suite.cases, listed: listed.length, later: later.length, gate });
+    rows.push({ id: suite.id, dir: suite.dir, expected: suite.cases, listed: listed.length, later: later.length, gate,
+      ...(list.groups ? { group: suite.group, notGated: notGated.length, problems } : {}) });
   }
   return rows;
 }
@@ -59,12 +69,14 @@ export function countsOf(loaded, root, lister = listWithPlaywright) {
 /** The rows as a table, and one line per entry whose count is wrong, naming the right number. */
 export function countsReport(loaded, rows) {
   const { list } = loaded;
-  const lines = [`suite | listed | ${loaded.path} | later phase | ${list.topologies.map((t) => `gate cases ${t}`).join(" | ")}`];
+  const grouped = list.groups !== undefined;
+  const lines = [`suite | ${grouped ? "group | " : ""}listed | ${loaded.path} | later phase | ${grouped ? "not gated | " : ""}${list.topologies.map((t) => `gate cases ${t}`).join(" | ")}`];
   for (const row of rows) {
     const mark = row.listed === row.expected ? "" : "  <- differs";
-    lines.push(`${row.id} | ${row.listed} | ${row.expected} | ${row.later} | ${list.topologies.map((t) => row.gate[t] ?? "-").join(" | ")}${mark}`);
+    lines.push(`${row.id} | ${grouped ? `${row.group} | ` : ""}${row.listed} | ${row.expected} | ${row.later} | ${grouped ? `${row.notGated} | ` : ""}${list.topologies.map((t) => row.gate[t] ?? "-").join(" | ")}${mark}`);
   }
   const wrong = rows.filter((r) => r.listed !== r.expected);
   const fixes = wrong.map((r) => `set \`cases: ${r.listed}\` on ${r.id} in ${loaded.path} (it says ${r.expected})`);
+  for (const row of rows) for (const problem of row.problems ?? []) fixes.push(problem);
   return { text: lines.join("\n"), fixes };
 }

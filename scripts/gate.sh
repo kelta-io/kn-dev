@@ -12,7 +12,9 @@
 #   scripts/gate.sh run <topology> <n>        one run: stack, digests, fixtures, suites, verdict,
 #                                             secret scan, teardown
 #   scripts/gate.sh pair <topology>           prepare, run 1, run 2; a failed run ends it (R6)
-#   scripts/gate.sh merge <gate.json> <file>… acceptance/gate/verdict.mjs merge (the report job)
+#   scripts/gate.sh merge <gate.json> <file>… acceptance/gate/verdict.mjs merge (the report job);
+#                                             for a grouped list (phase 6, spec p6/11 C3) <gate.json>
+#                                             is a folder: one p<n>-<group>-gate.json per group run
 #
 # <topology> is all-in-one or split. A run writes out/<topology>/run-<n>/ (the run directory of
 # acceptance/gate/README.md): meta.json, images.json, each suite's list.json, results.json
@@ -42,6 +44,8 @@
 #   KN_GATE_LOCAL_IMAGES=1  off CI only: keep the KN_*_IMAGE variables already set (images built
 #                           locally), skip the pull and the digest comparison, and record each
 #                           image's local id. Such a run is evidence, never a gate pass.
+#   KN_GATE_GROUPS          a grouped list's groups to run, comma-separated (spec p6/11 C4); their
+#                           needs run too; empty runs every group. Refused below phase 6.
 #   KN_GATE_RUNNER_IMAGE    use this runner image instead of building one
 #   KN_GATE_LOCAL_RUN_ID    off CI: the run id meta.json records (local-<time> of the run's
 #                           start); `pair` sets one for both its runs, so `merge` sees one job
@@ -77,6 +81,12 @@ usage() { sed -n '3,/merge <gate.json>/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\
 [[ -z "${KN_GATE_OPERATION_SCOPE+set}" ]] || die "ambient operation scope is forbidden" 2
 [[ -z "${KN_SLICES+set}" ]] || die "KN_SLICES is set: every gate suite runs with KN_SLICES unset (spec R8)" 2
 [[ "$PHASE" =~ ^[1-9][0-9]*$ ]] || die "KN_GATE_PHASE must be a positive phase number" 2
+# Spec p6/11 C4: whole gate groups, never KN_SLICES. Lists of phases 1-5 have no groups.
+GATE_GROUPS="${KN_GATE_GROUPS:-}"
+if [[ -n "$GATE_GROUPS" ]]; then
+  [[ "$GATE_GROUPS" =~ ^[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*$ ]] || die "KN_GATE_GROUPS must be comma-separated group names" 2
+  ((PHASE >= 6)) || die "KN_GATE_GROUPS selects gate groups, which start at phase 6 (spec p6/11 C4)" 2
+fi
 if [[ "$PHASE" != 1 ]]; then
   PREFIX="$PREFIX-p$PHASE"
   OUT="${KN_GATE_OUT:-$ROOT/out/p$PHASE}"
@@ -289,11 +299,12 @@ json_meta() {
     --arg name "$(dist get name)" --arg sha "$(sha256sum "$DIST" | cut -d' ' -f1)" \
     --arg knDev "$(git -C "$ROOT" rev-parse HEAD)" \
     --arg runId "$run_id" --argjson attempt "${GITHUB_RUN_ATTEMPT:-1}" --arg url "$url" \
-    --arg startedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg startedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg groups "$GATE_GROUPS" \
     '{topology: $topology, run: $run, distribution: {name: $name, sha256: $sha},
       commits: {knDev: $knDev},
       workflow: ({runId: $runId, attempt: $attempt} + (if $url == "" then {} else {url: $url} end)),
-      startedAt: $startedAt}'
+      startedAt: $startedAt}
+      + (if $groups == "" then {} else {groups: ($groups | split(","))} end)'
 }
 
 # The repository name of an image reference, as RepoDigests spells it: without tag or digest.
@@ -646,7 +657,7 @@ failed_locations() {
 run_suites() {
   local topology="$1" stage="$2" plan count i
   plan="$stage/plan.json"
-  in_runner "$(limit verdict)" -- node "$RUN_CLI" plan --list "$RUN_LIST" --topology "$topology" > "$plan"
+  in_runner "$(limit verdict)" -- node "$RUN_CLI" plan --list "$RUN_LIST" --topology "$topology" --groups "$GATE_GROUPS" > "$plan"
   count="$(jq 'length' "$plan")"
 
   # The listings first (R4), each through env.sh, so the list sees what the run sees.
@@ -725,7 +736,21 @@ cmd_merge() {
   local out="$1"
   shift
   (cd "$GATE_DIR" && timeout -k 30 "$(limit report)" npm ci --no-audit --no-fund --silent) >&2
-  timeout -k 30 "$(limit report)" node "$ROOT/$RUN_CLI" merge --list "$LIST" --out "$out" "$@"
+  if ! grep -q '^groups:' "$LIST"; then
+    timeout -k 30 "$(limit report)" node "$ROOT/$RUN_CLI" merge --list "$LIST" --out "$out" "$@"
+    return
+  fi
+  # A grouped list (spec p6/11 C3): one evidence file per group the runs ran, each judged alone.
+  local groups group rc=0
+  mkdir -p "$out"
+  groups="$(timeout -k 30 "$(limit report)" node "$ROOT/$RUN_CLI" groups --list "$LIST" "$@")" || return 2
+  [[ -n "$groups" ]] || die "no run verdict names a gate group" 2
+  while IFS= read -r group; do
+    say "merge group $group"
+    timeout -k 30 "$(limit report)" node "$ROOT/$RUN_CLI" merge --list "$LIST" --group "$group" \
+      --out "$out/p$PHASE-$group-gate.json" "$@" || rc=1
+  done <<<"$groups"
+  return "$rc"
 }
 
 command="${1:-}"

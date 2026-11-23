@@ -15,14 +15,18 @@
  * gets at tenant A's issuer (spec p5/08); `MEMBER_A`, a portal member with a PAT on a profile with
  * 01's member grants; and tenant A's admin, who reads the slots (it holds `MODIFY_ALL_DATA`). The
  * refusal cases make their own callers: a fixture module's principal token, an app without the
- * permission, a member who holds the permission, and tenant B's app.
+ * permission, a member who holds the permission, and tenant B's app. `shortLived`, a second app with
+ * the poller's permission and a 300 s token (the shortest connected-apps allows), is made in
+ * `beforeAll` so that the expired-token case, the last, waits only for what is left of it (spec
+ * p6/11 C8: every inbound route's five negative cases).
  *
  * Status (2026-11-20): written with the slice, not yet run against a stack.
  */
 import type { APIRequestContext } from '@playwright/test';
 
-import { admin, call, expectError, need, platformAdmin, resourceOf, show, tenantB, type Client } from '../support/api';
+import { admin, anonymous, call, expectError, need, platformAdmin, resourceOf, show, tenantB, type Client } from '../support/api';
 import {
+  INGEST_PATH,
   INGEST_PERMISSION,
   MEMBER_GRANTS,
   SLOTS,
@@ -93,6 +97,7 @@ test.describe('kn-alerting: ingest (spec p6/02)', forSlice('p6/02'), () => {
   let versionId: string | null = null;
   let installId: string | null = null;
   let poller: Poller | null = null;
+  let shortLived: Poller | null = null;
   let memberA: Caller;
   const users: string[] = [];
 
@@ -107,6 +112,7 @@ test.describe('kn-alerting: ingest (spec p6/02)', forSlice('p6/02'), () => {
     await setFanOutActive(context, false);
     poller = await createPoller(context, admin, issuerA as string, [INGEST_PERMISSION]);
     await awaitIngestReady(context, poller.client);
+    shortLived = await createPoller(context, admin, issuerA as string, [INGEST_PERMISSION], 'short-lived poller', 300);
     const memberProfile = await profileWith(context, MEMBER_GRANTS);
     memberA = await userOn(context, memberProfile, 'PORTAL', 'member A');
     users.push(memberA.userId);
@@ -116,6 +122,7 @@ test.describe('kn-alerting: ingest (spec p6/02)', forSlice('p6/02'), () => {
   test.afterAll(async () => {
     if (context === null) return;
     await deletePoller(context, admin, poller);
+    await deletePoller(context, admin, shortLived);
     for (const user of users) await deactivate(context, user);
     await uninstallQuietly(context, admin, installId, true);
     if (platformAdmin !== null && versionId !== null) await call(context, platformAdmin, 'DELETE', `/api/admin/module-versions/${versionId}`);
@@ -214,6 +221,14 @@ test.describe('kn-alerting: ingest (spec p6/02)', forSlice('p6/02'), () => {
     } finally {
       await deletePoller(request, owner, other);
     }
+  });
+
+  test('no Authorization header is 401', async ({ request }) => {
+    const target = await newSourceTarget(request);
+    const key = slotKey('anonymous');
+    const refused = await postBatch(request, anonymous, [observation(target, key)]);
+    expect(refused.status, show(refused)).toBe(401);
+    expect(await slotsWithKey(request, key)).toEqual([]);
   });
 
   // -------------------------------------------------------------------------------------------
@@ -389,6 +404,45 @@ test.describe('kn-alerting: ingest (spec p6/02)', forSlice('p6/02'), () => {
     } finally {
       await putSettings(request, installed(), BASE_SETTINGS);
     }
+  });
+
+  // -------------------------------------------------------------------------------------------
+  // Spec p6/11 C8: the size cap and an expired token (the route's other negative cases)
+  // -------------------------------------------------------------------------------------------
+
+  test('a body over maxBodyBytes is 413 and applies nothing', async ({ request }) => {
+    const target = await newSourceTarget(request);
+    const key = slotKey('oversized');
+    // A valid observation padded past the cap: the edge checks the size before the module reads it
+    // (spec p6/02 C2), so the answer is 413, not the module's 400.
+    const refused = await call(request, machine(), 'POST', INGEST_PATH, {
+      data: { type: 'observation-batches', attributes: { observations: [observation(target, key)], padding: 'x'.repeat(270_000) } },
+    });
+    expect(refused.status, show(refused)).toBe(413);
+    expect(await slotsWithKey(request, key)).toEqual([]);
+  });
+
+  test('an expired machine token is 401', async ({ request }) => {
+    expect(shortLived, 'the short-lived app exists').not.toBeNull();
+    const client = (shortLived as Poller).client;
+    const target = await newSourceTarget(request);
+    const before = slotKey('before-expiry');
+    // Usable first, so the 401 below is the expiry's.
+    expect((await observe(request, client, observation(target, before))).outcome).toBe('opened');
+    const claims = JSON.parse(Buffer.from(String(client.token).split('.')[1] ?? '', 'base64url').toString('utf8')) as { exp?: unknown };
+    expect(typeof claims.exp, 'the machine token has an exp').toBe('number');
+    const expiresAt = (claims.exp as number) * 1000;
+    test.setTimeout(Math.max(0, expiresAt - Date.now()) + 180_000);
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, expiresAt - Date.now()) + 1000));
+    const key = slotKey('expired');
+    // Past `exp`, polled for up to two minutes: a verifier's clock leeway is the platform's.
+    const deadline = Date.now() + 120_000;
+    let refused = await postBatch(request, client, [observation(target, key)]);
+    while (refused.status !== 401 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      refused = await postBatch(request, client, [observation(target, slotKey('expired'))]);
+    }
+    expect(refused.status, show(refused)).toBe(401);
   });
 });
 

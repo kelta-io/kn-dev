@@ -564,6 +564,72 @@ describe("env.sh", () => {
     }
   });
 
+  test("kn-tenant-modules receives every variable of its README and no other suite's (spec p6/11 C10)", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-tenant-modules"], { KN_GATE_TEST_CA_BUNDLE: "stub-bundle", AUTH_BASE_URL: "http://elsewhere" });
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.equal(claims(vars.API_TOKEN).sub, "gate-a@example.test", "tenant A's admin, not the platform admin");
+    assert.equal(vars.PLATFORM_BASE_URL, `${ORIGIN}/dev`);
+    assert.equal(claims(vars.PLATFORM_TOKEN).sub, "admin@example.test");
+    assert.equal(vars.TENANT_B_BASE_URL, `${ORIGIN}/gate-b`);
+    assert.equal(claims(vars.TENANT_B_TOKEN).sub, "gate-b@example.test");
+    assert.equal(vars.OIDC_ISSUER, "http://auth.app.localhost:8080/gate-a");
+    assert.equal(vars.TENANT_B_ISSUER, "http://auth.app.localhost:8080/gate-b");
+    assert.equal("AUTH_BASE_URL" in vars, false, "the runner reaches each issuer at its own origin");
+    assert.equal(vars.MODULE_FIXTURE_ORIGIN, "https://module-fixture:8443");
+    assert.equal(vars.KN_ALERTING_URL, "http://kn-alerting:8080");
+    assert.equal(vars.KN_ALERTING_PREVIOUS_URL, "http://kn-alerting-previous:8080");
+    assert.equal(vars.KN_SUPPORT_URL, "http://kn-support:8080");
+    assert.equal(vars.KN_BILLING_URL, "http://kn-billing:8080");
+    assert.equal(vars.MINIO_URL, "http://minio:9000");
+    assert.equal(vars.SNS_FIXTURE_HOST, "sns-fixture");
+    assert.equal(vars.SNS_FIXTURE_BIND, "0.0.0.0");
+    assert.equal(readFileSync(vars.NODE_EXTRA_CA_CERTS, "utf8"), "stub-bundle\n");
+    assert.equal(vars.UI_BASE_URL, ORIGIN);
+    assert.equal(vars.UI_TENANT_SLUG, "gate-a");
+    assert.equal(vars.UI_SECURE_ORIGINS, "1");
+    assert.equal(vars.UI_USERNAME, "gate-a@example.test");
+    assert.equal(vars.UI_MEMBER_USERNAME, "gate-member@example.test");
+    for (const name of ["KN_SLICES", "CUSTOMIZER_TOKEN", "API_PAT", "GIT_TENANT_TOKEN", "KEYCLOAK_ADMIN", "GATE_A_PASSWORD", "RELAY_USERNAME"]) {
+      assert.equal(name in vars, false, name);
+    }
+  });
+
+  test("MinIO's root login is registered before use (spec p6/11 R8)", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-tenant-modules"], { KN_GATE_TEST_CA_BUNDLE: "x" });
+    assert.equal(code, 0, stderr);
+    const minio = readFileSync(path.join(REPO_ROOT, "compose", "minio.yaml"), "utf8");
+    assert.match(minio, new RegExp(`MINIO_ROOT_USER: ${vars.MINIO_ROOT_USER}$`, "m"));
+    assert.match(minio, new RegExp(`MINIO_ROOT_PASSWORD: ${vars.MINIO_ROOT_PASSWORD}$`, "m"));
+    const minted = readFileSync(`${split}.minted`, "utf8").split("\n");
+    assert.ok(minted.includes(vars.MINIO_ROOT_PASSWORD), "the root password is in the secret inventory");
+  });
+
+  test("no kn-tenant-modules case reads an optional variable the gate leaves unset (R3)", async () => {
+    const tuning = new Set(["MAIL_TIMEOUT_MS", "SNS_FIXTURE_PORT", "SNS_FIXTURE_CERTS", "AUTH_BASE_URL"]);
+    const fromGate = new Set(["MAILPIT_URL", "KN_PHASE"]);
+    const { code, vars, stderr } = await envOf(split, ["kn-tenant-modules"], { KN_GATE_TEST_CA_BUNDLE: "x" });
+    assert.equal(code, 0, stderr);
+    const names = new Set();
+    const walk = (folder) => {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        const full = path.join(folder, entry.name);
+        if (entry.isDirectory()) { if (entry.name !== "node_modules") walk(full); }
+        else if (/\.ts$/.test(entry.name)) {
+          const text = readFileSync(full, "utf8");
+          for (const m of text.matchAll(/(?:optional|optionalEnv|required)\(['"]([A-Z][A-Z0-9_]*)['"]/g)) names.add(m[1]);
+          for (const m of text.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)) if (m[1] !== "CI") names.add(m[1]);
+        }
+      }
+    };
+    walk(path.join(GATE_DIR, "..", "tenant-modules"));
+    assert.ok(names.has("KN_ALERTING_URL") && names.has("MINIO_URL"), [...names].join(", "));
+    for (const name of names) {
+      if (tuning.has(name) || fromGate.has(name)) continue;
+      assert.ok(name in vars, `kn-tenant-modules: ${name} is read and not set`);
+    }
+  });
+
   test("kn-conformance: the gate's compose command and the secret inventory, no fixture user (spec p4/15 C7)", async () => {
     const { code, vars, stderr } = await envOf(split, ["kn-conformance", "conformance.sh"]);
     assert.equal(code, 0, stderr);

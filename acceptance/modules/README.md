@@ -239,6 +239,8 @@ network as `kn-conformance`, with the module's input fixtures on stdin.
 | `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 55 pass; `version.ui`, `version.wasm-components` skip |
 | `conformance-stub-wasm` | the same stub's wasm-only version (`/wasm/kn-module.json`) | none | 4 pass; every call check and the version checks of what it lacks skip |
 | `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 49 pass; the UI, wasm, action, SSE and WebSocket checks skip |
+| `kn-alerting` (`TARGETS=kn-alerting`) | `kn-alerting-conformance` | `conformance/inputs/kn-alerting.json` (kn-alerting's own `kn-conformance.json` at `v0.2.0`) | 43 pass, 14 skip: the UI, wasm, action, event, port, raw-body, SSE and WebSocket checks |
+| `kn-support` (`TARGETS=kn-support`) | `kn-support-conformance` | `conformance/inputs/kn-support.json` (kn-support's own `kn-conformance.json` at `v0.3.0`) | 42 pass, 12 skip; `kitArgs` deselects three more (below) |
 
 A declared skip prints an `INFO` line, which is no case. Anything else fails: a check that fails
 or errors, an unknown status, a skip the file does not declare, a declared skip that ran, an
@@ -285,6 +287,31 @@ check` refuses a copy whose version is not kn-protocol's). The fixtures are
 runs the kit with `--native <target>`. Expected: kn-mcp 31 passes, kn-observability 33
 (`conformance/<target>.json`, each skip with the kit's reason in `skipReasons`), the outcomes of
 the kit's in-process run in each crate's `conformance_tests`.
+
+The Phase 6 targets (kn-dev spec p6/11 C6) take their outcomes from each module's own
+`conformance.yml` report at the tag the gate pins (`moduleVersion`, which `distribution.py check`
+compares with the pin): kn-alerting `v0.2.0` (run 44792758692) and kn-support `v0.3.0` (run
+45196803345). A pin that moves a module moves its file, from that tag's report, in the same PR.
+`kn-alerting` and `kn-support` are http modules, so they run like `kn-billing`, against twins in
+the `conformance` profile that trust the kit's issuer and name no stack service; the default
+`TARGETS` stays the first three, and the Phase 6 list runs each alone (`TARGETS=kn-alerting`,
+`TARGETS=kn-support`). A target file's optional `kitArgs` go after the kit's own arguments, as the
+module's own `conformance.yml` passes them: kn-support's `--skip auth.valid auth.replayed-jti
+auth.unknown-kid-refetches`, three checks that need the inbound route to admit a call, which
+answers `404` for every mailbox the kit's empty records API cannot hold (spec p6/05 C7). The kit
+does not report a deselected check, so the file does not list it, and a report of one fails.
+kn-support's twin gets no S3, SNS or egress host; its required `KN_SUPPORT_FILES_HOSTS` is a
+filler nothing calls.
+
+The `kn-files` target (`conformance-files.sh`) runs as kn-mcp's does, on the split gate stack
+only, against `kn-files-conformance` (`compose.split.p6.gate.yaml`): the manifest is
+`conformance/inputs/kn-files/` (kn-protocol's `modules/kn-files/` `kn-module.json`,
+`kn-package.json` and `ui/`, byte for byte) and the fixtures `conformance/inputs/kn-files.json`
+(`kn-files/crates/kn-files/kn-conformance.json`) with tenant A added (`TENANT_ID`, `TENANT_SLUG`).
+Its expected outcomes (`conformance/kn-files.json`, no `moduleVersion`: kn-files is no module
+pin) are the kit's in-process run in `kn-files`' `conformance_tests` at the platform commit:
+38 pass, 19 skip (the settings, wasm, lifecycle, action, event, raw-body, SSE, WebSocket and
+token checks, and `auth.unknown-install`).
 
 ## Invocation (slice p4/04)
 

@@ -10,7 +10,12 @@ reference stack (Guiding rule 1).
 | `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page; the console's direct actions (claim, assign, status, reply), replies through kn-notify, the console pages and the sandboxed mail body; SLA due times and escalation, reply templates and auto-reply | `specs/p6/05-support-inbound.md`, `specs/p6/06-support-console.md`, `specs/p6/07-support-sla-auto-reply.md` |
 
 Each case is declared with `forSlice('p6/NN')` (`support/slices.ts`) and skips until its slice is
-built. No gate list names this suite until spec p6/11.
+built. The Phase 6 gate list `acceptance/gate/p6.yaml` runs it as two entries, `kn-alerting`
+(`@p6-01|@p6-02`, group `alerting`) and `kn-support` (`@p6-05|@p6-06|@p6-07`, group `support`),
+with `testDir: "."` and the fixture mapping `kn-tenant-modules` (`acceptance/gate/env.sh`, spec
+p6/11 C4). In the gate the modules' addresses are their service names (`http://kn-alerting:8080`,
+`http://kn-alerting-previous:8080`, `http://kn-support:8080`), `MINIO_URL` is `http://minio:9000`
+and the runner is `sns-fixture` and `module-fixture` on the stack's network.
 
 ## Running
 

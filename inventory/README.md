@@ -17,7 +17,7 @@ parity report counts green inventory rows, not only passing tests. Background:
 | `gen/rowcounts.py` | fills `usage.rowCount` and `usage.tenantsUsing` from production table counts (aggregate per table) and writes `usage/rowcounts.json` | generated |
 | `gen/extract_acceptance.py` | reads each `../acceptance/<suite>/README.md`'s `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-dev:acceptance/<suite>/<test>` ids with their tags; see Acceptance suites); `--sync-features` adds them to rows' `tests` | generated |
 | `sources/reference-tests.json` | the `kn-acc:<suite>/<test>` ids of kn-acceptance's retired reference suites of today's Kelta, read at kn-acceptance `fad5533` (`_meta_reference.json`) | frozen, never regenerated |
-| `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, the frozen Phase 1 row mapping `../reports/p1-acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--check` compares instead of writing | generated, never hand-edited output |
+| `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, the frozen Phase 1 row mapping `../reports/p1-acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--phase n` for a later phase, per gate group from Phase 6; `--check` compares instead of writing | generated, never hand-edited output |
 | `gen/test_parity.py` | `parity.py`'s tests (`python3 -m unittest discover -s inventory/gen -p 'test_*.py'`) | — |
 | `gen/bootstrap_features.py` | one-time script that drafted the first `features.yaml`; kept for provenance, never re-run | — |
 
@@ -137,6 +137,33 @@ spec p3/16 C7: Phase 3 reads and writes only its own `p3-*` files). Phase 2's pa
 has no report: Craig closed it on 2026-11-12 without a passing gate run, and its rows turn green
 with Phase 4's report (spec p3/16 §9).
 
+**Parity v6** (`--phase 6`, spec p6/11 C13, C14) is not cumulative, as Phase 6's list is not: it
+reports the `target.phase: 6` rows and the visible changes of `specs/p6/` only, and links
+`reports/p5-parity.md` for the rows through Phase 5. Its inputs are `acceptance/gate/p6.yaml`,
+every committed `reports/p6-<group>-gate.json` (one per gate group, `verdict.mjs merge --group`),
+and the mapping `reports/p6-acceptance-tests.json` / `p6-acceptance-meta.json`, frozen again at
+each group's exit (not needed before the first). A group report whose hash is not its group's
+current hash (`acceptance/gate/lib/list.mjs` `groupHash`: the list's `phase` and `env`, the group,
+its entries without `timeout`, the exclusions that touch them) is stale: bad input, naming the
+group. A row's groups are those whose entries run its mapped tests: a reported group's gate cases
+(`case.suite` among its entries), or, for a group without a report, its slices' `Inventory rows`
+in `specs/p6/`. A row is **pending** (with the group's name) while one of its groups has no passed
+report, red when an exited group's case did not pass, green when every group exited green.
+
+- `--exit-groups` (CI) checks each committed group's exit: its report passed, its `needs` passed at
+  their current hashes, and Q1 (Craig, 2026-11-23): a committed passed `reports/p5-gate.json` on the
+  same platform, `scripts/distribution.py` `platform_hash(data, root, 5)` of both results'
+  `distribution.yaml`, each found in git history by the sha256 the result records (the same
+  `platform.commit` and digest of every image the Phase 5 stack runs). No row of an exited group
+  may be red.
+- `--exit` also closes Phase 6: every group exited, and no Phase 6 row is pending, red or untested.
+
+```bash
+python3 inventory/gen/parity.py --phase 6                       # writes reports/p6-parity.md
+python3 inventory/gen/parity.py --phase 6 --check --exit-groups # what CI runs once a group exited
+python3 inventory/gen/parity.py --phase 6 --check --exit        # Phase 6 closes
+```
+
 A phase ends with a parity report (spec p1/12 → Parity report v1), committed with the gate result
 it reads: `reports/p1-gate.json` (`acceptance/gate/verdict.mjs merge` of the gate runs, from the
 gate workflow's `p1-gate-<run id>-<attempt>` artifact), the row mapping of the gate's commit, and
@@ -163,4 +190,7 @@ CI (`.github/workflows/parity.yml`, job `parity`) runs `parity.py`'s tests and, 
 what `parity.py` generates (a hand edit), when the gate did not pass, when the row mapping is not
 from the commit whose tests the gate ran (the result's `commits.knAcceptance` in the Phase 1
 record, else `commits.knDev`), or when any row through the selected phase is red or untested.
-Without a gate result, its `reports/p<n>-parity.md` must not exist.
+Without a gate result, its `reports/p<n>-parity.md` must not exist. A phase with group reports
+(`reports/p<n>-<group>-gate.json`, phase 6 on) runs `--check --exit-groups` instead, and has no
+`reports/p<n>-gate.json`; its parity report likewise needs at least one group report. The job
+checks out the full history, which Q1's lookup of each `distribution.yaml` reads.

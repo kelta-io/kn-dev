@@ -36,9 +36,20 @@
 #                           inputs/<target>.json (the module's own kn-conformance.json) with tenant
 #                           A added, whose tenant check the twin makes at core. Before its run the
 #                           probe recreates the twin and seeds a volume as for kn-notify.
+#   kn-alerting, kn-support the Phase 6 tenant modules (http; kn-dev spec p6/11 C6), against their
+#                           twins kn-alerting-conformance and kn-support-conformance (compose/
+#                           modules.yaml, profile `conformance`), inputs/<target>.json (the
+#                           module's own kn-conformance.json). The gate list runs each alone
+#                           (TARGETS=kn-alerting, TARGETS=kn-support).
+#   kn-files                the Phase 6 native platform module (--native kn-files; spec p6/11 C6),
+#                           against kn-files-conformance on the split gate stack only
+#                           (compose.split.p6.gate.yaml), prepared as kn-mcp's twin is; run by
+#                           ./conformance-files.sh.
 #
 # Each target's expected outcomes are conformance/<target>.json: every check the kit reports,
-# `passed` or `skipped`. The probe prints
+# `passed` or `skipped`. Its optional `kitArgs` are appended to the kit's arguments, as the module's
+# own conformance.yml passes them (kn-support: `--skip` of three checks the kit then never reports).
+# The probe prints
 #   PASS <target> › <check>                         an expected pass that passed
 #   INFO <target> › <check> skipped as declared     an expected skip that skipped (not a case)
 #   FAIL <target> › <check>: <why>                  anything else: a failure, an error, an
@@ -54,7 +65,7 @@
 #
 # Environment:
 #   COMPOSE           the stack's compose command (env.sh: the gate's), required
-#   TARGETS           space-separated subset of the targets above (default: all)
+#   TARGETS           space-separated subset of the targets above (default: the first three)
 #   REGISTER_SECRET   acceptance/gate/register-secret.mjs, or empty to register nothing (local)
 #   KIT               the command that runs the kit with its arguments (default
 #                     "$COMPOSE run --rm --no-deps -T --use-aliases kn-conformance"); tests stub it
@@ -63,7 +74,7 @@
 #                     ({platform.public-base-url}/api/modules) and the stack's database as its
 #                     superuser (env.sh kn-conformance-notify)
 #   NOTIFY_DATABASE   kn-notify only: the replica's database (default kn_notify_conformance)
-#   TENANT_ID         kn-mcp and kn-observability: tenant A's id (with TENANT_SLUG; env.sh
+#   TENANT_ID         kn-mcp, kn-observability and kn-files: tenant A's id (with TENANT_SLUG; env.sh
 #                     kn-conformance-p5)
 #   RUN_TIMEOUT       seconds per target (default 180: three fit in the gate's probe timeout, 600)
 set -uo pipefail
@@ -100,7 +111,10 @@ args() {
         --native kn-notify --target http://kn-notify-conformance:8081/modules/kn-notify \
         --manifest "$NOTIFY_DIR/manifest" --fixtures "$NOTIFY_DIR/fixtures.json" \
         --internal-token-file "$NOTIFY_DIR/internal-token" ;;
-    kn-mcp | kn-observability)
+    kn-alerting | kn-support)
+      printf '%s\n' "${common[@]}" --target "http://$1-conformance:8080" \
+        --manifest "http://$1-conformance:8080/.well-known/kn-module.json" --fixtures /dev/stdin ;;
+    kn-mcp | kn-observability | kn-files)
       printf '%s\n' "${common[@]}" --native "$1" --target "http://$1-conformance:8080/modules/$1" \
         --manifest "$NOTIFY_DIR/manifest" --fixtures "$NOTIFY_DIR/fixtures.json" \
         --internal-token-file "$NOTIFY_DIR/internal-token" ;;
@@ -111,7 +125,7 @@ inputs() {
   case "$1" in
     conformance-stub) printf '%s' "$DIR/inputs/conformance-stub.json" ;;
     kn-billing) printf '%s' "$DIR/inputs/kn-billing.json" ;;
-    kn-mcp | kn-observability) printf '%s' "$DIR/inputs/$1.json" ;;
+    kn-mcp | kn-observability | kn-files | kn-alerting | kn-support) printf '%s' "$DIR/inputs/$1.json" ;;
   esac
 }
 
@@ -225,7 +239,10 @@ for target in "${targets[@]}"; do
   file="$(inputs "$target")"
   rc=0
   run=("${kit[@]}")
-  if [[ "$target" == kn-notify || "$target" == kn-mcp || "$target" == kn-observability ]]; then
+  # The target file's extra kit arguments (kitArgs), after the target's own.
+  mapfile -t extra < <(jq -r '(.kitArgs // [])[]' "$DIR/$target.json")
+  argv+=("${extra[@]}")
+  if [[ "$target" == kn-notify || "$target" == kn-mcp || "$target" == kn-observability || "$target" == kn-files ]]; then
     # In this shell, not a subshell: the volume's name must reach cleanup.
     if [[ "$target" == kn-notify ]]; then prepare=(notify_prepare); else prepare=(twin_prepare "$target"); fi
     if ! "${prepare[@]}" >"$work/native.why"; then

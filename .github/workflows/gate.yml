@@ -13,8 +13,12 @@ name: gate
 #            `runs` is 2, run 2; a failed run ends the job (R6). Each uploads its run directories.
 #            A push runs one run per topology, a diagnostic (spec p5/23 Q1); a dispatch takes
 #            `runs` (default 2, the pair a passing gate needs).
+#   groups:  from phase 6 a list has gate groups (spec p6/11 C2-C4): the dispatch input `groups`
+#            (comma-separated; empty, as on a push, runs every group) reaches gate.sh as
+#            KN_GATE_GROUPS, so a re-pair of one failed group runs that group and its needs only.
 #   report:  merges every run verdict of this workflow run, earlier attempts included (D7), into
-#            gate.json and uploads p<n>-gate-<run id>-<attempt> (90 days). It fails unless the gate
+#            gate.json (a grouped list: report/p<n>-<group>-gate.json per group that ran, each
+#            judged alone) and uploads p<n>-gate-<run id>-<attempt> (90 days). It fails unless the gate
 #            passed: both topologies, two runs each, on one distribution.yaml and one
 #            kn-dev commit, whose acceptance/ holds the suites (R7). A rerun of one topology ("Re-run failed jobs") keeps the
 #            other's runs from the earlier attempt: report lists the artifacts through the REST API
@@ -24,8 +28,9 @@ name: gate
 # Never on a pull request: an attempt takes hours (D10). Every job and step has a timeout (R21);
 # gate.sh runs every command it starts under `timeout -k 30` with the gate list's limits.
 #
-# Secrets: KN_BILLING_DEPLOY_KEY and KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the
-# out-of-tree module kn-billing and the kn-sdk-rust mirror, which `distribution.py check` reads
+# Secrets: KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY, KN_SUPPORT_DEPLOY_KEY and
+# KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the out-of-tree modules kn-billing, kn-alerting
+# and kn-support (spec p6/11 C7) and the kn-sdk-rust mirror, which `distribution.py check` reads
 # (a module builds on a released mirror tag, spec ops/monorepo D8). The suites and the runner image
 # come from this checkout's acceptance/ (spec ops/acceptance-in-kn-dev); the gate host builds the
 # installed-package probe's Node SDK from this checkout (D9). The job's token pulls the GHCR images
@@ -49,6 +54,10 @@ on:
         type: choice
         options: ['2', '1']
         default: '2'
+      groups:
+        description: 'Gate groups to run, comma-separated (from phase 6; their needs run too). Empty runs every group.'
+        type: string
+        default: ''
   push:
     branches: [main]
     paths: [distribution.yaml]
@@ -78,6 +87,8 @@ jobs:
       job: ${{ steps.plan.outputs.job }}
       out: ${{ steps.plan.outputs.out }}
       runs: ${{ steps.plan.outputs.runs }}
+      groups: ${{ steps.plan.outputs.groups }}
+      grouped: ${{ steps.plan.outputs.grouped }}
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -101,6 +112,8 @@ jobs:
           KN_GATE_PHASE_INPUT: ${{ inputs.phase }}
           # Empty on a push: one run per topology, a diagnostic (spec p5/23 Q1).
           KN_GATE_RUNS_INPUT: ${{ inputs.runs }}
+          # Empty on a push: every group of a grouped list (spec p6/11 C4).
+          KN_GATE_GROUPS_INPUT: ${{ inputs.groups }}
         run: |
           set -euo pipefail
           python3 - <<'PYTHON'
@@ -133,9 +146,20 @@ jobs:
           if runs not in ('1', '2'):
               raise SystemExit('runs must be 1 or 2')
           out = 'out' if phase == '1' else f'out/p{phase}'
+          groups = os.environ.get('KN_GATE_GROUPS_INPUT', '').replace(' ', '')
+          names = doc.get('groups') if isinstance(doc, dict) else None
+          if groups:
+              if not isinstance(names, dict):
+                  raise SystemExit(f'{gate_list} has no gate groups: leave groups empty')
+              if not re.fullmatch(r'[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*', groups):
+                  raise SystemExit('groups must be comma-separated group names')
+              unknown = [g for g in groups.split(',') if g not in names]
+              if unknown:
+                  raise SystemExit(f'{gate_list} has no group {", ".join(unknown)}')
+          grouped = '1' if isinstance(names, dict) else '0'
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print(f'phase={phase}', f'run={run}', f'job={int(runs) * run + 45}', f'out={out}', f'runs={runs}',
-                    sep='\n', file=output)
+                    f'groups={groups}', f'grouped={grouped}', sep='\n', file=output)
           PYTHON
 
   topology:
@@ -146,6 +170,7 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.job) }}
     env:
       KN_GATE_PHASE: ${{ needs.plan.outputs.phase }}
+      KN_GATE_GROUPS: ${{ needs.plan.outputs.groups }}
     strategy:
       fail-fast: false
       matrix:
@@ -161,13 +186,16 @@ jobs:
         timeout-minutes: 2
         env:
           KN_BILLING_DEPLOY_KEY: ${{ secrets.KN_BILLING_DEPLOY_KEY }}
+          KN_ALERTING_DEPLOY_KEY: ${{ secrets.KN_ALERTING_DEPLOY_KEY }}
+          KN_SUPPORT_DEPLOY_KEY: ${{ secrets.KN_SUPPORT_DEPLOY_KEY }}
           KN_SDK_RUST_DEPLOY_KEY: ${{ secrets.KN_SDK_RUST_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           # One read-only key per repository; git reaches each through its own SSH host alias.
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          for pair in kn-billing:KN_BILLING_DEPLOY_KEY kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
+          for pair in kn-billing:KN_BILLING_DEPLOY_KEY kn-alerting:KN_ALERTING_DEPLOY_KEY \
+              kn-support:KN_SUPPORT_DEPLOY_KEY kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
             repo=${pair%%:*} var=${pair#*:}
             [ -n "${!var:-}" ] || { echo "::warning::$var is not set: kelta-io/$repo is read with the job's token only"; continue; }
             key=~/.ssh/deploy-$repo
@@ -242,6 +270,7 @@ jobs:
     timeout-minutes: 15
     env:
       KN_GATE_PHASE: ${{ needs.plan.outputs.phase }}
+      KN_GATE_GROUPED: ${{ needs.plan.outputs.grouped }}
     permissions:
       contents: read
       # download-artifact lists this run's artifacts of every attempt through the REST API.
@@ -283,6 +312,19 @@ jobs:
             exit 1
           fi
           rc=0
+          if [[ "$KN_GATE_GROUPED" == 1 ]]; then
+            # Spec p6/11 C3: one evidence file per group that ran.
+            scripts/gate.sh merge report/ "${inputs[@]}" || rc=$?
+            {
+              echo "## Phase $KN_GATE_PHASE gate, per group"
+              echo
+              for file in report/p"$KN_GATE_PHASE"-*-gate.json; do
+                [[ -f "$file" ]] || { echo "No group report (merge exit $rc)."; break; }
+                jq -r '"### \(.group.name): passed \(.passed)", (.reasons[]? | "- \(.)")' "$file"
+              done
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$rc"
+          fi
           scripts/gate.sh merge report/gate.json "${inputs[@]}" || rc=$?
           {
             echo "## Phase $KN_GATE_PHASE gate"

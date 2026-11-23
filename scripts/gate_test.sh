@@ -285,15 +285,16 @@ PY
 }
 check "gate.yml: report reads every attempt's runs (run-id, job token, actions: read; D7)" workflow_check
 
-# The out-of-tree repositories' read-only deploy keys (KN_BILLING_DEPLOY_KEY, KN_SDK_RUST_DEPLOY_KEY;
-# spec p4/12 C29, ops/monorepo D8): each workflow whose `Private repo access` step feeds
+# The out-of-tree repositories' read-only deploy keys (KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY,
+# KN_SUPPORT_DEPLOY_KEY, KN_SDK_RUST_DEPLOY_KEY; spec p4/12 C29, p6/11 C7, ops/monorepo D8): each workflow whose `Private repo access` step feeds
 # `distribution.py check` configures a repository's alias only when its secret is set, so an
 # absent secret adds no empty key file.
 optional_keys_check() {
   "$REAL_PY" - "$ROOT/.github/workflows" <<'PY'
 import sys, yaml
 root = sys.argv[1]
-keys = {"kn-billing": "KN_BILLING_DEPLOY_KEY", "kn-sdk-rust": "KN_SDK_RUST_DEPLOY_KEY"}
+keys = {"kn-billing": "KN_BILLING_DEPLOY_KEY", "kn-alerting": "KN_ALERTING_DEPLOY_KEY",
+        "kn-support": "KN_SUPPORT_DEPLOY_KEY", "kn-sdk-rust": "KN_SDK_RUST_DEPLOY_KEY"}
 seen = []
 for name, job in (("gate.yml", "topology"), ("distribution.yml", "distribution")):
     steps = yaml.safe_load(open(f"{root}/{name}"))["jobs"][job]["steps"]
@@ -310,7 +311,28 @@ for name, job in (("gate.yml", "topology"), ("distribution.yml", "distribution")
 assert seen[0] == seen[1], "gate.yml and distribution.yml configure the keys differently"
 PY
 }
-check "the out-of-tree deploy keys (kn-billing, the kn-sdk-rust mirror) are set up only when set" optional_keys_check
+check "the topology job receives every module deploy key (kn-billing, kn-alerting, kn-support), each set up only when set" optional_keys_check
+
+# Gate groups (spec p6/11 C4): the dispatch input `groups` reaches gate.sh as KN_GATE_GROUPS, the
+# plan refuses it for a list without groups, and the report merges per group for a grouped list.
+groups_workflow_check() {
+  "$REAL_PY" - "$ROOT/.github/workflows/gate.yml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+on = doc.get("on", doc.get(True))
+assert on["workflow_dispatch"]["inputs"]["groups"]["default"] == "", on["workflow_dispatch"]["inputs"]
+jobs = doc["jobs"]
+plan = [s for s in jobs["plan"]["steps"] if s.get("id") == "plan"][0]
+assert plan["env"]["KN_GATE_GROUPS_INPUT"] == "${{ inputs.groups }}", plan["env"]
+assert "has no gate groups" in plan["run"], "the plan does not refuse groups for a list without them"
+assert jobs["plan"]["outputs"]["groups"] == "${{ steps.plan.outputs.groups }}"
+assert jobs["topology"]["env"]["KN_GATE_GROUPS"] == "${{ needs.plan.outputs.groups }}", jobs["topology"]["env"]
+assert jobs["report"]["env"]["KN_GATE_GROUPED"] == "${{ needs.plan.outputs.grouped }}", jobs["report"]["env"]
+merge = [s for s in jobs["report"]["steps"] if s.get("id") == "merge"][0]["run"]
+assert 'scripts/gate.sh merge report/ "${inputs[@]}"' in merge, merge
+PY
+}
+check "gate.yml: the groups input reaches gate.sh, and report merges per group" groups_workflow_check
 
 gate run hybrid 1
 check "an unknown topology is a usage error" code_is 2
@@ -321,6 +343,11 @@ EXTRA='KN_GATE_PHASE=0' gate preflight
 check "phase zero is a usage error" code_is 2
 EXTRA='KN_GATE_PHASE=999' gate preflight
 check "a phase without a checked list is a usage error" code_is 2
+EXTRA='KN_GATE_PHASE=5 KN_GATE_GROUPS=alerting' gate preflight
+check "KN_GATE_GROUPS is refused below phase 6 (spec p6/11 C4)" code_is 2
+check "  and says why" grep -q 'which start at phase 6' "$T/stderr"
+EXTRA='KN_GATE_PHASE=6 KN_GATE_GROUPS=Bad,name' gate preflight
+check "a malformed KN_GATE_GROUPS is a usage error" code_is 2
 
 # An isolated second-phase list exercises selection without pretending the real
 # incomplete Phase 2 has a runnable full gate list.

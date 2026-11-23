@@ -1,0 +1,71 @@
+# The Phase 6 gate cases (kn-dev spec p6/11, C1). Not cumulative (spec README Q3): the Phase 6
+# slices' cases only, each in one gate group, judged and reported per group (C3). Read by
+# scripts/gate.sh (KN_GATE_PHASE=6, KN_GATE_GROUPS) through `verdict.mjs plan` and by verdict.mjs.
+# Schema: schema/gate-list.schema.json; check with
+# `node acceptance/gate/verdict.mjs validate --list acceptance/gate/p6.yaml`.
+#
+# The rules are p1.yaml's (R1–R5): a gate case must pass on its first and only attempt; a skip, a
+# retry or a missing case fails the run. A case of a not-gated slice or a later phase is out by
+# rule; every other exclusion needs Craig's OK. Each entry selects its slices' cases by their tags
+# (`forSlice`, D3), so no Phase 1–5 case runs here: the Phase 5 gate covers those. `verdict.mjs
+# counts` refuses a selected case of another group's slice or of a slice in no group (C2).
+#
+# A group passes a run when its entries and those of its `needs` pass; it exits once it passed
+# twice in a row on both topologies, on a platform whose Phase 5 gate passed (Craig, 2026-11-23,
+# spec Q1: the same platform.commit and the same digest for every image the Phase 5 stack runs).
+# Evidence binds each group's hash, not the list's (C3): adding a group or changing `timeouts`
+# leaves every other group's report valid. Budget (Q2): runs are counted per dispatch, up to three
+# diagnostics, then the pair; a group that fails in the pair gets one re-pair of itself alone
+# (`groups: <name>`).
+#
+# `cases` is what `playwright test --list` names for the entry with KN_PHASE=6, KN_SLICES unset and
+# the entry's grep (`node acceptance/gate/verdict.mjs counts --list acceptance/gate/p6.yaml`). The
+# probe counts are each target's expected passes (acceptance/modules/conformance/<target>.json).
+schema: 1
+phase: 6
+topologies: [all-in-one, split]
+env: { KN_PHASE: "6" }                 # KN_SLICES must be unset (R8): the schema refuses it here
+groups:
+  alerting:  { slices: [p6/01, p6/02], needs: [], why: "kn-alerting: watches, ingest, dispatch" }
+  sandboxes: { slices: [p6/03], needs: [], why: "sandboxes (core)" }
+  files:     { slices: [p6/04], needs: [], why: "kn-files: attachments" }
+  support:   { slices: [p6/05, p6/06, p6/07], needs: [files], why: "kn-support: inbound, console, SLA and auto-reply" }
+  api-calls: { slices: [p6/10], needs: [], why: "API calls (core)" }
+notGated:
+  - { slice: p6/08, why: "kn-campaigns is not built: it waits for a product call (README → Decisions, Q1)" }
+  - { slice: p6/09, why: "bulk record jobs are not built: they wait for a product call (README → Decisions, Q1)" }
+suites:                                # in run order
+  # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
+  # dispatch; then the kit against kn-alerting's twin (C6).
+  - { id: kn-alerting, group: alerting, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-01|@p6-02", cases: 70, timeout: 3600 }
+  - { id: kn-conformance-alerting, group: alerting, dir: acceptance/modules, env: { TARGETS: kn-alerting }, probes: { conformance.sh: 43 } }
+  # Sandboxes (spec p6/03): the config and auth folders' p6/03 cases, under their folders' mappings.
+  - { id: kn-sandboxes-config, group: sandboxes, dir: acceptance/config, fixture: kn-config, grep: "@p6-03", cases: 28, timeout: 1800 }
+  - { id: kn-sandboxes-auth, group: sandboxes, dir: acceptance/auth, fixture: kn-auth, grep: "@p6-03", cases: 12, timeout: 1800 }
+  # kn-files (spec p6/04); its conformance twin reads core's internal API: split only.
+  - { id: kn-files, group: files, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p6-04", cases: 28, timeout: 1800 }
+  - { id: kn-conformance-files, group: files, dir: acceptance/modules, probes: { conformance-files.sh: 38 }, topologies: [split] }
+  # kn-support (specs p6/05–p6/07): mailboxes 9, inbound 54, console 23, SLA and auto-reply 21.
+  - { id: kn-support, group: support, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-05|@p6-06|@p6-07", cases: 107, timeout: 3600 }
+  - { id: kn-conformance-support, group: support, dir: acceptance/modules, env: { TARGETS: kn-support }, probes: { conformance.sh: 42 } }
+  # API calls (spec p6/10).
+  - { id: kn-api-calls, group: api-calls, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-10", cases: 46, timeout: 1800 }
+exclude:
+  - case: "acceptance/modules/conformance-files.sh › *"
+    topologies: [all-in-one]
+    why: "kn-files' conformance twin reads core's internal API, which the all-in-one stack keeps on kn's loopback (spec p5/23 C9)"
+timeouts:                              # seconds, except run; not part of any group hash (C3)
+  run: 240                             # C12: the first diagnostic measures it
+  job: 72000
+  preflight: 300
+  pull: 900
+  build: 1200
+  leftover: 300
+  up: 900
+  digests: 120
+  fixtures: 1200
+  probe: 900                           # three conformance targets at about 180 s each
+  verdict: 120
+  scan: 900
+  teardown: 300
+  report: 900

@@ -16,7 +16,7 @@ const MODULES = path.join(GATE_DIR, "..", "modules");
 const PROBE = path.join(MODULES, "conformance.sh");
 const expected = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8")).checks;
 const TARGETS = ["conformance-stub", "conformance-stub-wasm", "kn-billing"];
-const ALL = [...TARGETS, "kn-notify", "kn-mcp", "kn-observability"];
+const ALL = [...TARGETS, "kn-notify", "kn-mcp", "kn-observability", "kn-alerting", "kn-support", "kn-files"];
 
 /** A kit that answers each target's expected outcomes, with `change` applied to `target`'s. */
 function kit(dir, target, change = (lines) => lines, code = 0) {
@@ -39,6 +39,8 @@ case "$manifest" in
   */wasm/*) t=conformance-stub-wasm ;;
   *kn-module-stub-conformance*) t=conformance-stub ;;
   *kn-billing-conformance*) t=kn-billing ;;
+  *kn-alerting-conformance*) t=kn-alerting ;;
+  *kn-support-conformance*) t=kn-support ;;
 esac
 cat "${dir}/stdin-$$" > "${dir}/stdin-$t"
 jq -r --arg t "$t" '.[$t][]' "${dir}/scenarios.json"
@@ -288,6 +290,105 @@ esac`);
         assert.match(fails(result.stdout)[0], why);
         assert.throws(() => readFileSync(path.join(dir, "argv")), "the kit never ran");
       }
+    });
+  });
+
+  describe("the kn-alerting, kn-support and kn-files targets (spec p6/11 C6)", () => {
+    const TENANT = "0190a0a0-0000-7000-8000-00000000000a";
+    const passes = (target) => Object.values(expected(target)).filter((v) => v === "passed").length;
+    const file = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8"));
+
+    test("the target files record the pinned versions' reports: kn-alerting 43 passes and 14 skips, kn-support 42 and 12", () => {
+      for (const [target, version, passed, skipped] of [
+        ["kn-alerting", "0.2.0", 43, 14],
+        ["kn-support", "0.3.0", 42, 12],
+      ]) {
+        const own = file(target);
+        assert.equal(own.target, target);
+        assert.equal(own.moduleVersion, version, target);
+        const outcomes = Object.values(own.checks);
+        assert.equal(outcomes.filter((v) => v === "passed").length, passed, target);
+        assert.equal(outcomes.filter((v) => v === "skipped").length, skipped, target);
+        assert.deepEqual(Object.keys(own.skipReasons).sort(), Object.keys(own.checks).filter((id) => own.checks[id] === "skipped").sort(), `${target}: every skip has its reason`);
+      }
+      // kn-files is no module pin: its outcomes are its in-process run at the platform commit.
+      assert.equal(file("kn-files").moduleVersion, undefined);
+      // The kit does not report a check it is told to skip, so the file cannot list one.
+      const support = file("kn-support");
+      assert.deepEqual(support.kitArgs, ["--skip", "auth.valid", "auth.replayed-jti", "auth.unknown-kid-refetches"]);
+      for (const id of support.kitArgs.slice(1)) assert.equal(support.checks[id], undefined, id);
+      assert.equal(file("kn-alerting").kitArgs, undefined);
+    });
+
+    test("the default targets stay the first three", async () => {
+      const dir = tempDir("kn-conformance-");
+      const result = await probe(kit(dir));
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      for (const target of ["kn-alerting", "kn-support", "kn-files"]) assert.ok(!result.stdout.includes(` ${target} › `), target);
+    });
+
+    for (const target of ["kn-alerting", "kn-support"]) {
+      test(`TARGETS=${target} runs the kit against its twin with its inputs on stdin and prints its passes`, async () => {
+        const dir = tempDir("kn-conformance-");
+        const result = await probe({ ...kit(dir), TARGETS: target });
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+        const parsed = result.stdout.split("\n").map(probeLine).filter(Boolean);
+        assert.equal(parsed.filter((p) => p.outcome === "passed").length, passes(target));
+        assert.equal(parsed.length, passes(target));
+        assert.ok(result.stdout.split("\n").filter(Boolean).every((x) => x.includes(` ${target} › `)));
+        const argv = readFileSync(path.join(dir, "argv"), "utf8").trim().split("\n");
+        assert.equal(argv.length, 1);
+        const own = `--target http://${target}-conformance:8080 --manifest http://${target}-conformance:8080/.well-known/kn-module.json --fixtures /dev/stdin`;
+        const extra = (file(target).kitArgs ?? []).join(" ");
+        assert.ok(argv[0].startsWith("kn-conformance run --listen 0.0.0.0:9000 --issuer http://kn-conformance:9000/api/modules --wait-seconds 120 "), argv[0]);
+        assert.ok(argv[0].endsWith(extra ? `${own} ${extra}` : own), argv[0]);
+        assert.deepEqual(JSON.parse(readFileSync(path.join(dir, `stdin-${target}`), "utf8")), JSON.parse(readFileSync(path.join(MODULES, "conformance", "inputs", `${target}.json`), "utf8")));
+      });
+    }
+
+    test("a check the kit reports though kitArgs skips it fails the target", async () => {
+      const dir = tempDir("kn-conformance-");
+      const result = await probe({ ...kit(dir, "kn-support", (l) => [...l, "PASS  auth.valid"]), TARGETS: "kn-support" });
+      assert.equal(result.code, 1);
+      assert.deepEqual(fails(result.stdout).map((x) => x.replace(/^FAIL {3}/, "")), ["kn-support › auth.valid: the kit reported it, kn-support.json does not list it"]);
+    });
+
+    test("conformance-files.sh runs kn-files alone, natively, against its twin with tenant A", async () => {
+      const dir = tempDir("kn-conformance-");
+      const bin = path.join(dir, "bin");
+      execFileSync("mkdir", ["-p", bin]);
+      const log = path.join(dir, "log");
+      writeFileSync(log, "");
+      const stub = (name, body) => {
+        writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\nprintf '%s %s\\n' ${name} "$*" >> ${JSON.stringify(log)}\n${body}\n`);
+        chmodSync(path.join(bin, name), 0o755);
+      };
+      stub("docker", `[[ "$1" != cp ]] || cp -r "$2" ${JSON.stringify(path.join(dir, "seeded"))}`);
+      stub("compose", `case "$1" in
+  up) exit 0 ;;
+  config) echo '{"services": {"kn-files-conformance": {"environment": {"KN_INTERNAL_TOKEN": "twin-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}' ;;
+esac`);
+      const env = { ...kit(dir), PATH: `${bin}:${process.env.PATH}`, COMPOSE: path.join(bin, "compose"), TENANT_ID: TENANT, TENANT_SLUG: "gate-a" };
+      const result = await probe(env, path.join(MODULES, "conformance-files.sh"));
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      const parsed = result.stdout.split("\n").map(probeLine).filter(Boolean);
+      assert.equal(parsed.length, passes("kn-files"));
+      assert.ok(result.stdout.split("\n").filter(Boolean).every((x) => x.includes(" kn-files › ")));
+      assert.match(readFileSync(log, "utf8"), /^compose up -d --no-deps --force-recreate --wait --wait-timeout 180 kn-files-conformance$/m);
+      const seeded = path.join(dir, "seeded");
+      assert.equal(readFileSync(path.join(seeded, "internal-token"), "utf8"), "twin-token");
+      const own = JSON.parse(readFileSync(path.join(MODULES, "conformance", "inputs", "kn-files.json"), "utf8"));
+      assert.deepEqual(JSON.parse(readFileSync(path.join(seeded, "fixtures.json"), "utf8")), { ...own, tenant: { id: TENANT, slug: "gate-a" } });
+      for (const name of ["kn-module.json", "kn-package.json", "ui/ui-manifest.json"]) {
+        assert.equal(
+          readFileSync(path.join(seeded, "manifest", name), "utf8"),
+          readFileSync(path.join(GATE_DIR, "..", "..", "kn-protocol", "modules", "kn-files", name), "utf8"),
+          `the manifest copy's ${name} is kn-protocol's`,
+        );
+      }
+      const argv = readFileSync(path.join(dir, "argv"), "utf8").trim();
+      assert.match(argv, /^-v kn-conformance-kn-files-[0-9]+-[0-9]+:\/run\/kn-conformance:ro kn-conformance run --listen 0\.0\.0\.0:9000 --issuer http:\/\/kn-conformance:9000\/api\/modules /);
+      assert.match(argv, /--native kn-files --target http:\/\/kn-files-conformance:8080\/modules\/kn-files --manifest \/run\/kn-conformance\/manifest --fixtures \/run\/kn-conformance\/fixtures\.json --internal-token-file \/run\/kn-conformance\/internal-token$/);
     });
   });
 });

@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { provisional } from "./execution.mjs";
-import { exclusionFor, InputError, kindOf, laterPhaseOf, planOf, schemaValidator } from "./list.mjs";
+import { caseBase, exclusionFor, groupHash, groupsClosure, InputError, kindOf, laterPhaseOf, planOf, schemaValidator, SLICE_TAG, sliceOfTag } from "./list.mjs";
 
 const validateMeta = schemaValidator("gate-result.schema.json", "#/$defs/meta");
 const validateImages = (value) =>
@@ -40,16 +40,17 @@ export function readMeta(runDir) {
  * reports them.
  */
 export function testsOf(report, suite) {
-  const testDir = suite.testDir ?? "tests";
+  // testDir "." is the suite folder itself (spec p6/11 C10: acceptance/tenant-modules).
+  const base = caseBase(suite);
   const rootDir = String(report.config?.rootDir ?? "");
-  if (!rootDir.replace(/\\/g, "/").endsWith(`/${suite.dir}/${testDir}`)) {
-    throw new InputError(`suite ${suite.id}: the report's rootDir ${rootDir} is not ${suite.dir}/${testDir}`);
+  if (!rootDir.replace(/\\/g, "/").replace(/\/$/, "").endsWith(`/${base}`)) {
+    throw new InputError(`suite ${suite.id}: the report's rootDir ${rootDir} is not ${base}`);
   }
   const out = [];
   const walk = (node, titles) => {
     for (const spec of node.specs ?? []) {
       for (const test of spec.tests ?? []) {
-        const file = `${suite.dir}/${testDir}/${spec.file}`;
+        const file = `${base}/${spec.file}`;
         const title = [...titles, spec.title].join(" › ");
         out.push({ file, title, id: `${file} › ${title}`, project: test.projectName ?? "", tags: spec.tags ?? [], line: spec.line, test });
       }
@@ -101,6 +102,29 @@ export function probeLine(line) {
   };
 }
 
+/**
+ * A case's slices against a grouped list (spec p6/11 C2, C9): `notGated` is `{ slices }` when every
+ * slice tag of the list's phase names a not-gated slice; `problems` names a case of no slice of the
+ * phase, of a slice in no group and not in `notGated`, or of another group's slice. Lists without
+ * groups have neither.
+ */
+export function groupTagsOf(list, suite, test) {
+  if (list.groups === undefined) return { notGated: null, problems: [] };
+  const slices = (test.tags ?? []).filter((t) => Number(SLICE_TAG.exec(t)?.[1]) === list.phase).map(sliceOfTag);
+  const notGated = new Set((list.notGated ?? []).map((n) => n.slice));
+  const owners = new Map(Object.entries(list.groups).flatMap(([name, g]) => g.slices.map((slice) => [slice, name])));
+  const problems = [];
+  if (slices.length === 0) problems.push(`${test.id}: tagged for no Phase ${list.phase} slice, but group ${suite.group}'s entry ${suite.id} selects it`);
+  for (const slice of slices) {
+    if (notGated.has(slice)) continue;
+    const owner = owners.get(slice);
+    if (owner === undefined) problems.push(`${test.id}: slice ${slice} is in no group and not in notGated`);
+    else if (owner !== suite.group) problems.push(`${test.id}: slice ${slice} is group ${owner}'s, but group ${suite.group}'s entry ${suite.id} selects it`);
+  }
+  const all = slices.length > 0 && slices.every((s) => notGated.has(s));
+  return { notGated: all ? { slices } : null, problems };
+}
+
 /** The hint for a gate case whose list-time skip names a slice ("runs when p2/04 lands"): its tag. */
 function tagHint(description) {
   const slice = /\bp([1-9][0-9]*)[/-]([0-9]{2}[a-z]?)\b/.exec(description ?? "");
@@ -120,7 +144,7 @@ export function resolve(loaded, runDir, { persist = true } = {}) {
   const meta = readMeta(runDir);
   const problems = [];
   const suites = [];
-  for (const step of planOf(list, meta.topology)) {
+  for (const step of planOf(list, meta.topology, meta.groups ?? [])) {
     const suite = list.suites.find((s) => s.id === step.id);
     if (step.kind === "probes") {
       suites.push({
@@ -131,10 +155,13 @@ export function resolve(loaded, runDir, { persist = true } = {}) {
       });
       continue;
     }
+    const before = problems.length;
+    // A grouped list keeps each entry's own problems with it, so a group's verdict sees them (C3).
+    const own = (entry) => (list.groups === undefined ? entry : { ...entry, problems: problems.slice(before) });
     const file = path.join(runDir, step.id, "list.json");
     if (!existsSync(file)) {
       problems.push(`suite ${step.id}: no list.json, so its cases are unknown`);
-      suites.push({ id: step.id, kind: "playwright", dir: step.dir, cases: [] });
+      suites.push(own({ id: step.id, kind: "playwright", dir: step.dir, cases: [] }));
       continue;
     }
     const listed = testsOf(readJson(file, `suite ${step.id}'s`), suite);
@@ -144,10 +171,14 @@ export function resolve(loaded, runDir, { persist = true } = {}) {
     const cases = listed.map((t) => {
       const { later, malformed } = laterPhaseOf(t.tags, list.phase);
       for (const tag of malformed) problems.push(`${t.id}: the tag @${tag} is not a slice tag (@p<phase>-<nn>, as @p2-05)`);
-      const exclusion = later ? null : exclusionFor(list, t.id, meta.topology);
-      const entry = { id: t.id, file: t.file, title: t.title, gate: later === null && exclusion === null };
+      const grouped = later ? { notGated: null, problems: [] } : groupTagsOf(list, suite, t);
+      problems.push(...grouped.problems);
+      const notGated = grouped.notGated;
+      const exclusion = later || notGated ? null : exclusionFor(list, t.id, meta.topology);
+      const entry = { id: t.id, file: t.file, title: t.title, gate: later === null && notGated === null && exclusion === null };
       if (t.project) entry.project = t.project;
       if (later) entry.later = later;
+      if (notGated) entry.notGated = notGated;
       if (exclusion) entry.excluded = exclusion.why;
       const statically = (t.test.annotations ?? []).find((a) => ["skip", "fixme", "fail"].includes(a.type));
       if (entry.gate && (t.test.expectedStatus !== "passed" || statically)) {
@@ -157,7 +188,7 @@ export function resolve(loaded, runDir, { persist = true } = {}) {
       }
       return entry;
     });
-    suites.push({ id: step.id, kind: "playwright", dir: step.dir, cases });
+    suites.push(own({ id: step.id, kind: "playwright", dir: step.dir, cases }));
   }
   const resolved = {
     schema: 1,
@@ -166,6 +197,7 @@ export function resolve(loaded, runDir, { persist = true } = {}) {
     topology: meta.topology,
     run: meta.run,
     list: { path: loaded.path, sha256: loaded.sha256 },
+    ...(meta.groups ? { groups: meta.groups } : {}),
     problems,
     suites,
   };
@@ -197,13 +229,22 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
   }
   const imagesFile = path.join(runDir, "images.json");
   const problems = [...resolved.problems];
+  // Grouped lists (spec p6/11 C3): each problem is an entry's or the whole run's.
+  const suiteProblems = new Map(resolved.suites.map((s) => [s.id, [...(s.problems ?? [])]]));
+  const resolvedOwn = new Set(resolved.suites.flatMap((s) => s.problems ?? []));
+  const runProblems = resolved.problems.filter((p) => !resolvedOwn.has(p));
+  const problem = (suiteId, text) => {
+    problems.push(text);
+    if (suiteId === null) runProblems.push(text);
+    else suiteProblems.get(suiteId)?.push(text);
+  };
   let images = [];
   if (existsSync(imagesFile)) {
     images = readJson(imagesFile, "the run's images.json");
     const imageProblems = validateImages(images);
     if (imageProblems.length > 0) throw new InputError(`${imagesFile}: ${imageProblems.join("; ")}`);
   } else {
-    problems.push("no images.json: the running image digests were not recorded (R12)");
+    problem(null, "no images.json: the running image digests were not recorded (R12)");
   }
 
   const cases = [];
@@ -211,18 +252,19 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
   const matched = new Map(list.exclude.map((e) => [e, 0]));
   // Why a case is out, if it is: `later` (resolved before the run, or from the report's tags for
   // a case the resolve did not see), else the list's exclusion.
-  const outBy = (id, later) => {
-    if (later) return { later, exclusion: null };
+  const outBy = (id, later, notGated = null) => {
+    if (later) return { later, notGated: null, exclusion: null };
+    if (notGated) return { later: null, notGated, exclusion: null };
     const exclusion = exclusionFor(list, id, meta.topology);
     if (exclusion) matched.set(exclusion, matched.get(exclusion) + 1);
-    return { later: null, exclusion };
+    return { later: null, notGated: null, exclusion };
   };
   // A later-phase case skips below its phase (forSlice); one that ran is gated one way and tagged
   // another, and its outcome would hide a gap in the gate.
   const RAN = new Set(["passed", "failed", "timedOut", "interrupted", "expected-failure", "flaky", "retried"]);
-  const checkLater = (id, later, outcome) => {
+  const checkLater = (suiteId, id, later, outcome) => {
     if (later && RAN.has(outcome)) {
-      problems.push(`${id}: tagged ${later.slices.map((s) => `@${s}`).join(", ")} (Phase ${later.phase}), but it ran at the Phase ${list.phase} gate (${outcome}): its tag and its skip disagree`);
+      problem(suiteId, `${id}: tagged ${later.slices.map((s) => `@${s}`).join(", ")} (Phase ${later.phase}), but it ran at the Phase ${list.phase} gate (${outcome}): its tag and its skip disagree`);
     }
   };
 
@@ -233,29 +275,30 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
     if (suite.kind === "playwright") {
       const file = path.join(runDir, suite.id, "results.json");
       const report = existsSync(file) ? readJson(file, `suite ${suite.id}'s results`) : null;
-      if (report === null) problems.push(`suite ${suite.id}: no results.json`);
+      if (report === null) problem(suite.id, `suite ${suite.id}: no results.json`);
       const ran = new Map();
       if (report !== null) {
         for (const project of report.config?.projects ?? []) {
-          if ((project.retries ?? 0) !== 0) problems.push(`suite ${suite.id}: project ${project.name || "(default)"} ran with retries ${project.retries}; the gate passes --retries=0 (R3)`);
+          if ((project.retries ?? 0) !== 0) problem(suite.id, `suite ${suite.id}: project ${project.name || "(default)"} ran with retries ${project.retries}; the gate passes --retries=0 (R3)`);
         }
         for (const error of report.errors ?? []) {
-          problems.push(`suite ${suite.id}: ${String(error.message ?? error).split("\n")[0].slice(0, 300)}`);
+          problem(suite.id, `suite ${suite.id}: ${String(error.message ?? error).split("\n")[0].slice(0, 300)}`);
         }
         for (const t of testsOf(report, listSuite)) ran.set(t.id, t);
       }
       for (const c of suite.cases) {
         const t = ran.get(c.id);
         ran.delete(c.id);
-        const out = outBy(c.id, c.later ?? null);
+        const out = outBy(c.id, c.later ?? null, c.notGated ?? null);
         const judged = t ? outcomeOf(t.test) : { outcome: "missing" };
-        checkLater(c.id, out.later, judged.outcome);
+        checkLater(suite.id, c.id, out.later, judged.outcome);
         cases.push(caseRecord(suite.id, c, out, judged));
       }
       for (const t of ran.values()) {
-        const out = outBy(t.id, laterPhaseOf(t.tags, list.phase).later);
+        const later = laterPhaseOf(t.tags, list.phase).later;
+        const out = outBy(t.id, later, later ? null : groupTagsOf(list, listSuite, t).notGated);
         const judged = outcomeOf(t.test);
-        checkLater(t.id, out.later, judged.outcome);
+        checkLater(suite.id, t.id, out.later, judged.outcome);
         cases.push(caseRecord(suite.id, { id: t.id, file: t.file, title: t.title, project: t.project || undefined }, out, { ...judged, outcome: "unresolved" }));
       }
     } else {
@@ -263,7 +306,7 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
         const out = readText(path.join(runDir, suite.id, `${probe.script}.out`));
         const rc = readText(path.join(runDir, suite.id, `${probe.script}.rc`));
         if (out === null) {
-          problems.push(`${probe.file}: no output (${suite.id}/${probe.script}.out)`);
+          problem(suite.id, `${probe.file}: no output (${suite.id}/${probe.script}.out)`);
           continue;
         }
         let passes = 0;
@@ -275,9 +318,9 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
           if (out.exclusion === null && parsed.outcome === "passed") passes += 1;
           cases.push(caseRecord(suite.id, { id, file: probe.file, title: parsed.title }, out, parsed));
         }
-        if (passes !== probe.pass) problems.push(`${probe.file}: ${passes} PASS lines, the gate list says ${probe.pass}`);
+        if (passes !== probe.pass) problem(suite.id, `${probe.file}: ${passes} PASS lines, the gate list says ${probe.pass}`);
         const code = rc === null ? null : rc.trim();
-        if (code !== "0") problems.push(`${probe.file}: exit ${code ?? "unknown (no .rc file)"}`);
+        if (code !== "0") problem(suite.id, `${probe.file}: exit ${code ?? "unknown (no .rc file)"}`);
       }
     }
     const mine = cases.slice(before);
@@ -289,6 +332,7 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
       passed: mine.filter((c) => c.gate && c.outcome === "passed").length,
       excluded: mine.filter((c) => c.excluded !== undefined).length,
       later: mine.filter((c) => c.later !== undefined).length,
+      ...(list.groups ? { notGated: mine.filter((c) => c.notGated !== undefined).length } : {}),
     });
   }
 
@@ -315,7 +359,9 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
       failed: failed.length,
       excluded: cases.filter((c) => c.excluded !== undefined).length,
       later: cases.filter((c) => c.later !== undefined).length,
+      ...(list.groups ? { notGated: cases.filter((c) => c.notGated !== undefined).length } : {}),
     },
+    ...(list.groups ? { groups: groupResults(list, meta, resolved, cases, suiteProblems, runProblems) } : {}),
     suites,
     exclusions: [...matched].map(([e, n]) => ({
       case: e.case,
@@ -341,10 +387,35 @@ export function verdict(loaded, runDir, now = new Date()) {
   return result;
 }
 
-function caseRecord(suite, c, { later, exclusion }, judged) {
-  const record = { suite, id: c.id, file: c.file, title: c.title, gate: later === null && exclusion === null, outcome: judged.outcome };
+/**
+ * Each group of the run (the selected groups and their needs, spec p6/11 C3, C4): its hash, and
+ * whether it passed: no run-level problem, and every entry of it and of its needs without a
+ * problem and with every gate case passed. `cases`, `failed` and `skipped` count its own gate cases.
+ */
+function groupResults(list, meta, resolved, cases, suiteProblems, runProblems) {
+  const groupOf = new Map(list.suites.map((s) => [s.id, s.group]));
+  const ran = resolved.suites.map((s) => s.id);
+  const clean = (id) => (suiteProblems.get(id) ?? []).length === 0 && cases.every((c) => c.suite !== id || !c.gate || c.outcome === "passed");
+  const out = {};
+  for (const name of groupsClosure(list, meta.groups ?? [])) {
+    const members = groupsClosure(list, [name]);
+    const mine = cases.filter((c) => c.gate && groupOf.get(c.suite) === name);
+    out[name] = {
+      hash: groupHash(list, name),
+      passed: runProblems.length === 0 && ran.filter((id) => members.includes(groupOf.get(id))).every(clean),
+      cases: mine.length,
+      failed: mine.filter((c) => c.outcome !== "passed").length,
+      skipped: mine.filter((c) => c.outcome === "skipped").length,
+    };
+  }
+  return out;
+}
+
+function caseRecord(suite, c, { later, notGated = null, exclusion }, judged) {
+  const record = { suite, id: c.id, file: c.file, title: c.title, gate: later === null && notGated === null && exclusion === null, outcome: judged.outcome };
   if (c.project) record.project = c.project;
   if (later) record.later = later;
+  if (notGated) record.notGated = notGated;
   if (exclusion) record.excluded = exclusion.why;
   if (judged.detail) record.detail = judged.detail;
   return record;

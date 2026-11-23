@@ -8,10 +8,12 @@
 //       Runs `playwright test --list` for every Playwright entry (the gate's env, KN_SLICES unset,
 //       the entry's grep) and fails unless each listed count equals the entry's `cases`, printing
 //       the right numbers and each suite's gate cases per topology. Needs each suite installed.
-//   verdict.mjs plan --topology <all-in-one|split> [--list <gate list>]
+//   verdict.mjs plan --topology <all-in-one|split> [--groups <a,b>] [--list <gate list>]
 //       Prints the topology's steps as JSON, in run order: id, kind, dir, env, and the Playwright
 //       arguments, expected case count and timeout, or the probe scripts with their PASS counts
-//       and timeouts. gate.sh reads it with jq.
+//       and timeouts. gate.sh reads it with jq. --groups (a grouped list, spec p6/11 C4) keeps the
+//       named groups' entries and those of their needs, transitively, in list order; the run's
+//       meta.json `groups` selects the same for resolve and verdict.
 //   verdict.mjs resolve --run-dir <dir> [--list <gate list>]
 //       Before the suites run (R4): reads <dir>/meta.json and each Playwright suite's
 //       <dir>/<suite>/list.json and writes <dir>/cases.json. A case tagged for a later phase's
@@ -22,8 +24,12 @@
 //       and <dir>/summary.md. Evaluation is provisional (passed=false) until host execution seals it.
 //   verdict.mjs receipt|seal --run-dir <dir> --execution <checks-or-receipt.json> [--out <receipt.json>]
 //       Binds actual fixtures/digests/secret-scan/cleanup checks to this exact evaluation.
-//   verdict.mjs merge --out <gate.json> [--list <gate list>] <verdict.json|gate.json>...
-//       Merges run verdicts (and earlier gate.json files) into gate.json.
+//   verdict.mjs merge --out <gate.json> [--group <name>] [--list <gate list>] <verdict.json|gate.json>...
+//       Merges run verdicts (and earlier gate.json files) into gate.json. A grouped list merges one
+//       group (--group, required there): the runs that ran it, paired by its group hash, into its
+//       evidence (spec p6/11 C3).
+//   verdict.mjs groups [--list <gate list>] <verdict.json|gate.json>...
+//       Prints, one per line in list order, the groups the given runs ran (gate.sh's merge).
 //
 // The list defaults to p1.yaml next to this file; --root names the kn-dev checkout its suite
 // folders are in (default: this file's ../..). Exit codes: 0 valid / passed; 1 the run or the
@@ -33,14 +39,17 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { GATE_DIR, InputError, loadList, planOf, REPO_ROOT } from "./lib/list.mjs";
+import { GATE_DIR, groupHash, groupsClosure, InputError, loadList, needsOf, planOf, REPO_ROOT } from "./lib/list.mjs";
 import { countsOf, countsReport } from "./lib/counts.mjs";
 import { merge, runsFrom } from "./lib/merge.mjs";
 import { executionReceipt, sealExecution } from "./lib/execution.mjs";
 import { readJson, summaryOf } from "./lib/run.mjs";
 import { resolve, verdict } from "./lib/run.mjs";
 
-const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|receipt|seal|merge [--list <file>] [--root <dir>] [--topology <t>] [--run-dir <dir>] [--out <file>] [files…]";
+const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|receipt|seal|merge|groups [--list <file>] [--root <dir>] [--topology <t>] [--groups <a,b>] [--group <name>] [--run-dir <dir>] [--out <file>] [files…]";
+
+/** --groups' names: comma-separated, empty for every group. */
+const groupNames = (value) => (value ?? "").split(",").map((n) => n.trim()).filter((n) => n !== "");
 
 function main(argv) {
   if (process.env.KN_GATE_OPERATION_SCOPE !== undefined)
@@ -48,11 +57,13 @@ function main(argv) {
   const [command, ...rest] = argv;
   const { values, positionals } = parseArgs({
     args: rest,
-    allowPositionals: command === "merge",
+    allowPositionals: command === "merge" || command === "groups",
     options: {
       list: { type: "string", default: path.join(GATE_DIR, "p1.yaml") },
       root: { type: "string", default: REPO_ROOT },
       topology: { type: "string" },
+      groups: { type: "string" },
+      group: { type: "string" },
       "run-dir": { type: "string" },
       out: { type: "string" },
       execution: { type: "string" },
@@ -80,7 +91,7 @@ function main(argv) {
       return 1;
     }
     case "plan":
-      console.log(JSON.stringify(planOf(loaded.list, need("topology")), null, 2));
+      console.log(JSON.stringify(planOf(loaded.list, need("topology"), groupNames(values.groups)), null, 2));
       return 0;
     case "resolve": {
       const resolved = resolve(loaded, need("run-dir"));
@@ -117,14 +128,48 @@ function main(argv) {
     }
     case "merge": {
       if (positionals.length === 0) throw new InputError(`merge needs verdict or gate.json files\n${USAGE}`);
-      const runs = runsFrom(positionals);
-      if (runs.some((run) => run.phase !== loaded.list.phase || run.list.sha256 !== loaded.sha256)) {
-        throw new InputError("run verdict phase or gate-list hash differs from the requested gate list");
+      const { list } = loaded;
+      if (list.groups === undefined) {
+        if (values.group !== undefined) throw new InputError("--group: the list has no groups");
+        const runs = runsFrom(positionals);
+        if (runs.some((run) => run.phase !== list.phase || run.list.sha256 !== loaded.sha256)) {
+          throw new InputError("run verdict phase or gate-list hash differs from the requested gate list");
+        }
+        const gate = merge(runs, list.topologies);
+        writeFileSync(need("out"), `${JSON.stringify(gate, null, 2)}\n`);
+        console.log(`gate ${gate.passed ? "passed" : "not passed"}${gate.reasons.length > 0 ? `: ${gate.reasons.join("; ")}` : ""}`);
+        return gate.passed ? 0 : 1;
       }
-      const gate = merge(runs, loaded.list.topologies);
+      // A group's evidence (spec p6/11 C3): the runs that ran it, bound by its current hash.
+      const name = need("group");
+      groupsClosure(list, [name]);
+      const hash = groupHash(list, name);
+      const needs = needsOf(list, name);
+      const runs = runsFrom(positionals).filter((run) => run.groups?.[name] !== undefined);
+      if (runs.some((run) => run.phase !== list.phase || run.groups[name].hash !== hash)) {
+        throw new InputError(`run verdict phase or group ${name}'s hash differs from the requested gate list`);
+      }
+      const members = [name, ...needs];
+      const group = {
+        name,
+        hash,
+        slices: list.groups[name].slices,
+        own: list.suites.filter((s) => s.group === name).map((s) => s.id),
+        members,
+        suites: list.suites.filter((s) => members.includes(s.group)).map((s) => s.id),
+        hashes: Object.fromEntries(members.map((m) => [m, groupHash(list, m)])),
+      };
+      const gate = merge(runs, list.topologies, new Date(), group);
       writeFileSync(need("out"), `${JSON.stringify(gate, null, 2)}\n`);
       console.log(`gate ${gate.passed ? "passed" : "not passed"}${gate.reasons.length > 0 ? `: ${gate.reasons.join("; ")}` : ""}`);
       return gate.passed ? 0 : 1;
+    }
+    case "groups": {
+      if (loaded.list.groups === undefined) throw new InputError("groups: the list has no groups");
+      if (positionals.length === 0) throw new InputError(`groups needs verdict or gate.json files\n${USAGE}`);
+      const ran = new Set(runsFrom(positionals).flatMap((run) => Object.keys(run.groups ?? {})));
+      for (const name of Object.keys(loaded.list.groups)) if (ran.has(name)) console.log(name);
+      return 0;
     }
     default:
       throw new InputError(USAGE);
