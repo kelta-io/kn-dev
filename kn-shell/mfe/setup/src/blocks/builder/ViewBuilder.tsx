@@ -93,6 +93,7 @@ function Toolbar({ open, addRoute }: { readonly open: string | null; readonly ad
   const publishable = useBuilder((state) => store.publishable(state));
   const justPublished = useBuilder((state) => state.published);
   const previewing = useBuilder((state) => state.previewing);
+  const recordPage = useBuilder((state) => state.recordKind?.slot === 'detail.page');
   const canUndo = useBuilder((state) => state.history.past.length > 0);
   const canRedo = useBuilder((state) => state.history.future.length > 0);
   const live = row?.published === true;
@@ -112,12 +113,17 @@ function Toolbar({ open, addRoute }: { readonly open: string | null; readonly ad
       <Button variant="secondary" size="sm" data-testid="builder-history" onClick={() => store.setPanel('history')}>
         {t('core.builder.history')}
       </Button>
+      {recordPage && (
+        <Button variant="secondary" size="sm" aria-pressed={!previewing} onClick={() => store.setPreviewing(false)}>
+          {t('core.flows.tab.design')}
+        </Button>
+      )}
       <Button
         variant="secondary"
         size="sm"
         data-testid="builder-preview"
         aria-pressed={previewing}
-        onClick={() => store.setPreviewing(!previewing)}
+        onClick={() => store.setPreviewing(recordPage || !previewing)}
       >
         {t('core.builder.preview')}
       </Button>
@@ -272,6 +278,10 @@ function Loaded({
   readonly addRoute: string | null;
 }): ReactNode {
   const t = useT();
+  const recordPage = useBuilder((state) => state.recordKind?.slot === 'detail.page');
+  const previewing = useBuilder((state) => state.previewing);
+  const selected = useBuilder((state) => state.selected);
+  const [tool, setTool] = useState<string | null>(null);
   const phase = useBuilder((state) => state.phase);
   if (phase === 'loading') {
     return <Skeleton />;
@@ -280,9 +290,32 @@ function Loaded({
     return <ErrorMessage>{t(phase === 'missing' ? 'core.builder.missing' : 'core.builder.failed')}</ErrorMessage>;
   }
   return (
-    <div className="grid gap-3">
+    <div
+      className="grid gap-3"
+      data-layout-editor={recordPage || undefined}
+      data-preview={previewing}
+      data-tool={tool}
+      data-selection={selected !== null}
+    >
       <Toolbar open={open} addRoute={addRoute} />
-      <div className="grid grid-cols-[14rem_minmax(0,1fr)_20rem] gap-3">{children}</div>
+      {recordPage && !previewing && (
+        <div className="flex gap-2">
+          {(['outline', 'insert'] as const).map((name) => (
+            <Button
+              key={name}
+              variant="secondary"
+              size="sm"
+              aria-expanded={tool === name}
+              onClick={() => setTool(tool === name ? null : name)}
+            >
+              {t(name === 'outline' ? 'core.flows.outlineToggle' : 'core.builder.palette')}
+            </Button>
+          ))}
+        </div>
+      )}
+      <div className={recordPage ? 'layout-workspace' : 'grid grid-cols-[14rem_minmax(0,1fr)_20rem] gap-3'}>
+        {children}
+      </div>
       <PageDrawer />
       <HistoryPanel />
       <UpgradeDialog />

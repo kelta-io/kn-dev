@@ -2,14 +2,16 @@
 .flow-nav-toggle {
   display: none;
 }
-[data-testid="setup-frame"]:has([data-testid="flow-designer"]) .flow-nav-toggle {
+[data-testid="setup-frame"]:has([data-testid="flow-designer"], [data-layout-editor]) .flow-nav-toggle {
   display: inline-flex;
   padding: 0.4rem;
 }
-[data-testid="setup-frame"]:has([data-testid="flow-designer"]) > div > aside:first-child {
+[data-testid="setup-frame"]:has([data-testid="flow-designer"], [data-layout-editor]) > div > aside:first-child {
   display: none;
 }
-[data-testid="setup-frame"][data-nav-open="true"]:has([data-testid="flow-designer"]) > div > aside:first-child {
+[data-testid="setup-frame"][data-nav-open="true"]:has([data-testid="flow-designer"], [data-layout-editor])
+  > div
+  > aside:first-child {
   display: block;
   position: absolute;
   z-index: 19;

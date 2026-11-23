@@ -162,15 +162,15 @@ describe('record page model', () => {
 });
 
 describe('the builder on a record page', () => {
-  it("lists the collection's fields, marks a placed one and labels fields on the canvas", async () => {
+  it("lists the collection's fields, marks a placed one and labels fields in the layout outline", async () => {
     const { user } = renderBuilder();
     const fields = await screen.findByTestId('builder-fields');
     expect(within(fields).getByText('Orders fields')).toBeVisible();
     expect(within(fields).getByRole('button', { name: /Subject/ })).toBeDisabled();
     expect(within(fields).getByRole('button', { name: /Subject/ })).toHaveTextContent('Placed');
-    expect(screen.getByTestId('builder-canvas')).toHaveTextContent('Subject');
+    expect(screen.getByTestId('builder-outline')).toHaveTextContent('Subject');
     await user.click(within(fields).getByRole('button', { name: 'Amount' }));
-    await waitFor(() => expect(screen.getByTestId('builder-canvas')).toHaveTextContent('Amount'));
+    await waitFor(() => expect(screen.getByTestId('builder-outline')).toHaveTextContent('Amount'));
     expect(within(fields).getByRole('button', { name: /Amount/ })).toBeDisabled();
   });
 

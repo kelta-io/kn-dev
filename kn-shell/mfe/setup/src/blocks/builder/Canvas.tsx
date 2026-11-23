@@ -302,6 +302,19 @@ export function Canvas(): ReactNode {
   const store = useBuilderStore();
   const nodes = useBuilder((state) => state.history.present.nodes);
   const previewing = useBuilder((state) => state.previewing);
+  const recordPage = useBuilder((state) => state.recordKind?.slot === 'detail.page');
+  if (recordPage) {
+    return (
+      <>
+        <Preview designing={!previewing} />
+        {!previewing && (
+          <section data-testid="builder-outline" className="layout-outline" aria-label={t('core.flows.outlineToggle')}>
+            <NodeList nodes={nodes} parent={null} slot={null} />
+          </section>
+        )}
+      </>
+    );
+  }
   if (previewing) {
     return <Preview />;
   }
