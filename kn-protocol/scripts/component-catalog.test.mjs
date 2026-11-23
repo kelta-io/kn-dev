@@ -44,3 +44,22 @@ test('metadata package examples embed the complete canonical catalog and resolve
     }
   }
 })
+
+test('fixed-collection Setup lists expose editable columns, including lists inside tabs', () => {
+  const example = read('../schemas/metadata/package.v1.schema.json').examples.find(e => e.collection === 'ui-views')
+  const descriptor = catalog.records.find(entry => entry.key === 'kn.record-list')
+  function check(nodes, viewName) {
+    for (const node of nodes) {
+      if (node.type === descriptor.key && typeof node.props.collection === 'string') {
+        const fields = node.props.columnLayout?.map(column => column.field)
+        assert.ok(fields?.length, viewName)
+        assert.equal(new Set(fields).size, fields.length, viewName)
+        assert.equal(node.props.columns, undefined, viewName)
+      }
+      for (const children of Object.values(node.slots ?? {})) check(children, viewName)
+    }
+  }
+  for (const view of example.records.filter(view => view.area === 'setup')) {
+    check(view.definition.nodes, view.name)
+  }
+})

@@ -1128,10 +1128,11 @@ fn users_pages_offer_a_new_portal_user() {
     assert_eq!(button["props"]["label"], json!("New portal user"), "{list}");
     let records = nodes.iter().find(|n| n["type"] == "kn.record-list").unwrap();
     assert!(
-        records["props"]["columns"]
+        records["props"]["columnLayout"]
             .as_array()
             .unwrap()
-            .contains(&json!("userType")),
+            .iter()
+            .any(|column| column["field"] == "userType"),
         "{records}"
     );
 
