@@ -21,6 +21,7 @@ use core_tenancy::registry::TenantRegistry;
 use core_wasm::{Cache, CacheLimits, CompileError, Compiled, Declared, Digest, Key, Miss, Sandbox, StaticCaps};
 use futures::future::BoxFuture;
 use kn_db::{Db, TenantId};
+use tracing::Instrument as _;
 use uuid::Uuid;
 
 use super::telemetry::Metrics;
@@ -215,68 +216,73 @@ impl Code {
         let pinned = key.code;
         let compiled = self
             .cache
-            .get_or_compile(key, tenant.as_uuid(), limits, move || async move {
-                let started = Instant::now();
+            .get_or_compile(key, tenant.as_uuid(), limits, move || {
+                // The compile future is instrumented, never entered: a guard held across `.await`
+                // leaves the span current on the worker thread, and every span opened there later
+                // (an all-in-one edge's request span) would join its trace.
                 let span = tracing::info_span!(
                     "wasm.compile",
                     kn.tenant_id = %tenant.as_uuid(),
                     kn.module.id = %module,
                     kn.wasm.code.sha256 = %sha256,
                 );
-                let _entered = span.enter();
-                let result = async {
-                    let bytes = source
-                        .load(tenant, version, &path)
-                        .await
-                        .map_err(CodeError::Unavailable)?
-                        .ok_or_else(|| CodeError::Unavailable("the stored version has no such code".into()))?;
-                    if javascript {
-                        // The engine's `compile`, a sandboxed call under the compile limits.
-                        return sandbox
-                            .compile_bundle(&bytes, &pinned, &world, bundle.limits, bundle.share)
+                async move {
+                    let started = Instant::now();
+                    let result = async {
+                        let bytes = source
+                            .load(tenant, version, &path)
                             .await
-                            .map_err(|error| match error {
-                                CompileError::Digest => CodeError::Digest,
-                                other => CodeError::Invalid(other.to_string()),
-                            });
-                    }
-                    let pool = Arc::clone(&sandbox);
-                    let compiled = sandbox
-                        .on_compile_pool(move || {
-                            let declared = Declared {
-                                world: &world,
-                                kind: core_wasm::Kind::Component,
-                                caps,
-                            };
-                            pool.compile(&bytes, &pinned, &declared)
+                            .map_err(CodeError::Unavailable)?
+                            .ok_or_else(|| CodeError::Unavailable("the stored version has no such code".into()))?;
+                        if javascript {
+                            // The engine's `compile`, a sandboxed call under the compile limits.
+                            return sandbox
+                                .compile_bundle(&bytes, &pinned, &world, bundle.limits, bundle.share)
+                                .await
+                                .map_err(|error| match error {
+                                    CompileError::Digest => CodeError::Digest,
+                                    other => CodeError::Invalid(other.to_string()),
+                                });
+                        }
+                        let pool = Arc::clone(&sandbox);
+                        let compiled = sandbox
+                            .on_compile_pool(move || {
+                                let declared = Declared {
+                                    world: &world,
+                                    kind: core_wasm::Kind::Component,
+                                    caps,
+                                };
+                                pool.compile(&bytes, &pinned, &declared)
+                            })
+                            .await
+                            .ok_or_else(|| CodeError::Unavailable("the compile pool is gone".into()))?;
+                        compiled.map_err(|error| match error {
+                            CompileError::Digest => CodeError::Digest,
+                            other => CodeError::Invalid(other.to_string()),
                         })
-                        .await
-                        .ok_or_else(|| CodeError::Unavailable("the compile pool is gone".into()))?;
-                    compiled.map_err(|error| match error {
-                        CompileError::Digest => CodeError::Digest,
-                        other => CodeError::Invalid(other.to_string()),
+                    }
+                    .await;
+                    let outcome = match &result {
+                        Ok(_) => "ok",
+                        Err(error) => {
+                            match error {
+                                CodeError::Digest => tracing::error!(
+                                    module = %module,
+                                    sha256 = %sha256,
+                                    "stored wasm code fails its pinned digest; it is never run"
+                                ),
+                                other => tracing::warn!(module = %module, sha256 = %sha256, error = ?other, "wasm compile failed"),
+                            }
+                            error.outcome()
+                        }
+                    };
+                    metrics.compiled(outcome, started.elapsed());
+                    result.map(|compiled| {
+                        let bytes = u64::try_from(compiled.bytes()).unwrap_or(u64::MAX);
+                        (compiled, bytes)
                     })
                 }
-                .await;
-                let outcome = match &result {
-                    Ok(_) => "ok",
-                    Err(error) => {
-                        match error {
-                            CodeError::Digest => tracing::error!(
-                                module = %module,
-                                sha256 = %sha256,
-                                "stored wasm code fails its pinned digest; it is never run"
-                            ),
-                            other => tracing::warn!(module = %module, sha256 = %sha256, error = ?other, "wasm compile failed"),
-                        }
-                        error.outcome()
-                    }
-                };
-                metrics.compiled(outcome, started.elapsed());
-                result.map(|compiled| {
-                    let bytes = u64::try_from(compiled.bytes()).unwrap_or(u64::MAX);
-                    (compiled, bytes)
-                })
+                .instrument(span)
             })
             .await;
         if matches!(compiled, Err(Miss::Limited)) {
