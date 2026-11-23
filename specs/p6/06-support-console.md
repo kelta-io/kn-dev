@@ -1,8 +1,11 @@
 # P6.06 — kn-support: the console and replies
 
-> **Status:** ⚪ Draft, 2026-11-22. Craig approved the Phase 6 slice list on 2026-11-19 and decided
-> its Q1 the same day: support (04–07) is built (`README.md` → Decisions). He reviews this spec;
-> §5 holds no product question, so the spec is written to its own design calls.
+> **Status:** 🟡 Built, 2026-11-22. The kn-dev part: `Call::record` for direct actions
+> (kelta-io/kn-dev#762, released as kn-sdk-rust v0.44.0), the view runtime's `module` adapter (#763),
+> the Trusted Types rule for the mail frame (#764), `kn-notify.send` version 2 (#766), view routes as
+> a collection's record page (#767) and the view inputs (#768). The kn-support part: module 0.2.0 in
+> kelta-io/kn-support#2, which waits for Craig's review. As-built notes follow §3 and C13, C15 and
+> C17; Q1 (§5) was found while building.
 > **Security paths:** not a security slice in the README's list, but its code PRs touch security
 > paths, so each waits for Craig's review (CLAUDE.md rule 10):
 > - kn-dev: kn-notify (listed whole) gains `kn-notify.send` version 2 (C13);
@@ -197,6 +200,45 @@ Spec p6/05's collections keep every field; this slice adds these (spec p6/05 §5
   module's own views therefore validate in the apply that installs it, whatever order its
   `flow-tools` and `ui-views` rows are written in (DB tests
   `authz_it::module_installs::view_actions`).
+
+### As built (kn-support, 2026-11-22)
+
+What the rows left open, decided while building kelta-io/kn-support#2:
+
+- **C1.** The module is version 0.2.0, with a `ui` member (the `kn-support.mail-body` bundle).
+  `users` has no `name` field, so the agent's name in a reply is `firstName lastName`, joined by a
+  space (empty when the user has neither).
+- **C2.** A thread's `awaitingReply` is set by each inbound mail from its own `needsReply` (an
+  automatic or unattended mail leaves it as it was) and cleared by an accepted reply.
+- **C3.** An outbound message's `toAddresses` is one TEXT address, as inbound mail stores it.
+- **C6.** The handler reads the thread from the call's `record` (kn-sdk-rust v0.44.0,
+  `Call::record`). A missing record, or one of another collection, is `Support.Invalid` with
+  `cause` `record`. kn-support's tests build the caller with `kn_jose::call::Caller`, a
+  dev-dependency, until the SDK re-exports it.
+- **C11.** The outbound message is written, keyed by the call id, before kn-notify is called; the
+  thread is stamped only after kn-notify accepts. A repeat of the same call on the same replica is
+  answered by kn-module's idempotency cache. A repeat that reaches the handler (another replica, a
+  restart) resumes the stored message: `sending` calls kn-notify again with the same key, and any
+  other status answers the first outcome. kn-notify's `messageId` loses its angle brackets before
+  it is stored.
+- **C16.** The frame's document is a no-script `srcdoc`, which the shell's default Trusted Types
+  policy accepts (#764). Its CSP meta comes first, with `default-src 'none'` and only passive
+  directives. The component descriptor carries `codeExport: null`, which the conformance kit's U9
+  check needs.
+- **C17.**
+  - There is no **Support** menu item: a module cannot ship `ui-menus` (spec p4/08 C13; menus are
+    the tenant's layout). The README tells the tenant to link the inbox route from the app menu,
+    and the setup tab **Threads** opens with a button to the inbox.
+  - The inbox uses the record list's `filters`, not `views: true`: `views: true` replaces `filters`
+    with the filter builder, and the default Open filter would be lost. Its status filter is `in`
+    (Open = `open,waiting`, the default), unassigned is `isnull` on `assignee`, and mailbox is `eq`.
+  - **Assign** shows to every agent. Views have no permission binding, so core's refusal is the
+    manager check.
+  - The dialogs use `kn.record-input` (Assign: active internal users), six `kn.button`s (Status)
+    and a multi-line `kn.text-input` (Reply). **Send** runs `reply`, then clears the body and
+    closes the dialog; the clear and the close run only on `outcome: output`.
+  - The thread and message routes name their collection in `params.collection`, so a related-list
+    row opens the module's page, not the generic record page (#767).
 
 ## 4. Not ported
 
