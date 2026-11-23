@@ -1290,6 +1290,8 @@ mod job_calls;
 mod port_calls;
 mod publish;
 mod subscriptions;
+/// Kn-dev spec p6/06 C15: a view's `module` invoke of a direct action.
+mod view_actions;
 
 /// Kn-dev spec p4/12 C32: a module's package marks a collection `writableBy: module`. The tenant
 /// admin reads it and cannot write its records or clear the mark; the loader's writer set is the

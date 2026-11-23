@@ -437,6 +437,31 @@ pub async fn set_delegation(
     Ok(())
 }
 
+const SET_DIRECT_ACTIONS: &str = "UPDATE tenant_module SET direct_actions = $3 WHERE tenant_id = $1 AND id = $2";
+
+/// Records install `id`'s direct actions, the installed version's tool keys
+/// ([`crate::direct::tool_keys`]), in the apply's transaction (kn-dev spec p6/06 C15): what a
+/// view's `module` invoke is checked against on the tenant's own transaction, since a registered
+/// version's manifest is a platform row.
+///
+/// # Errors
+/// The query's.
+pub async fn set_direct_actions(
+    tx: &mut TenantTx<'_>,
+    id: Uuid,
+    direct_actions: &std::collections::BTreeSet<String>,
+) -> Result<(), sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let keys: Vec<&str> = direct_actions.iter().map(String::as_str).collect();
+    sqlx::query(SET_DIRECT_ACTIONS)
+        .bind(tenant)
+        .bind(id)
+        .bind(keys)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 /// Moves install `id` to `version` with `grants` (C24): `lastError` is cleared, since the upgrade
 /// is a new consent; `acknowledgedVersion` stays the module's.
 ///

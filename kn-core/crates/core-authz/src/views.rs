@@ -226,6 +226,16 @@ const ROUTES: &str = "SELECT name FROM ui_route WHERE tenant_id = $1";
 pub(crate) const MANAGE_WORKFLOWS: &str = "MANAGE_WORKFLOWS";
 /// The flows a definition's `flow.launch` actions name (kn-dev spec p3/12 C13).
 const FLOWS: &str = "SELECT name FROM flow WHERE tenant_id = $1 AND name = ANY($2)";
+/// What a caller needs to learn whether a `module` invoke's operation is a direct action (kn-dev
+/// spec p6/06 C15): the permission that reads the installed versions' manifests.
+const MODULE_OPERATIONS_READ: &str = core_settings::authz::VIEW_SETUP;
+/// The direct actions among `$2` (kn-dev spec p6/06 C15): a key the install of its own module
+/// records in `direct_actions`, and that module's `flow-tools` row of kind `module`, as a direct
+/// call resolves it (spec p5/16 C3). The operation's first segment alone admits nothing.
+const MODULE_OPERATIONS: &str = "SELECT f.key FROM flow_tool f \
+     JOIN tenant_module m ON m.tenant_id = f.tenant_id AND f.owner = 'module:' || m.module_id \
+     WHERE f.tenant_id = $1 AND f.kind = 'module' AND f.key = ANY($2) \
+     AND left(f.key, length(m.module_id) + 1) = m.module_id || '.' AND f.key = ANY(m.direct_actions)";
 
 fn broken(what: &str) -> ApiError {
     ApiError::busy(&format!("view admission: {what}"))
@@ -754,7 +764,21 @@ impl Views {
             crate::author::holds_now(&mut Tx::Tenant(&mut tx), subject.tenant, subject.user, MANAGE_WORKFLOWS)
                 .await
                 .map_err(ApiError::from)?;
-        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition, flows_known)
+        // Kn-dev spec p6/06 C15: nor a direct action without the read of the manifests.
+        let operations_known = crate::author::holds_now(
+            &mut Tx::Tenant(&mut tx),
+            subject.tenant,
+            subject.user,
+            MODULE_OPERATIONS_READ,
+        )
+        .await
+        .map_err(ApiError::from)?;
+        let known = Known {
+            flows: flows_known,
+            operations: operations_known,
+            applying: None,
+        };
+        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition, &known)
             .await
             .map_err(ApiError::from)?;
         let report = core_views::validate(&Input {
@@ -933,7 +957,43 @@ struct TenantCatalog<'a> {
     /// The flows the definition names that exist; `None` when the caller may not learn flow
     /// names, so every name answers as found (C13: no name oracle).
     flows: Option<BTreeSet<String>>,
+    /// The direct actions the definition's `module` invokes name that the tenant offers; `None`
+    /// when the caller may not learn them, so every well-formed one answers as found (kn-dev spec
+    /// p6/06 C15, as C13 for flows).
+    operations: Option<BTreeSet<String>>,
     registry: &'a SystemCollectionRegistry,
+}
+
+/// What the caller may learn, and the module version an apply installs.
+struct Known<'k> {
+    /// Whether flow names (C13).
+    flows: bool,
+    /// Whether direct actions (kn-dev spec p6/06 C15).
+    operations: bool,
+    /// The module a package apply installs and its version's direct actions: its install row is
+    /// written after the package's rows, so its own views are checked against these alone.
+    applying: Option<(&'k str, &'k BTreeSet<String>)>,
+}
+
+/// Whether the shell's `adapter` offers `operation` (kn-dev spec p6/06 C15): `flow.launch`, or a
+/// `module` operation of the tool-key form that `operations` holds. `operations` is `None` for a
+/// caller who may not learn direct actions: every well-formed one answers as found.
+fn offered(operations: Option<&BTreeSet<String>>, adapter: &str, operation: &str) -> bool {
+    match adapter {
+        core_views::FLOW_ADAPTER => operation == core_views::FLOW_LAUNCH,
+        core_views::MODULE_ADAPTER => {
+            module_of(operation).is_some() && operations.is_none_or(|operations| operations.contains(operation))
+        }
+        _ => false,
+    }
+}
+
+/// `<moduleId>.<key>`: a direct action's tool key, split at its first dot (spec p5/16 C1).
+fn module_of(operation: &str) -> Option<&str> {
+    operation
+        .split_once('.')
+        .filter(|(module, key)| !module.is_empty() && !key.is_empty())
+        .map(|(module, _)| module)
 }
 
 impl<'a> TenantCatalog<'a> {
@@ -942,7 +1002,7 @@ impl<'a> TenantCatalog<'a> {
         registry: &'a SystemCollectionRegistry,
         bounds: &Effective,
         definition: &Value,
-        flows_known: bool,
+        known: &Known<'_>,
     ) -> Result<Self, WriteError> {
         let tenant = tx
             .tenant()
@@ -978,7 +1038,7 @@ impl<'a> TenantCatalog<'a> {
             .into_iter()
             .filter_map(|(_, flow)| flow.map(str::to_owned))
             .collect();
-        let flows = if !flows_known {
+        let flows = if !known.flows {
             None
         } else if named.is_empty() {
             Some(BTreeSet::new())
@@ -989,13 +1049,53 @@ impl<'a> TenantCatalog<'a> {
             let found = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
             Some(found.into_iter().collect())
         };
+        let operations = if known.operations {
+            Some(Self::operations(tx, tenant, definition, known.applying).await?)
+        } else {
+            None
+        };
         Ok(Self {
             components,
             routes: routes.into_iter().collect(),
             collections,
             flows,
+            operations,
             registry,
         })
+    }
+
+    /// The direct actions among the definition's `module` invokes (kn-dev spec p6/06 C15). An
+    /// operation of the module `applying` installs is that version's alone, whatever an older
+    /// install row says; any other is read on the caller's transaction ([`MODULE_OPERATIONS`]),
+    /// in one query bound to the names the definition uses.
+    async fn operations(
+        tx: &mut Tx<'_, '_>,
+        tenant: TenantId,
+        definition: &Value,
+        applying: Option<(&str, &BTreeSet<String>)>,
+    ) -> Result<BTreeSet<String>, WriteError> {
+        let mut found = BTreeSet::new();
+        let mut asked = Vec::new();
+        for operation in core_views::module_invokes(definition) {
+            let Some(module) = module_of(operation) else {
+                continue;
+            };
+            match applying {
+                Some((installing, keys)) if installing == module => {
+                    if keys.contains(operation) {
+                        found.insert(operation.to_owned());
+                    }
+                }
+                _ => asked.push(operation.to_owned()),
+            }
+        }
+        if !asked.is_empty() {
+            let query = sqlx::query_scalar::<_, String>(MODULE_OPERATIONS)
+                .bind(tenant.as_uuid())
+                .bind(asked);
+            found.extend(on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?);
+        }
+        Ok(found)
     }
 }
 
@@ -1028,10 +1128,11 @@ impl Catalog for TenantCatalog<'_> {
         self.routes.contains(name)
     }
 
-    /// The shell registers one adapter operation, `flow.launch` (kn-dev spec p3/12 C13); the
-    /// `module` and `service` adapters come with their owning slices (spec p2/29 Q2).
+    /// The shell's adapters: `flow` with its one operation, `flow.launch` (kn-dev spec p3/12 C13),
+    /// and `module`, whose operations are the tenant's direct actions (kn-dev spec p6/06 C15). The
+    /// `service` adapter comes with its owning slice (spec p2/29 Q2).
     fn adapter(&self, adapter: &str, operation: &str) -> bool {
-        adapter == core_views::FLOW_ADAPTER && operation == core_views::FLOW_LAUNCH
+        offered(self.operations.as_ref(), adapter, operation)
     }
 
     fn flow(&self, name: &str) -> bool {
@@ -1128,8 +1229,24 @@ impl ValidatorHook for ViewDefinition {
                     )],
                 });
             }
-            // A write that adds or changes a flow.launch passed the author limit first (C13).
-            let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, true).await?;
+            // Kn-dev spec p6/06 C15: a user writer learns whether a `module` invoke names a direct
+            // action only with the read of the manifests; every other writer is the platform's.
+            let operations = match context.actor {
+                core_metadata::Actor::User { tenant_id, user_id, .. } => {
+                    crate::author::holds_now(tx, *tenant_id, *user_id, MODULE_OPERATIONS_READ).await?
+                }
+                core_metadata::Actor::Guest { .. } => false,
+                core_metadata::Actor::PlatformAdmin { .. } | core_metadata::Actor::Platform(_) => true,
+            };
+            let apply = context.pipeline.apply();
+            let known = Known {
+                // A write that adds or changes a flow.launch passed the author limit first (C13).
+                flows: true,
+                operations,
+                // The module this package apply installs, with its version's direct actions.
+                applying: apply.and_then(|apply| Some((apply.module()?, apply.direct_actions()))),
+            };
+            let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known).await?;
             let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
             let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
             let report = core_views::validate(&Input {
@@ -1520,5 +1637,28 @@ mod tests {
         assert!(opened(Area::Setup, Some("INTERNAL"), false, true));
         assert!(!opened(Area::Portal, Some("SERVICE"), true, true));
         assert!(!opened(Area::Portal, None, true, true));
+    }
+
+    /// Kn-dev spec p6/06 C15: `module` offers the direct actions read for the definition, and
+    /// to a caller who may not learn them, every well-formed key (no oracle); `service` nothing.
+    #[test]
+    fn the_module_adapter_offers_the_direct_actions_read() {
+        let read: BTreeSet<String> = ["acc-assist.summarize".to_owned()].into();
+        assert!(offered(Some(&read), "module", "acc-assist.summarize"));
+        for operation in [
+            "acc-assist.sync",
+            "acc-other.summarize",
+            "acc-assist",
+            ".summarize",
+            "acc-assist.",
+        ] {
+            assert!(!offered(Some(&read), "module", operation), "{operation}");
+        }
+        assert!(offered(None, "module", "acc-ghost.anything"));
+        assert!(!offered(None, "module", "nodot"));
+        assert!(offered(Some(&BTreeSet::new()), "flow", "flow.launch"));
+        assert!(!offered(Some(&BTreeSet::new()), "flow", "flow.other"));
+        assert!(!offered(None, "service", "acc-assist.summarize"));
+        assert!(!offered(None, "flow", "acc-assist.summarize"));
     }
 }

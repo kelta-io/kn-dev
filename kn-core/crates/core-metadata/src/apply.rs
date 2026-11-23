@@ -70,6 +70,7 @@ pub struct ApplyContext {
     queued: Mutex<Vec<DdlOp>>,
     definitions: Option<Arc<dyn FrozenDefinitions>>,
     package: Option<String>,
+    direct_actions: BTreeSet<String>,
 }
 
 impl ApplyContext {
@@ -94,7 +95,23 @@ impl ApplyContext {
             queued: Mutex::new(Vec::new()),
             definitions: None,
             package: None,
+            direct_actions: BTreeSet::new(),
         }
+    }
+
+    /// The same context carrying the direct actions (tool keys, `<moduleId>.<key>`) of the module
+    /// version this package apply installs (kn-dev spec p6/06 C15): the install row that records
+    /// them is written after the package's rows, so a view of the package that invokes one is
+    /// checked against these. Set only by the package coordinator, from the version's manifest.
+    #[must_use]
+    pub fn with_direct_actions(mut self, direct_actions: BTreeSet<String>) -> Self {
+        self.direct_actions = direct_actions;
+        self
+    }
+
+    /// The direct actions of the version this apply installs; empty for any other apply.
+    pub fn direct_actions(&self) -> &BTreeSet<String> {
+        &self.direct_actions
     }
 
     /// The same context for the package apply of `package_key` (`module:<id>` for a module's

@@ -746,6 +746,29 @@ pub fn flow_launches(definition: &Value) -> Vec<(&str, Option<&str>)> {
         .collect()
 }
 
+/// The `module` adapter (kn-dev spec p6/06 C15): its operation is a direct action's tool key,
+/// `<moduleId>.<key>` (kn-dev spec p5/16).
+pub const MODULE_ADAPTER: &str = "module";
+
+/// The operations of `definition`'s `module` invokes, each once and sorted: the direct actions a
+/// caller's catalog is asked about (kn-dev spec p6/06 C15).
+pub fn module_invokes(definition: &Value) -> Vec<&str> {
+    let Some(actions) = definition.get("actions").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut found: Vec<&str> = actions
+        .values()
+        .filter(|action| {
+            action.get("kind").and_then(Value::as_str) == Some("invoke")
+                && action.get("adapter").and_then(Value::as_str) == Some(MODULE_ADAPTER)
+        })
+        .filter_map(|action| action.get("operation").and_then(Value::as_str))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 /// C13: `flow` is a literal flow name (a binding is `VIEW_ACTION_INVALID`; a name that is no flow
 /// `VIEW_ACTION_UNRESOLVED`, a draft's warning and a published view's error), `collection` and
 /// `id` come together, and nothing else.
