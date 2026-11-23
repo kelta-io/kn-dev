@@ -29200,6 +29200,18 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.absent",
+          "locale": "en",
+          "text": "{field} absent"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.activate",
+          "locale": "en",
+          "text": "Activate flow"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.active",
           "locale": "en",
           "text": "Active"
@@ -29257,6 +29269,12 @@
           "key": "core.flows.branchCrumb",
           "locale": "en",
           "text": "{state}, branch {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.branchExit",
+          "locale": "en",
+          "text": "Branch"
         },
         {
           "area": "setup",
@@ -29326,9 +29344,21 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.chooseExit",
+          "locale": "en",
+          "text": "Choose a branch"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.chooseState",
           "locale": "en",
           "text": "Choose a state"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.closePanel",
+          "locale": "en",
+          "text": "Close inspector"
         },
         {
           "area": "setup",
@@ -29413,6 +29443,12 @@
           "key": "core.flows.data",
           "locale": "en",
           "text": "Input and output"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deactivate",
+          "locale": "en",
+          "text": "Deactivate flow"
         },
         {
           "area": "setup",
@@ -29542,6 +29578,12 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.fit",
+          "locale": "en",
+          "text": "Fit flow"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.flowTimeout",
           "locale": "en",
           "text": "Run timeout (seconds)"
@@ -29578,6 +29620,12 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.inactive",
+          "locale": "en",
+          "text": "Inactive"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.inputFromTrigger",
           "locale": "en",
           "text": "This trigger supplies the input; the flow declares no input schema."
@@ -29593,6 +29641,12 @@
           "key": "core.flows.inputSchema",
           "locale": "en",
           "text": "Inputs"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.insert",
+          "locale": "en",
+          "text": "Add step between {from} and {to}"
         },
         {
           "area": "setup",
@@ -29806,6 +29860,12 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.outlineToggle",
+          "locale": "en",
+          "text": "Outline"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.outputPath",
           "locale": "en",
           "text": "Output path"
@@ -29857,6 +29917,12 @@
           "key": "core.flows.paused",
           "locale": "en",
           "text": "Paused"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.present",
+          "locale": "en",
+          "text": "{field} present"
         },
         {
           "area": "setup",
@@ -30163,6 +30229,12 @@
           "key": "core.flows.schedulesError",
           "locale": "en",
           "text": "The schedules could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.searchSteps",
+          "locale": "en",
+          "text": "Search steps"
         },
         {
           "area": "setup",
@@ -30502,9 +30574,27 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.unsavedActive",
+          "locale": "en",
+          "text": "Unsaved changes · Save updates the active flow"
+        },
+        {
+          "area": "setup",
           "key": "core.flows.versionMissing",
           "locale": "en",
           "text": "The version this run pinned cannot be read (the flow was deleted). Its steps are below."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.zoomIn",
+          "locale": "en",
+          "text": "Zoom in"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.zoomOut",
+          "locale": "en",
+          "text": "Zoom out"
         },
         {
           "area": "setup",
@@ -35038,151 +35128,151 @@
           "active": true,
           "area": "setup",
           "definition": {
-            "schemaVersion": 1,
-            "state": {},
-            "sources": {},
             "actions": {},
             "nodes": [
               {
-                "kind": "component",
-                "id": "audit",
-                "type": "kn.config-audit",
                 "componentVersion": "1.1.0",
+                "events": {},
+                "id": "audit",
+                "kind": "component",
                 "props": {
                   "pageSize": 25
                 },
                 "slots": {
                   "columns": [
                     {
-                      "kind": "component",
-                      "id": "column-changedAt",
-                      "type": "kn.audit-column",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-changedAt",
+                      "kind": "component",
                       "props": {
                         "field": "changedAt",
                         "label": "Changed at"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-column"
                     },
                     {
-                      "kind": "component",
-                      "id": "column-operation",
-                      "type": "kn.audit-column",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-operation",
+                      "kind": "component",
                       "props": {
                         "field": "operation"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-column"
                     },
                     {
-                      "kind": "component",
-                      "id": "column-configType",
-                      "type": "kn.audit-column",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-configType",
+                      "kind": "component",
                       "props": {
                         "field": "configType"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-column"
                     },
                     {
-                      "kind": "component",
-                      "id": "column-recordId",
-                      "type": "kn.audit-column",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-recordId",
+                      "kind": "component",
                       "props": {
                         "field": "recordId"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-column"
                     },
                     {
-                      "kind": "component",
-                      "id": "column-actorId",
-                      "type": "kn.audit-column",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-actorId",
+                      "kind": "component",
                       "props": {
                         "field": "actorId"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-column"
                     },
                     {
-                      "kind": "component",
-                      "id": "column-changedFields",
-                      "type": "kn.audit-column",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-changedFields",
+                      "kind": "component",
                       "props": {
                         "field": "changedFields"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-column"
                     }
                   ],
                   "filters": [
                     {
-                      "kind": "component",
-                      "id": "filter-configType",
-                      "type": "kn.audit-filter",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-configType",
+                      "kind": "component",
                       "props": {
                         "field": "configType",
                         "label": "Configuration type"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-filter"
                     },
                     {
-                      "kind": "component",
-                      "id": "filter-recordId",
-                      "type": "kn.audit-filter",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-recordId",
+                      "kind": "component",
                       "props": {
                         "field": "recordId"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-filter"
                     },
                     {
-                      "kind": "component",
-                      "id": "filter-actorId",
-                      "type": "kn.audit-filter",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-actorId",
+                      "kind": "component",
                       "props": {
                         "field": "actorId"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-filter"
                     },
                     {
-                      "kind": "component",
-                      "id": "filter-since",
-                      "type": "kn.audit-filter",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-since",
+                      "kind": "component",
                       "props": {
                         "field": "since"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-filter"
                     },
                     {
-                      "kind": "component",
-                      "id": "filter-until",
-                      "type": "kn.audit-filter",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "filter-until",
+                      "kind": "component",
                       "props": {
                         "field": "until"
                       },
                       "slots": {},
-                      "events": {}
+                      "type": "kn.audit-filter"
                     }
                   ]
                 },
-                "events": {}
+                "type": "kn.config-audit"
               }
-            ]
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
           },
           "description": "Every change to the configuration, newest first.",
           "displayName": "Setup audit trail",
@@ -35272,24 +35362,115 @@
           "active": true,
           "area": "setup",
           "definition": {
-            "schemaVersion": 1,
-            "state": {},
-            "sources": {},
             "actions": {},
             "nodes": [
               {
-                "kind": "component",
-                "id": "quotas",
-                "type": "kn.quotas",
                 "componentVersion": "1.1.0",
+                "events": {},
+                "id": "quotas",
+                "kind": "component",
                 "props": {},
                 "slots": {
+                  "columns": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-quota",
+                      "kind": "component",
+                      "props": {
+                        "field": "quota"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-limit",
+                      "kind": "component",
+                      "props": {
+                        "field": "limit",
+                        "label": "Effective limit"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-used",
+                      "kind": "component",
+                      "props": {
+                        "field": "used"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-status",
+                      "kind": "component",
+                      "props": {
+                        "field": "status"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-source",
+                      "kind": "component",
+                      "props": {
+                        "field": "source"
+                      },
+                      "slots": {},
+                      "type": "kn.quota-column"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "column-actions",
+                      "kind": "component",
+                      "props": {
+                        "field": "actions"
+                      },
+                      "slots": {
+                        "actions": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "set-limit",
+                            "kind": "component",
+                            "props": {
+                              "operation": "set"
+                            },
+                            "slots": {},
+                            "type": "kn.quota-action"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "reset-limit",
+                            "kind": "component",
+                            "props": {
+                              "operation": "reset"
+                            },
+                            "slots": {},
+                            "type": "kn.quota-action"
+                          }
+                        ]
+                      },
+                      "type": "kn.quota-column"
+                    }
+                  ],
                   "heading": [
                     {
-                      "kind": "component",
-                      "id": "heading",
-                      "type": "kn.page-header",
                       "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "heading",
+                      "kind": "component",
                       "props": {
                         "title": {
                           "$message": "core.quotas.title"
@@ -35298,115 +35479,24 @@
                       "slots": {
                         "description": [
                           {
-                            "kind": "text",
                             "id": "summary",
+                            "kind": "text",
                             "value": {
                               "$message": "core.quotas.description"
                             }
                           }
                         ]
                       },
-                      "events": {}
-                    }
-                  ],
-                  "columns": [
-                    {
-                      "id": "column-quota",
-                      "kind": "component",
-                      "type": "kn.quota-column",
-                      "props": {
-                        "field": "quota"
-                      },
-                      "slots": {},
-                      "events": {},
-                      "componentVersion": "1.0.0"
-                    },
-                    {
-                      "id": "column-limit",
-                      "kind": "component",
-                      "type": "kn.quota-column",
-                      "props": {
-                        "field": "limit",
-                        "label": "Effective limit"
-                      },
-                      "slots": {},
-                      "events": {},
-                      "componentVersion": "1.0.0"
-                    },
-                    {
-                      "id": "column-used",
-                      "kind": "component",
-                      "type": "kn.quota-column",
-                      "props": {
-                        "field": "used"
-                      },
-                      "slots": {},
-                      "events": {},
-                      "componentVersion": "1.0.0"
-                    },
-                    {
-                      "id": "column-status",
-                      "kind": "component",
-                      "type": "kn.quota-column",
-                      "props": {
-                        "field": "status"
-                      },
-                      "slots": {},
-                      "events": {},
-                      "componentVersion": "1.0.0"
-                    },
-                    {
-                      "id": "column-source",
-                      "kind": "component",
-                      "type": "kn.quota-column",
-                      "props": {
-                        "field": "source"
-                      },
-                      "slots": {},
-                      "events": {},
-                      "componentVersion": "1.0.0"
-                    },
-                    {
-                      "id": "column-actions",
-                      "kind": "component",
-                      "type": "kn.quota-column",
-                      "props": {
-                        "field": "actions"
-                      },
-                      "slots": {
-                        "actions": [
-                          {
-                            "kind": "component",
-                            "id": "set-limit",
-                            "type": "kn.quota-action",
-                            "componentVersion": "1.0.0",
-                            "props": {
-                              "operation": "set"
-                            },
-                            "slots": {},
-                            "events": {}
-                          },
-                          {
-                            "kind": "component",
-                            "id": "reset-limit",
-                            "type": "kn.quota-action",
-                            "componentVersion": "1.0.0",
-                            "props": {
-                              "operation": "reset"
-                            },
-                            "slots": {},
-                            "events": {}
-                          }
-                        ]
-                      },
-                      "events": {},
-                      "componentVersion": "1.0.0"
+                      "type": "kn.page-header"
                     }
                   ]
                 },
-                "events": {}
+                "type": "kn.quotas"
               }
-            ]
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
           },
           "description": "Usage against each limit.",
           "displayName": "Quotas",
@@ -36172,137 +36262,15 @@
           "active": true,
           "area": "setup",
           "definition": {
+            "actions": {},
             "nodes": [
               {
+                "componentVersion": "1.7.0",
+                "events": {},
                 "id": "record-list",
                 "kind": "component",
-                "type": "kn.record-list",
                 "props": {
-                  "title": "Security audit log",
-                  "routes": {
-                    "list": "core.security-audit",
-                    "detail": "core.security-audit.event"
-                  },
-                  "filters": [
-                    {
-                      "op": "eq",
-                      "field": "category",
-                      "label": "Category",
-                      "control": "select",
-                      "options": [
-                        {
-                          "label": "All",
-                          "value": ""
-                        },
-                        {
-                          "label": "sign-in",
-                          "value": "sign-in",
-                          "filterValue": "sign-in"
-                        },
-                        {
-                          "label": "session",
-                          "value": "session",
-                          "filterValue": "session"
-                        },
-                        {
-                          "label": "credential",
-                          "value": "credential",
-                          "filterValue": "credential"
-                        },
-                        {
-                          "label": "api-token",
-                          "value": "api-token",
-                          "filterValue": "api-token"
-                        },
-                        {
-                          "label": "user",
-                          "value": "user",
-                          "filterValue": "user"
-                        },
-                        {
-                          "label": "access",
-                          "value": "access",
-                          "filterValue": "access"
-                        },
-                        {
-                          "label": "platform",
-                          "value": "platform",
-                          "filterValue": "platform"
-                        },
-                        {
-                          "label": "audit",
-                          "value": "audit",
-                          "filterValue": "audit"
-                        },
-                        {
-                          "label": "config",
-                          "value": "config",
-                          "filterValue": "config"
-                        },
-                        {
-                          "label": "connected-app",
-                          "value": "connected-app",
-                          "filterValue": "connected-app"
-                        },
-                        {
-                          "label": "files",
-                          "value": "files",
-                          "filterValue": "files"
-                        },
-                        {
-                          "label": "module",
-                          "value": "module",
-                          "filterValue": "module"
-                        },
-                        {
-                          "label": "ui",
-                          "value": "ui",
-                          "filterValue": "ui"
-                        },
-                        {
-                          "label": "vault",
-                          "value": "vault",
-                          "filterValue": "vault"
-                        }
-                      ]
-                    },
-                    {
-                      "op": "eq",
-                      "field": "severity",
-                      "label": "Severity",
-                      "control": "select",
-                      "options": [
-                        {
-                          "label": "All",
-                          "value": ""
-                        },
-                        {
-                          "label": "info",
-                          "value": "info",
-                          "filterValue": "info"
-                        },
-                        {
-                          "label": "warning",
-                          "value": "warning",
-                          "filterValue": "warning"
-                        }
-                      ]
-                    },
-                    {
-                      "op": "eq",
-                      "field": "eventType",
-                      "label": "Event type",
-                      "control": "text"
-                    },
-                    {
-                      "op": "eq",
-                      "field": "user",
-                      "label": "User",
-                      "control": "text"
-                    }
-                  ],
                   "collection": "audit-events",
-                  "defaultSort": "-occurredAt",
                   "columnLayout": [
                     {
                       "field": "eventType",
@@ -36323,17 +36291,139 @@
                     {
                       "field": "clientIp"
                     }
-                  ]
+                  ],
+                  "defaultSort": "-occurredAt",
+                  "filters": [
+                    {
+                      "control": "select",
+                      "field": "category",
+                      "label": "Category",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "All",
+                          "value": ""
+                        },
+                        {
+                          "filterValue": "sign-in",
+                          "label": "sign-in",
+                          "value": "sign-in"
+                        },
+                        {
+                          "filterValue": "session",
+                          "label": "session",
+                          "value": "session"
+                        },
+                        {
+                          "filterValue": "credential",
+                          "label": "credential",
+                          "value": "credential"
+                        },
+                        {
+                          "filterValue": "api-token",
+                          "label": "api-token",
+                          "value": "api-token"
+                        },
+                        {
+                          "filterValue": "user",
+                          "label": "user",
+                          "value": "user"
+                        },
+                        {
+                          "filterValue": "access",
+                          "label": "access",
+                          "value": "access"
+                        },
+                        {
+                          "filterValue": "platform",
+                          "label": "platform",
+                          "value": "platform"
+                        },
+                        {
+                          "filterValue": "audit",
+                          "label": "audit",
+                          "value": "audit"
+                        },
+                        {
+                          "filterValue": "config",
+                          "label": "config",
+                          "value": "config"
+                        },
+                        {
+                          "filterValue": "connected-app",
+                          "label": "connected-app",
+                          "value": "connected-app"
+                        },
+                        {
+                          "filterValue": "files",
+                          "label": "files",
+                          "value": "files"
+                        },
+                        {
+                          "filterValue": "module",
+                          "label": "module",
+                          "value": "module"
+                        },
+                        {
+                          "filterValue": "ui",
+                          "label": "ui",
+                          "value": "ui"
+                        },
+                        {
+                          "filterValue": "vault",
+                          "label": "vault",
+                          "value": "vault"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "select",
+                      "field": "severity",
+                      "label": "Severity",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "All",
+                          "value": ""
+                        },
+                        {
+                          "filterValue": "info",
+                          "label": "info",
+                          "value": "info"
+                        },
+                        {
+                          "filterValue": "warning",
+                          "label": "warning",
+                          "value": "warning"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "text",
+                      "field": "eventType",
+                      "label": "Event type",
+                      "op": "eq"
+                    },
+                    {
+                      "control": "text",
+                      "field": "user",
+                      "label": "User",
+                      "op": "eq"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.security-audit.event",
+                    "list": "core.security-audit"
+                  },
+                  "title": "Security audit log"
                 },
                 "slots": {},
-                "events": {},
-                "componentVersion": "1.7.0"
+                "type": "kn.record-list"
               }
             ],
-            "state": {},
-            "actions": {},
+            "schemaVersion": 1,
             "sources": {},
-            "schemaVersion": 1
+            "state": {}
           },
           "description": "Who did what, when and from where",
           "displayName": "Security audit log",
