@@ -33,7 +33,7 @@ groups:
   api-calls: { slices: [p6/10], needs: [], why: "API calls (core)" }
 notGated:
   - { slice: p6/08, why: "kn-campaigns is not built: it waits for a product call (README → Decisions, Q1)" }
-  - { slice: p6/09, why: "bulk record jobs are not built: they wait for a product call (README → Decisions, Q1)" }
+  - { slice: p6/09, why: "bulk record jobs are not built yet: spec p6/09 is drafted (Craig, 2026-11-23: build it)" }
 suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
   # dispatch; then the kit against kn-alerting's twin (C6).
