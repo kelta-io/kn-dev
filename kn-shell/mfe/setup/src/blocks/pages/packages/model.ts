@@ -2,6 +2,8 @@
 // person must read apart, and whether an apply may be sent. Pure, so the rules are tested without a
 // page.
 
+import { isApiError, MAX_READ_RETRIES, retryWait } from '@kn/sdk';
+
 type Json = Readonly<Record<string, unknown>>;
 
 const isObject = (value: unknown): value is Json =>
@@ -175,4 +177,31 @@ export function readApply(resource: unknown): ApplyRow | null {
     actorId: typeof a.actorId === 'string' ? a.actorId : null,
     bundle,
   };
+}
+
+/** Waits `ms`; a test passes its own. */
+export type Sleep = (ms: number) => Promise<void>;
+
+const sleepFor: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A plan or apply answered `503` with `Retry-After` is sent again (kn-dev spec p2/36 R28, Craig
+ * 2026-11-23): `SCHEMA_BUSY` and `DATABASE_BUSY` roll the apply back (spec p2/31 R41), and the plan
+ * digest makes a repeat of an apply that did commit fail `PLAN_STALE`, never apply twice. The window
+ * is the HTTP client's read retries: at most `MAX_READ_RETRIES` more sends, each wait the
+ * `Retry-After`, capped at `MAX_RETRY_WAIT_MS`. A `503` without `Retry-After`, or the last busy
+ * answer, is the error.
+ */
+export async function retryBusy<T>(send: () => Promise<T>, sleep: Sleep = sleepFor): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await send();
+    } catch (error) {
+      const busy = isApiError(error) && error.kind === 'http' && error.status === 503 && error.retryAfterMs !== null;
+      if (!busy || attempt >= MAX_READ_RETRIES) {
+        throw error;
+      }
+      await sleep(retryWait(attempt, error.retryAfterMs, Math.random));
+    }
+  }
 }

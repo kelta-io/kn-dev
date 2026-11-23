@@ -63,6 +63,7 @@ each with collections, fields, layouts, one flow, list views, one dashboard and 
 | R25 | A new tenant starts from a bundle by applying one after it is created: the first admin signs in and imports it. No provisioning change. | Reference offered no template at tenant creation, TenantsPage.tsx:240-247; `core_tenancy::provision` |
 | R26 | Samples live in kn-dev `samples/<name>/` as a tree and `seed/`, are packed by CI with R21 and attached to the release. Generic only: no tenant, customer or brand (rule 0). Staging imports one per release (README → Staging). | examples/templates; rule 0 |
 | R27 | Sample tests: install gives the seed counts; a second apply plans empty; the sample's tree applied as an authored `merge` tree to an empty tenant, with no `bundle`, exports byte-identical to its items: an unedited bundle install exports nothing, so that is the round trip that tests anything. | ci/templates-install-check.sh:14-34 |
+| R28 | (Craig 2026-11-23) The packages page sends a plan or apply again when it is answered `503` with `Retry-After` (`SCHEMA_BUSY` and `DATABASE_BUSY` roll back, p2/31 R41), in the HTTP client's read-retry window: at most 3 more sends, each after the `Retry-After`, capped at 10 s (p1/11 → Retries). A repeat of an apply that did commit fails `PLAN_STALE` on its digest, so nothing applies twice. A `503` without `Retry-After`, or still busy after the window, shows as the error. | Phase 5 gate diagnostic 3: a destructive apply answered `503` under load |
 
 ## 3. Deliberate changes
 
@@ -119,6 +120,7 @@ the page exists. `unit` names are required tests.
 | R20 | `tests/bundles.spec.ts › bundles need setup permissions` | black-box |
 | R21, R22 | `tests/bundles.spec.ts › pack is deterministic`, `› the CLI imports a bundle`; `kn config_export::bundle::tests::tars_match_the_vectors`, `::a_pack_is_deterministic_and_reads_back` | black-box, unit |
 | R23, R24, C6 | `tests/packages-page.spec.ts` | black-box (browser) |
+| R28 | kn-shell `packages.test.tsx › a busy apply with Retry-After is sent again and applies`, `› a plan or apply still busy after the window shows the error`, `› retryBusy retries only a 503 with Retry-After, at most MAX_READ_RETRIES times` | unit (kn-shell) |
 | R25, R26, R27 | `tests/bundles.spec.ts › a sample installs into a new tenant and round-trips` | black-box |
 
 ## 7. Contracts touched
