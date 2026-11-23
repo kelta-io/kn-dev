@@ -389,12 +389,14 @@ impl PlatformWriter {
         }
     }
 
-    /// Whether this purpose's writes run the quota stage (8b, spec p2/06): only self-signup's,
-    /// whose portal users take seats like an admin's (kn-dev spec p5/11 → Self-signup step 4).
-    /// Every other platform writer is trusted past it. Exhaustive, as [`Self::runs_bindings`].
+    /// Whether this purpose's writes run the quota stage (8b, spec p2/06): self-signup's, whose
+    /// portal users take seats like an admin's (kn-dev spec p5/11 → Self-signup step 4), JIT
+    /// provisioning's, whose created users do too (kn-dev spec p5/07 C12: `quota.max-users`), and
+    /// the sandboxes'. Every other platform writer is trusted past it. Exhaustive, as
+    /// [`Self::runs_bindings`].
     pub fn runs_quota(self) -> bool {
         match self.0 {
-            Purpose::PortalSignup | Purpose::Sandboxes => true,
+            Purpose::PortalSignup | Purpose::Sandboxes | Purpose::Federation => true,
             Purpose::Definitions
             | Purpose::GrantCleanup
             | Purpose::Bootstrap
@@ -407,7 +409,6 @@ impl PlatformWriter {
             | Purpose::NativeModule
             | Purpose::ConnectedApps
             | Purpose::OidcDiscovery
-            | Purpose::Federation
             | Purpose::SandboxProvision
             | Purpose::SandboxLimits
             | Purpose::SandboxLifecycle

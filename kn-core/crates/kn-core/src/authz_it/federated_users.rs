@@ -232,6 +232,30 @@ async fn create_is_idempotent_by_receipt(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(audited(&h, &h.b, provision::PROVISIONED_EVENT, 1).await.len(), 1);
 }
 
+/// C12: a create is a user write like an admin's, so the seat quota (`quota.max-users`) refuses
+/// it at the limit, and nothing is written.
+#[sqlx::test(migrations = false)]
+async fn create_at_the_seat_limit_is_quota_exceeded(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let Setup { h, issuer, .. } = setup(pool, connect, rules(), false).await;
+    let before = users(&h, &h.b).await;
+    {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
+             VALUES (gen_random_uuid(), $1, 'tenant', 'quota.max-users', '0', now())",
+        )
+        .bind(h.b.uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+    let body = create_body(&issuer, "sub-seat", "seat@example.com", json!({"/groups": ["staff"]}));
+    let (status, answer) = call(&h, &h.b, body).await;
+    refused(status, &answer, (StatusCode::CONFLICT, "QUOTA_EXCEEDED"));
+    assert_eq!(users(&h, &h.b).await, before);
+    assert_eq!(receipts(&h, &h.b).await, 0);
+}
+
 /// C6: concurrent creates of one identity make one user; every answer names it.
 #[sqlx::test(migrations = false)]
 async fn concurrent_creates_make_one_user(pool: PgPoolOptions, connect: PgConnectOptions) {
