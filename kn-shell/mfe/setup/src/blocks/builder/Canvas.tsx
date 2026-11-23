@@ -5,7 +5,7 @@
 import { createViewRegistry, type ViewComponentProps, type ViewRegistryEntry } from '@kn/blocks/view-runtime';
 import { Badge, cn, useT } from '@kn/ui';
 import { Component, type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback } from 'react';
-import { useBuilder, useBuilderStore } from './context.tsx';
+import { useBuilder, useBuilderStore, useLiveDesign } from './context.tsx';
 import { COMPONENT_DRAG, descriptorOf, dropComponent, dropNode, NODE_DRAG } from './edits.ts';
 import {
   type BuilderNode,
@@ -302,8 +302,8 @@ export function Canvas(): ReactNode {
   const store = useBuilderStore();
   const nodes = useBuilder((state) => state.history.present.nodes);
   const previewing = useBuilder((state) => state.previewing);
-  const recordPage = useBuilder((state) => state.recordKind?.slot === 'detail.page');
-  if (recordPage) {
+  const liveDesign = useLiveDesign();
+  if (liveDesign) {
     return (
       <>
         <Preview designing={!previewing} />

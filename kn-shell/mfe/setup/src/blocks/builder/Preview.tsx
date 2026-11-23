@@ -8,9 +8,9 @@ import { type ApiClient, type CollectionSchema, records } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import { useRouteTable, useWorkspace } from '@kn/shell-api';
 import { ViewBlocks } from '@kn/shell-api/setup';
-import { cn, createTranslate, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
+import { cn, createTranslate, Input, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import { locate } from './model.ts';
 import type { MessageCatalog } from './store.ts';
@@ -98,6 +98,14 @@ function RecordChoice({
   );
 }
 
+/** Route-bound Setup pages need the same sample parameters in either editor mode. */
+function routeBindings(value: unknown, names = new Set<string>()): Set<string> {
+  if (value === null || typeof value !== 'object') return names;
+  if ('$route' in value && typeof value.$route === 'string') names.add(value.$route);
+  for (const child of Object.values(value)) routeBindings(child, names);
+  return names;
+}
+
 export function Preview({ designing = false }: { readonly designing?: boolean } = {}): ReactNode {
   const store = useBuilderStore();
   const surface = useRef<HTMLDivElement>(null);
@@ -111,6 +119,15 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const collection = useBuilder((state) => state.recordCollection);
   const definition = useBuilder((state) => state.history.present);
   const row = useBuilder((state) => state.row);
+  const sampleId = useId();
+  const [samples, setSamples] = useState<Record<string, string>>({});
+  const params = useMemo(
+    () =>
+      row?.area === 'setup'
+        ? [...routeBindings(definition)].filter((name) => name !== 'id' || collection === null)
+        : [],
+    [row?.area, definition, collection],
+  );
   const catalog = useBuilder((state) => state.messages);
   const copy = useBuilder((state) => state.copy);
   const message = useMemo(() => messageOf(catalog, copy), [catalog, copy]);
@@ -174,6 +191,16 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
             </option>
           ))}
         </NativeSelect>
+        {params.map((name) => (
+          <label htmlFor={`${sampleId}-${name}`} className="grid gap-1 text-xs" key={name}>
+            {name}
+            <Input
+              id={`${sampleId}-${name}`}
+              value={samples[name] ?? ''}
+              onChange={(event) => setSamples({ ...samples, [name]: event.target.value })}
+            />
+          </label>
+        ))}
         {collection === null ? null : <RecordChoice collection={collection} value={record} onChange={setRecord} />}
       </div>
       <div
@@ -191,12 +218,12 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
       >
         {/* The shell resolves the draft's module keys and module record actions, as on the page
             (kn-dev spec p4/08 C10). */}
-        {(collection === null || record !== '') && (
+        {params.every((name) => samples[name]?.trim()) && (collection === null || record !== '') && (
           <ViewBlocks view={view}>
             {(registry) => (
               <ViewRuntime
                 view={view}
-                routeParams={collection === null || record === '' ? {} : { id: record }}
+                routeParams={collection === null ? samples : { ...samples, id: record }}
                 principalKey={`preview:${workspace.slug}`}
                 setupRoute={row.area === 'setup'}
                 preview={preview}

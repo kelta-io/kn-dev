@@ -59,6 +59,35 @@ const DIAGNOSTIC = {
 };
 
 describe('the view builder on its setup route', () => {
+  it('renders a bundled Setup block in Design and Preview', async () => {
+    const view = {
+      ...EDITED,
+      attributes: {
+        ...EDITED.attributes,
+        name: 'core.quotas',
+        area: 'setup',
+        definition: { ...EDITED.attributes.definition, nodes: [block('quotas', 'kn.quotas')] },
+      },
+    };
+    const { user } = renderSetup('/views/core.quotas/edit', {
+      api: {
+        'GET /api/ui-views/core.views.edit/render': () => viewRender('core.views.edit', 'setup', BUILDER_VIEW),
+        'GET /api/ui-views': () => list([view], '/api/ui-views'),
+        'GET /api/ui-views/v1': () => jsonApi(200, { data: view }, { ETag: '"1"' }),
+        'GET /api/components': () => list([], '/api/components'),
+        'GET /api/admin/settings': () => list([], '/api/admin/settings'),
+        'GET /api/admin/setting-values': () => list([], '/api/admin/setting-values'),
+      },
+    });
+    const quotas = await screen.findByTestId('quotas');
+    await within(quotas).findByTestId('empty-state');
+    await user.click(quotas);
+    expect(screen.getByTestId('builder-inspector')).toBeInTheDocument();
+    await user.click(screen.getByTestId('builder-preview'));
+    expect(screen.getByTestId('quotas')).toBe(quotas);
+    expect(within(quotas).getByTestId('empty-state')).toBeVisible();
+  });
+
   it('a converging 503 keeps the builder mounted: its diagnostics and selection stay', async () => {
     const watches = liveWatches();
     const reads = { busy: false, refused: 0, answered: 0 };

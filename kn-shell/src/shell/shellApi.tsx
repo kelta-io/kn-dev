@@ -37,7 +37,7 @@ function SetupHost(): ReactNode {
 // A first-party bundle's view with its module keys resolved (kn-dev spec p4/08 C10: the view
 // builder's preview): a lazy chunk with the view runtime, as the host is.
 const LazyViewBlocks = lazy(
-  lazyWithReload(async () => ({ default: (await import('../views/moduleBlocks.tsx')).ModuleViewBlocks })),
+  lazyWithReload(async () => ({ default: (await import('../pages/ViewPage.tsx')).DraftViewBlocks })),
 );
 
 function ViewBlocks(props: ViewBlocksProps): ReactNode {

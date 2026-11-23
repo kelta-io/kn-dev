@@ -9,7 +9,7 @@ import { type ReactNode, useId } from 'react';
 import { ActionEditor } from './Actions.tsx';
 import { BindingEditor, emptyBinding, isBinding, isMessage } from './Binding.tsx';
 import { intoPlace } from './Canvas.tsx';
-import { useBuilder, useBuilderStore } from './context.tsx';
+import { useBuilder, useBuilderStore, useLiveDesign } from './context.tsx';
 import { descriptorOf } from './edits.ts';
 import { IsolatedBindingNotice } from './IsolatedBindingNotice.tsx';
 import {
@@ -293,7 +293,7 @@ function TextValue({ node }: { readonly node: Extract<BuilderNode, { kind: 'text
 
 export function Inspector(): ReactNode {
   const store = useBuilderStore();
-  const recordPage = useBuilder((state) => state.recordKind?.slot === 'detail.page');
+  const liveDesign = useLiveDesign();
   const schema = useBuilder((state) => state.schema);
   const t = useT();
   const node = useBuilder((state) =>
@@ -309,7 +309,7 @@ export function Inspector(): ReactNode {
         <p className="text-sm text-muted-foreground">{t('core.builder.nothingSelected')}</p>
       ) : (
         <>
-          {recordPage && (
+          {liveDesign && (
             <header className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-xs text-muted-foreground">{t('core.builder.inspector')}</div>
@@ -330,10 +330,10 @@ export function Inspector(): ReactNode {
               </Button>
             </header>
           )}
-          {!recordPage && <Moves id={node.id} />}
+          {!liveDesign && <Moves id={node.id} />}
           {node.kind === 'component' ? <ComponentProps node={node} /> : <TextValue node={node} />}
           <Visible node={node} />
-          {recordPage && <Moves id={node.id} />}
+          {liveDesign && <Moves id={node.id} />}
         </>
       )}
     </section>
