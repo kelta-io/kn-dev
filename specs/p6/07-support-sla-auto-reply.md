@@ -1,8 +1,11 @@
 # P6.07 — kn-support: SLAs, escalation and auto-reply
 
-> **Status:** ⚪ Draft, 2026-11-22. Craig approved the Phase 6 slice list on 2026-11-19 and decided
-> its Q1 the same day: support (04–07) is built (`README.md` → Decisions). He decided §5's two
-> questions on 2026-11-22 ("Q1 no, Q2 yes"), as recommended.
+> **Status:** 🟡 Built, 2026-11-23. kn-support v0.3.0 (kelta-io/kn-support#5: C1–C15, C17), kn-notify's
+> `tenant.appUrl` (kelta-io/kn-dev#774: C16), and `acceptance/tenant-modules/kn-support/sla-auto-reply.spec.ts`
+> green on one local Phase 6 stack (21 cases). The implementer's calls are §3's "As built". Craig
+> approved the Phase 6 slice list on 2026-11-19 and decided its Q1 the same day: support (04–07)
+> is built (`README.md` → Decisions). He decided §5's two questions on 2026-11-22 ("Q1 no, Q2
+> yes"), as recommended.
 > **Security paths:** not a security slice in the README's list. Its code PRs touch:
 > - kn-dev: kn-notify (listed whole) gains the reserved variable `tenant.appUrl` (C16); that PR
 >   waits for Craig's review (CLAUDE.md rule 10);
@@ -152,6 +155,62 @@ the slice builds it safe, shadowed and visible, not rich.
 |---|---|---|---|
 | C16 | **kn-notify's reserved variable `tenant.appUrl`** (spec p2/07's `tenant` gains a member): `{platform.ui-base-url, else platform.public-base-url}/{slug}` with no trailing slash, read with the tenant; empty when both settings are blank. Every render has it, so a module or flow mail can link into the tenant's app without knowing the platform's address. | yes (template authors) | R7. The thread link needs the app's address, which is the platform's setting, not a module's or a tenant's to keep (rule 1: one source) |
 | C17 | **Deadlines and logs** (rule 8): every records and port call through `kn-module`'s client within the run's time left; the send 10000 ms. Logs and spans carry ids, outcomes, veto codes and counts, never an address, subject, body or keyword. | no | Rule 8; mail content stays out of logs |
+
+### As built (kn-support, 2026-11-23)
+
+The implementer's calls on what §3 left open. Module version 0.3.0.
+
+- **C1, C2.** Threads also get **`slaState`**, a required `PICKLIST` of the clock states (default
+  `none`): the worse of the two clocks (`breached`, `at-risk`, `pending`, `met`, `none`), written
+  in every write that sets a clock's state. It is the inbox's one filter for C15's At risk and
+  Breached ("either clock"); a list filter cannot `or` two fields.
+- **C1, C6.** `ARRAY` fields take no item constraints in the field model, so the module normalizes
+  `matchKeywords`, `excludeKeywords` and `autoReplyBlockedCategories` when it reads them: each item
+  trimmed and lower-cased, one outside 1–100 characters ignored, the first 50 kept.
+  `matchKeywords` is `required`; a template whose items all fail is skipped.
+- **C3, C6, C15 (setup).** `kn.setup-tabs` takes at most four tabs, and the support setup page has
+  four. Escalation contacts and reply templates are a second setup page,
+  **`kn-support.setup.automation`** (`/m/kn-support/setup/automation`, *Support automation*, setup
+  category `extensions`), two tabs; reply templates have detail, new and edit routes, contacts
+  new and delete.
+- **C8.** "Creation" is the instant kn-support opens the thread, the one it writes as the
+  thread's `lastMessageAt`. The record's `createdAt` is stamped by the platform at insert, a few
+  milliseconds later, so the suite measures due times from `lastMessageAt`.
+- **C9.** The fire step lists each clock's running, due-within-warn threads not `waiting`, merges
+  them oldest due first and reads each thread's escalations before it creates the missing levels
+  (the unique key still decides a race). The clock's state is set from the highest passed level
+  even when another run made it. Pending deliveries are read in two queries (`nextAttemptAt`
+  empty, then passed). Order of a run: settle, fire, deliver. `FAILED` from kn-notify fails the
+  delivery (`send-failed`); a missing escalation or thread fails it `gone`. Output counts
+  `examined`, `fired`, `superseded`, `sent`, `skipped`, `failed`, `retried`, `settled`.
+- **C12 (which messages).** Ingest files each inbound message with two new fields:
+  **`autoReplyQueued`** (`BOOLEAN`, the mailbox's `autoReplyEnabled` at filing) and
+  **`attachmentCount`** (`INTEGER`, the parts kept; `has-attachments` counts it plus
+  `attachmentsDropped`). The job lists queued inbound messages, oldest first, and clears the flag
+  once the message has a final decision, or when none is due: the mailbox is gone, inactive or
+  has auto-reply off (no decision, C12), or the message is not an email. A queued message older
+  than 24 hours gets a `failed` decision with reason `expired`. A claim conflict reads the
+  decision: `pending` is resumed, any other clears the flag. A `pending` decision keeps the flag,
+  so the next run resumes it.
+- **C12 (send).** `reply.rs`'s steps 2–5 are one function, `reply::send`, called by `reply` and by
+  the auto-reply with the outbound message's attributes, the port input and the thread's stamps.
+  An auto-reply's stamps are `lastOutboundAt`, `lastMessageAt`, `messageCount` + 1 and
+  `autoReplyCount` + 1, and leave `firstResponseAt`, `awaitingReply` and the clock (Q1). The
+  `subject` variable is the reply subject (`Re: …`), as a person's reply's is. Its outbound
+  message's `bodyText` is `Automatic reply: <message template>`: kn-notify renders the words, and
+  the record keeps which template answered. Failure reasons: `template-missing`, `suppressed`,
+  `send-failed`, `expired`, `gone`, and the reply guards' `spam` and `no-reply-address`.
+- **C14.** `spam` also applies when the message's spam or virus verdict is `FAIL`. The daily budget
+  is read once per mailbox per run and counted up as the run sends.
+- **C15.** The report's period, outcome and mailbox filters and its grouping are the list's saved
+  views (`views: true`): a module cannot seed `list-views`. The follow-up stamp is
+  `threads::follow_up`, called after the counters; its failure is logged and never fails the
+  delivery.
+- **C16 (kn-dev).** The test map's `kn_notify::render::tests` are `kn_notify::template::tests`:
+  kn-notify has no `render` module. In HTML, the escaping writes `/` as `&#x2f;`, which an
+  attribute decodes back.
+- **C17.** One `sla::Budget` (50 s, or the call's deadline when sooner) bounds every call of both
+  jobs; a call past it is `ClientError::Timeout`.
 
 ## 4. Not ported
 

@@ -239,6 +239,13 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
     return rows;
   }
 
+  /** The escalation mails to `to` (subject `[<level>] …`): a contact also gets kn-identity's invitation when it is created. */
+  async function escalationMailsTo(request: APIRequestContext, to: string): Promise<string[]> {
+    const ids: string[] = [];
+    for (const id of await mailIdsTo(request, to)) if ((await readMail(request, id)).subject.startsWith('[')) ids.push(id);
+    return ids;
+  }
+
   /** Waits until `at` (an ISO time) plus `extraMs` has passed. */
   async function waitPast(at: unknown, extraMs = 2_000): Promise<void> {
     const wait = Date.parse(String(at)) + extraMs - Date.now();
@@ -257,7 +264,8 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
       key,
       locale: 'en',
       name: `Acceptance ${key}`,
-      subject: 'Re: {{ subject }}',
+      // The subject variable is already the reply subject (`Re: …`, spec §3 As built, C12).
+      subject: '{{ subject }}',
       text,
       html: `<p>${text}</p>`,
       variables: {
@@ -305,7 +313,9 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
 
   test('a new thread gets its due times from the mailbox, pending; a thread that needs no reply or is spam gets none', async ({ request }) => {
     const { thread: opened } = await customerMail(request);
-    const created = Date.parse(String(opened.attributes.createdAt));
+    // Due times count from the instant kn-support opens the thread, its `lastMessageAt`; the
+    // record's `createdAt` is stamped by the platform a few milliseconds later (spec §3 As built).
+    const created = Date.parse(String(opened.attributes.lastMessageAt));
     expect(Date.parse(String(opened.attributes.slaFirstResponseDueAt)) - created).toBe(60_000);
     expect(Date.parse(String(opened.attributes.slaResolutionDueAt)) - created).toBe(120_000);
     expect(opened.attributes.slaFirstResponseState).toBe('pending');
@@ -341,7 +351,7 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
     await patchMailbox(request, admin, box.id, { slaFirstResponseMinutes: 90 });
     expect((await thread(request, first.thread.id)).attributes.slaFirstResponseDueAt).toBe(due);
     const later = await customerMail(request, box);
-    const created = Date.parse(String(later.thread.attributes.createdAt));
+    const created = Date.parse(String(later.thread.attributes.lastMessageAt));
     expect(Date.parse(String(later.thread.attributes.slaFirstResponseDueAt)) - created).toBe(90 * 60_000);
   });
 
@@ -353,7 +363,7 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
     test.setTimeout(360_000);
     const late = await thread(request, lateThread);
     // breach-3 of the first response: due + 2 minutes; of the resolution: due + 2 minutes.
-    await waitPast(Date.parse(String(late.attributes.slaResolutionDueAt)) + 120_000);
+    await waitPast(late.attributes.slaResolutionDueAt, 120_000);
     await runJob(request, SLA_JOB);
     const rows = await escalationsOf(request, lateThread);
     for (const clock of ['first-response', 'resolution']) {
@@ -371,7 +381,8 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
   test('warn sets at-risk and mails the warn contacts with the level, the subject and the thread link', async ({ request }) => {
     needMailpit();
     const subject = `Warn ${randomBytes(3).toString('hex')}`;
-    const { box, contacts } = await escalationBox(request, ['warn']);
+    // Both clocks' warn due at once: with the suite's warn offset 1, a 1-minute promise.
+    const { box, contacts } = await escalationBox(request, ['warn'], { first: 1, resolution: 1 });
     const warnContact = contacts.warn;
     const { thread: opened } = await customerMail(request, box, { subject });
     await runJob(request, SLA_JOB);
@@ -382,7 +393,7 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
       ['first-response', 'warn'],
       ['resolution', 'warn'],
     ]);
-    const sent = await until(() => mailIdsTo(request, warnContact.email), (ids) => ids.length >= 2, 60_000);
+    const sent = await until(() => escalationMailsTo(request, warnContact.email), (ids) => ids.length >= 2, 60_000);
     expect(sent.length, 'one mail per clock').toBe(2);
     const read = await readMail(request, sent[0]);
     expect(read.subject).toBe(`[warn] ${subject}`);
@@ -412,7 +423,7 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
       60_000,
     );
     expect(mailed).toHaveLength(1);
-    const mailed2 = await until(() => mailIdsTo(request, breachContact.email), (ids) => ids.length > 0, 60_000);
+    const mailed2 = await until(() => escalationMailsTo(request, breachContact.email), (ids) => ids.length > 0, 60_000);
     expect(mailed2, 'one mail for the one breach').toHaveLength(1);
   });
 
@@ -697,8 +708,8 @@ test.describe('kn-support: SLAs, escalation and auto-reply (spec p6/07)', forSli
     expect(found.status, show(found)).toBe(200);
     const [route] = resourcesOf(found);
     expect(route, show(found)).toBeDefined();
-    expect(route.attributes.permission).toBe(MANAGER_PERMISSION);
-    const view = await call(request, admin, 'GET', `/api/views?filter[key][eq]=kn-support.auto-replies`);
+    expect(route.attributes.permissions).toEqual([MANAGER_PERMISSION]);
+    const view = await call(request, admin, 'GET', `/api/ui-views?filter[name][eq]=kn-support.auto-replies`);
     expect(view.status, show(view)).toBe(200);
     expect(JSON.stringify(view.body)).toContain(AUTO_REPLY_DECISIONS);
   });
