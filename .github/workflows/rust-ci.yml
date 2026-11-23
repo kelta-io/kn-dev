@@ -346,8 +346,11 @@ jobs:
           # Leak guard: `timeout` ends the server after 2 h even if this job dies without its
           # cleanup step, and --rm then removes the container. initdb uses collation and ctype
           # C (spec p1/08 X10), so every sqlx::test database, created from template1, matches
-          # the database contract that `migrate` checks.
+          # the database contract that `migrate` checks. Docker's default 64 MB /dev/shm is shared
+          # by every connection's dynamic shared memory (32 MB segments): a parallel test run ends
+          # in "could not resize shared memory segment ... No space left on device".
           docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
+            --shm-size=1g \
             -p "$gateway::5432" -e POSTGRES_PASSWORD="$password" \
             -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
             --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
