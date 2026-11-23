@@ -2070,9 +2070,13 @@ impl Edge {
         }
         // The miss of a request with a credential. Nothing below runs for a request whose
         // credential does not verify, so no anonymous request drives an `authz-head` call.
+        // A WebSocket upgrade may carry its access token as one `kn.bearer.` entry instead of
+        // `Authorization` (kn-dev spec p4/06 C10): it is verified as a `ws` route would verify it,
+        // so a socket to a route this edge has not loaded yet drives the refresh too.
+        let entry = Offered::read(headers).is_ok_and(|offered| matches!(offered.token(), Ok(Some(_))));
         let required = Route {
             auth: Auth::Required,
-            kind: Kind::Http,
+            kind: if entry { Kind::Ws } else { Kind::Http },
             permission: None,
             ..handler.clone()
         };
@@ -3708,6 +3712,28 @@ mod tests {
             &[("authorization", &bearer), ("content-length", "4097")],
         );
         assert_eq!(reply_status(&edge, &large).await, 413);
+    }
+
+    /// kn-dev spec p4/06 C9, C10: a socket whose credential is a `kn.bearer.` entry, to a route
+    /// this edge has not loaded yet, verifies the entry and refreshes the document behind core's
+    /// head, as a request with `Authorization` does; it is never `401` for a missing credential.
+    #[tokio::test]
+    async fn a_socket_to_a_route_not_loaded_yet_refreshes_with_its_bearer_entry() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        // Another replica applied the install: core's head moves past this edge's document.
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::module_routes()));
+        let head = builder.core.bump_tenant_policy(builder.tenant);
+        builder.core.set_authz_head(builder.tenant, head);
+        let entry = format!("kn.bearer.{}, acc.v1", builder.token());
+        let mut socket = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        socket.target = b"/acme/modules/acc-x/live".to_vec();
+        let forwarded = plan(edge.decide(&socket, Phase::Ready).await);
+        assert!(!forwarded.deny_upgrades);
+        assert_eq!(forwarded.set["sec-websocket-protocol"], "acc.v1");
+        assert_eq!(builder.core.authz_head_calls(), 1, "the miss asked core's head once");
     }
 
     /// kn-dev spec p4/06 C10 (finding M2): preauth sees only `core.modules.routes`, and treats
