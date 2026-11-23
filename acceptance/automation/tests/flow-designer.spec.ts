@@ -86,6 +86,7 @@ async function openDesigner(page: Page, id: string): Promise<void> {
 
 /** Selects a state through the outline, the designer's non-drag path (C20). */
 async function selectState(page: Page, state: string): Promise<void> {
+  await page.getByRole('button', { name: 'Outline', exact: true }).click();
   await page.getByTestId(`flow-outline-${state}`).click();
   await expect(page.getByTestId('flow-inspector')).toBeVisible();
 }
@@ -173,6 +174,7 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       await signIn(page);
       await openDesigner(page, flow.id);
       await selectState(page, 'Start');
+      await page.getByRole('button', { name: /Add a step/ }).click();
       await page.getByTestId('flow-palette-state-pass').focus();
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('flow-node-Pass1')).toBeVisible();
@@ -206,6 +208,7 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       await signIn(page);
       await openDesigner(page, main.id);
       await selectState(page, 'Start');
+      await page.getByRole('button', { name: /Add a step/ }).click();
       await page.getByTestId('flow-palette-tool-flow.invoke').focus();
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('flow-node-Task1')).toBeVisible();
@@ -353,11 +356,12 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
     }
   });
 
-  test('the active switch activates a saved flow', async ({ page, request }) => {
+  test('the activation menu action activates a saved flow', async ({ page, request }) => {
     const flow = await makeFlow(request, twoStates());
     try {
       await signIn(page);
       await openDesigner(page, flow.id);
+      await page.getByTestId('flow-designer-more').click();
       const active = page.getByTestId('flow-designer-active');
       await expect(active).toBeEnabled();
       const written = flowWrite(page);
@@ -367,6 +371,7 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
 
       await page.getByTestId('flow-designer-tab-settings').click();
       await page.getByTestId('flow-settings').getByLabel(/^Description/).fill('An unsaved change');
+      await page.getByTestId('flow-designer-more').click();
       await expect(active, 'activation waits for unsaved changes').toBeDisabled();
     } finally {
       await deleteFlow(request, admin, flow.id);

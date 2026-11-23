@@ -16,7 +16,7 @@ import {
   useRegionItems,
 } from '@kn/shell-api/setup';
 import { Breadcrumb, type BreadcrumbItem, useT } from '@kn/ui';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
@@ -25,11 +25,23 @@ const region = (value: unknown): MenuRegion => (value === 'app' || value === 'us
 /** `kn.setup-frame`: the landmarks and skip links; slots `header`, `sidebar`, `main`. */
 export function SetupFrame({ props, slots }: ViewComponentProps): ReactNode {
   const t = useT();
+  const [showNav, setShowNav] = useState(false);
   const label = text(props.navigationLabel) ?? t('shell.setup.title');
   return (
-    <div data-testid="setup-frame" className="flex min-h-screen flex-col bg-bg text-fg">
+    <div data-testid="setup-frame" data-nav-open={showNav} className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation={false} />
       <header className="sticky top-0 z-20 flex min-h-12 flex-wrap items-center gap-3 border-border border-b bg-surface px-3 py-2 sm:gap-4 sm:px-4">
+        {slots.sidebar && (
+          <button
+            type="button"
+            className="flow-nav-toggle"
+            aria-label={label}
+            aria-expanded={showNav}
+            onClick={() => setShowNav(!showNav)}
+          >
+            {'☰'}
+          </button>
+        )}
         {slots.header}
       </header>
       <div className="flex min-w-0 flex-1">
@@ -69,7 +81,15 @@ export function SetupBreadcrumb({ props }: ViewComponentProps): ReactNode {
           ...(navigation.has(home)
             ? [{ label: homeTitle, href: navigation.href(home), onNavigate: () => navigation.navigate(home) }]
             : []),
-          { label: row.title ?? row.name },
+          ...(row.name === 'core.flows.detail' && navigation.has('core.flows')
+            ? [
+                {
+                  label: routes.get('core.flows')?.title ?? row.title ?? row.name,
+                  href: navigation.href('core.flows'),
+                  onNavigate: () => navigation.navigate('core.flows'),
+                },
+              ]
+            : [{ label: row.title ?? row.name }]),
         ];
   return (
     <div className="min-w-0 flex-1 border-border border-l pl-4">
