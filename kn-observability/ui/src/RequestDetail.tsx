@@ -59,6 +59,14 @@ export function RequestDetail({ testId, props }: ModuleComponentProps) {
   if (answer.kind === 'loading') {
     return <p data-testid={testId}>{t('module.kn-observability.loading')}</p>;
   }
+  if (answer.kind === 'failed' && answer.code === 'TELEMETRY_ANSWER_TOO_LARGE') {
+    // C26 (Craig, 2026-11-23): the trace store refused the trace as too large; it exists.
+    return (
+      <section data-testid={testId}>
+        <p data-testid="kn-observability-too-large">{t('module.kn-observability.detail.too-large')}</p>
+      </section>
+    );
+  }
   if (answer.kind !== 'ok') {
     return (
       <section data-testid={testId}>

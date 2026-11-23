@@ -1409,7 +1409,7 @@ codes:
     title: Failed Dependency
     detail: "The telemetry backend's answer is over the maximum"
     since: p5/17
-    description: "(kn-dev spec p5/17 C17) The backend's answer is over `observability.query.max-response-bytes`. `meta.backend`."
+    description: "(kn-dev spec p5/17 C17) The backend's answer is over `observability.query.max-response-bytes`, or the backend refused to answer for its size: Tempo's `422` on a request detail's trace fetch (kn-dev spec p5/17 C15; Craig, 2026-11-23: the trace exists, so not `404`), and for the metrics store a `422` or `errorType: execution` (kn-dev spec p5/18 C6). `meta.backend`."
   - code: NATIVE_WRITE_NOT_DECLARED
     status: 403
     title: Forbidden

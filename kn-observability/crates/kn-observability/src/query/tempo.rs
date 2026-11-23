@@ -405,12 +405,35 @@ fn resource_spans(answer: &Value) -> Vec<&Value> {
         .unwrap_or_default()
 }
 
+/// How the trace fetch's status maps (C15, C17): Tempo refuses a trace over its own size limit
+/// with `422`, which is `TELEMETRY_ANSWER_TOO_LARGE` (Craig, 2026-11-23); a `5xx` is unavailable;
+/// any other refusal (a trace that expired between the search and the fetch is `404`) is not found.
+fn fetched(status: http::StatusCode) -> Result<(), QueryError> {
+    if status.is_success() {
+        return Ok(());
+    }
+    // C17: the status only, never the query or the answer.
+    tracing::warn!(
+        backend = Backend::Traces.as_str(),
+        status = status.as_u16(),
+        "the trace store did not return a trace"
+    );
+    if status.is_server_error() {
+        Err(QueryError::Unavailable(Backend::Traces))
+    } else if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+        Err(QueryError::TooLarge(Backend::Traces))
+    } else {
+        Err(QueryError::NotFound)
+    }
+}
+
 /// `GET /requests/{traceId}` (C13, C15): the scoped search first, then the trace, keeping only
 /// the scope's spans.
 ///
 /// # Errors
 /// [`QueryError::NotFound`] when the trace has no entry span of the scope's tenant (decided
-/// before the trace is fetched), else [`QueryError`].
+/// before the trace is fetched), [`QueryError::TooLarge`] when Tempo refuses the trace as over
+/// its size limit (`422`) or the answer is over the cap, else [`QueryError`].
 pub async fn request(
     http: &Http,
     target: &Target,
@@ -443,18 +466,14 @@ pub async fn request(
     if !found {
         return Err(QueryError::NotFound);
     }
-    let body = http
-        .get(
+    let (fetch_status, body) = http
+        .fetch(
             target,
             target.url(&format!("/api/traces/{}", trace.as_str())),
             &[],
         )
-        .await
-        .map_err(|error| match error {
-            // A trace that expired between the search and the fetch is not found either.
-            QueryError::Failed(_) => QueryError::NotFound,
-            other => other,
-        })?;
+        .await?;
+    fetched(fetch_status)?;
     let answer: Value =
         serde_json::from_slice(&body).map_err(|_| QueryError::Failed(Backend::Traces))?;
     let mut foreign = 0;
