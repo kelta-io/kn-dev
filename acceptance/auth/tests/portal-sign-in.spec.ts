@@ -415,7 +415,9 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
       const refused = await continueLink(b, mail.link);
       expect(refused.status).toBe(400);
       expect(expiredNotice(refused)).toBe(true);
-      await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', authMethod: METHOD }, user.id);
+      // A redeem names no method (spec p5/10 C17: `authMethod` only when the attempt named one): the
+      // link row does not keep which method minted it, and that method is now off.
+      await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered' }, user.id);
     });
 
     test('a link is refused once the user is deactivated', async ({ playwright, request }) => {
