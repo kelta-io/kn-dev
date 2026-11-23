@@ -42,6 +42,7 @@ const definitionOf = (nodes: readonly BuilderNode[]): ViewDefinition =>
   ({ schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes }) as unknown as ViewDefinition;
 
 interface Options {
+  readonly area?: string;
   readonly locale?: string;
   /** The `ui-messages` rows the filtered list answers, by key. */
   readonly rows?: Readonly<Record<string, { readonly id: string; readonly text: unknown }>>;
@@ -59,7 +60,13 @@ interface Call {
 /** A fake API that logs every call in order; validations never answer, so no check interferes. */
 function harness(definition: ViewDefinition, options: Options = {}) {
   const calls: Call[] = [];
-  const attributes = { name: 'core.setup', displayName: 'Setup', area: 'setup', published: true, definition };
+  const attributes = {
+    name: 'core.setup',
+    displayName: 'Setup',
+    area: options.area ?? 'setup',
+    published: true,
+    definition,
+  };
   const api = {
     get: async (path: string, read?: { query?: Record<string, string> | readonly [string, string][] }) => {
       // The SDK's record API passes its query as pairs; the builder's own reads pass an object.
@@ -310,7 +317,9 @@ describe('the canvas', () => {
   it('canvas_shows_message_copy_and_a_missing_key_visibly', async () => {
     const text = (id: string, key: string) =>
       ({ kind: 'text', id, value: { $message: key } }) as unknown as BuilderNode;
-    const { store } = harness(definitionOf([text('known', 'shell.setup.title'), text('missing', 'tenant.absent')]));
+    const { store } = harness(definitionOf([text('known', 'shell.setup.title'), text('missing', 'tenant.absent')]), {
+      area: 'app',
+    });
     await store.load();
     shown(store, <Canvas />);
     expect(screen.getByTestId('builder-node-known').textContent).toBe('Setup');

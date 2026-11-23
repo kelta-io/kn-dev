@@ -53,7 +53,14 @@ export function ManagedByGitBanner({ mode }: { readonly mode: ManagedByGit }): R
   );
 }
 
+export const PreviewOutletContext = createContext(false);
+
 export function ChromeOutlet(): ReactNode {
+  const preview = useContext(PreviewOutletContext);
+  return preview ? <main /> : <RouterOutlet />;
+}
+
+function RouterOutlet(): ReactNode {
   const registry = useContext(OutletRegistryContext);
   const { managedByGit } = useShell();
   useLayoutEffect(() => registry?.register(), [registry]);

@@ -12,10 +12,12 @@ import {
   ViewRuntime,
 } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import type { ViewBlocksProps } from '@kn/shell-api/setup';
+import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useMatches, useParams } from 'react-router';
 import { SafeModeLink } from '../chrome/safeMode.tsx';
+import { PreviewOutletContext } from '../chrome/setupOutlet.tsx';
 import { useViewWatch } from '../realtime/provider.tsx';
 import { recheckMs, ViewGate } from '../realtime/viewGate.ts';
 import { type PageProps, text } from '../router/params.ts';
@@ -54,6 +56,31 @@ function SetupViewBlocks({
     case 'ready':
       return <WithRecordActions actions={load.actions}>{children(load.registry)}</WithRecordActions>;
   }
+}
+
+// Only a mounted Setup route can lend its admitted bundle loader to the draft designer.
+const SetupLoader = createContext<ViewBlockLoader | null>(null);
+
+export function DraftViewBlocks({ view, base, children }: ViewBlocksProps): ReactNode {
+  const blocks = useContext(SetupLoader);
+  if (view.area !== 'setup' || blocks === null) {
+    return (
+      <ModuleViewBlocks view={view} base={base}>
+        {children}
+      </ModuleViewBlocks>
+    );
+  }
+  return (
+    <PreviewOutletContext.Provider value={true}>
+      <SetupViewBlocks view={view} blocks={blocks}>
+        {(registry) => (
+          <ModuleViewBlocks view={view} base={registry}>
+            {children}
+          </ModuleViewBlocks>
+        )}
+      </SetupViewBlocks>
+    </PreviewOutletContext.Provider>
+  );
 }
 
 interface ViewHostProps {
@@ -147,13 +174,15 @@ function ViewHost({
       const view = state.view;
       const page =
         view.area === 'setup' && blocks !== undefined ? (
-          <SetupViewBlocks view={view} blocks={blocks}>
-            {(registry) => (
-              <ModuleViewBlocks view={view} base={registry}>
-                {runtime}
-              </ModuleViewBlocks>
-            )}
-          </SetupViewBlocks>
+          <SetupLoader.Provider value={blocks}>
+            <SetupViewBlocks view={view} blocks={blocks}>
+              {(registry) => (
+                <ModuleViewBlocks view={view} base={registry}>
+                  {runtime}
+                </ModuleViewBlocks>
+              )}
+            </SetupViewBlocks>
+          </SetupLoader.Provider>
         ) : (
           <ModuleViewBlocks view={view}>{runtime}</ModuleViewBlocks>
         );
