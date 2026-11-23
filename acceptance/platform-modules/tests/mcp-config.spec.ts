@@ -396,13 +396,14 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'auth-methods', page: { size: 1 } }));
     const rows = Array.isArray(listed.data) ? listed.data.filter(isRecord) : [];
     test.skip(rows.length === 0, 'the tenant has no auth-methods item');
-    const key = String(attributesOf(rows[0]).key);
-    const args = { items: [], deletes: [{ type: 'auth-methods', key }] };
+    // A write of the item as it is: the first row is the seeded `password` method, which is not the
+    // tenant's own, so a delete would be ITEM_NOT_WRITABLE ("reset it instead") whoever plans it.
+    const entry: Entry = { configType: 'auth-methods', content: attributesOf(rows[0]).content as Record<string, unknown> };
+    const args = { items: [entry] };
     // The write enum leaves auth-methods out; the platform's plan is the proof, so plan with the admin's session too.
     expectToolError(await callTool(request, admin, 'plan_config', args), 400, 'INVALID_ARGUMENT');
     const sessionPlan = await call(request, admin, 'POST', '/api/admin/config/plans', { data: { type: 'config-plans', attributes: args } });
     expect(sessionPlan.status, show(sessionPlan)).toBe(200);
-    expect(resourceOf(sessionPlan).attributes.destructive).toBe(true);
   });
 
   test('a delete is DESTRUCTIVE_NEEDS_SESSION with the approve command, and applies after a session\'s approval', async ({ request }) => {
