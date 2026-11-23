@@ -152,8 +152,10 @@ None. D1 and D2 are design calls (CLAUDE.md → Spec workflow), recorded with th
 ### Black-box: the items form (`acceptance/platform-modules/tests/config-items.spec.ts`, `forSlice('p5/20')`)
 
 API cases against the stack, as tenant A's admin (`API_TOKEN`, a session) and, where named, the
-member and the admin's PAT (each skips without its variable). Each case writes global picklists
-and collections named for its run, and removes them.
+admin's PAT (skips without `API_PAT`) and a member the case makes: a profile with `API_ACCESS` and
+`VIEW_SETUP` and without `CUSTOMIZE_APPLICATION`, a user on it and an admin-minted PAT. The
+package-row case deletes a core profile row (core seeds the built-in profiles in every tenant).
+Each case writes global picklists and collections named for its run, and removes them.
 
 | Rule | Case |
 |---|---|
