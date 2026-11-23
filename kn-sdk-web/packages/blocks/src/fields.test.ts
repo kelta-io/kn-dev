@@ -1,6 +1,7 @@
 import { createTranslate, uiMessages } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import {
+  chipTitle,
   displayValue,
   fromControlValue,
   isEditable,
@@ -60,6 +61,13 @@ describe('fields', () => {
       'Tasks',
     );
     expect(displayValue(resource('tasks', 't1', { title: 'A' }), TASKS)).toBe('A');
+  });
+
+  it('titles a list chip by the record id when the collection has no display field (Craig 2026-11-23)', () => {
+    expect(chipTitle(resource('readings', 'r1', {}), READINGS)).toBe('r1');
+    expect(chipTitle(resource('tasks', 't1', { title: 'A' }), TASKS)).toBe('A');
+    expect(chipTitle(resource('tasks', 't1', { title: null }), TASKS)).toBe('Tasks');
+    expect(chipTitle(resource('tasks', 't1', {}), undefined)).toBe('Record');
   });
 
   it('converts control values and checks the field definition', () => {

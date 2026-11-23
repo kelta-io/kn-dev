@@ -43,6 +43,15 @@ export function displayValue(record: JsonApiResource, schema: CollectionSchema |
   return schema === undefined ? 'Record' : collectionLabel(schema);
 }
 
+/**
+ * The title of a list chip or card: a calendar item, a gallery card, a kanban card (spec p2/28
+ * R21, Craig 2026-11-23). A collection with no display field names each record by its id, so
+ * chips differ; otherwise it is `displayValue` (an empty value still falls back to the label).
+ */
+export function chipTitle(record: JsonApiResource, schema: CollectionSchema | undefined): string {
+  return schema !== undefined && schema.displayField == null ? record.id : displayValue(record, schema);
+}
+
 export interface ObjectPermission {
   readonly canCreate: boolean;
   readonly canRead: boolean;
