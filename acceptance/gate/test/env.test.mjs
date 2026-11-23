@@ -321,7 +321,10 @@ describe("env.sh", () => {
     assert.equal(claims(splitRun.vars.SECOND_TOKEN).sub, "gate-second-admin@example.test");
     assert.equal(splitRun.vars.ADMIN_TOKEN, splitRun.vars.API_TOKEN);
     assert.equal(splitRun.vars.KILL_CMD, "docker kill kn-gate-test-kn-core-1");
-    assert.equal(splitRun.vars.RECOVER_CMD, "docker start kn-gate-test-kn-core-1");
+    assert.equal(
+      splitRun.vars.RECOVER_CMD,
+      "docker start kn-gate-test-kn-core-1 && timeout 110 sh -c 'until [ \"$(docker inspect -f \"{{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}\" kn-gate-test-kn-core-1)\" = healthy ]; do sleep 1; done'",
+    );
     assert.equal(splitRun.vars.NATS_KILL_CMD, "docker stop kn-gate-test-nats-1");
     assert.equal(splitRun.vars.LARGE_EVENT, "1");
     const aioRun = await envOf(allInOne, ["kn-platform"]);
