@@ -614,7 +614,14 @@ test.describe('P4.06 module routes through the edge', forSlice('p4/06'), () => {
           expectCode(await routeCall(request, anonymous, id, rest, { method }), 401, 'UNAUTHORIZED');
         }
         expect(routeCallsOf(install.space).length).toBe(0);
-        expect((await routeCall(request, anonymous, install.moduleId, '/hook', { method: 'POST', body: '{}' })).status).toBe(202);
+        // An anonymous caller drives no refresh (spec C6, C9): a replica whose edge has not reloaded
+        // the tenant's document yet answers 401, and no call reaches the module. Wait for the reload.
+        const hook = await until(
+          () => routeCall(request, anonymous, install?.moduleId ?? '', '/hook', { method: 'POST', body: '{}' }),
+          (answer) => answer.status === 202,
+          15_000,
+        );
+        expect(hook.status).toBe(202);
         expect(routeCallsOf(install.space).length).toBe(1);
       } finally {
         await uninstallModule(request, admin, install);
