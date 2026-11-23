@@ -221,7 +221,8 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
   `nav-item-<key>`, `nav-group-<key>`. The landmark keeps `id="main-navigation"`. `aria-current`
   marks the link whose route and params match. As built (#741): the landmark holds one Views
   button (`nav-views`); the items render in its popover (`nav-views-panel`, a portal outside the
-  landmark), mounted only while it is open, groups open (`MenuItems` layout `sidebar`).
+  landmark), mounted only while it is open, groups open (`MenuItems` layout `sidebar`). The closed
+  button shows the sum of its links' counts (`nav-views-count`; spec p3/12 C10, Craig 2026-11-23).
 - **Hierarchy** (as built by #741; made data 2026-11-23). A `kn.record-list` route's `hierarchy`
   prop (`kn.record-list` 1.7.0, enum `tree` | `scoped`, absent for a plain list) chooses the
   presentation. `tree`: the page browses the hierarchy that the `hierarchy-definition` entry of the

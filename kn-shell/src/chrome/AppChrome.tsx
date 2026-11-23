@@ -1,6 +1,7 @@
 // The end-user chrome (`chrome: app`; spec p1/11 → End-user shell, R28; spec p2/22): header with
 // the mark, the workspace name, the active `app` menu, the app switcher, the command palette and
-// the user menu. The active menu is the one `ui.nav.menu` names, else the first. A choice writes
+// the user menu. The Views button shows the sum of its links' counts (kn-dev spec p3/12 C10). The
+// active menu is the one `ui.nav.menu` names, else the first. A choice writes
 // the user's own value; a user value that names no visible menu is removed.
 import { useApi } from '@kn/sdk/react';
 import { Button, Icon, Menu, Popover, useT } from '@kn/ui';
@@ -12,6 +13,7 @@ import { parseTarget } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { ChromeSlots } from '../slots/slots.tsx';
 import { removeOwnSetting, writeOwnSetting } from '../theme/settings.ts';
+import { MenuCountsProvider, MenuCountTotal } from './MenuCount.tsx';
 import { MenuItems, useRegionItems } from './MenuItems.tsx';
 import { appChromeArea } from './menus.ts';
 import { Brand, Main, SkipLinks } from './parts.tsx';
@@ -77,20 +79,24 @@ export function AppChrome(): ReactNode {
           />
         ) : null}
         <nav id="main-navigation" aria-label={t('shell.nav.objects')} className="kn-app-nav min-w-fit flex-1">
-          <Popover
-            open={showViews}
-            onOpenChange={setShowViews}
-            testId="nav-views-panel"
-            trigger={
-              <Button size="sm" variant="ghost" testId="nav-views">
-                {t('shell.nav.views')} <Icon name="chevron-down" />
-              </Button>
-            }
-          >
-            <div className="max-h-[60vh] min-w-48 max-w-[80vw] overflow-y-auto">
-              <MenuItems items={items} area={area} layout="sidebar" onSelect={() => setShowViews(false)} />
-            </div>
-          </Popover>
+          {/* The links' counts are read while the popover is closed; their sum is the button's badge
+              (kn-dev spec p3/12 C10, Craig 2026-11-23). */}
+          <MenuCountsProvider items={items}>
+            <Popover
+              open={showViews}
+              onOpenChange={setShowViews}
+              testId="nav-views-panel"
+              trigger={
+                <Button size="sm" variant="ghost" testId="nav-views">
+                  {t('shell.nav.views')} <MenuCountTotal testId="nav-views-count" /> <Icon name="chevron-down" />
+                </Button>
+              }
+            >
+              <div className="max-h-[60vh] min-w-48 max-w-[80vw] overflow-y-auto">
+                <MenuItems items={items} area={area} layout="sidebar" onSelect={() => setShowViews(false)} />
+              </div>
+            </Popover>
+          </MenuCountsProvider>
         </nav>
         <CommandPalette items={items} />
         <ChromeSlots slot="shell.header" area="app" />

@@ -18,7 +18,7 @@ import {
   renderWithShell,
   USER_ID,
 } from '../testing/shell.tsx';
-import { MenuCount, MenuCountSlots } from './MenuCount.tsx';
+import { countTotal, MenuCount, MenuCountSlots } from './MenuCount.tsx';
 
 const INTERVAL = 5000;
 
@@ -60,6 +60,7 @@ async function openMenu(
   items: UiMenuItems,
   api: Readonly<Record<string, ApiHandler>>,
   settings: Readonly<Record<string, unknown>> = {},
+  open = true,
 ) {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
   const registry = new Registry();
@@ -73,9 +74,10 @@ async function openMenu(
       </RealtimeRegistryProvider>
     ),
   });
-  const views = await screen.findByRole('button', { name: 'Views' });
-  expect(shell.requests.some((request) => request.path.endsWith('/_aggregate'))).toBe(false);
-  await shell.user.click(views);
+  const views = await screen.findByTestId('nav-views');
+  if (open) {
+    await shell.user.click(views);
+  }
   const frame = (collection: string, changeType: RecordChanged['changeType'] = 'CREATED') =>
     act(() =>
       registry.dispatch(collection, {
@@ -279,5 +281,74 @@ describe('menu counts (kn-dev spec p3/12 C10)', () => {
     expect(tasks()).toBe(3);
     await elapse(1);
     expect(tasks()).toBe(4);
+  });
+  it('shows the sum on the closed Views button and follows it live (Craig, 2026-11-23)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let tasks = 2;
+    const { shell, frame } = await openMenu(
+      [counted('tasks', 'tasks'), { key: 'g', label: 'Group', children: [counted('cases', 'cases')] }],
+      {
+        'GET /api/tasks/_aggregate': () => aggregate(tasks)(),
+        'GET /api/cases/_aggregate': aggregate(3),
+      },
+      {},
+      false,
+    );
+    const total = await screen.findByTestId('nav-views-count');
+    expect(total).toHaveTextContent('5');
+    expect(screen.queryByTestId('nav-views-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-count-tasks')).not.toBeInTheDocument();
+
+    // A frame of a counted collection moves the closed button's badge.
+    await elapse(INTERVAL);
+    tasks = 4;
+    frame('tasks');
+    await elapse(0);
+    await waitFor(() => expect(screen.getByTestId('nav-views-count')).toHaveTextContent('7'));
+
+    // Opening shows each link's value without reading it again: one read per link.
+    await shell.user.click(screen.getByTestId('nav-views'));
+    expect(await screen.findByTestId('nav-count-tasks')).toHaveTextContent('4');
+    expect(await screen.findByTestId('nav-count-cases')).toHaveTextContent('3');
+    expect(reads(shell.requests, 'tasks')).toHaveLength(2);
+    expect(reads(shell.requests, 'cases')).toHaveLength(1);
+
+    // Nothing waits: no badge.
+    await elapse(INTERVAL);
+    tasks = 0;
+    frame('tasks');
+    await elapse(0);
+    await waitFor(() => expect(screen.getByTestId('nav-views-count')).toHaveTextContent('3'));
+  });
+
+  it('the closed button counts only what max-counts lets the menu show', async () => {
+    const { shell } = await openMenu(
+      [counted('one', 'tasks'), counted('two', 'cases'), counted('three', 'leads')],
+      {
+        'GET /api/tasks/_aggregate': aggregate(1),
+        'GET /api/cases/_aggregate': aggregate(2),
+        'GET /api/leads/_aggregate': aggregate(4),
+      },
+      { 'ui.menus.max-counts': 2 },
+      false,
+    );
+    expect(await screen.findByTestId('nav-views-count')).toHaveTextContent('3');
+    expect(reads(shell.requests, 'leads')).toHaveLength(0);
+  });
+
+  it('sums known counts only, 99+ above 99, nothing at 0', async () => {
+    expect(countTotal([2, null, 0, 5])).toBe(7);
+    expect(countTotal([])).toBe(0);
+    const { shell } = await openMenu(
+      [counted('a', 'tasks'), counted('b', 'cases')],
+      { 'GET /api/tasks/_aggregate': aggregate(60), 'GET /api/cases/_aggregate': aggregate(50) },
+      {},
+      false,
+    );
+    expect(await screen.findByTestId('nav-views-count')).toHaveTextContent('99+');
+    shell.unmount();
+    await openMenu([counted('a', 'tasks')], { 'GET /api/tasks/_aggregate': aggregate(0) }, {}, false);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByTestId('nav-views-count')).not.toBeInTheDocument();
   });
 });
