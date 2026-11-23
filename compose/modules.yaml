@@ -92,7 +92,7 @@ x-alerting-build: &alerting-build
   context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_REF:-v0.2.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-support-build: &support-build
-  context: https://github.com/kelta-io/kn-support.git#${KN_DEV_SUPPORT_REF:-v0.1.0}
+  context: https://github.com/kelta-io/kn-support.git#${KN_DEV_SUPPORT_REF:-v0.3.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-stub-build: &stub-build
   context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.3}

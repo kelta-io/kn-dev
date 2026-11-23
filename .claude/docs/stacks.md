@@ -313,7 +313,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       the volume `kn-alerting-state`; its own port `127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}` (the
       stub has 8092), which the cases read as `KN_ALERTING_URL`. The stack reaches it at the
       fixture's `/kn-alerting`. No gate overlay runs it until spec p6/11.
-    - `kn-support` (spec p6/05 C27), built the same way (`KN_DEV_SUPPORT_REF`, default `v0.1.0`),
+    - `kn-support` (spec p6/05 C27), built the same way (`KN_DEV_SUPPORT_REF`, default `v0.3.0`),
       install store on `kn-support-state`, its own port `127.0.0.1:${KN_DEV_SUPPORT_PORT:-8094}`
       (`KN_SUPPORT_URL`), reached at the fixture's `/kn-support`. TEST ONLY configuration:
       `KN_SUPPORT_INSECURE_HTTP=true`; it reads SES mail from MinIO (`KN_SUPPORT_S3_HOSTS`

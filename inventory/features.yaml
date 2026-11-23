@@ -6197,7 +6197,7 @@
     - "kn-dev:acceptance/tenant-modules/kn-support/sla-auto-reply.spec.ts"
   notes: |
     Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
-    spec: specs/p6/07-support-sla-auto-reply.md (draft, 2026-11-22; Craig decided Q1 no, Q2 yes, 2026-11-22: an auto-reply does not stop the first-response clock; escalation is email only until push): due times fixed at creation from the
+    spec: specs/p6/07-support-sla-auto-reply.md (built 2026-11-23: kn-support v0.3.0, kelta-io/kn-support#5; kn-dev #774; Craig decided Q1 no, Q2 yes, 2026-11-22: an auto-reply does not stop the first-response clock; escalation is email only until push): due times fixed at creation from the
     mailbox's minutes; the kn-support.sla job fires the highest passed level per clock, claimed by a unique escalation row, and mails
     the level's contacts through kn-notify.send (one delivery row per mail, retried); kn-notify's reserved tenant.appUrl for the link.
     Reply templates are tenant records naming a message template; the kn-support.auto-reply job claims a decision per message before
@@ -6225,7 +6225,7 @@
   notes: |
     Shadow mode on by default; live auto-send needs shadow-mode=false and per-mailbox autoReplyEnabled. finding: no template-authoring UI.
     Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
-    spec: specs/p6/07-support-sla-auto-reply.md (draft, 2026-11-22; Craig decided Q1 no, Q2 yes, 2026-11-22: an auto-reply does not stop the first-response clock; escalation is email only until push): due times fixed at creation from the
+    spec: specs/p6/07-support-sla-auto-reply.md (built 2026-11-23: kn-support v0.3.0, kelta-io/kn-support#5; kn-dev #774; Craig decided Q1 no, Q2 yes, 2026-11-22: an auto-reply does not stop the first-response clock; escalation is email only until push): due times fixed at creation from the
     mailbox's minutes; the kn-support.sla job fires the highest passed level per clock, claimed by a unique escalation row, and mails
     the level's contacts through kn-notify.send (one delivery row per mail, retried); kn-notify's reserved tenant.appUrl for the link.
     Reply templates are tenant records naming a message template; the kn-support.auto-reply job claims a decision per message before
