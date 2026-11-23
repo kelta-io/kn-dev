@@ -27,7 +27,20 @@ function sourceFiles(dir: string): string[] {
 
 /** Keys built from a template: every value the code can pass. */
 const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'core.audit.': [
+    'changedAt',
+    'type',
+    'record',
+    'operation',
+    'actor',
+    'fields',
+    'since',
+    'until',
+    'sinceExample',
+    'untilExample',
+  ],
   'core.wizard.template.': ['custom'],
+  'core.quotas.': ['quota', 'used', 'limit', 'status', 'source', 'actions'],
   'core.quotas.state.': ['unlimited', 'unknown', 'within', 'at', 'over'],
   'core.credentialTest.code.': TEST_CODES.map(codeSegment),
   'core.configGit.code.': PUSH_CODES.map(pushCodeSegment),

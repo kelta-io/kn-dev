@@ -16,9 +16,13 @@ import {
 } from './builder.ts';
 import { CHROME_DESCRIPTORS } from './chrome.ts';
 import {
+  auditColumnDescriptor,
+  auditFilterDescriptor,
   configAuditDescriptor,
   configDictionaryDescriptor,
   configEditorDescriptor,
+  quotaActionDescriptor,
+  quotaColumnDescriptor,
   quotasDescriptor,
   settingsDescriptor,
   tenantsDescriptor,
@@ -82,10 +86,14 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   recordPageStartDescriptor,
   routeFormDescriptor,
   setupTabsDescriptor,
+  auditColumnDescriptor,
+  auditFilterDescriptor,
   configAuditDescriptor,
   configDictionaryDescriptor,
   configEditorDescriptor,
   authMethodsMfaRuleDescriptor,
+  quotaActionDescriptor,
+  quotaColumnDescriptor,
   quotasDescriptor,
   settingsDescriptor,
   tenantsDescriptor,

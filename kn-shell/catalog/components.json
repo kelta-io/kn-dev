@@ -1298,6 +1298,115 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the filters, rows and their actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+        "pattern": "table"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Displays a field of an audit entry.",
+      "displayName": "Audit column",
+      "events": [],
+      "icon": "history",
+      "key": "kn.audit-column",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "changedAt",
+              "configType",
+              "recordId",
+              "operation",
+              "actorId",
+              "changedFields"
+            ],
+            "title": "Audit field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Column heading",
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the filters, rows and their actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+        "pattern": "table"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Filters audit entries by a supported query field.",
+      "displayName": "Audit filter",
+      "events": [],
+      "icon": "history",
+      "key": "kn.audit-filter",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "configType",
+              "recordId",
+              "actorId",
+              "since",
+              "until"
+            ],
+            "title": "Audit field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Filter label",
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "Named by the person's name; the initials are hidden behind it.",
         "pattern": "img"
@@ -2587,12 +2696,23 @@
         },
         "type": "object"
       },
-      "slots": [],
+      "slots": [
+        {
+          "description": "Audit columns in display order.",
+          "multiple": true,
+          "name": "columns"
+        },
+        {
+          "description": "Search filters in display order.",
+          "multiple": true,
+          "name": "filters"
+        }
+      ],
       "testIds": {
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -6896,6 +7016,114 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
+      "description": "Sets a tenant limit or restores the inherited limit for a writable quota.",
+      "displayName": "Quota action",
+      "events": [],
+      "icon": "settings",
+      "key": "kn.quota-action",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "enum": [
+              "set",
+              "reset"
+            ],
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the filters, rows and their actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+        "pattern": "table"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "One column of the quota table.",
+      "displayName": "Quota column",
+      "events": [],
+      "icon": "columns",
+      "key": "kn.quota-column",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "quota",
+              "used",
+              "limit",
+              "status",
+              "source",
+              "actions"
+            ],
+            "title": "Quota field",
+            "type": "string"
+          },
+          "label": {
+            "description": "Overrides the default heading.",
+            "title": "Column heading",
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "slots": [
+        {
+          "description": "Controls of an actions column.",
+          "multiple": true,
+          "name": "actions"
+        }
+      ],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the filters, rows and their actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+        "pattern": "table"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
       "description": "Each quota's usage, limit, state and source; unknown usage is never shown as zero.",
       "displayName": "Quotas",
       "events": [],
@@ -6909,12 +7137,23 @@
         "properties": {},
         "type": "object"
       },
-      "slots": [],
+      "slots": [
+        {
+          "description": "Quota columns in display order.",
+          "multiple": true,
+          "name": "columns"
+        },
+        {
+          "description": "The table heading.",
+          "multiple": false,
+          "name": "heading"
+        }
+      ],
       "testIds": {
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

@@ -103,6 +103,11 @@ export const configEditorDescriptor: ComponentDescriptor = {
 export const configAuditDescriptor: ComponentDescriptor = {
   ...COMMON,
   key: 'kn.config-audit',
+  version: '1.1.0',
+  slots: [
+    { name: 'columns', description: 'Audit columns in display order.', multiple: true },
+    { name: 'filters', description: 'Search filters in display order.', multiple: true },
+  ],
   icon: 'history',
   displayName: 'Setup audit trail',
   description: 'Every change to the config this admin may read, newest first, filtered by type, item, actor and time.',
@@ -121,6 +126,46 @@ export const configAuditDescriptor: ComponentDescriptor = {
   },
   a11y: TABLE_A11Y,
 };
+
+function auditPart(
+  key: string,
+  displayName: string,
+  description: string,
+  fields: string[],
+  labelTitle: string,
+): ComponentDescriptor {
+  return {
+    ...COMMON,
+    key,
+    displayName,
+    description,
+    icon: 'history',
+    propsSchema: {
+      type: 'object',
+      properties: {
+        field: { type: 'string', title: 'Audit field', enum: fields },
+        label: { type: 'string', title: labelTitle, 'x-kn-bindable': true },
+      },
+      required: ['field'],
+      additionalProperties: false,
+    },
+    a11y: TABLE_A11Y,
+  };
+}
+export const auditColumnDescriptor = auditPart(
+  'kn.audit-column',
+  'Audit column',
+  'Displays a field of an audit entry.',
+  ['changedAt', 'configType', 'recordId', 'operation', 'actorId', 'changedFields'],
+  'Column heading',
+);
+export const auditFilterDescriptor = auditPart(
+  'kn.audit-filter',
+  'Audit filter',
+  'Filters audit entries by a supported query field.',
+  ['configType', 'recordId', 'actorId', 'since', 'until'],
+  'Filter label',
+);
 
 /** `kn.config-dictionary`: config types and the dependency graph (spec p2/19 R11). */
 export const configDictionaryDescriptor: ComponentDescriptor = {
@@ -171,10 +216,54 @@ export const settingsDescriptor: ComponentDescriptor = {
 export const quotasDescriptor: ComponentDescriptor = {
   ...COMMON,
   key: 'kn.quotas',
+  version: '1.1.0',
+  slots: [
+    { name: 'columns', description: 'Quota columns in display order.', multiple: true },
+    { name: 'heading', description: 'The table heading.', multiple: false },
+  ],
   icon: 'gauge',
   displayName: 'Quotas',
   description: "Each quota's usage, limit, state and source; unknown usage is never shown as zero.",
   propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+  a11y: TABLE_A11Y,
+};
+
+export const quotaColumnDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.quota-column',
+  slots: [{ name: 'actions', description: 'Controls of an actions column.', multiple: true }],
+  displayName: 'Quota column',
+  description: 'One column of the quota table.',
+  icon: 'columns',
+  propsSchema: {
+    type: 'object',
+    properties: {
+      field: { type: 'string', title: 'Quota field', enum: ['quota', 'used', 'limit', 'status', 'source', 'actions'] },
+      label: {
+        type: 'string',
+        title: 'Column heading',
+        description: 'Overrides the default heading.',
+        'x-kn-bindable': true,
+      },
+    },
+    required: ['field'],
+    additionalProperties: false,
+  },
+  a11y: TABLE_A11Y,
+};
+
+export const quotaActionDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.quota-action',
+  displayName: 'Quota action',
+  icon: 'settings',
+  description: 'Sets a tenant limit or restores the inherited limit for a writable quota.',
+  propsSchema: {
+    type: 'object',
+    properties: { operation: { type: 'string', title: 'Operation', enum: ['set', 'reset'] } },
+    required: ['operation'],
+    additionalProperties: false,
+  },
   a11y: TABLE_A11Y,
 };
 

@@ -444,11 +444,139 @@
             "kind": "component",
             "id": "audit",
             "type": "kn.config-audit",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "pageSize": 25
             },
-            "slots": {},
+            "slots": {
+              "columns": [
+                {
+                  "kind": "component",
+                  "id": "column-changedAt",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "changedAt",
+                    "label": "Changed at"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-operation",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "operation"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-configType",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "configType"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-recordId",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "recordId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-actorId",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "actorId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-changedFields",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "changedFields"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "filters": [
+                {
+                  "kind": "component",
+                  "id": "filter-configType",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "configType",
+                    "label": "Configuration type"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-recordId",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "recordId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-actorId",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "actorId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-since",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "since"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-until",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "until"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
             "events": {}
           }
         ]
@@ -550,9 +678,129 @@
             "kind": "component",
             "id": "quotas",
             "type": "kn.quotas",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {},
-            "slots": {},
+            "slots": {
+              "heading": [
+                {
+                  "kind": "component",
+                  "id": "heading",
+                  "type": "kn.page-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.quotas.title"
+                    }
+                  },
+                  "slots": {
+                    "description": [
+                      {
+                        "kind": "text",
+                        "id": "summary",
+                        "value": {
+                          "$message": "core.quotas.description"
+                        }
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ],
+              "columns": [
+                {
+                  "id": "column-quota",
+                  "kind": "component",
+                  "type": "kn.quota-column",
+                  "props": {
+                    "field": "quota"
+                  },
+                  "slots": {},
+                  "events": {},
+                  "componentVersion": "1.0.0"
+                },
+                {
+                  "id": "column-limit",
+                  "kind": "component",
+                  "type": "kn.quota-column",
+                  "props": {
+                    "field": "limit",
+                    "label": "Effective limit"
+                  },
+                  "slots": {},
+                  "events": {},
+                  "componentVersion": "1.0.0"
+                },
+                {
+                  "id": "column-used",
+                  "kind": "component",
+                  "type": "kn.quota-column",
+                  "props": {
+                    "field": "used"
+                  },
+                  "slots": {},
+                  "events": {},
+                  "componentVersion": "1.0.0"
+                },
+                {
+                  "id": "column-status",
+                  "kind": "component",
+                  "type": "kn.quota-column",
+                  "props": {
+                    "field": "status"
+                  },
+                  "slots": {},
+                  "events": {},
+                  "componentVersion": "1.0.0"
+                },
+                {
+                  "id": "column-source",
+                  "kind": "component",
+                  "type": "kn.quota-column",
+                  "props": {
+                    "field": "source"
+                  },
+                  "slots": {},
+                  "events": {},
+                  "componentVersion": "1.0.0"
+                },
+                {
+                  "id": "column-actions",
+                  "kind": "component",
+                  "type": "kn.quota-column",
+                  "props": {
+                    "field": "actions"
+                  },
+                  "slots": {
+                    "actions": [
+                      {
+                        "kind": "component",
+                        "id": "set-limit",
+                        "type": "kn.quota-action",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "operation": "set"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "reset-limit",
+                        "type": "kn.quota-action",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "operation": "reset"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "componentVersion": "1.0.0"
+                }
+              ]
+            },
             "events": {}
           }
         ]
