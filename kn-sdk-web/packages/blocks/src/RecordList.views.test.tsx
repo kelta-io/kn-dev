@@ -4,8 +4,17 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RecordList } from './RecordList.tsx';
-import { errorResponse, type FakeServer, type FakeServerOptions } from './testing/fakeServer.ts';
-import { ALL_ALLOWED, DEAL_RECORDS, id, listView } from './testing/fixtures.ts';
+import { createFakeServer, errorResponse, type FakeServer, type FakeServerOptions } from './testing/fakeServer.ts';
+import {
+  ALL_ALLOWED,
+  DEAL_RECORDS,
+  DEALS,
+  FIELD_TYPES,
+  id,
+  listView,
+  PEOPLE,
+  PEOPLE_RECORDS,
+} from './testing/fixtures.ts';
 import { dealsServer, ROUTES, sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
 
@@ -599,5 +608,25 @@ describe('RecordList with views', () => {
     if (image !== null) fireEvent.error(image);
     expect(await screen.findByTestId(`gallery-placeholder-${id(301)}`)).toHaveTextContent('A');
     expect(alpha).toHaveTextContent('Alpha');
+  });
+
+  it.each([
+    ['kanban', 'kanban-board'],
+    ['calendar', 'calendar-grid'],
+    ['gallery', 'gallery-grid'],
+  ] as const)('titles %s chips by the record id when the collection has no display field', async (mode, testId) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 0, 15, 12));
+    const server = createFakeServer({
+      collections: [
+        { schema: { ...DEALS, displayField: null }, records: DEAL_RECORDS },
+        { schema: PEOPLE, records: PEOPLE_RECORDS },
+      ],
+      fieldTypes: FIELD_TYPES,
+    });
+    renderBlock(<RecordList collection="deals" routes={ROUTES} views />, { server, query: { mode } });
+    const view = await screen.findByTestId(testId, {}, { timeout: 3000 });
+    expect(await within(view).findByRole('link', { name: id(301) })).toBeInTheDocument();
+    expect(within(view).queryByRole('link', { name: 'Deals' })).not.toBeInTheDocument();
   });
 });

@@ -10,7 +10,7 @@ import { Button, Icon, Skeleton, useT } from '@kn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import { BlockError } from '../BlockError.tsx';
 import { RouteLink, type RouteParams } from '../context.tsx';
-import { displayValue } from '../fields.ts';
+import { chipTitle } from '../fields.ts';
 import type { Criteria } from './query.ts';
 
 export interface CalendarMonthProps {
@@ -224,7 +224,7 @@ export function CalendarMonth({
                                 params={linkParams(record)}
                                 className="block truncate rounded-sm bg-primary/10 px-1 text-primary text-xs"
                               >
-                                {displayValue(record, schema)}
+                                {chipTitle(record, schema)}
                               </RouteLink>
                             </li>
                           ))}

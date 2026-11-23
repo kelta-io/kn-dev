@@ -121,7 +121,7 @@ toolbar below; `view` names a view by `name` for a page that pins one. `core.app
 - **Kanban** (`kanban-board`, `kanban-lane-<value>`, `kanban-card-<id>`): lanes are the
   `laneField`'s active options in order, then any value on the page outside them, then "—" for
   null. `laneField` defaults to the first readable `PICKLIST` field. Lane counts come from
-  `_aggregate`; cards are the current page. A card shows the display field and up to 3 `cardFields`,
+  `_aggregate`; cards are the current page. A card shows its chip title (R21) and up to 3 `cardFields`,
   default the first visible columns. Drag moves a card, and `kanban-move-<id>` is a "Move to…" menu
   that does the same by keyboard or one pointer (WCAG 2.5.7). A move is a `PATCH` of the lane field
   with `If-Match`; a refusal returns the card, shows the error and refetches. Controls show only
@@ -130,12 +130,16 @@ toolbar below; `view` names a view by `name` for a page that pins one. `core.app
   `calendar-today`): a month grid with no library, weekday names from `Intl`. `dateField` defaults
   to the first readable date field. The visible range is added as `gte` and `lte` conditions outside
   the URL's `filter`. A `DATETIME` falls on its day in the user's `timezone`; a `DATE` has no zone.
-  At most 3 chips show per day, then "+N more". It reads one page of `query.page-size.max-http`
+  A chip shows its chip title (R21). At most 3 chips show per day, then "+N more". It reads one page of `query.page-size.max-http`
   records, and a caption says when there are more. The month is not saved in a view.
 - **Gallery** (`gallery-grid`, `gallery-card-<id>`, `gallery-placeholder-<id>`): a responsive card
   grid on the list's query and pager. The image is `imageField`'s value when it starts `https://`;
   anything else, or a load failure such as a CSP block, shows the title's initial. Title:
-  `titleField`, then the display field. Up to 4 `cardFields`, default the visible columns.
+  `titleField`, then the chip title (R21). Up to 4 `cardFields`, default the visible columns.
+- **Chip title** (R21): a kanban card, calendar chip or gallery card is named by the record's
+  display value; when the collection has no display field, by the record id, so each chip differs.
+  A display field whose value is empty still shows the collection's label, as every other place
+  that names a record does (`@kn/blocks` `displayValue`).
 - **Views that cannot apply** (`view-unavailable`): a saved filter the list cannot send (a field
   now hidden or gone, in a personal view) shows a notice and reads nothing. The list never widens
   past what the view asks for, as with `fixedFilters` (spec p1/11). A hidden or missing column is
@@ -170,6 +174,7 @@ state of the same query, not a page. The admin page is a view of blocks
 | R18 | The filter builder ANDs its conditions and keeps them in the URL. | inventory `shell.list-view-modes` |
 | R19 | Deleting a collection removes its views. | `master-detail` `collectionId` |
 | R20 | Views are per tenant. | RLS on `list_view` |
+| R21 | A kanban card, calendar chip or gallery card is titled by the record id when the collection has no display field. | Craig, 2026-11-23 (§5 Q2) |
 
 ## 3. Deliberate changes
 
@@ -211,6 +216,12 @@ state of the same query, not a page. The admin page is a view of blocks
   by asking the user to share the link or publish the view. Accepted cost: an admin cannot clean up
   after a user who leaves, so the rows stay until the user is deleted or anonymized (P8).
 
+- **Q2. A chip names its record by id when there is no display field** (Craig, 2026-11-23, after
+  Phase 5 gate diagnostic 3). Since #740 a record with no display value was named by the
+  collection's label, so every chip on a board, calendar or gallery read the same. The list modes'
+  chips and cards now fall back to the record id (R21); record pages, form titles and reference
+  labels keep the collection's label.
+
 ## 6. Test map
 
 Black-box cases are in `acceptance/ui-runtime/tests/list-views.spec.ts` (`@p2-28`).
@@ -232,6 +243,7 @@ Black-box cases are in `acceptance/ui-runtime/tests/list-views.spec.ts` (`@p2-28
 | R15, C7 | `› the gallery shows an https image and a placeholder` | black-box, browser |
 | R17, C10 | `› page sizes come from the setting` | black-box, browser |
 | R20 | `› another tenant's view is not found` | black-box |
+| R21 | kn-sdk-web `fields.test.ts › titles a list chip by the record id…` and `RecordList.views.test.tsx › titles kanban / calendar / gallery chips by the record id…`; `› the calendar places a datetime on the user's day` | unit; black-box, browser |
 | C2, P5 | `› a shared view protects its field and a personal one does not` | black-box |
 | C4 | `› a view that cannot apply reads nothing` | black-box, browser |
 | C8 | slice 23's `› density follows the user` | black-box |
@@ -301,8 +313,8 @@ and #68, and this spec's kn-dev PR.
   The run settled the cases: the member's collections get their own record-access grant; the
   refusal cases use a profile without `MANAGE_LISTVIEWS` (Standard User holds it, and a built-in
   profile cannot lose it), by a new user's PAT for the API and by moving the browser member for the
-  shell; the refused move is refused by a validation rule (a stale `If-Match` races the realtime update that refreshes the card); the calendar names the record by the collection's label since #740 (the fixture
-  has no display field), so the case finds its record by the item's link. With one worker it passed 21 of 21 twice in a row. On a loaded host, metadata writes need the
+  shell; the refused move is refused by a validation rule (a stale `If-Match` races the realtime update that refreshes the card); the fixture has no display field, so since R21 (Craig, 2026-11-23) the calendar case
+  finds its record's chip by the record id, as its link's name. With one worker it passed 21 of 21 twice in a row. On a loaded host, metadata writes need the
   30 s timeout `createCollection` uses. Once the edge's tenant policy reload failed (`obsolete or
   below-watermark tenant policy reply`), it answered `503` to every metadata write until `kn`
   restarted: a kn-edge follow-up, not this slice.

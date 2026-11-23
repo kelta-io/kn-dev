@@ -8,7 +8,7 @@ import { Card, useT } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
 import { RouteLink, type RouteParams } from '../context.tsx';
 import { FieldValue } from '../FieldValue.tsx';
-import { displayValue, fieldLabel } from '../fields.ts';
+import { chipTitle, fieldLabel } from '../fields.ts';
 import { type ReferenceLabels, referenceOf } from '../hooks.ts';
 
 export interface GalleryGridProps {
@@ -50,7 +50,7 @@ export function GalleryGrid({
         const titleValue = titleField === undefined ? undefined : fieldValue(record, titleField.name);
         const title =
           titleValue === null || titleValue === undefined || titleValue === ''
-            ? displayValue(record, schema)
+            ? chipTitle(record, schema)
             : String(titleValue);
         const src = imageField === undefined ? null : imageUrl(fieldValue(record, imageField.name));
         const image = src !== null && !failed.has(record.id) ? src : null;

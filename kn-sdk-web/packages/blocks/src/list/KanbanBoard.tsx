@@ -16,7 +16,7 @@ import { Badge, Button, Card, Icon, Menu, useT } from '@kn/ui';
 import { type DragEvent, type ReactNode, useEffect, useState } from 'react';
 import { RouteLink, type RouteParams } from '../context.tsx';
 import { FieldValue } from '../FieldValue.tsx';
-import { displayValue, fieldLabel } from '../fields.ts';
+import { chipTitle, fieldLabel } from '../fields.ts';
 import { type ReferenceLabels, referenceOf } from '../hooks.ts';
 import { type Aggregate, groupKey } from './query.ts';
 
@@ -125,8 +125,8 @@ export function KanbanBoard({
       });
       setError(
         isApiError(failure) && failure.code === 'STALE_WRITE'
-          ? t('blocks.kanban.stale', { name: displayValue(record, schema) })
-          : t('blocks.kanban.failed', { name: displayValue(record, schema) }),
+          ? t('blocks.kanban.stale', { name: chipTitle(record, schema) })
+          : t('blocks.kanban.failed', { name: chipTitle(record, schema) }),
       );
       onRefresh();
     }
@@ -166,7 +166,7 @@ export function KanbanBoard({
               </h2>
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {cards.map((record) => {
-                  const name = displayValue(record, schema);
+                  const name = chipTitle(record, schema);
                   return (
                     <li
                       key={record.id}
