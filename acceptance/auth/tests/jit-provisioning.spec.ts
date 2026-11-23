@@ -6,6 +6,7 @@
  * receipt, the claims kn-identity sends) are kn-core and kn-identity integration tests.
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
 import { adminForMutation, Browser, createUser, retireUser, uniqueEmail, type TestUser } from '../support/auth';
 import {
   auditWith, callbackUri, claims, failedNotice, federatedSignIn, identitiesOf, Keycloak, needsKeycloak, provider, redeem,
@@ -186,7 +187,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       const email = uniqueEmail('acc-p507-domain');
       const account = await kc.user(realm, email, true);
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(failedNotice(run.callback)).toBe(true);
       expect(await usersWith(request, email)).toEqual([]);
       await auditWith(request, 'sign-in.failed', { reason: 'provisioning-not-allowed', code: 'PROVISIONING_DOMAIN', provider: p.name });
@@ -205,7 +206,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       const email = uniqueEmail('acc-p507-unverified');
       const account = await kc.user(realm, email, false);
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(await usersWith(request, email)).toEqual([]);
       await auditWith(request, 'sign-in.failed', { reason: 'email-unverified', provider: p.name });
     });
@@ -230,7 +231,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       undo.add(await changeRow(request, 'users', row as Json, { status: 'INACTIVE' }));
       const account = await kc.user(realm, user.email, true);
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(await usersWith(request, user.email)).toHaveLength(1);
       await auditWith(request, 'sign-in.failed', { reason: 'provisioning-conflict', provider: p.name });
     });
@@ -257,7 +258,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       test.skip(restore === null, 'needs PLATFORM_TOKEN: quota.max-users is a protected setting');
       undo.add(restore as () => Promise<void>);
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(await usersWith(request, email)).toEqual([]);
       await auditWith(request, 'sign-in.failed', { reason: 'provisioning-refused', code: 'QUOTA_EXCEEDED', provider: p.name });
     });
@@ -313,7 +314,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
     test('status PENDING_ACTIVATION creates a pending user who waits for an admin', async ({ playwright, request }) => {
       const { kc, p, email, account } = await setup(playwright, request, provisioning({ status: 'PENDING_ACTIVATION' }));
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(run.callback.status).toBe(200);
       expect(pendingNotice(run.callback), 'the pending notice').toBe(true);
       const user = await created(request, undo, email);
@@ -332,7 +333,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
         profile: { rules: [{ claim: '/groups', oneOf: ['acc-admins'], profile: 'Standard User' }], default: null },
       }));
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(pendingNotice(run.callback)).toBe(true);
       const user = await created(request, undo, email);
       expect(attrs(user).status).toBe('PENDING_ACTIVATION');
@@ -341,7 +342,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
 
     test('an activated user signs in by the link', async ({ playwright, request }) => {
       const { kc, p, email, account } = await setup(playwright, request, provisioning({ status: 'PENDING_ACTIVATION' }));
-      expect((await signsIn(playwright, kc, p, account)).code).toBeNull();
+      expectNoCode((await signsIn(playwright, kc, p, account)).code);
       const user = await created(request, undo, email);
       const activated = await patchRow(request, 'users', String(user.id), { status: 'ACTIVE' });
       expect(activated.status, show(activated)).toBe(200);
@@ -387,7 +388,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       const user = await created(request, undo, email);
       await leave(kc, realm, account, staff);
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(failedNotice(run.callback)).toBe(true);
       expect(profileOf((await rowBy(request, 'users', 'email', email)) as Json), 'unchanged').toBe(await profileId(request, 'Standard User'));
       await auditWith(request, 'sign-in.failed', { reason: 'profile-unmapped', provider: p.name }, String(user.id));
@@ -414,7 +415,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       expect(off.status, show(off)).toBe(200);
       await leave(kc, realm, account, staff);
       const run = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(profileOf((await rowBy(request, 'users', 'email', email)) as Json), 'not reapplied').toBe(await profileId(request, 'Standard User'));
       await auditWith(request, 'sign-in.failed', { reason: 'user-not-active', provider: p.name }, String(user.id));
     });

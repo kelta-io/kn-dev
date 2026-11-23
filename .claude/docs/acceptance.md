@@ -34,6 +34,10 @@ platform settings, so run that file alone (`--workers=1`).
 - A code redemption with the shell's client (`kelta-platform`, a refresh-cookie client) sends the
   app's `Origin` (`auth`'s `appOrigin()`), as a browser does: kn-identity refuses a cookie client's
   token request without a listed one.
+- A case never prints a value the run registered as a secret: a failed `expect(x)` prints `x`. A
+  sign-in's client redirect holds a code the credential capture registers, so "no code" is
+  `expectNoCode(url)` (`acceptance/support/no-code.ts`), never `expect(url).toBeNull()`; the gate
+  tooling's `no-code-print.test.mjs` refuses the latter in `auth` and `identity`.
 - `python3 inventory/gen/extract_acceptance.py --sync-features` reads the README tables into
   `inventory/sources/acceptance-tests.json` (ids `kn-dev:acceptance/<suite>/<test>`) and adds them
   to the rows' `tests`. kn-acceptance's retired reference suites are frozen in

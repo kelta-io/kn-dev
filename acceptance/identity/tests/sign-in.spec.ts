@@ -8,6 +8,7 @@
  * Playwright's Chromium. The cases that create users also wait for the users API (06, 08).
  */
 import { expect, test } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
 import {
   ALLOW_MUTATION,
   API_SLICES,
@@ -441,7 +442,7 @@ test.describe('the pending request', () => {
       if (again.location !== null) {
         expect(isRedirectTo(again.location, redirectUri)).toBe(false);
         const result = await runAuthorize(replay, again.location, redirectUri, null);
-        expect(result.callback).toBeNull();
+        expectNoCode(result.callback);
         expect(formWith(result.last, 'password')).not.toBeNull();
       } else {
         expect(again.status).toBeGreaterThanOrEqual(400);

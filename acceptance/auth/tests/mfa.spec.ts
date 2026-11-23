@@ -7,6 +7,7 @@
  * cases use a System Administrator who has just signed in (freshAdmin). One worker.
  */
 import { expect, test } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
 import {
   adminForMutation, as, attemptSignIn, attributesOf, auditEntry, call, createUser, dataOf, errorCodes, eventually,
   formWith, isRecord, issuerOf, platformForMutation, readSetting, relatedId, retireUser, show, unknownId, userWithPassword, whoAmI,
@@ -95,7 +96,7 @@ test.describe('P5.05 the rule', forSlice('p5/05'), () => {
       await withBrowser(playwright, async (browser) => {
         const attempt = await attemptSignIn(browser, user.email, user.password);
         // C4 step 1
-        expect(attempt.callback).toBeNull();
+        expectNoCode(attempt.callback);
         expect(isChallenge(attempt.posted), attempt.posted.text.slice(0, 300)).toBe(true);
       });
     } finally {
@@ -260,7 +261,7 @@ test.describe('P5.05 the challenge', forSlice('p5/05'), () => {
           const attempt = await attemptSignIn(browser, user.email, user.password);
           // R5, C7: the enrolment spent its step; a replay reads as a wrong code
           const { page, callback } = await answerCode(browser, attempt.posted, totp(user.seed, user.step));
-          expect(callback).toBeNull();
+          expectNoCode(callback);
           expect(page.text).toContain(INVALID_CODE);
           // an older step after a newer one is replayed too
           const used = currentStep() + 1;
@@ -270,7 +271,7 @@ test.describe('P5.05 the challenge', forSlice('p5/05'), () => {
         await withBrowser(playwright, async (browser) => {
           const attempt = await attemptSignIn(browser, user.email, user.password);
           const { page, callback } = await answerCode(browser, attempt.posted, totp(user.seed, currentStep()));
-          expect(callback).toBeNull();
+          expectNoCode(callback);
           expect(page.text).toContain(INVALID_CODE);
         });
         // C15: only the audit reason tells a replay apart
@@ -324,10 +325,10 @@ test.describe('P5.05 the challenge', forSlice('p5/05'), () => {
           // R8, C7 step 1: locked, and a right code is refused without a check
           await nextStep();
           const locked = await answerCode(browser, page, totp(user.seed));
-          expect(locked.callback).toBeNull();
+          expectNoCode(locked.callback);
           expect(locked.page.text).toContain(LOCKED);
           const recovery = await answerRecovery(browser, locked.page, user.codes[0]);
-          expect(recovery.callback).toBeNull();
+          expectNoCode(recovery.callback);
         });
         const factor = oneFactor(await factorsOf(request, api, issuerOf(api), user.id));
         expect(factorAttributes(factor).lockedUntil).toEqual(expect.any(String));

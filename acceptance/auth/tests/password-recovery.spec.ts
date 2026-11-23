@@ -7,6 +7,7 @@
  * templates) are kn-identity, kn-core and kn-notify tests.
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
 import {
   attemptSignIn, Browser, createUser, newPassword, signIn, uniqueEmail, userWithPassword, type ApiClient, type TestUser,
@@ -149,7 +150,7 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       expectLinkExpired(await setPassword(await browser(playwright), mail.link, again));
       // the new password signs in; the old one no longer does
       expect(await signIn(await browser(playwright), user.email, fresh)).not.toBe('');
-      expect((await attemptSignIn(await browser(playwright), user.email, user.password)).callback).toBeNull();
+      expectNoCode((await attemptSignIn(await browser(playwright), user.email, user.password)).callback);
     });
 
     test('a new request supersedes the earlier link', async ({ playwright, request }) => {
@@ -208,7 +209,7 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       const user = await recoverable(playwright, request);
       const b = await browser(playwright);
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        expect((await attemptSignIn(b, user.email, `${user.password}-wrong-${attempt}`)).callback).toBeNull();
+        expectNoCode((await attemptSignIn(b, user.email, `${user.password}-wrong-${attempt}`)).callback);
       }
       expect((await attemptSignIn(b, user.email, user.password)).callback, 'locked').toBeNull();
       const { mail } = await mailedReset(await browser(playwright), user.email);

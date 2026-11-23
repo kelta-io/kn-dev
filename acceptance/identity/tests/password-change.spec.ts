@@ -14,6 +14,7 @@
  * case locks a second such account (FORCED_LOCKOUT_*), made by the same script run.
  */
 import { expect, test } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
 import {
   API_SLICES,
   Browser,
@@ -267,7 +268,7 @@ test.describe('forced change', () => {
       const params = defaultParams(verifier, { clientId: env.clientId, redirectUri: callbackUri });
       const started = await runAuthorize(browser, authorizeUrl(document, params), callbackUri, { username: username as string, password: current });
       // R14: the right password of a flagged credential gives the change form, no code
-      expect(started.callback).toBeNull();
+      expectNoCode(started.callback);
       expect(started.last.status, started.last.text.slice(0, 300)).toBe(200);
       expect(started.last.text).toContain('<h1>Change Password</h1>');
       expect(started.last.text).toContain('You must change your password before continuing.');
@@ -363,7 +364,7 @@ test.describe('forced change', () => {
       try {
         const again = defaultParams(newVerifier(), { clientId: env.clientId, redirectUri: callbackUri });
         const result = await runAuthorize(fresh, authorizeUrl(document, again), callbackUri, credentials);
-        expect(result.callback).toBeNull();
+        expectNoCode(result.callback);
         expect(formWith(result.last, 'newPassword')).toBeNull();
       } finally {
         await fresh.dispose();
