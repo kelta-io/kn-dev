@@ -30,6 +30,8 @@ export const blocksMessages: Messages = {
   'blocks.view.moduleError': 'That action was refused: {name}',
   'blocks.view.previewInert': 'Preview: this action does not run',
   'blocks.schemaForm.none': 'None',
+  'blocks.schemaForm.moveUp': 'Move {label} up',
+  'blocks.schemaForm.moveDown': 'Move {label} down',
   'blocks.schemaForm.add': 'Add {label}',
   'blocks.schemaForm.remove': 'Remove {label}',
   'blocks.schemaForm.invalidJson': 'Enter valid JSON',

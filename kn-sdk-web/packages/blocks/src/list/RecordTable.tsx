@@ -41,6 +41,7 @@ export interface TableGroup {
 export interface RecordTableProps {
   readonly collection: string;
   readonly label: string;
+  readonly columnLabels?: ReadonlyMap<string, string | undefined>;
   readonly shown: readonly CollectionSchemaField[];
   readonly records: readonly JsonApiResource[];
   readonly references: ReferenceLabels;
@@ -68,6 +69,7 @@ export function RecordTable({
   collection,
   label,
   shown,
+  columnLabels,
   records,
   references,
   relatedColumns,
@@ -161,7 +163,7 @@ export function RecordTable({
             const level = sort.findIndex((candidate) => candidate.field === field.name);
             // An app's message catalog can override table copy independently of field metadata.
             const key = `tenant.record-list.${collection}.${field.name}`;
-            const text = Object.hasOwn(messages, key) ? t(key) : fieldLabel(field);
+            const text = columnLabels?.get(field.name) || (Object.hasOwn(messages, key) ? t(key) : fieldLabel(field));
             const sticky = column === 0 ? STICKY_HEADER : undefined;
             if (!isSortable(field)) {
               return (

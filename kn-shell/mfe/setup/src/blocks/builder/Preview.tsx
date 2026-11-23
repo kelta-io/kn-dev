@@ -106,6 +106,22 @@ function routeBindings(value: unknown, names = new Set<string>()): Set<string> {
   return names;
 }
 
+/** Selecting a rendered column or filter takes the author to its label in the inspector. */
+function focusListLabel(target: Element, id: string, props: Readonly<Record<string, unknown>>): void {
+  const control = target.closest('label')?.control ?? target;
+  const part = control.closest('[data-testid^="header-"],[data-testid^="filter-"]')?.getAttribute('data-testid');
+  if (!part) return;
+  const header = part.startsWith('header-');
+  const property = header ? 'columnLayout' : 'filters';
+  const items = props[property];
+  if (!Array.isArray(items)) return;
+  const field = part.slice(part.indexOf('-') + 1);
+  const index = items.findIndex((item) => item?.field === field);
+  if (index < 0) return;
+  // Selection mounts the inspector at the end of this event.
+  requestAnimationFrame(() => document.getElementById(`builder-prop-${id}-${property}-${index}-label`)?.focus());
+}
+
 export function Preview({ designing = false }: { readonly designing?: boolean } = {}): ReactNode {
   const store = useBuilderStore();
   const surface = useRef<HTMLDivElement>(null);
@@ -213,7 +229,11 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
           event.stopPropagation();
           const element = event.target.closest('[data-testid^="view-node-"]');
           const id = element?.getAttribute('data-testid')?.slice('view-node-'.length);
-          if (id && locate(definition, id)) store.select(id);
+          if (!id) return;
+          const node = locate(definition, id)?.node;
+          if (!node) return;
+          store.select(id);
+          if (node.kind === 'component' && node.type === 'kn.record-list') focusListLabel(event.target, id, node.props);
         }}
       >
         {/* The shell resolves the draft's module keys and module record actions, as on the page

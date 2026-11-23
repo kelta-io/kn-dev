@@ -9298,6 +9298,29 @@
                   "type": "collections"
                 }
               },
+              "columnLayout": {
+                "description": "Ordered fields and optional headings for a fixed record list. Takes precedence over Columns.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "title": "Field",
+                      "type": "string"
+                    },
+                    "label": {
+                      "title": "Heading",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
+                },
+                "title": "Column layout",
+                "type": "array",
+                "x-kn-order": 2
+              },
               "columns": {
                 "description": "Field names; default the display field, then up to seven others without the audit fields.",
                 "items": {
@@ -9736,7 +9759,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.6.1"
+          "version": "1.7.0"
         },
         {
           "a11y": {
@@ -36149,103 +36172,168 @@
           "active": true,
           "area": "setup",
           "definition": {
-            "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
-                "events": {},
                 "id": "record-list",
                 "kind": "component",
+                "type": "kn.record-list",
                 "props": {
-                  "collection": "audit-events",
-                  "columns": [
-                    "occurredAt",
-                    "eventType",
-                    "user",
-                    "actorType",
-                    "targetName",
-                    "clientIp"
-                  ],
-                  "defaultSort": "-occurredAt",
+                  "title": "Security audit log",
+                  "routes": {
+                    "list": "core.security-audit",
+                    "detail": "core.security-audit.event"
+                  },
                   "filters": [
                     {
-                      "control": "select",
+                      "op": "eq",
                       "field": "category",
                       "label": "Category",
-                      "op": "eq",
+                      "control": "select",
                       "options": [
                         {
+                          "label": "All",
+                          "value": ""
+                        },
+                        {
                           "label": "sign-in",
-                          "value": "sign-in"
+                          "value": "sign-in",
+                          "filterValue": "sign-in"
                         },
                         {
                           "label": "session",
-                          "value": "session"
+                          "value": "session",
+                          "filterValue": "session"
                         },
                         {
                           "label": "credential",
-                          "value": "credential"
+                          "value": "credential",
+                          "filterValue": "credential"
                         },
                         {
                           "label": "api-token",
-                          "value": "api-token"
+                          "value": "api-token",
+                          "filterValue": "api-token"
                         },
                         {
                           "label": "user",
-                          "value": "user"
+                          "value": "user",
+                          "filterValue": "user"
                         },
                         {
                           "label": "access",
-                          "value": "access"
+                          "value": "access",
+                          "filterValue": "access"
                         },
                         {
                           "label": "platform",
-                          "value": "platform"
+                          "value": "platform",
+                          "filterValue": "platform"
+                        },
+                        {
+                          "label": "audit",
+                          "value": "audit",
+                          "filterValue": "audit"
+                        },
+                        {
+                          "label": "config",
+                          "value": "config",
+                          "filterValue": "config"
+                        },
+                        {
+                          "label": "connected-app",
+                          "value": "connected-app",
+                          "filterValue": "connected-app"
+                        },
+                        {
+                          "label": "files",
+                          "value": "files",
+                          "filterValue": "files"
+                        },
+                        {
+                          "label": "module",
+                          "value": "module",
+                          "filterValue": "module"
+                        },
+                        {
+                          "label": "ui",
+                          "value": "ui",
+                          "filterValue": "ui"
+                        },
+                        {
+                          "label": "vault",
+                          "value": "vault",
+                          "filterValue": "vault"
                         }
                       ]
                     },
                     {
-                      "control": "select",
+                      "op": "eq",
                       "field": "severity",
                       "label": "Severity",
-                      "op": "eq",
+                      "control": "select",
                       "options": [
                         {
+                          "label": "All",
+                          "value": ""
+                        },
+                        {
                           "label": "info",
-                          "value": "info"
+                          "value": "info",
+                          "filterValue": "info"
                         },
                         {
                           "label": "warning",
-                          "value": "warning"
+                          "value": "warning",
+                          "filterValue": "warning"
                         }
                       ]
                     },
                     {
-                      "control": "text",
+                      "op": "eq",
                       "field": "eventType",
-                      "label": "Event",
-                      "op": "eq"
+                      "label": "Event type",
+                      "control": "text"
                     },
                     {
-                      "control": "text",
+                      "op": "eq",
                       "field": "user",
                       "label": "User",
-                      "op": "eq"
+                      "control": "text"
                     }
                   ],
-                  "routes": {
-                    "detail": "core.security-audit.event",
-                    "list": "core.security-audit"
-                  },
-                  "title": "Security audit log"
+                  "collection": "audit-events",
+                  "defaultSort": "-occurredAt",
+                  "columnLayout": [
+                    {
+                      "field": "eventType",
+                      "label": "Security event"
+                    },
+                    {
+                      "field": "occurredAt"
+                    },
+                    {
+                      "field": "user"
+                    },
+                    {
+                      "field": "actorType"
+                    },
+                    {
+                      "field": "targetName"
+                    },
+                    {
+                      "field": "clientIp"
+                    }
+                  ]
                 },
                 "slots": {},
-                "type": "kn.record-list"
+                "events": {},
+                "componentVersion": "1.7.0"
               }
             ],
-            "schemaVersion": 1,
+            "state": {},
+            "actions": {},
             "sources": {},
-            "state": {}
+            "schemaVersion": 1
           },
           "description": "Who did what, when and from where",
           "displayName": "Security audit log",

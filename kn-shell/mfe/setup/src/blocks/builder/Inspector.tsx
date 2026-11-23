@@ -253,6 +253,7 @@ function ComponentProps({ node }: { readonly node: ComponentNode }): ReactNode {
     <>
       <IsolatedBindingNotice node={node} />
       <JsonSchemaForm
+        reorderableArrays
         schema={schema as FormSchema}
         idPrefix={`builder-prop-${node.id}`}
         value={node.props}

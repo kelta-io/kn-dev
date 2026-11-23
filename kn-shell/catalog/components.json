@@ -8022,6 +8022,29 @@
               "type": "collections"
             }
           },
+          "columnLayout": {
+            "description": "Ordered fields and optional headings for a fixed record list. Takes precedence over Columns.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "title": "Field",
+                  "type": "string"
+                },
+                "label": {
+                  "title": "Heading",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "title": "Column layout",
+            "type": "array",
+            "x-kn-order": 2
+          },
           "columns": {
             "description": "Field names; default the display field, then up to seven others without the audit fields.",
             "items": {
@@ -8460,7 +8483,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.6.1"
+      "version": "1.7.0"
     },
     {
       "a11y": {
