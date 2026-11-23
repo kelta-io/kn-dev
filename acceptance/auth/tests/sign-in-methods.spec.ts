@@ -7,7 +7,7 @@ import {
   admin, api, attrs, exportedTree, expectRefused, planTree, withPasswordFile, isRecord, jsonapi, member, passwordMethod, patchRow, rowBy, rows, show,
   tenantB, Undo, unique, type Json,
 } from '../support/sign-in';
-import { forSlice, sliceBuilt } from '../support/slices';
+import { forSlice } from '../support/slices';
 
 const TYPE = 'auth-methods';
 
@@ -51,16 +51,6 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
       const reply = await api(request, 'POST', `/api/${TYPE}`, jsonapi(TYPE, { name: unique('acc-kind'), kind, position: 10 }));
       expectRefused(reply, 400, undefined, '/data/attributes/kind');
     }
-  });
-
-  test('an MFA rule no code serves is refused', async ({ request }) => {
-    test.skip(sliceBuilt('p5/05'), 'slice p5/05 serves every MFA rule; its cases replace this one');
-    const row = await passwordMethod(request);
-    for (const mfa of [{ required: 'always' }, { required: 'profiles', profiles: ['System Administrator'] }]) {
-      const reply = await patchRow(request, TYPE, String(row.id), { mfa });
-      expectRefused(reply, 400, 'AUTH_METHOD_NOT_SERVED', '/data/attributes/mfa/required');
-    }
-    expect(attrs(await passwordMethod(request)).mfa).toEqual({ required: 'never' });
   });
 
   test('malformed rows are refused', async ({ request }) => {

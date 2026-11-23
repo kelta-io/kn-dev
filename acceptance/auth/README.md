@@ -11,7 +11,7 @@ Phase 5 list).
 **Status (2026-11-14):** draft. The cases of slices p5/01 (17, `tests/delegated-tokens.spec.ts`:
 acting module routes, their consent, the delegated token a module receives, what it reaches, who a
 write and an audit entry name, what it cannot do, an acting `sse` route with a PAT, and every way it
-ends), p5/02 (28, `tests/sign-in-methods.spec.ts` and `tests/sign-in-pages.spec.ts`: the config
+ends), p5/02 (27, `tests/sign-in-methods.spec.ts` and `tests/sign-in-pages.spec.ts`: the config
 type `auth-methods` and the tenant sign-in pages drawn from it, the theme and `ui-messages`) and
 p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) and p5/06 (51,
 `tests/oidc-federation.spec.ts`: the config type `oidc-providers`, discovery, the client secret as a
