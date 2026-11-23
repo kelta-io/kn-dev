@@ -410,7 +410,7 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
     expect(outbound.attributes.kind).toBe('email');
     expect(relatedId(outbound, 'author')).toBe(agent.userId);
     expect(outbound.attributes.bodyText).toBe('Recorded reply.');
-    expect(outbound.attributes.toAddresses).toEqual([requester]);
+    expect(outbound.attributes.toAddresses, 'one TEXT address, as inbound mail stores it').toBe(requester);
     expect(`<${String(outbound.attributes.messageId)}>`).toBe(header(sent.headers, 'message-id'));
     expect(output.messageId).toBe(outbound.attributes.messageId);
     expect(outbound.attributes.emailMessage).toEqual(expect.any(String));
@@ -566,7 +566,7 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
   // R1, R2, R13, C15–C17: the console in the browser
   // -------------------------------------------------------------------------------------------
 
-  test('(browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and its remote images load only on request', async ({ page, request }) => {
+  test('(browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and Load images puts the remote image tags in place (none load under the default image origins)', async ({ page, request }) => {
     test.skip(!browserConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_USERNAME and UI_PASSWORD');
     const subject = `Console html ${randomBytes(3).toString('hex')}`;
     const { message, thread: opened } = await customerMail(request, { fixture: 'html.eml', subject });
@@ -575,7 +575,8 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
     await page.goto(uiPath('/m/kn-support/inbox'));
     await page.getByText(subject).first().click();
     await expect(page).toHaveURL(new RegExp(`/m/kn-support/threads/${opened.id}`));
-    await page.getByRole('row').filter({ hasText: 'inbound' }).first().click();
+    // The related list links its first column (kn-sdk-web RelatedList); the row itself is not a link.
+    await page.getByRole('row').filter({ hasText: 'inbound' }).first().getByRole('link', { name: 'inbound' }).click();
     await expect(page).toHaveURL(new RegExp(`/m/kn-support/messages/${message.id}`));
     const frame = page.getByTestId('mail-body-frame');
     await expect(frame).toBeVisible();

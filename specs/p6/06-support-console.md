@@ -1,8 +1,13 @@
 # P6.06 — kn-support: the console and replies
 
-> **Status:** ⚪ Draft, 2026-11-22. Craig approved the Phase 6 slice list on 2026-11-19 and decided
-> its Q1 the same day: support (04–07) is built (`README.md` → Decisions). He reviews this spec;
-> §5 holds no product question, so the spec is written to its own design calls.
+> **Status:** 🟡 Built, 2026-11-22. The kn-dev part: `Call::record` for direct actions
+> (kelta-io/kn-dev#762, released as kn-sdk-rust v0.44.0), the view runtime's `module` adapter (#763),
+> the Trusted Types rule for the mail frame (#764), `kn-notify.send` version 2 (#766), view routes as
+> a collection's record page (#767), the view inputs (#768) and the server-side check of a module
+> invoke (#770); the edge serving a new install's public routes without waiting behind other
+> tenants' config events (#772). The kn-support part: module 0.2.0 in kelta-io/kn-support#2, #3 and
+> #4. Every case of `console.spec.ts` passed on a local stack. As-built notes follow §3 and C13, C15
+> and C17; Q1 (§5) was found while building.
 > **Security paths:** not a security slice in the README's list, but its code PRs touch security
 > paths, so each waits for Craig's review (CLAUDE.md rule 10):
 > - kn-dev: kn-notify (listed whole) gains `kn-notify.send` version 2 (C13);
@@ -198,6 +203,48 @@ Spec p6/05's collections keep every field; this slice adds these (spec p6/05 §5
   `flow-tools` and `ui-views` rows are written in (DB tests
   `authz_it::module_installs::view_actions`).
 
+### As built (kn-support, 2026-11-22)
+
+What the rows left open, decided while building kelta-io/kn-support#2:
+
+- **C1.** The module is version 0.2.0, with a `ui` member (the `kn-support.mail-body` bundle).
+  `users` has no `name` field, so the agent's name in a reply is `firstName lastName`, joined by a
+  space (empty when the user has neither).
+- **C2.** A thread's `awaitingReply` is set by each inbound mail from its own `needsReply` (an
+  automatic or unattended mail leaves it as it was) and cleared by an accepted reply.
+- **C3.** An outbound message's `toAddresses` is one TEXT address, as inbound mail stores it.
+- **C6.** The handler reads the thread from the call's `record` (kn-sdk-rust v0.44.0,
+  `Call::record`). A missing record, or one of another collection, is `Support.Invalid` with
+  `cause` `record`. kn-support's tests build the caller with `kn_jose::call::Caller`, a
+  dev-dependency, until the SDK re-exports it.
+- **C11.** The outbound message is written, keyed by the call id, before kn-notify is called; the
+  thread is stamped only after kn-notify accepts. A repeat of the same call on the same replica is
+  answered by kn-module's idempotency cache. A repeat that reaches the handler (another replica, a
+  restart) resumes the stored message: `sending` calls kn-notify again with the same key, and any
+  other status answers the first outcome. kn-notify's `messageId` loses its angle brackets before
+  it is stored.
+- **C16.** The frame's document is a no-script `srcdoc`, which the shell's default Trusted Types
+  policy accepts (#764). Its CSP meta comes first, with `default-src 'none'` and only passive
+  directives. The component descriptor carries `codeExport: null`, which the conformance kit's U9
+  check needs.
+- **C17.**
+  - There is no **Support** menu item: a module cannot ship `ui-menus` (spec p4/08 C13; menus are
+    the tenant's layout). The README tells the tenant to link the inbox route from the app menu,
+    and the setup tab **Threads** opens with a button to the inbox.
+  - The inbox uses the record list's `filters`, not `views: true`: `views: true` replaces `filters`
+    with the filter builder, and the default Open filter would be lost. Its status filter is `in`
+    (Open = `open,waiting`, the default), unassigned is `isnull` on `assignee`, and mailbox is `eq`.
+  - **Assign** shows to every agent. Views have no permission binding, so core's refusal is the
+    manager check.
+  - The dialogs use `kn.record-input` (Assign: active internal users), six `kn.button`s (Status)
+    and a multi-line `kn.text-input` (Reply). **Send** runs `reply`, then clears the body and
+    closes the dialog; the clear and the close run only on `outcome: output`.
+  - The thread page's fields and its messages list sit in the record detail's `body` slot (a
+    `kn.record-section` of `kn.record-field`s, then the `kn.related-list`): a record block reads
+    the record of the detail it sits in, and beside it renders nothing.
+  - The thread and message routes name their collection in `params.collection`, so a related-list
+    row's link (its first column) opens the module's page, not the generic record page (#767).
+
 ## 4. Not ported
 
 | What | Why | Evidence |
@@ -215,8 +262,22 @@ Spec p6/05's collections keep every field; this slice adds these (spec p6/05 §5
 
 ## 5. Open questions
 
-None. Every call above is a design call. Spec p6/05 Q1 (per-mailbox teams wait; access is profile
-grants) is decided and this spec follows it.
+The spec as written had none: every call above is a design call, and spec p6/05 Q1 (per-mailbox
+teams wait; access is profile grants) is decided and this spec follows it. Q1 below was found while
+building 06 and is the only open question.
+
+**Q1 (not blocking 06): remote images in mail stay blocked even after Load
+images.** The `srcdoc` frame inherits the shell's CSP, so a remote image loads only from an origin
+in the edge setting `edge.image-origins` (`{imageOrigins}` in the `shell` profile of
+`edge.response-headers`). Its default is empty, and an origin allow-list cannot name arbitrary
+senders' hosts, so on a default deployment **Load images** rewrites the tags (`data-kn-remote-src`
+to `src`) but the browser loads nothing. 06 does not widen the default. **Recommendation:** an
+image proxy, a later generic slice: on an agent's **Load images**, the server (kn-files, or the
+module through kn-files' port) fetches each remote image under egress rules, keeps only a sniffed
+image type within a size cap, stores it as an attachment of the message, and the frame shows it
+from the store's one origin, which an operator can list in `edge.image-origins`. Until then remote
+images stay blocked, which is also the privacy-safe default (no read receipt to the sender). The
+browser case checks only that the tags are rewritten.
 
 ## 6. Test map
 
@@ -252,7 +313,7 @@ skips without `KN_SUPPORT_URL`; the mail cases without `MAILPIT_URL`; the browse
 | R7, C11 | `› an empty body or one over 100000 characters is 400 and sends nothing` |
 | C14 | `› an edited kn_support.reply template is what the customer receives` |
 | R15, C6 | `› tenant B's agent cannot act on tenant A's thread: 404` |
-| R1, R2, R13, C16, C17 | `› (browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and its remote images load only on request` |
+| R1, R2, R13, C16, C17 | `› (browser) an agent opens the inbox, a thread and an HTML message: the body is in an empty-sandbox frame and Load images puts the remote image tags in place (none load under the default image origins)` |
 | C15, C17 | `› (browser) an agent claims and replies from the thread page and the reply shows in the thread` |
 
 ### Internal (kn-support)
