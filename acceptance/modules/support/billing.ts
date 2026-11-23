@@ -307,8 +307,8 @@ export const portalMember: Client | null =
 
 /**
  * Gives the portal member's profile read on `kn_billing_subscriptions` as tenant A's admin, waits
- * until the member reads the collection, and answers the undo. The install grants no profile
- * anything (spec p4/12 C5), so the owner-scope case grants the read itself; the owner scope still
+ * until the member reads the collection, and answers the undo. The install grants no data to any
+ * profile (spec p4/12 C5), so the owner-scope case grants the read itself; the owner scope still
  * hides every other member's row.
  */
 export async function grantPortalRead(
@@ -348,6 +348,77 @@ export async function grantPortalRead(
   expect(reads, "the portal member reads the subscriptions once the grant lands").toBe(200);
   return async () => {
     await call(request, admin, "DELETE", `/api/profile-object-permissions/${id}`);
+  };
+}
+
+/**
+ * A caller without `KN_BILLING__MEMBER`: an `INTERNAL` user of tenant A on a new profile that holds
+ * `API_ACCESS` only, called through a PAT tenant A's admin mints. The package grants the
+ * permission to every built-in profile (spec p4/12 C5, amended 2026-11-23), so the stack's
+ * `MEMBER_TOKEN` user (Standard User) holds it; a custom profile is the one that does not. Answers
+ * the client, once it is admitted (`GET /api/me` answers `200`), and the cleanup.
+ */
+export async function nonMember(
+  request: APIRequestContext,
+): Promise<{ client: Client; cleanup: () => Promise<void> }> {
+  const profile = await call(request, admin, "POST", "/api/profiles", {
+    data: {
+      type: "profiles",
+      attributes: { name: uniqueName("acc-p412-non-member"), description: "kn-acceptance p4/12: API access only" },
+    },
+  });
+  expect(profile.status, show(profile)).toBe(201);
+  const profileId = resourceOf(profile).id;
+  const toProfile = { profileId: { data: { type: "profiles", id: profileId } } };
+  const grant = await call(request, admin, "POST", "/api/profile-system-permissions", {
+    data: {
+      type: "profile-system-permissions",
+      attributes: { permissionName: "API_ACCESS" },
+      relationships: toProfile,
+    },
+  });
+  expect(grant.status, show(grant)).toBe(201);
+  const user = await call(request, admin, "POST", "/api/users", {
+    data: {
+      type: "users",
+      attributes: {
+        email: `acc-p412-${randomUUID().slice(0, 12)}@example.com`,
+        firstName: "Acceptance",
+        lastName: "Non-member",
+        userType: "INTERNAL",
+        status: "ACTIVE",
+      },
+      relationships: toProfile,
+    },
+  });
+  expect(user.status, show(user)).toBe(201);
+  const userId = resourceOf(user).id;
+  const minted = await call(request, admin, "POST", `/api/admin/users/${userId}/tokens`, {
+    data: {
+      type: "personal-access-tokens",
+      attributes: { name: uniqueName("acc-p412"), expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+    },
+  });
+  expect(minted.status, `mint a PAT: ${show(minted)}`).toBe(201);
+  const client: Client = {
+    label: "tenant A user without KN_BILLING__MEMBER",
+    base: admin.base,
+    token: String(resourceOf(minted).attributes.token),
+  };
+  registerSecret(client.token ?? "");
+  const admitted = await until(
+    async () => (await call(request, client, "GET", "/api/me")).status,
+    (status) => status === 200,
+    30_000,
+  );
+  expect(admitted, "the new user is admitted").toBe(200);
+  return {
+    client,
+    cleanup: async () => {
+      await call(request, admin, "PATCH", `/api/users/${userId}`, {
+        data: { type: "users", id: userId, attributes: { status: "INACTIVE" } },
+      });
+    },
   };
 }
 

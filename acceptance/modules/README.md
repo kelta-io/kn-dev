@@ -387,6 +387,12 @@ typecheck and list; none has run yet: slice p4/12 is built (kn-billing `v0.1.0`)
 part is not in a kn-core release and no stack has run them. Besides p4/12 they need slices
 p4/01–p4/06 and p4/10 (kn-billing is built on `kn-module`).
 
+The buyer is tenant A's admin. kn-billing's package grants `KN_BILLING__MEMBER` to every
+built-in profile but Guest (spec p4/12 C5, amended 2026-11-23), so the stack's `MEMBER_TOKEN` user
+holds it too. The two cases that need a caller without it (the UI manifest's routes, checkout at
+the edge) make an `INTERNAL` user on a custom profile with `API_ACCESS` only
+(`support/billing.ts` `nonMember`) and deactivate it after.
+
 What the cases take from the build (spec p4/12 → As built):
 
 - **Setting keys are kebab-case** (`success-path`, `cancel-path`, `portal-return-path`,
