@@ -1741,52 +1741,132 @@
       "published": true,
       "area": "setup",
       "definition": {
-        "schemaVersion": 1,
-        "state": {},
-        "sources": {},
-        "actions": {},
         "nodes": [
           {
-            "kind": "component",
             "id": "record-list",
+            "kind": "component",
             "type": "kn.record-list",
-            "componentVersion": "1.0.0",
             "props": {
-              "collection": "audit-events",
+              "title": "Sign-in history",
               "routes": {
                 "list": "core.login-history",
                 "detail": "core.security-audit.event"
               },
-              "fixedFilters": [
-                {
-                  "field": "category",
-                  "op": "eq",
-                  "value": "sign-in"
-                }
-              ],
-              "columns": [
-                "occurredAt",
-                "eventType",
-                "user",
-                "actorLogin",
-                "clientIp",
-                "userAgent"
-              ],
               "filters": [
                 {
-                  "field": "user",
-                  "control": "text",
                   "op": "eq",
-                  "label": "User"
+                  "field": "eventType",
+                  "label": "Sign-in event",
+                  "control": "select",
+                  "options": [
+                    {
+                      "label": "All sign-in events",
+                      "value": ""
+                    },
+                    {
+                      "label": "Signed in",
+                      "value": "sign-in.succeeded",
+                      "filterValue": "sign-in.succeeded"
+                    },
+                    {
+                      "label": "Sign-in failed",
+                      "value": "sign-in.failed",
+                      "filterValue": "sign-in.failed"
+                    },
+                    {
+                      "label": "Federated identity linked",
+                      "value": "federated-identity.linked",
+                      "filterValue": "federated-identity.linked"
+                    },
+                    {
+                      "label": "Federated identity unlinked",
+                      "value": "federated-identity.unlinked",
+                      "filterValue": "federated-identity.unlinked"
+                    },
+                    {
+                      "label": "Federated user provisioned",
+                      "value": "federated-user.provisioned",
+                      "filterValue": "federated-user.provisioned"
+                    },
+                    {
+                      "label": "Federated user remapped",
+                      "value": "federated-user.remapped",
+                      "filterValue": "federated-user.remapped"
+                    },
+                    {
+                      "label": "Account locked",
+                      "value": "account.locked",
+                      "filterValue": "account.locked"
+                    },
+                    {
+                      "label": "Two-factor authentication set up",
+                      "value": "mfa.enrolled",
+                      "filterValue": "mfa.enrolled"
+                    },
+                    {
+                      "label": "Two-factor authentication locked",
+                      "value": "mfa.locked",
+                      "filterValue": "mfa.locked"
+                    },
+                    {
+                      "label": "Account unlocked",
+                      "value": "account.unlocked",
+                      "filterValue": "account.unlocked"
+                    },
+                    {
+                      "label": "Password expired",
+                      "value": "password.expired",
+                      "filterValue": "password.expired"
+                    }
+                  ]
+                },
+                {
+                  "op": "eq",
+                  "field": "user",
+                  "label": "User ID",
+                  "control": "text"
                 }
               ],
+              "collection": "audit-events",
               "defaultSort": "-occurredAt",
-              "title": "Sign-in history"
+              "columnLayout": [
+                {
+                  "field": "occurredAt",
+                  "label": "Sign-in time"
+                },
+                {
+                  "field": "user"
+                },
+                {
+                  "field": "eventType"
+                },
+                {
+                  "field": "actorLogin"
+                },
+                {
+                  "field": "clientIp"
+                },
+                {
+                  "field": "userAgent"
+                }
+              ],
+              "fixedFilters": [
+                {
+                  "op": "eq",
+                  "field": "category",
+                  "value": "sign-in"
+                }
+              ]
             },
             "slots": {},
-            "events": {}
+            "events": {},
+            "componentVersion": "1.7.0"
           }
-        ]
+        ],
+        "state": {},
+        "actions": {},
+        "sources": {},
+        "schemaVersion": 1
       }
     },
     {
