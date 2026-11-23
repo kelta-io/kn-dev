@@ -584,9 +584,14 @@ case "$suite" in
     fi
     mint SECOND_TOKEN "$GATE_A_ISSUER" "$GATE_SECOND_USERNAME" GATE_SECOND_PASSWORD
     # The fault cases (README "Fault cases"): kill one writer replica and start it again; stop
-    # NATS without deleting its store and start it again.
+    # NATS without deleting its store and start it again. The restart returns once the replica is
+    # healthy (ready, spec p1/01 R11): the stack has no load balancer that leaves an unready replica
+    # out, so a case after it would meet its 503s through Docker's round-robin DNS (all-in-one,
+    # Phase 5 gate diagnostic 3). A container without a healthcheck counts as healthy.
     writer="$(first_container "$WRITER")" nats="$(first_container nats)"
-    export KILL_CMD="docker kill $writer" RECOVER_CMD="docker start $writer"
+    healthy="{{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}"
+    export KILL_CMD="docker kill $writer"
+    export RECOVER_CMD="docker start $writer && timeout 110 sh -c 'until [ \"\$(docker inspect -f \"$healthy\" $writer)\" = healthy ]; do sleep 1; done'"
     export NATS_KILL_CMD="docker stop $nats" NATS_RECOVER_CMD="docker start $nats" ;;
   kn-ui)
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A"
