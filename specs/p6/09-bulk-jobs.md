@@ -1,0 +1,401 @@
+# P6.09 — Bulk record jobs: `bulk-jobs`, per-row results and the `core.records.bulk` queue kind (security)
+
+> **Status:** ⚪ Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
+> Phase 6 although no tenant due to move uses them (`README.md` → Decisions, Q1 had left them
+> `later`). §5 holds this slice's product questions. **Security slice**: the reviewer bot reviews
+> this spec on its PR, and §9 records the disposition of each finding. Its code PRs write records
+> as a user who is not on the request (C2), so they touch security paths: core-authz (the run
+> identity, C2), `core-metadata/src/pipeline.rs` (the `BULK` request, C10), and the new paths of
+> §7 → Security paths. They wait for Craig's review (CLAUDE.md rule 10).
+> **Repos:** kn-core, kn-protocol, kn-shell, kn-dev (`acceptance/`) (monorepo directories).
+> · **Extractor session:** p6/09 extraction, 2026-11-23 · **Implementer session:** a later
+> session, not this one.
+> **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` (checkout
+> `~/GitHub/emf`). Trust the code at that SHA over any doc. It shows what users need done, not how
+> Kelta Next does it.
+
+Reference prefixes: W = `kelta-worker/src/main/java/io/kelta/worker`, UI = `kelta-ui/app/src`.
+Short names: `BOC` = `W/controller/BulkOperationsController.java`, `BOS` =
+`W/service/BulkOperationService.java`, `BJP` = `W/service/BulkJobProcessorService.java`, `BJR` =
+`W/repository/BulkJobRepository.java`, `CIS` = `W/service/CsvImportService.java`. Kelta Next
+prefixes: KC = `kn-core/crates/kn-core/src`, P = `kn-protocol/`.
+
+## 1. Scope
+
+Inventory rows: `dataops.bulk-jobs` (this slice turns it `port`, Phase 6) and
+`dataops.csv-import`, merged here (`README.md` → Cut or merged: a CSV import is an insert job from a
+CSV file). `dataops.data-export` and `dataops.mass-edit` stay `later`; this slice keeps their seam
+(§4). `dataops.dedup-merge` stays `later` and is not touched.
+
+A user changes many records of one collection from a file. They upload a CSV, JSON or Excel
+(`.xlsx`) file and pick an operation: **insert**, **update**, **upsert** or **delete**. The
+platform checks the file at once and answers with a job. A worker then applies the rows in file
+order, a batch at a time. Each row is one record write **through the write pipeline, as the user
+who created the job**: their object grants, field security, owner scope, validation rules, quotas
+and hooks apply to every row, exactly as if they had sent that row to the record API (C2, C3).
+Each row gets a result (succeeded or failed, with error codes, never values), and the results
+download as CSV. The user can cancel a job between batches.
+
+Today's bulk jobs bypass all of this: they need `MANAGE_DATA` and then write through the query
+engine with no per-record authorization and no write field security (inventory note on
+`dataops.bulk-jobs`; `BOC:69-95`, `BOS:113-146`). README → Each module explains why this is core
+and not a module: a module runs as its own principal and would hold every grant, which is the
+bypass again.
+
+The slice adds:
+
+- the system collections **`bulk-jobs`** (a job: its operation, collection, file facts, status and
+  counts) and **`bulk-job-results`** (one row per data row of the file), and the related link
+  `GET /{slug}/api/bulk-jobs/{id}/results`, which also answers CSV (C12);
+- the job's create check: the file is decoded, parsed and checked against the collection and the
+  caller before a job exists (C5–C8), so a bad file never becomes a failed job;
+- the queue kind **`core.records.bulk`**: one queue job applies one batch in one `TenantTx`, writes
+  each row's result with it, and enqueues the next batch in the same transaction (C9–C11);
+- the system permission **`BULK_RECORD_JOBS`** (C4) and the `bulk.*` settings (C13);
+- the retention type `core.bulk-jobs.retention` (C15) and the audit events `bulk-job.*` (C16);
+- the seeded app pages: the jobs list, a job's detail with its results and the new-job form, as
+  views (C17), with one new shell component, `kn.file-input` (C18).
+
+Black-box cases: `acceptance/automation/tests/bulk-jobs.spec.ts` with `support/bulk.ts`,
+`forSlice('p6/09')`: drafts that typecheck and list. Routes, attribute names and error codes are
+this spec's; the implementer may correct a case in the slice's PR with the spec. They join the
+Phase 6 gate through slice 11 if a moving tenant needs them (11's D2), else they wait in
+`notGated:`.
+
+### Production usage (read 2026-11-23, aggregates only)
+
+Read-only aggregates from the reference's production control-plane database, in one `BEGIN READ
+ONLY` transaction: counts only, no tenant identifiers, no values.
+
+| Table | Rows | Detail |
+|---|---:|---|
+| `bulk_job` | 1 | 1 tenant (not one of the three due to move). One `UPSERT` by an external id field, `application/json`, 5 records, batch size 100, created 2026-09-14; 0 in the last 30 days. Payload 748 bytes. |
+| `bulk_job_result` | 5 | All 5 rows `FAILURE`. |
+| `POST /api/collections/{name}/import/csv` | 0 requests in 30 days (inventory `usage`) | |
+
+So the job exists for one-off data loads and fixes. Nothing in prod constrains the limits below;
+they are today's (10 000 rows, `BOC:40`, `CIS:30`) as seeded defaults an operator can move.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| job | One row of `bulk-jobs`: one file, one collection, one operation. |
+| owner | The user who created the job (`createdBy`). Every row is written as the owner (C2). |
+| data row | One row of the file below the header (CSV, `.xlsx`) or one element of the top-level array (JSON). Numbered from 1 in file order: `row`. A spreadsheet shows data row `n` as sheet row `n + 1`. |
+| column | A header cell (CSV, `.xlsx`) or a member name (JSON). Each names a field of the collection by its API name, or is `id`. |
+| match field | The field that finds the record a row of `update`, `upsert` or `delete` acts on: `id` or a field that is unique on its own (C7). |
+| batch | Up to `bulk.batch-size` consecutive data rows, applied by one queue job in one `TenantTx` (C9). |
+| cursor | `rowsProcessed`: every data row up to it has its result committed. |
+
+### The job (`bulk-jobs`)
+
+A core system collection, `kind: log`, table `bulk_job` (tenant-scoped, RLS). Served as JSON:API
+resources of type `bulk-jobs` by the generic record routes (spec p1/08), so list, get, `filter`,
+`sort`, `page`, sparse fieldsets and `include=createdBy` work as on any collection.
+`readPermission` and `writePermission` `["BULK_RECORD_JOBS"]`. Owner scope (spec p2/25): `owner:
+{field: "createdBy", scope: "ALL"}`, so a user reads and cancels only their own jobs, and a holder of
+`VIEW_ALL_DATA` (reads) or `MODIFY_ALL_DATA` (cancel) reaches every job of the tenant. Never config:
+not in the tree, a bundle or an export (spec p3/01 C17).
+
+| Attribute | Type | Rule |
+|---|---|---|
+| `operation` | enum | Required at create, immutable: `insert`, `update`, `upsert`, `delete`. |
+| `collection` | string | Required at create, immutable: the API name of a user collection (C6). Collection names are immutable (spec p1/03). |
+| `matchField` | string or null | Immutable. `insert`: must be absent or null. Others: default `id`; else a unique field (C7). |
+| `delimiter` | string | CSV only, immutable: one of `,` (default), `;`, `\t`, `\|`. Refused (`400 bulkDelimiterNotAllowed`) with another format. |
+| `file` | object | **Input-only** (core-api `RecordExtension`, spec p3/05 stage B), required at create, never stored as given and never served: `{name, mediaType, content}` (C5). |
+| `fileName` | string | From `file.name`, cleaned as spec p6/04's attachment name (NFC, path removed, control and bidi characters removed, 1–255). |
+| `format` | enum | `csv`, `json` or `xlsx`, from `file.mediaType`. |
+| `fileBytes` | integer | The decoded size. |
+| `fileSha256` | string | Lowercase hex SHA-256 of the decoded bytes, so a user can tell which file a job ran. |
+| `columns` | array of string | The file's columns, in file order, as accepted at create. |
+| `status` | enum | `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED` (→ Lifecycle). Writable only to `CANCELLED` (C14). |
+| `errorCode` | string or null | Set with `FAILED` only: `ACTOR_UNAVAILABLE`, `COLLECTION_GONE`, `TIMEOUT`, `ABANDONED` (C11). |
+| `rowsTotal` | integer | Data rows in the file. |
+| `rowsProcessed`, `rowsSucceeded`, `rowsFailed` | integer | The cursor and its split; `rowsProcessed = rowsSucceeded + rowsFailed`. |
+| `startedAt`, `finishedAt`, `cancelledAt` | timestamp or null | |
+| `createdBy` | to-one `users` | The owner; set by the server. |
+| `cancelledBy` | to-one `users` or null | |
+| `results` | to-many `bulk-job-results` | `inverseName` of the result's `job`; its related link is C12's route. |
+
+Every attribute but `status` (to `CANCELLED`) is system-maintained or immutable after create: a
+`PATCH` of another member is `400` as on any collection (`readOnly`, `immutable`).
+
+### The result (`bulk-job-results`)
+
+A core system collection, `kind: log`, table `bulk_job_result` (tenant-scoped, RLS), type
+`bulk-job-results`. Written only by the queue kind (`PlatformWriter::BULK_RESULTS`, a typed writer
+with that one collection in its scope); every API write is `403 READ_ONLY_COLLECTION`. Read rights
+follow the job's: `readPermission` `["BULK_RECORD_JOBS"]` and the same owner scope, on its own
+`owner` field (a `LOOKUP` to `users`, system-maintained, copied from the job's `createdBy`), so a
+result is readable exactly when its job is.
+
+| Attribute | Type | Rule |
+|---|---|---|
+| `job` | to-one `bulk-jobs` | Required. Unique with `row`. |
+| `owner` | to-one `users` | The job's owner; the owner-scope field. |
+| `row` | integer | The data row, 1-based. |
+| `outcome` | enum | `SUCCEEDED` or `FAILED`. |
+| `action` | enum or null | `created`, `updated`, `deleted` on success; null on failure. |
+| `recordId` | string or null | The record written, on success; for a failed `update` or `delete`, null. |
+| `errors` | array | On failure: `[{code, pointer, rule?}]`, the codes and pointers the record API would answer for that write (spec p3/06 C6's list), with pointers rewritten from `/data/attributes/<field>` to `/<column>`; `rule` is a validation rule's name. **Never a value**: no `detail`, no message that can echo input. |
+
+### Lifecycle
+
+```
+create (C5–C8 pass) ──► QUEUED ──first batch claimed──► RUNNING ──last batch──► COMPLETED
+                          │                               │
+                          ├──cancel──► CANCELLED ◄──cancel (between batches)
+                          │                               │
+                          └──actor or collection gone at a batch's start──► FAILED (errorCode)
+                                                          └──batch times out past its retries──► FAILED TIMEOUT / ABANDONED
+```
+
+`COMPLETED` means every data row has a result; `rowsFailed` may be anything. A final job
+(`COMPLETED`, `FAILED`, `CANCELLED`) never changes again, and its parsed rows are deleted in the
+transaction that makes it final (C9). Rows a committed batch wrote stay written whatever the job's
+end: a job is not a transaction over the file (§3 C9).
+
+### Routes
+
+All under the tenant base, JSON:API 1.1 (CLAUDE.md rule 2) except C12's CSV answer.
+
+| Method | Path | Does |
+|---|---|---|
+| POST | `/{slug}/api/bulk-jobs` | Create (C5–C8): `201` with the `QUEUED` job. |
+| GET | `/{slug}/api/bulk-jobs`, `…/{id}` | The generic read (owner scope). |
+| PATCH | `/{slug}/api/bulk-jobs/{id}` | Cancel: `{status: "CANCELLED"}` only (C14). |
+| DELETE | `/{slug}/api/bulk-jobs/{id}` | A final job and its results (C14). |
+| GET | `/{slug}/api/bulk-jobs/{id}/results` | The job's results: JSON:API, or CSV on `Accept: text/csv` (C12). |
+| GET | `/{slug}/api/bulk-job-results` | The generic read (owner scope). |
+
+## 2. Behavior to keep
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | A job applies one of four operations to one collection: insert, update, upsert, delete. Anything else is refused at create. | `BOC:43`, `:122-126`, `BOS:111-147` |
+| R2 | The rows come from an uploaded CSV or JSON file (an array of objects). CSV values are strings, coerced per field; a JSON file carries typed values. | `BOC:163-216`, `CIS:176-221` |
+| R3 | An empty file, a file that does not parse, or a missing collection is refused at create, before a job exists. | `BOC:181-224` |
+| R4 | A file has at most 10 000 rows; more is refused at create. | `BOC:40`, `:203-207`; `CIS:30` |
+| R5 | The job runs in the background, in batches, and reports progress: total, processed, succeeded and failed counts, and its status. | `BOS:76-108`, `BJR:87-130` |
+| R6 | Rows are independent: a failed row does not stop the job or undo the others. Each row's result names its row number, the record id and the error. | `BOS:85-97` |
+| R7 | `update` and `delete` find the record by `id`; a missing record fails that row. | `BOS:117-139` |
+| R8 | `upsert` finds the record by `id` or by an external id field; it updates a match and inserts otherwise. | `BOS:153-197` |
+| R9 | The results list by page and by outcome, and download whole as CSV, streamed in pages. | `BOC:341-458` |
+| R10 | A queued or running job can be aborted; a final one cannot (`422` today). | `BJR:135-141`, `BOC:466-493` |
+| R11 | Jobs are tenant data: one tenant never sees another's jobs or results. | `BJR` (every query by tenant), RLS (`V202`) |
+| R12 | Creating and aborting a job are security-logged with the user, the job, the operation and the row count. | `BOC:259-260`, `:489-490` |
+| R13 | Each job runs once even with several workers. | `BJR:71-84` (`FOR UPDATE SKIP LOCKED`) |
+
+## 3. Deliberate changes
+
+### Who acts
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **Core, no module.** Bulk jobs are a core system collection and a core queue kind in kn-core (crate module `KC/bulk_jobs.rs`, `bulk_jobs/`). | no | README → Each module: a module's writes are its service principal's, which holds every grant: today's bypass by another name. |
+| C2 | **Every row is written as the job's owner, checked at every batch.** The job stores the owner's user id and no `actorVia` (C4 makes the permission non-delegable). It stores **no token, assertion or session**. Each batch builds the owner's identity with core-authz's one run-identity constructor (spec p3/06 C2: the tenant and the user id, `platform_admin = false`, no `amr`, no client), whose source-scan pin gains `bulk_jobs::batch` beside the record tools. Before the batch's first row, the engine checks the owner as p3/06 C2 checks a run's actor, plus the permission: an `ACTIVE` user of the job's tenant whose current profile holds `API_ACCESS` and `BULK_RECORD_JOBS`, in a routable tenant. Otherwise the job becomes `FAILED` `ACTOR_UNAVAILABLE` and no row of that batch runs. A profile, grant, field-security or owner-scope change applies from the next batch. With no `amr`, every rule that asks treats the owner as a PAT (spec p2/31 R32), whatever the creating request was. | yes | **The caller's token lifetime stops mattering**: an access token lives minutes and a job may run for hours, but the job never needed the token, only the identity whose current rights decide every row. Holding no credential means nothing to leak, expire or revoke; deactivating the user or removing the permission stops the job at its next batch. This is how a flow run acts as its actor (p3/06 C2). |
+| C3 | **One write path: the record entry, as the record API runs it.** Each row calls the record entry split at the transaction (spec p3/06 C3) with a new `Origin::Bulk`: inside the batch's `TenantTx`, in a savepoint per row, the entry locks and reads the caller, resolves the collection, and runs the read-only check, access, field admissions, the authorization fence, the operation and the definition check. The write goes through the pipeline with every stage: field admission, coerce, defaults, module before-save hooks, validation, validator hooks and module validators, validation rules (8a), quotas (8b), stamp, store, effect hooks, rollups, history and the record event. The row's result is the entry's answer, mapped as C8 says. No stage is copied, skipped or weakened: no `Actor::Platform`, no `WORKFLOW` lift of system-maintained fields (a system-maintained column is `400 systemMaintained` per row, as on the API), no `MANAGE_DATA`-style bypass. A row the owner could not write by `POST`, `PATCH` or `DELETE` on the record API fails with the code that request would get. | yes | The slice's reason to exist (inventory note: "Writes gated on MANAGE_DATA bypass per-record Cerbos and write-FLS"). One entry is how kn-core keeps every write path honest (p3/06 C3). |
+| C4 | **The permission `BULK_RECORD_JOBS`** ("Run bulk record jobs: insert, update, upsert or delete many records from a file. Each row is checked as you."), category `Data & Reporting`, `setupGrade: false`, `delegationGrantable: false`, granted by core's package to the seeded `System Administrator` profile only (§5 Q3). It is `bulk-jobs`' read and write permission and is checked again at every batch (C2). It never widens access: it only admits the job; every row needs the owner's own rights. Not delegable, so a delegated caller (spec p5/01, e.g. kn-mcp acting for a user) cannot create a job, and a job never needs an `actorVia`. | yes | A file of ten thousand deletes is a different risk from one delete, though each row is checked: the permission says who may act at that scale. Today's gate is `MANAGE_DATA` (`BOC:48`), which in today's model also meant the bypass. |
+
+### Create
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C5 | **The file travels in the create request, base64 in a JSON:API attribute.** `POST /{slug}/api/bulk-jobs`, `{data: {type: "bulk-jobs", attributes: {operation, collection, matchField?, delimiter?, file: {name, mediaType, content}}}}`. `mediaType` is one of `text/csv`, `application/json`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (else `400 enum` at `/data/attributes/file/mediaType`). `content` is the file's bytes in standard base64 with padding (RFC 4648 §4; else `400 contentEncoding` at `/data/attributes/file/content`). The decoded size must be at most `bulk.max-file-bytes` (else `422 BULK_FILE_TOO_LARGE` at `/data/attributes/file/content`, `meta.limit`). The route's body cap is `4 × ceil(bulk.max-file-bytes / 3) + 65536` bytes, read before the body (`settings::ROUTE_BODY_CAPS` gains a derived cap; its edge route declares the platform maximum, `maxBodyBytes` 70 MiB): over it, `413 PAYLOAD_TOO_LARGE`. The decoded bytes are parsed in memory and never stored: the job keeps `fileName`, `format`, `fileBytes`, `fileSha256` and the parsed rows (C9). | yes | JSON:API 1.1 has no upload; a file as an attribute value is how config plans already carry files (`/api/admin/config/plans`, spec p2/31, with its own body cap). One request makes the job atomic: no half-created job waiting for a file, no second upload route, no object store needed for files this small (today's are under 1 KiB). kn-files (spec p6/04) is for files kept on records; this file is input, consumed at create. |
+| C6 | **The collection and the caller are checked before the file.** In order, the first failure answers and nothing is written: (1) the body's shape (`400` at the member's pointer); (2) `collection` names a user collection the caller may read (else `400 reference` at `/data/attributes/collection`, the same answer for one that does not exist and one the caller cannot read); a system collection is `400 bulkCollectionNotAllowed` there: system collections change through their own APIs and config plans; (3) the operation's object grant on that collection, from the caller's profile: `create` for `insert`, `edit` for `update`, `create` and `edit` for `upsert`, `delete` for `delete` (else `403 FORBIDDEN`); (4) `matchField` (C7); (5) the tenant has fewer than `bulk.max-active-jobs` jobs `QUEUED` or `RUNNING` (counted under the tenant's bulk lock, `pg_advisory_xact_lock` with class `0x6b6e626a` (`knbj`) and the tenant's key), else `409 BULK_JOB_LIMIT` with `meta.limit`; (6) the file (C5, C8). | yes | A refusal that needs no parsing comes first; a 10 MiB parse is the last check, not the first. The early grant check is a courtesy: every row is checked again (C3). |
+| C7 | **A match field finds at most one record.** `matchField` is `id` (the default for `update`, `upsert`, `delete`) or a field of the collection that is unique on its own: `uniqueConstraint: true` on the field, or a `uniqueConstraints` entry of the collection (spec p2/05) of exactly that one field. Another field is `400 bulkMatchFieldNotUnique`; an unknown one or one hidden from the caller is `400 reference`; any value for `insert` is `400 bulkMatchFieldNotAllowed`, all at `/data/attributes/matchField`. A row's match is a read as the owner (the record API's list with `filter[<matchField>][eq]=<value>`, read scope applied): no match, or a match the owner cannot read, is the same `NOT_FOUND`. `update` and `delete` fail a row with no match; `upsert` inserts it. For `upsert` by `id`, a row with an empty `id` inserts, and a row whose `id` matches nothing fails `NOT_FOUND` (ids are the server's, so an upsert never creates a chosen id). | yes | Today's upsert by external id takes the first of page 1 of a non-unique filter (`BOS:177-187`): two matching records make the target depend on sort order. A unique field makes "the" record well-defined. |
+| C8 | **The file is parsed and checked whole at create.** Rules per format: <br>**CSV**: RFC 4180 with `delimiter`, UTF-8 (one leading BOM dropped; invalid UTF-8 is `bulkFileInvalid`), the first record is the header, quoted fields may hold the delimiter, quotes and line breaks, `\r\n` or `\n`, a trailing empty line ignored, every record with the header's cell count (else `bulkFileInvalid` with `meta.row`). No comment or section lines (today's `#` skip, `CIS:221`, is dropped). <br>**JSON**: RFC 8259 I-JSON, a top-level array of objects; a member's value is a string, number, boolean, null or an array of strings (a multi-picklist); anything else is `bulkFileInvalid` with `meta.row`. The columns are the union of the members' names in first-seen order. <br>**`.xlsx`**: the first worksheet, read with `calamine`; the first row is the header; a cell's value is its stored value (a formula's cached result); a date or time cell becomes an RFC 3339 date or date-time string, a number its JSON number, a boolean its boolean, an error cell `bulkFileInvalid` with `meta.row`; rows after the last non-empty row are ignored. The archive's uncompressed size is capped at `bulk.xlsx.max-uncompressed-bytes` and its entry count at 10 000 before any entry is inflated (else `bulkFileInvalid`, `meta.reason: "too-large"`). <br>**Every format**: at least one data row (else `400 bulkFileEmpty`); at most `bulk.max-rows` (else `422 BULK_TOO_MANY_ROWS`, `meta.limit`); each column is unique (`bulkColumnDuplicate`), at most 255 characters, and names `id` or a field of the collection the caller may write: a field that does not exist, is hidden from the caller, or is read-only to the caller is the same `400 bulkColumnUnknown` with `meta.column` (the header text, which is the caller's own input); `id` is refused for `insert` (`bulkColumnNotAllowed`); the match field's column must be present for `update`, `upsert` and `delete` (`bulkMatchColumnMissing`). Errors are at `/data/attributes/file/content` and never quote a cell. <br>**Cells**: an empty CSV or `.xlsx` cell, or a JSON member that is absent, leaves the field out of the row's write (unchanged on update, the default on insert); a JSON `null` clears it. A CSV string becomes the field's JSON value by its storage type's text rule before the pipeline coerces it (`core_catalogs::field_types::StorageType::from_text`, new): decimal numbers with `.` and no grouping, `true`/`false`, ISO dates and RFC 3339 date-times, a multi-picklist's values split on `;`, a reference's target id. A cell that does not convert fails its row at run time with the code the pipeline would give (`400 type`), never the create: whether a value fits is the pipeline's question. | yes | R2, R3, R4. Checking the file whole means a typo in a header or an unreadable file is one `400` at once, not ten thousand failed rows. Columns are checked against what the caller may write so a column cannot reveal a hidden field. Excel import is ROADMAP's P6 line ("`.xlsx` beside CSV in … bulk import"; library pick `calamine`). The empty-cell rule keeps a sparse spreadsheet from wiping fields. |
+
+### Running
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C9 | **The parsed rows are stored; each batch commits its rows, their results and the cursor together.** At create, in one `TenantTx`: the job row (`QUEUED`), its parsed rows in `bulk_job_row` (`tenant_id`, `job_id`, `row`, `cells jsonb`: the row's column values, already converted for JSON and `.xlsx`, strings for CSV), the audit event (C16) and the first queue job `core.records.bulk` `{jobId}`. A queue job claims (spec p3/01 C1: the claim in its labelled `PlatformTx`, then the job's own `TenantTx`) and, in that one `TenantTx`: locks the job row; stops if the job is final; checks the owner (C2) and that the collection still exists (else `FAILED` `COLLECTION_GONE`); sets `RUNNING` and `startedAt` on the first batch; reads the next `bulk.batch-size` rows after the cursor; applies each in its own savepoint (released on success, rolled back on failure) and inserts its result; advances the counters; and either enqueues the next batch (C10's pacing) or, after the last row, sets `COMPLETED` and `finishedAt`, deletes the job's `bulk_job_row` rows and writes the audit event. Then it commits. | yes | **Idempotency after a crash**: a row's write, its result and the cursor commit or roll back together. A crash, a lost lease or a timeout before the commit undoes the whole batch, and the re-claimed job starts again at the same cursor; after the commit, the next batch starts at the new one. So each row is applied exactly once and has exactly one result (`UNIQUE (job_id, row)` on `bulk_job_result` is the backstop). Every side effect of a row is in the transaction: the record event and audit through the outbox (rule 8), effect hooks on the write's `Tx`. Today a crash mid-job leaves it `PROCESSING` forever and its rows half-applied with no results (`BJP:52-66`). |
+| C10 | **Batch size, pacing and fairness are settings.** `bulk.batch-size` rows per batch (C13). After a batch of `n` rows that took `t` seconds, the next batch's `runAt` is `now + max(0, n / bulk.rows-per-second − t)`, so a job writes at most that rate on average. At most `bulk.max-active-jobs` jobs per tenant (C6), and the queue's own `jobs.max-concurrent-per-tenant` (spec p3/01 C14) bounds the batches running at once. A batch takes no edge rate-admission debit (spec p2/18): the rate setting is the one throttle, visible and tunable per tenant. | no (pace) | Rule 1. One batch per queue job keeps leases short, lets another tenant's work interleave, and makes cancel take effect within one batch. Debiting each row from the owner's interactive admission budget would starve their own requests while a job runs. |
+| C11 | **A batch has an enforced timeout and a bounded retry** (rule 8, spec p3/01 C11, C12): the queue kind's `timeoutSeconds` is `bulk.batch-timeout-seconds`; a batch past it is cancelled and its transaction rolled back. The kind retries a transient failure (`Record.Busy`'s codes for the whole batch: authorization not converged, `DATABASE_BUSY`, an audit lane closed) with `retry.maxAttempts` 5 and `backoffSeconds` 5, doubling; a timed-out batch counts an attempt. After the last attempt the job is `FAILED` with `TIMEOUT` (the last attempt timed out) or `ABANDONED` (a replica lost the lease). A per-row `Record.Busy` code (a row's own `DATABASE_BUSY`) fails the batch, not the row, so it is retried rather than recorded. Each row's statements run under the tenant's statement timeout as on the API. | yes | Today has no timeout and no retry (`BJP:37-66`). A smaller `bulk.batch-size` is the operator's fix for a collection whose writes are slow. |
+| C12 | **Results as JSON:API or CSV, from one route.** `GET /{slug}/api/bulk-jobs/{id}/results` (a static route beside the record routes, as spec p3/03's `flow-runs/{id}/steps`): the job must be readable to the caller (owner scope), else `404 NOT_FOUND`. With an `Accept` that names `application/vnd.api+json` or no `Accept`: a JSON:API collection of `bulk-job-results` ordered by `row`, with `page[size]` (default 100, at most 1000), `page[number]`, `filter[outcome]` and `links`. With an `Accept` that names `text/csv` and not the JSON:API media type: `200 text/csv; charset=utf-8; header=present`, `Content-Disposition: attachment; filename="bulk-job-<id>-results.csv"`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, streamed in keyset pages of 1000, with the header `row,outcome,action,recordId,errorCodes,errorColumns` (`errorCodes` and `errorColumns` `;`-joined). Every cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'` and every cell is quoted per RFC 4180 (OWASP CSV injection). Any other `Accept` is `406`. | yes | R9. JSON:API 1.1 governs its own media type; a CSV representation of the same list, chosen by `Accept`, is a file, as the shell's static files are (rule 2). No value from the file is in the CSV: only row numbers, outcomes, ids, codes and column names (which C8 limits to field names and `id`). |
+| C13 | **Every limit is a setting** (`metadata/system/platform/setting-definitions.json`, namespace `bulk`; a tenant value may only lower the inherited one where marked `at-most-inherited`): `bulk.max-rows` (platform, tier, tenant; at-most-inherited; 1–100000; default 10000), `bulk.max-file-bytes` (platform, tier, tenant; at-most-inherited; 1–52428800; default 10485760, 10 MiB), `bulk.max-active-jobs` (platform, tier, tenant; at-most-inherited; 1–20; default 2), `bulk.rows-per-second` (platform, tier, tenant; at-most-inherited; 1–1000; default 100), `bulk.batch-size` (platform only; 1–1000; default 200, today's default, `BOC:41`), `bulk.batch-timeout-seconds` (platform only; 5–300; default 60), `bulk.xlsx.max-uncompressed-bytes` (platform only; 1048576–524288000; default 104857600). All read live, per request or per batch (rule 3 holds: no registry). | yes | Rule 1: two tenants may want different limits, and an operator moves them without a deploy. Today's limits are constants (`BOC:40-42`), and `batchSize` was the caller's choice (C13 makes it the operator's: it is a database-load knob, not a user's). |
+| C14 | **Cancel is a `PATCH` of `status`; delete removes a final job.** `PATCH /{slug}/api/bulk-jobs/{id}` with `{status: "CANCELLED"}` on a `QUEUED` or `RUNNING` job: in one `TenantTx` that waits for the job's row lock (so it lands between batches, never inside one), the job becomes `CANCELLED` with `cancelledAt`, `cancelledBy` and `finishedAt`, its `bulk_job_row` rows are deleted, and the audit event is written; `200` with the job. The next queue job finds it final and does nothing. Rows already committed stay written. A final job is `409 BULK_JOB_FINAL`. Any other status value is `400 enum`. Owner scope decides who may (the owner, or `MODIFY_ALL_DATA`). `DELETE` of a final job removes it and its results (`204`); of a `QUEUED` or `RUNNING` job, `409 BULK_JOB_ACTIVE`. | yes | R10, the flow-runs pattern (cancel is `PATCH status`, spec p3/03). Today's `/abort` is an action route; `422` becomes `409`, the conflict it is. The lock wait makes "cancel" mean "no further row", which is all a user can rely on. |
+
+### Retention, audit and pages
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C15 | **`core.bulk-jobs.retention`**, a retention job type of spec p3/04 (C1, C3): it deletes final jobs whose `finishedAt` is older than `bulk.retention.max-age-days` (platform, tier, tenant; 1–3650; default 90) with their results, at most 500 jobs per run, dry-run while `bulk.retention.dry-run` (default `true`) holds, with p3/04's output shape. Seeded as an active `scheduled-jobs` row in every tenant (provenance `core`, daily at 03:53 UTC, `parameters: {}`). The parsed rows need no retention: they are deleted when the job is final (C9, C14). | yes | Every log has its retention type (p3/04). Today's results are kept forever. |
+| C16 | **Audit events** in kn-protocol's catalog (`schemas/events/event-types.v1.yaml`, producers `["kn-core"]`), through core's outbox in the transaction of the change: `bulk-job.created` (details `{collection, operation, format, rowsTotal, fileBytes}`), `bulk-job.cancelled`, `bulk-job.finished` (details `{status, errorCode, rowsSucceeded, rowsFailed}`). Actor the owner (`cancelled`: the cancelling user; `finished`: `system`), target `{type: bulk-job, id}`. No event carries a file name, a cell or a match value. | yes | R12, through the one audit pipeline (spec p2/11) instead of a log line. |
+| C17 | **The pages are seeded views** (admin UI is metadata, README → Definition of done): an app-area `ui-routes` row `core.bulk-jobs` (`/{slug}/bulk-jobs`, permission `BULK_RECORD_JOBS`, a menu item under Data), and the views `core.bulk-jobs.list` (the list block over `bulk-jobs`, newest first, live through the realtime socket), `core.bulk-jobs.detail` (the job's fields and counts, a Cancel action that sends C14's `PATCH` when the job is not final, the results list block filtered by `job` with an outcome filter, and a Download link to C12's CSV) and `core.bulk-jobs.new` (the record form of `bulk-jobs` with `operation`, `collection` (a picker of user collections), `matchField` (a picker of the collection's unique fields, hidden for `insert`), `delimiter` (shown for CSV) and `file` through C18's component). An admin may change any of them in the builder and reset them (spec p2/41). | yes | Today's page is hard-coded React (`UI/pages/BulkJobsPage`). |
+| C18 | **One new shell component, `kn.file-input`** (kn-shell's catalog, `registerComponent` with its descriptor): a form field that reads one chosen file in the browser and sets its bound value to `{name, mediaType, content}` (base64), with descriptor props `accept` (media types) and `maxBytes` (bound to the effective `bulk.max-file-bytes` through the settings binding of spec p2/29, refused before reading with the same message the server's `422` carries). Generic: any form that sends a small file as an attribute may place it. | yes | The form needs a file field, and no catalog component reads a file into a value today. kn-files' component (p6/04 C15) uploads to a store; this one feeds a request body. |
+
+### Records, history and events
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C19 | **A bulk write names its job.** A new pipeline constructor `Request::bulk(actor, admissions, correlation_id, job)` (one constructor, scan-pinned beside `Request::caller` and `Request::workflow` in core-authz's `field_access/scans.rs`): every stage runs as for `Request::caller`. History rows get `changeSource: BULK` (a new value in `record_version.change_source`'s CHECK, migration) and a `bulkJob` relationship; the record event's envelope has `userId` the owner and `correlationId` the job id, and its record-change payload the new optional member `bulkJob`. | yes | A record's timeline says "changed by bulk job J as Alice"; spec p2/30 C6's `changeSource` stays truthful (`API` would claim an HTTP request, `IMPORT` is the Phase 7 converter's). |
+| C20 | **Each row is a normal record change.** Its record event is published (one per record, spec p3/07 rule 10), so record-triggered flows, module subscriptions, search and realtime see each row as any write. The chain and trigger limits of those engines apply unchanged. | yes | One event per record changed, as today. A bulk path that skipped events would desynchronize search and every subscriber. |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| `POST /api/bulk-jobs` with inline `records` | The same job with a JSON file: `file.mediaType` `application/json`. One create shape. | `BOC:103-157` |
+| `POST /api/bulk-jobs/upload` (multipart) | C5: the file is an attribute of the one JSON:API create. | `BOC:169-226` |
+| `batchSize` per job | A setting (C13): a database-load knob, not the caller's. | `BOC:236-238` |
+| `externalIdField` matching on a non-unique field | `matchField` must be unique (C7). | `BOS:177-187` |
+| `collectionId` by id | `collection` by its immutable API name, as flow runs and attachments name collections. | `BOC:117` |
+| The `MANAGE_DATA` gate and its bypass | `BULK_RECORD_JOBS` admits the job; every row is checked as the owner (C2–C4). | `BOC:44-95` |
+| `limit`/`offset` and `totalCount` on results | JSON:API `page` and `links` (C12). | `BOC:341-384` |
+| Free-text `errorMessage` per row | Codes and pointers (C8 result shape): a message can echo a value the reader may not see. | `BOS:89-92` |
+| `kelta.bulk.processor.enabled` and the 10 s poller | The queue (spec p3/01 C1); no conditional wiring (rule 6). | `W/config/BulkJobProcessorConfig.java` |
+| `POST /api/collections/{name}/import/csv` | Merged: an `insert` job from a CSV file (`README.md` → Cut or merged). | `CIS`; 0 requests |
+| `#` section lines in CSV (multi-collection export files) | One file, one collection; the export that wrote them is not ported. | `CIS:221` |
+| Data export (`dataops.data-export`) | `later` (0 requests, 0 exports). Seam: an `export` operation of this collection whose source is a filter and whose output is a file the job holds. | inventory |
+| Mass edit (`dataops.mass-edit`) | `later` (no usage signal). Seam: an `update` job whose rows come from a list view's selection or filter and one set of values instead of a file; the row path (C3) is the same. | inventory |
+| The original cells in the results | Results hold row numbers, so the user finds the row in their own file; storing cells would keep data past the job and show values field security may hide from a later reader (`VIEW_ALL_DATA` holders read every job). | — |
+
+## 5. Open questions
+
+For Craig: product calls only. Everything else above is a design call.
+
+- **Q1. A dry run?** A `dryRun: true` job would run every row exactly as C3 does, in a savepoint
+  it always rolls back, and report each row's result without writing anything (no record, no
+  event). Today has none. It costs one attribute and one branch, and it answers "will this file
+  load?" before it changes ten thousand records. *Recommendation:* yes, in this slice.
+- **Q2. Excel files in this slice?** ROADMAP lists `.xlsx` beside CSV in bulk import for Phase 6,
+  but no tenant due to move uses bulk jobs. Reading `.xlsx` is one library (`calamine`) and C8's
+  cell rules, plus a zip-bomb cap. *Recommendation:* yes, the first worksheet only; CSV alone is
+  the fallback if you would rather keep the slice smaller.
+- **Q3. Who may run bulk jobs by default?** C4 grants `BULK_RECORD_JOBS` to the seeded System
+  Administrator profile only; an admin grants it to other profiles. Because every row is checked
+  as the user, granting it widely would expose no data, but it lets one request change many
+  records. *Recommendation:* administrators only by default.
+
+## 6. Test map
+
+### Black-box (`acceptance/automation/tests/bulk-jobs.spec.ts`, `forSlice('p6/09')`)
+
+| Rule | Test |
+|---|---|
+| R1, R5, C9 | `bulk-jobs.spec.ts › a CSV insert job completes and counts its rows` |
+| R2, C8 | `bulk-jobs.spec.ts › a JSON upsert job updates matches and inserts the rest` |
+| R2, C8 (Q2) | `bulk-jobs.spec.ts › an xlsx update job reads the first sheet` |
+| R7 | `bulk-jobs.spec.ts › a delete job deletes by id and fails a missing id` |
+| R6 | `bulk-jobs.spec.ts › a failed row does not stop the job and names its codes, not its values` |
+| C7 | `bulk-jobs.spec.ts › a non-unique match field is refused` |
+| C7 | `bulk-jobs.spec.ts › upsert by id never creates a chosen id` |
+| C8 | `bulk-jobs.spec.ts › empty cells leave fields unchanged and JSON null clears them` |
+| C8 | `bulk-jobs.spec.ts › a semicolon delimiter is read` |
+| R3, C8 | `bulk-jobs.spec.ts › an unparsable file is refused at create with its row` |
+| R3, C8 | `bulk-jobs.spec.ts › an empty file is refused` |
+| R4, C13 | `bulk-jobs.spec.ts › more rows than bulk.max-rows is refused` |
+| C5, C13 | `bulk-jobs.spec.ts › a file over bulk.max-file-bytes is refused` |
+| C5 | `bulk-jobs.spec.ts › content that is not base64 is refused` |
+| C8 | `bulk-jobs.spec.ts › a column naming a hidden field is refused as unknown` |
+| C8 | `bulk-jobs.spec.ts › an id column on insert is refused` |
+| C6 | `bulk-jobs.spec.ts › a system collection is refused` |
+| C6 | `bulk-jobs.spec.ts › an unknown collection is refused as a reference` |
+| C6, C3 | `bulk-jobs.spec.ts › a member without the delete grant cannot create a delete job` |
+| C4 | `bulk-jobs.spec.ts › a member without BULK_RECORD_JOBS cannot create or list jobs` |
+| C2, C3 | `bulk-jobs.spec.ts › rows are written as the owner: field security fails a row` |
+| C3 | `bulk-jobs.spec.ts › validation rules apply to every row` |
+| C3 | `bulk-jobs.spec.ts › a system-maintained column fails its rows` |
+| C2 | `bulk-jobs.spec.ts › removing the owner's permission fails the job at its next batch` |
+| C6, C13 | `bulk-jobs.spec.ts › a third active job is refused with BULK_JOB_LIMIT` |
+| R10, C14 | `bulk-jobs.spec.ts › cancel stops the job between batches and keeps written rows` |
+| C14 | `bulk-jobs.spec.ts › a final job cannot be cancelled` |
+| C14 | `bulk-jobs.spec.ts › only a final job can be deleted, with its results` |
+| R9, C12 | `bulk-jobs.spec.ts › results page by row and filter by outcome` |
+| R9, C12 | `bulk-jobs.spec.ts › results download as CSV with formula cells neutralized` |
+| C12 | `bulk-jobs.spec.ts › an Accept of neither JSON:API nor CSV is 406` |
+| C19 | `bulk-jobs.spec.ts › a bulk write is history source BULK naming the job` |
+| R11 | `bulk-jobs.spec.ts › another tenant's jobs and results are invisible` |
+| C17 | `bulk-jobs.spec.ts › the bulk jobs page and its views are seeded` |
+| C15 | `bulk-jobs.spec.ts › every tenant has the bulk-jobs retention job, active and dry-run` |
+| Q1 | `bulk-jobs.spec.ts › a dry run reports every row and writes nothing` |
+
+### Internal (unit and integration tests)
+
+| Rule | Test | Where |
+|---|---|---|
+| C8 | `bulk_jobs::parse::tests::csv_vectors` (RFC 4180 quoting, embedded line breaks, BOM, `\r\n`, every delimiter, a short record, invalid UTF-8), `…::json_vectors` (non-array, nested object, number forms), `…::xlsx_vectors` (dates, formulas' cached values, error cells, trailing empty rows) | kn-core |
+| C8 | `bulk_jobs::parse::tests::xlsx_bomb_is_refused_before_inflating` (an archive declaring more than the cap; an entry count over 10 000) | kn-core |
+| C8 | `core_catalogs::field_types::tests::from_text_vectors` (every storage type's accepted and refused text) | kn-core |
+| C8 | `kn_core::authz_it::bulk_jobs::columns_are_checked_against_what_the_caller_may_write` (hidden, read-only and unknown answer alike) | kn-core |
+| C2 | `core_authz::run_identity::only_the_record_tools_and_bulk_jobs_build_it` (source scan, amended) | kn-core |
+| C2 | `kn_core::authz_it::bulk_jobs::the_owner_is_checked_at_every_batch` (deactivated, `API_ACCESS` removed, `BULK_RECORD_JOBS` removed, tenant suspended: `FAILED ACTOR_UNAVAILABLE`, no row of that batch written) | kn-core |
+| C2, C4 | `kn_core::authz_it::bulk_jobs::a_delegated_caller_cannot_create_a_job` | kn-core |
+| C3 | `kn_core::authz_it::bulk_jobs::route_and_bulk_row_answer_alike` (one table of rows: the record route's status and code and the row's result codes agree for every stage: field admission, owner scope, rule, quota, unique, module validator) | kn-core |
+| C3 | `kn_core::authz_it::bulk_jobs::a_batch_holds_one_connection` (a batch on a pool of one) | kn-core |
+| C7 | `kn_core::authz_it::bulk_jobs::a_match_outside_the_read_scope_is_not_found` | kn-core |
+| C9 | `kn_core::records_it::bulk_jobs::a_crash_before_commit_reapplies_nothing_twice` (the batch transaction killed after its writes; the re-claimed job writes each row once, one result each) | kn-core |
+| C9 | `kn_core::records_it::bulk_jobs::rows_are_deleted_when_the_job_is_final` (completed, cancelled, failed) | kn-core |
+| C10 | `bulk_jobs::pace::tests::next_run_at_holds_the_rate` | kn-core |
+| C11 | `kn_core::records_it::bulk_jobs::a_batch_past_its_timeout_rolls_back_and_retries`, `…::the_last_failed_attempt_fails_the_job_timeout` | kn-core |
+| C11 | `kn_core::records_it::bulk_jobs::a_busy_row_retries_the_batch` | kn-core |
+| C12 | `bulk_jobs::results::tests::csv_cells_are_quoted_and_neutralized`, `…::accept_negotiation` | kn-core |
+| C14 | `kn_core::records_it::bulk_jobs::cancel_waits_for_the_running_batch` | kn-core |
+| C19 | `core_authz::field_access::bulk_source_is_set_only_by_its_constructor` (source scan), `core_metadata::history::tests::bulk_rows_name_the_job`, `core_outbox::tests::record_event_names_the_bulk_job` | kn-core |
+| C13 | `kn_core::tests::bulk_settings_definitions` (ranges, scopes, `at-most-inherited`) | kn-core |
+| C15 | `kn_core::records_it::jobs::bulk_retention_dry_run_counts_and_deletes_nothing`, `…::deletes_only_final_jobs_older_than_max_age` | kn-core |
+| C16 | `kn_core::audit::it::bulk_job_events_carry_no_file_name_or_cell` | kn-core |
+| C17 | `core_model::package::tests::bulk_jobs_pages_are_seeded`; the views validate through `wiring::tests::every_seeded_record_validates_against_its_served_schema` | kn-core |
+| C18 | `kn-shell` `file-input.test.ts` (reads, base64-encodes, refuses over `maxBytes` before reading) | kn-shell |
+| R13 | covered by kn-jobs' claim (spec p3/01 `skip_locked_claims_each_job_once`) and C9's row lock | kn-sdk-rust |
+
+## 7. Contracts touched
+
+- `kn-core/metadata/system/collections/bulk-jobs.json`, `bulk-job-results.json` (new), their
+  migration (`bulk_job`, `bulk_job_row`, `bulk_job_result`; `record_version.change_source` gains
+  `BULK`; `record_version.bulk_job_id`), the generated `docs/system-collections.md` and kn-protocol's
+  generated schemas (`schemas/metadata/…`, written by `KN_UPDATE_DOCS=1`).
+- `kn-core/metadata/system/records/permissions.json` (`BULK_RECORD_JOBS`),
+  `profile-system-permissions.json` (System Administrator), `job-types.json`
+  (`core.bulk-jobs.retention`), `scheduled-jobs.json` (its seeded row), `ui-routes.json`,
+  `ui-views.json`, `ui-menus.json`, `ui-messages` (the pages' copy).
+- `kn-core/metadata/system/platform/setting-definitions.json`: the `bulk.*` settings (C13, C15).
+- kn-protocol `schemas/events/event-types.v1.yaml`: `bulk-job.created`, `.cancelled`, `.finished`;
+  `schemas/events/record-changed.v1` (or its current name): the optional `bulkJob` member; the
+  record-version schema's `changeSource` enum gains `BULK` and the `bulkJob` relationship.
+- kn-protocol `openapi/`: the static route `GET /{slug}/api/bulk-jobs/{id}/results` with its two
+  representations; the `bulk-jobs` create body's input-only `file`.
+- kn-core `metadata/system/routes.json`: nothing new for the edge (the routes are under `/api`);
+  the edge route's `maxBodyBytes` for `POST /{slug}/api/bulk-jobs` (C5).
+- kn-shell: the catalog component `kn.file-input` and its descriptor (C18).
+
+### Security paths
+
+New entries in `.github/security-paths.yaml`, added by the code PR that adds the files:
+
+```yaml
+  - path: /kn-core/crates/kn-core/src/bulk_jobs.rs
+    spec: p6/09
+    reason: "bulk record jobs: the create checks, the owner check at every batch and the run identity a job writes as"
+  - path: /kn-core/crates/kn-core/src/bulk_jobs/
+    spec: p6/09
+    reason: "bulk record jobs: the file parsers, the batch runner that writes records as the owner, the results answer"
+```
+
+Already listed and touched: core-authz whole (the run identity's scan pin, C2), and
+`kn-core/crates/core-metadata/src/pipeline.rs` (`Request::bulk`, C19). `kn.file-input` (C18) is
+not a security path: it reads only a file the user picks and hands its bytes to a form, which sends
+them through the shell's existing API client; it adds no dependency to kn-shell's listed manifests.
+
+## 8. Docs to update
+
+- kn-core `CLAUDE.md`: a package-map row for `bulk_jobs` (security path), and the record entry's
+  `Origin::Bulk` beside the record tools'.
+- kn-core `docs/query.md` → a "Bulk record jobs" section (create checks, row path, results CSV);
+  `docs/errors.md`: `BULK_FILE_TOO_LARGE`, `BULK_TOO_MANY_ROWS`, `BULK_JOB_LIMIT`,
+  `BULK_JOB_FINAL`, `BULK_JOB_ACTIVE` and the field codes `bulkFileInvalid`, `bulkFileEmpty`,
+  `bulkColumnUnknown`, `bulkColumnDuplicate`, `bulkColumnNotAllowed`, `bulkMatchColumnMissing`,
+  `bulkMatchFieldNotUnique`, `bulkMatchFieldNotAllowed`, `bulkCollectionNotAllowed`,
+  `bulkDelimiterNotAllowed`.
+- kn-core `docs/runbooks/jobs.md`: a stuck or failed bulk job, the settings to move.
+- kn-core `.claude/docs/settings.md`: the `bulk.*` keys.
+- `acceptance/automation/README.md`: the inventory table row for `tests/bulk-jobs.spec.ts`.
+- This spec's status line, `README.md` row 09, and the inventory rows of §1.
+
+## 9. Review dispositions
+
+The reviewer bot's findings on this spec's PR, each with its disposition. None yet.

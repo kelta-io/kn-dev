@@ -57,7 +57,7 @@ suites:                                # in run order
   - { id: edge-lifecycle, dir: acceptance/platform, probes: { edge-lifecycle.sh: 3 }, env: { CASES: lifecycle }, topologies: [split] }
   # Phase 3 (spec p3/16 C1, C2): scheduled jobs, flows, approvals, the vault, webhooks and the git
   # connector against the GitHub stand-in; its browser cases sign in as the shell does.
-  - { id: kn-automation, dir: acceptance/automation, cases: 310, timeout: 3600 }
+  - { id: kn-automation, dir: acceptance/automation, cases: 346, timeout: 3600 }
   # Phase 4 (spec p4/15 C1, C2): the module host. Its browser cases sign in as the shell does; the
   # module fixture runs in the suite's one worker.
   - { id: kn-modules, dir: acceptance/modules, cases: 353, timeout: 3600 }

@@ -1,0 +1,188 @@
+/**
+ * Helpers for the P6.09 bulk record job cases (spec: kn-dev/specs/p6/09-bulk-jobs.md).
+ * Not a test file.
+ *
+ * A job is created with its file as base64 in the create body (spec C5), runs in the background
+ * a batch at a time (C9) and ends COMPLETED, FAILED or CANCELLED. Its results read as JSON:API or,
+ * with `Accept: text/csv`, as one CSV file (C12).
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { expect, type APIRequestContext } from '@playwright/test';
+
+import { RUN_WAIT_MS, call, create, resourceOf, resourcesOf, show, until, type ApiResult, type Client, type Resource } from './api';
+import { registerSecret } from './run-secrets';
+
+const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
+
+export const JOBS = '/api/bulk-jobs';
+export const RESULTS = '/api/bulk-job-results';
+export const PERMISSION = 'BULK_RECORD_JOBS';
+export const FINAL_STATUSES = ['COMPLETED', 'FAILED', 'CANCELLED'] as const;
+
+export const CSV = 'text/csv';
+export const JSON_FILE = 'application/json';
+export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export type Operation = 'insert' | 'update' | 'upsert' | 'delete';
+
+/** The file member of a create body: `{name, mediaType, content}` with base64 content. */
+export interface FileInput {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly content: string;
+}
+
+export function csvFile(text: string, name = 'rows.csv'): FileInput {
+  return { name, mediaType: CSV, content: Buffer.from(text, 'utf8').toString('base64') };
+}
+
+export function jsonFile(rows: unknown, name = 'rows.json'): FileInput {
+  return { name, mediaType: JSON_FILE, content: Buffer.from(JSON.stringify(rows), 'utf8').toString('base64') };
+}
+
+/** A checked-in workbook under `fixtures/`. */
+export function xlsxFixture(name: string): FileInput {
+  const bytes = readFileSync(join(FIXTURES, name));
+  return { name, mediaType: XLSX, content: bytes.toString('base64') };
+}
+
+export interface JobInput {
+  readonly operation: Operation;
+  readonly collection: string;
+  readonly file: FileInput;
+  readonly matchField?: string;
+  readonly delimiter?: string;
+  readonly dryRun?: boolean;
+}
+
+/** POST a job; asserts nothing. */
+export function postJob(request: APIRequestContext, client: Client, input: JobInput): Promise<ApiResult> {
+  return create(request, client, JOBS, 'bulk-jobs', { ...input });
+}
+
+/** POST a job and expect `201 QUEUED`. */
+export async function createJob(request: APIRequestContext, client: Client, input: JobInput): Promise<Resource> {
+  const created = await postJob(request, client, input);
+  expect(created.status, show(created)).toBe(201);
+  const job = resourceOf(created);
+  expect(job.attributes.status).toBe('QUEUED');
+  return job;
+}
+
+export async function readJob(request: APIRequestContext, client: Client, id: string): Promise<Resource> {
+  const read = await call(request, client, 'GET', `${JOBS}/${id}`);
+  expect(read.status, show(read)).toBe(200);
+  return resourceOf(read);
+}
+
+export function isFinal(job: Resource): boolean {
+  return (FINAL_STATUSES as readonly string[]).includes(String(job.attributes.status));
+}
+
+/** Reads the job until it is final; asserts that it got there. */
+export async function finished(request: APIRequestContext, client: Client, id: string): Promise<Resource> {
+  const job = await until(() => readJob(request, client, id), isFinal, RUN_WAIT_MS);
+  expect(isFinal(job), `job ${id} is final: ${JSON.stringify(job.attributes)}`).toBe(true);
+  return job;
+}
+
+/** Creates a job and waits until it is final. */
+export async function runJob(request: APIRequestContext, client: Client, input: JobInput): Promise<Resource> {
+  return finished(request, client, (await createJob(request, client, input)).id);
+}
+
+/** Every result of a job, by row, through the related link's JSON:API pages. */
+export async function resultsOf(request: APIRequestContext, client: Client, id: string, outcome?: string): Promise<Resource[]> {
+  const all: Resource[] = [];
+  for (let page = 1; ; page += 1) {
+    const filter = outcome === undefined ? '' : `&filter[outcome]=${outcome}`;
+    const read = await call(request, client, 'GET', `${JOBS}/${id}/results?page[size]=100&page[number]=${page}${filter}`);
+    expect(read.status, show(read)).toBe(200);
+    const rows = resourcesOf(read);
+    all.push(...rows);
+    if (rows.length < 100) return all;
+  }
+}
+
+export interface RawAnswer {
+  readonly status: number;
+  readonly headers: Record<string, string>;
+  readonly text: string;
+}
+
+/** A GET with a chosen `Accept`, for the CSV representation (C12). */
+export async function getWithAccept(request: APIRequestContext, client: Client, path: string, accept: string): Promise<RawAnswer> {
+  if (client.token === null || client.token === '') throw new Error(`${client.label}: a token is required`);
+  const response = await request.fetch(`${client.base}${path}`, {
+    method: 'GET',
+    headers: { Accept: accept, Authorization: `Bearer ${registerSecret(client.token)}` },
+    failOnStatusCode: false,
+  });
+  return { status: response.status(), headers: response.headers(), text: await response.text() };
+}
+
+/** Parses an RFC 4180 CSV answer into rows of cells (enough for the results file). */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell !== '' || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** The error codes of one result. */
+export function codesOf(result: Resource): string[] {
+  const errors = result.attributes.errors;
+  return Array.isArray(errors) ? errors.map((error) => String((error as Record<string, unknown>).code)) : [];
+}
+
+/** Grants or removes BULK_RECORD_JOBS on the Standard User profile; returns the grant's id when added. */
+export async function grantBulkToMembers(request: APIRequestContext, admin: Client, profile: string): Promise<string> {
+  const grant = await create(
+    request,
+    admin,
+    '/api/profile-system-permissions',
+    'profile-system-permissions',
+    { permissionName: PERMISSION, granted: true },
+    { profileId: { data: { type: 'profiles', id: profile } } },
+  );
+  expect(grant.status, show(grant)).toBe(201);
+  return resourceOf(grant).id;
+}
+
+export async function revokeGrant(request: APIRequestContext, admin: Client, grantId: string): Promise<void> {
+  await call(request, admin, 'DELETE', `/api/profile-system-permissions/${grantId}`);
+}

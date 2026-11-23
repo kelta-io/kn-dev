@@ -6668,10 +6668,10 @@
 - id: dataops.bulk-jobs
   name: "Bulk data jobs (insert, update, upsert, delete)"
   area: dataops
-  decision: later
-  decisionSource: draft
-  why: "1 tenant, 6 jobs"
-  target: { repo: kn-dataops, phase: null }
+  decision: port
+  decisionSource: reviewed
+  why: "1 tenant, 1 job in prod; built anyway (Craig, 2026-11-23): every row checked as its owner, unlike today's MANAGE_DATA bypass"
+  target: { repo: kn-core, phase: 6 }
   status: complete
   owns:
     - "system-collection:bulk-jobs"
@@ -6701,9 +6701,11 @@
     - "kn-acc:api/tests/endpoints/data-bulk-jobs.spec.ts › Endpoint index: bulk jobs › POST /api/bulk-jobs/upload"
     - "kn-acc:api/tests/endpoints/data-bulk-jobs.spec.ts › Endpoint index: bulk jobs › POST /api/bulk-jobs/{id}/abort"
     - "kn-acc:ui/tests/admin/bulk-ops/bulk-jobs.spec.ts"
+    - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
   notes: |
     Writes gated on MANAGE_DATA bypass per-record Cerbos and write-FLS.
     planned: slice p6/09
+    p6/09: core `bulk-jobs` and `bulk-job-results`, queue kind core.records.bulk; each row through the record entry as the job's owner (its C2, C3); BULK_RECORD_JOBS replaces MANAGE_DATA.
 
 - id: dataops.csv-import
   name: "CSV import into a collection"
@@ -6719,8 +6721,10 @@
   docs: []
   tests:
     - "kn-acc:api/tests/endpoints/data-collections.spec.ts › Endpoint index: /api/collections/{name}/… › POST /api/collections/{collectionName}/import/csv"
+    - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
   notes: |
     planned: api/ — CSV import creates records and reports row errors
+    merged: spec p6/09 does a CSV import as an insert job from a CSV file (README → Cut or merged); drop when p6/09 is built.
 
 - id: dataops.data-export
   name: "Data export (CSV / JSON)"
@@ -6752,6 +6756,7 @@
   notes: |
     finding: zero e2e coverage of data export (ROADMAP gap list); `kelta.data.export.completed` has no in-repo subscriber.
     planned: platform/ — data export CSV and JSON round trip
+    p6/09 §4: stays later; seam: an export operation of bulk-jobs whose source is a filter.
 
 - id: dataops.dedup-merge
   name: "Duplicate detection and record merge"
@@ -6793,6 +6798,7 @@
   tests: []
   notes: |
     UI over bulk jobs; no owned endpoint.
+    p6/09 §4: stays later; seam: an update job whose rows come from a list view's selection, through the same row path.
 
 - id: external-data.api-specs
   name: "API spec library (import, validate, browse operations)"
