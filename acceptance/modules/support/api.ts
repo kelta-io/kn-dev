@@ -200,6 +200,24 @@ export async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Sends `send` again while it answers `503` with `Retry-After`, after that delay (250 ms to 5 s),
+ * for up to `windowMs` from the first refusal; answers the last result. A `503` with `Retry-After`
+ * is the platform refusing an attempt while it converges (core's `DATABASE_BUSY`): the attempt
+ * changed nothing. platform-modules' `whileBusy` and the fixtures (#433) retry it the same way.
+ * Only for a call a case does not expect to answer `503`.
+ */
+export async function whileBusy(send: () => Promise<ApiResult>, windowMs = 30_000): Promise<ApiResult> {
+  let result = await send();
+  const deadline = Date.now() + windowMs;
+  while (result.status === 503 && result.headers['retry-after'] !== undefined && Date.now() < deadline) {
+    const seconds = Number(result.headers['retry-after']);
+    await sleep(Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 5_000) : 250);
+    result = await send();
+  }
+  return result;
+}
+
 /** Reads until `accept` holds or `timeoutMs` passes; returns the last read. The caller asserts. */
 export async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, timeoutMs: number): Promise<T> {
   const deadline = Date.now() + timeoutMs;
