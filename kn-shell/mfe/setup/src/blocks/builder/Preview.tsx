@@ -11,7 +11,8 @@ import { ViewBlocks } from '@kn/shell-api/setup';
 import { cn, createTranslate, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { useBuilder } from './context.tsx';
+import { useBuilder, useBuilderStore } from './context.tsx';
+import { locate } from './model.ts';
 import type { MessageCatalog } from './store.ts';
 
 type MessageOf = (key: string, values: Readonly<Record<string, unknown>>) => string | undefined;
@@ -67,9 +68,10 @@ function RecordChoice({
 }): ReactNode {
   const t = useT();
   const api = useApi();
+  const workspace = useWorkspace();
   const schema = useBuilder((state) => state.schema);
   const choices = useQuery({
-    queryKey: ['builder-preview-records', collection, schema === null],
+    queryKey: ['builder-preview-records', workspace.slug, collection, schema === null],
     queryFn: ({ signal }) => recordChoices(api, collection, schema, signal),
   });
   const first = choices.data?.[0]?.id;
@@ -96,7 +98,10 @@ function RecordChoice({
   );
 }
 
-export function Preview(): ReactNode {
+export function Preview({ designing = false }: { readonly designing?: boolean } = {}): ReactNode {
+  const store = useBuilderStore();
+  const surface = useRef<HTMLDivElement>(null);
+  const selected = useBuilder((state) => state.selected);
   const t = useT();
   const api = useApi();
   const table = useRouteTable();
@@ -121,6 +126,21 @@ export function Preview(): ReactNode {
       return read.view.limits;
     },
   });
+  useEffect(() => {
+    const root = surface.current;
+    if (!designing || selected === null || root === null) return;
+    const mark = () => {
+      const node = root.querySelector(`[data-testid="view-node-${CSS.escape(selected)}"]`);
+      node?.setAttribute('data-layout-selected', '');
+    };
+    mark();
+    const observer = new MutationObserver(mark);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      root.querySelector('[data-layout-selected]')?.removeAttribute('data-layout-selected');
+    };
+  }, [selected, designing]);
   const preview = useMemo<ViewPreview>(() => ({ onInert: () => toast(t('blocks.view.previewInert'), 'neutral') }), [t]);
   // A new draft is a new runtime, as a new content hash is for a stored view.
   const revision = useRef({ definition, count: 0 });
@@ -140,36 +160,52 @@ export function Preview(): ReactNode {
     tenantId: '',
   };
   return (
-    <section aria-label={t('core.builder.previewRegion')} className="grid gap-2">
-      <p className="text-sm text-muted-foreground">{t('core.builder.previewNote')}</p>
-      <NativeSelect
-        aria-label={t('core.builder.deviceWidth')}
-        value={width}
-        onChange={(event) => setWidth(event.target.value as Width)}
+    <section aria-label={t('core.builder.previewRegion')} className="layout-stage grid gap-2">
+      <div className="layout-stage-tools">
+        <p className="text-sm text-muted-foreground">{t('core.builder.previewNote')}</p>
+        <NativeSelect
+          aria-label={t('core.builder.deviceWidth')}
+          value={width}
+          onChange={(event) => setWidth(event.target.value as Width)}
+        >
+          {(Object.keys(WIDTHS) as Width[]).map((name) => (
+            <option key={name} value={name}>
+              {t(WIDTH_KEYS[name])}
+            </option>
+          ))}
+        </NativeSelect>
+        {collection === null ? null : <RecordChoice collection={collection} value={record} onChange={setRecord} />}
+      </div>
+      <div
+        ref={surface}
+        data-designing={designing}
+        className={cn('layout-record w-full rounded border border-border p-2', WIDTHS[width])}
+        onClickCapture={(event) => {
+          if (!designing || !(event.target instanceof Element)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const element = event.target.closest('[data-testid^="view-node-"]');
+          const id = element?.getAttribute('data-testid')?.slice('view-node-'.length);
+          if (id && locate(definition, id)) store.select(id);
+        }}
       >
-        {(Object.keys(WIDTHS) as Width[]).map((name) => (
-          <option key={name} value={name}>
-            {t(WIDTH_KEYS[name])}
-          </option>
-        ))}
-      </NativeSelect>
-      {collection === null ? null : <RecordChoice collection={collection} value={record} onChange={setRecord} />}
-      <div className={cn('w-full rounded border border-border p-2', WIDTHS[width])}>
         {/* The shell resolves the draft's module keys and module record actions, as on the page
             (kn-dev spec p4/08 C10). */}
-        <ViewBlocks view={view}>
-          {(registry) => (
-            <ViewRuntime
-              view={view}
-              routeParams={collection === null || record === '' ? {} : { id: record }}
-              principalKey={`preview:${workspace.slug}`}
-              setupRoute={row.area === 'setup'}
-              preview={preview}
-              message={message}
-              registry={registry}
-            />
-          )}
-        </ViewBlocks>
+        {(collection === null || record !== '') && (
+          <ViewBlocks view={view}>
+            {(registry) => (
+              <ViewRuntime
+                view={view}
+                routeParams={collection === null || record === '' ? {} : { id: record }}
+                principalKey={`preview:${workspace.slug}`}
+                setupRoute={row.area === 'setup'}
+                preview={preview}
+                message={message}
+                registry={registry}
+              />
+            )}
+          </ViewBlocks>
+        )}
       </div>
     </section>
   );

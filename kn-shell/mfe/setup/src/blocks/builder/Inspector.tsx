@@ -292,6 +292,9 @@ function TextValue({ node }: { readonly node: Extract<BuilderNode, { kind: 'text
 }
 
 export function Inspector(): ReactNode {
+  const store = useBuilderStore();
+  const recordPage = useBuilder((state) => state.recordKind?.slot === 'detail.page');
+  const schema = useBuilder((state) => state.schema);
   const t = useT();
   const node = useBuilder((state) =>
     state.selected === null ? undefined : locate(state.history.present, state.selected)?.node,
@@ -306,9 +309,31 @@ export function Inspector(): ReactNode {
         <p className="text-sm text-muted-foreground">{t('core.builder.nothingSelected')}</p>
       ) : (
         <>
-          <Moves id={node.id} />
+          {recordPage && (
+            <header className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs text-muted-foreground">{t('core.builder.inspector')}</div>
+                <h2 className="font-semibold">
+                  {node.kind === 'component'
+                    ? String(
+                        node.props.label ??
+                          node.props.title ??
+                          schema?.fields.find((field) => field.name === node.props.field)?.displayName ??
+                          descriptorOf(store, node.type)?.displayName ??
+                          node.type,
+                      )
+                    : t('core.builder.text')}
+                </h2>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => store.select(null)}>
+                {t('core.credentialTest.close')}
+              </Button>
+            </header>
+          )}
+          {!recordPage && <Moves id={node.id} />}
           {node.kind === 'component' ? <ComponentProps node={node} /> : <TextValue node={node} />}
           <Visible node={node} />
+          {recordPage && <Moves id={node.id} />}
         </>
       )}
     </section>

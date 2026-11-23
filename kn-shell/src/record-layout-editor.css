@@ -1,0 +1,84 @@
+/* Keep the record's runtime grid intact while the editor adds selection and tools. */
+.layout-workspace {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.layout-stage {
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 1;
+}
+.layout-stage-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.layout-stage-tools p {
+  flex: 1;
+  min-width: 12rem;
+}
+.layout-stage-tools select {
+  width: auto;
+  max-width: min(22rem, 100%);
+}
+.layout-record {
+  margin-inline: auto;
+  min-height: 22rem;
+  padding: clamp(0.8rem, 2vw, 2rem);
+  background: var(--kn-color-surface);
+}
+.layout-workspace :is(.layout-outline, [data-testid="builder-palette"]) {
+  display: none;
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  width: min(19rem, 95%);
+  max-height: 65vh;
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--kn-color-border);
+  border-radius: 0.5rem;
+  background: var(--kn-color-surface);
+  box-shadow: 0 8px 24px #0003;
+}
+[data-tool="outline"] .layout-outline,
+[data-tool="insert"][data-preview="false"] [data-testid="builder-palette"] {
+  display: grid;
+}
+.layout-workspace [data-testid="builder-inspector"] {
+  display: none;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--kn-color-border);
+  border-radius: 0.5rem;
+  overflow: auto;
+  max-height: 75vh;
+}
+[data-layout-editor][data-selection="true"][data-preview="false"] .layout-workspace {
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+}
+[data-layout-editor][data-selection="true"][data-preview="false"] [data-testid="builder-inspector"] {
+  display: grid;
+}
+.layout-record [data-layout-selected] > :first-child {
+  outline: 2px solid var(--kn-color-primary);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+.layout-record[data-designing="true"] .kn-record-field:hover {
+  cursor: pointer;
+  background: var(--kn-color-bg);
+}
+[data-layout-editor] button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--kn-color-primary);
+}
+@media (max-width: 800px) {
+  [data-layout-editor][data-selection="true"][data-preview="false"] .layout-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
