@@ -588,6 +588,9 @@ pub struct FakeCore {
     policy_pause: Mutex<Option<PrincipalPause>>,
     tenant_calls: AtomicUsize,
     tenant_policy_calls: AtomicUsize,
+    tenant_policy_delay: Mutex<Duration>,
+    tenant_policy_in_flight: Arc<AtomicUsize>,
+    tenant_policy_peak: Arc<AtomicUsize>,
     pat_calls: AtomicUsize,
     authz_head_calls: AtomicUsize,
     authz_heads: Mutex<HashMap<Uuid, u64>>,
@@ -627,6 +630,9 @@ impl Default for FakeCore {
             policy_pause: Mutex::new(None),
             tenant_calls: AtomicUsize::new(0),
             tenant_policy_calls: AtomicUsize::new(0),
+            tenant_policy_delay: Mutex::new(Duration::ZERO),
+            tenant_policy_in_flight: Arc::new(AtomicUsize::new(0)),
+            tenant_policy_peak: Arc::new(AtomicUsize::new(0)),
             pat_calls: AtomicUsize::new(0),
             authz_head_calls: AtomicUsize::new(0),
             authz_heads: Mutex::new(HashMap::new()),
@@ -893,6 +899,16 @@ impl FakeCore {
         self.tenant_policy_calls.load(Ordering::SeqCst)
     }
 
+    /// How long each tenant policy document fetch takes from now on.
+    pub fn delay_tenant_policies(&self, delay: Duration) {
+        *self.tenant_policy_delay.lock().unwrap() = delay;
+    }
+
+    /// The most tenant policy document fetches that were in flight at once.
+    pub fn tenant_policy_peak(&self) -> usize {
+        self.tenant_policy_peak.load(Ordering::SeqCst)
+    }
+
     /// What core's `authz-head` answers for `tenant` from now on (none: the call fails).
     pub fn set_authz_head(&self, tenant: Uuid, generation: u64) {
         self.authz_heads.lock().unwrap().insert(tenant, generation);
@@ -1146,11 +1162,20 @@ impl CoreApi for FakeCore {
             Ok(doc)
         });
         let pause = self.tenant_policy_pause.lock().unwrap().take();
+        let delay = *self.tenant_policy_delay.lock().unwrap();
+        let in_flight = self.tenant_policy_in_flight.clone();
+        let peak = self.tenant_policy_peak.clone();
         async move {
+            let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
             if let Some((observed, release)) = pause {
                 observed.notify_one();
                 release.notified().await;
             }
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            in_flight.fetch_sub(1, Ordering::SeqCst);
             answer
         }
         .boxed()
