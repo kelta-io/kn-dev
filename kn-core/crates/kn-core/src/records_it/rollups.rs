@@ -229,6 +229,54 @@ async fn deleted_parent_is_not_recomputed(pool: PgPoolOptions, connect: PgConnec
     h.stop().await;
 }
 
+/// A delete's referrer lookup (`core_storage::definition::CASCADE_FIELDS`) scans `collection`
+/// at most once per field, whatever the statistics say. For a tenant newer than the last
+/// `ANALYZE` the planner estimates its fields at one row; an inlined lookup then ran once per
+/// field, hundreds of thousands of scans and seconds, and the delete's module hooks answered
+/// `deadline` (spec p4/11's write budget).
+#[sqlx::test(migrations = false)]
+async fn the_cascade_lookup_survives_statistics_older_than_the_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("ANALYZE field, collection")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (fresh, _) = h.other_tenant("fresh").await;
+    let mut tx = h.db.begin_tenant(&fresh).await.unwrap();
+    let tenant = tx.tenant().as_uuid();
+    let fields: i64 = sqlx::query_scalar("SELECT count(*) FROM field WHERE tenant_id = $1")
+        .bind(tenant)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    let (plan,): (Value,) = sqlx::query_as(core_storage::definition::EXPLAIN_CASCADE_FIELDS)
+        .bind(tenant)
+        .bind("users")
+        .bind(["MASTER_DETAIL"].as_slice())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    fn loops_on(node: &Value, relation: &str) -> u64 {
+        let own = if node["Relation Name"] == relation {
+            node["Actual Loops"].as_u64().unwrap_or(0)
+        } else {
+            0
+        };
+        let children = node["Plans"].as_array().into_iter().flatten();
+        own + children.map(|child| loops_on(child, relation)).sum::<u64>()
+    }
+    let scans = loops_on(&plan[0]["Plan"], "collection");
+    assert!(fields > 100, "a provisioned tenant has its system fields: {fields}");
+    let bound = 2 * u64::try_from(fields).unwrap();
+    assert!(
+        scans <= bound,
+        "{scans} scans of collection for {fields} fields: {plan}"
+    );
+    tx.rollback().await.unwrap();
+    h.stop().await;
+}
+
 /// A cascade through a middle collection recomputes the grandparent once, from the survivors.
 #[sqlx::test(migrations = false)]
 async fn surviving_parent_is_recomputed_once(pool: PgPoolOptions, connect: PgConnectOptions) {
