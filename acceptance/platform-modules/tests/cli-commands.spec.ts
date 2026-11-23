@@ -517,10 +517,11 @@ test.describe('P5.21 kn-cli: platform commands', forSlice('p5/21'), () => {
       expect((await as(['quotas', 'clear', key, '--tenant', slug, '--yes'])).status).toBe(0);
 
       // The audit row is written after the create answers (the audit queue's relay): read until
-      // it is there.
+      // it is there. `tenant.created` is a platform event about the tenant (target `tenant`), not an
+      // action inside it, so `--tenant` (filter[targetTenantId]) never lists it: filter by type.
       await expect
-        .poll(async () => rows(json<Doc>(await as(['audit', 'platform', '--tenant', slug, '--output', 'json'])))
-          .some((event) => event.attributes.eventType === 'tenant.created'), { timeout: 30_000, intervals: [1_000] })
+        .poll(async () => rows(json<Doc>(await as(['audit', 'platform', '--type', 'tenant.created', '--output', 'json'])))
+          .some((event) => event.attributes.targetId === tenant.id), { timeout: 30_000, intervals: [1_000] })
         .toBe(true);
     } finally {
       await as(['tenants', 'update', slug, '--status', 'DECOMMISSIONED', '--yes']);

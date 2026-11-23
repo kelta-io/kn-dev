@@ -396,7 +396,9 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
       const listed = documentOf(await callTool(request, reader, 'list_records', { collection: sc().name }));
       expect(JSON.stringify(listed)).not.toContain('hidden-value');
       expect(JSON.stringify(listed)).toContain('mcp-member');
-      expectToolError(await callTool(request, reader, 'list_records', { collection: sc().name, filter: { secret: 'hidden-value' } }), 400);
+      // Spec p2/24 rule 3: a filter on a field the caller cannot read is 403 FORBIDDEN, the same
+      // answer whether a value matches or not; kn-mcp passes core's error through (p5/14 C13).
+      expectToolError(await callTool(request, reader, 'list_records', { collection: sc().name, filter: { secret: 'hidden-value' } }), 403, 'FORBIDDEN');
       const resource = resultOf(await rpc(request, reader, 'resources/read', { uri: `kn://collections/${sc().name}` }));
       expect(JSON.stringify(resource)).not.toContain('"secret"');
     });
