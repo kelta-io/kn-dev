@@ -430,6 +430,9 @@ pub struct TenantPolicies {
     confirming: std::sync::Mutex<std::collections::HashSet<Uuid>>,
     /// Tenants whose failed reload is being retried alone ([`Self::apply_isolated`]).
     retrying: std::sync::Mutex<std::collections::HashSet<Uuid>>,
+    /// Tenants whose event reload is queued or running ([`Self::apply_isolated`]), each with
+    /// whether another event arrived for it since that reload began.
+    coalescing: std::sync::Mutex<std::collections::HashMap<Uuid, bool>>,
     #[cfg(any(test, feature = "testing"))]
     test_connected: std::sync::atomic::AtomicBool,
 }
@@ -451,6 +454,7 @@ impl TenantPolicies {
             heads: std::sync::Mutex::new(std::collections::HashMap::new()),
             confirming: std::sync::Mutex::new(std::collections::HashSet::new()),
             retrying: std::sync::Mutex::new(std::collections::HashSet::new()),
+            coalescing: std::sync::Mutex::new(std::collections::HashMap::new()),
             #[cfg(any(test, feature = "testing"))]
             test_connected: std::sync::atomic::AtomicBool::new(false),
         }
@@ -742,12 +746,20 @@ impl TenantPolicies {
         }
     }
 
-    /// [`Self::apply`] for the config dispatcher. A reload that fails for one tenant while the
-    /// follower is still connected and ready leaves that tenant closed (it is, since the failure)
-    /// and retries it alone, instead of failing the delivery: a failed delivery recreates the config
-    /// consumer and reloads every tenant, which closes the whole replica for seconds and, under a
-    /// stream of events, again and again. Anything else, and a tenant that stays unreachable
-    /// through every retry, fails as before.
+    /// [`Self::apply`] for the config dispatcher. A tenant's event does not wait for its reload:
+    /// the event's own [`Self::observe`] already closed the snapshot, so the reload only reopens
+    /// it, and it runs beside the follower, one per tenant at a time. Events for a tenant whose
+    /// reload is queued or running fold into one more reload after it. Without this, a burst of
+    /// row events (provisioning a tenant emits about a thousand for the inputs this follower reads,
+    /// two core calls each) holds every later event behind it: another tenant's revocation or a
+    /// new install's module routes (kn-dev spec p4/06 C8) wait for the whole burst.
+    ///
+    /// A reload that fails for one tenant while the follower is still connected and ready leaves
+    /// that tenant closed (it is, since the failure) and retries it alone, instead of failing the
+    /// delivery: a failed delivery recreates the config consumer and reloads every tenant, which
+    /// closes the whole replica for seconds and, under a stream of events, again and again. A
+    /// disconnected or resynchronizing follower fails the delivery at once, as before; a `reloaded`
+    /// delivery and an event that names no tenant run [`Self::apply`] inline.
     pub async fn apply_isolated(self: &Arc<Self>, delivery: &ConfigDelivery) -> Result<(), CallError> {
         let Some((tenant, _)) = (if delivery.is_reloaded() {
             None
@@ -756,13 +768,73 @@ impl TenantPolicies {
         }) else {
             return self.apply(delivery).await;
         };
-        match self.apply(delivery).await {
-            Err(error) if self.connected() && self.is_ready() => {
-                tracing::warn!(%tenant, %error, "tenant policy reload failed; retrying this tenant alone");
-                self.retry_alone(tenant);
-                Ok(())
+        if !self.connected() {
+            self.follower_lost();
+            return Err(refused("tenant policy transport disconnected"));
+        }
+        if !self.is_ready() {
+            return Err(refused("tenant policy follower unavailable"));
+        }
+        self.schedule_reload(tenant);
+        Ok(())
+    }
+
+    /// Queues `tenant`'s event reload, or marks the queued one to run once more.
+    fn schedule_reload(self: &Arc<Self>, tenant: Uuid) {
+        {
+            let mut queued = self
+                .coalescing
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(again) = queued.get_mut(&tenant) {
+                *again = true;
+                return;
             }
-            other => other,
+            queued.insert(tenant, false);
+        }
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                let result = this.reload_routable(tenant).await;
+                let rerun = {
+                    let mut queued = this
+                        .coalescing
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    match queued.get_mut(&tenant) {
+                        Some(again) if *again => {
+                            *again = false;
+                            true
+                        }
+                        _ => {
+                            queued.remove(&tenant);
+                            false
+                        }
+                    }
+                };
+                // An event that arrived meanwhile made this reply obsolete or behind: fetch again.
+                if rerun {
+                    continue;
+                }
+                if let Err(error) = result
+                    && this.connected()
+                    && this.is_ready()
+                {
+                    tracing::warn!(%tenant, %error, "tenant policy reload failed; retrying this tenant alone");
+                    this.retry_alone(tenant);
+                }
+                return;
+            }
+        });
+    }
+
+    /// [`Self::apply`]'s lookup and reload for one tenant: an unknown or unroutable tenant stays
+    /// closed.
+    async fn reload_routable(&self, tenant: Uuid) -> Result<(), CallError> {
+        match self.core.tenant(tenant).await {
+            Ok(row) if row.is_routable() => self.reload(row.id).await,
+            Ok(_) | Err(CallError::NotFound) => Ok(()),
+            Err(error) => Err(error),
         }
     }
 
@@ -1745,6 +1817,77 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    /// A burst of one tenant's events (a tenant's provisioning emits about a thousand) never
+    /// waits for the tenant's reload, folds into one more reload after the one in flight, and the
+    /// install's module routes are served once that reload publishes.
+    #[tokio::test]
+    async fn a_burst_of_a_tenants_events_coalesces_and_never_holds_the_follower() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        let mut doc = fixture.doc(6, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        doc.module_routes = Some(testing::module_routes());
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+        let loads = fixture.core.tenant_policy_calls();
+        let (reached, release) = fixture.core.pause_next_tenant_policy();
+        let event = || {
+            kn_nats::testing::config_delivery(
+                "fields",
+                Some(kn_db::TenantId::from_uuid(fixture.tenant).unwrap()),
+                Uuid::now_v7(),
+                kn_nats::config::ConfigChange::Created,
+            )
+        };
+        let first = event();
+        fixture.policies.observe(&first).unwrap();
+        fixture.policies.apply_isolated(&first).await.unwrap();
+        reached.notified().await;
+        // The first reload is held at core; the rest of the burst is handled without waiting.
+        tokio::time::timeout(Duration::from_secs(1), async {
+            for _ in 0..1000 {
+                let next = event();
+                fixture.policies.observe(&next).unwrap();
+                fixture.policies.apply_isolated(&next).await.unwrap();
+            }
+        })
+        .await
+        .expect("the burst never waits for a reload");
+        assert!(
+            fixture.check().is_err(),
+            "closed until the reload after the burst publishes"
+        );
+        release.notify_one();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while fixture.check().is_err() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the coalesced reload reopens the tenant");
+        assert_eq!(
+            fixture.core.tenant_policy_calls(),
+            loads + 2,
+            "the held reload and one after it"
+        );
+        assert_eq!(served(&fixture.policies, fixture.tenant).len(), 5);
+        assert!(fixture.policies.is_ready());
+    }
+
+    #[tokio::test]
+    async fn a_resynchronizing_follower_still_fails_the_delivery() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.follower_lost();
+        let loads = fixture.core.tenant_policy_calls();
+        assert!(
+            fixture
+                .policies
+                .apply_isolated(&tenant_event(fixture.tenant))
+                .await
+                .is_err()
+        );
+        assert_eq!(fixture.core.tenant_policy_calls(), loads, "no reload is queued");
     }
 
     #[tokio::test]
