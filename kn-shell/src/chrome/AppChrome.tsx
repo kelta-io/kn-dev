@@ -86,8 +86,9 @@ export function AppChrome(): ReactNode {
           <Popover
             open={showViews}
             onOpenChange={setShowViews}
+            testId="nav-views-panel"
             trigger={
-              <Button size="sm" variant="ghost">
+              <Button size="sm" variant="ghost" testId="nav-views">
                 {t('shell.nav.views')} <Icon name="chevron-down" />
               </Button>
             }

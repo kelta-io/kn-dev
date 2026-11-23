@@ -11,7 +11,7 @@
 import type { Page, WebSocket, WebSocketRoute } from '@playwright/test';
 
 import { expect, requireSlices, test } from '../../support/ui';
-import { RecordDetailPage, RecordListPage } from '../../support/pages';
+import { openAppNav, RecordDetailPage, RecordListPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
 
 const realtimeSockets = new WeakMap<Page, WebSocket[]>();
@@ -142,7 +142,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
     await firstSubscribed;
     // In-app navigation (a full page load would start a new tab session and a new socket)
     const secondSubscribed = waitForSubscribed(page, second.name);
-    await page.locator('#main-navigation').getByRole('link', { name: second.displayName }).click();
+    await (await openAppNav(page)).getByRole('link', { name: second.displayName }).click();
     await secondSubscribed;
 
     expect(tap.urls).toHaveLength(1);

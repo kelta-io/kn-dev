@@ -219,7 +219,9 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
 - **Navigation** (`src/chrome/AppChrome.tsx`). It shows the active `app` menu's items. A link is a
   `RouteLink` by route name; a group is a disclosure button with `aria-expanded`. Test ids:
   `nav-item-<key>`, `nav-group-<key>`. The landmark keeps `id="main-navigation"`. `aria-current`
-  marks the link whose route and params match.
+  marks the link whose route and params match. As built (#741): the landmark holds one Views
+  button (`nav-views`); the items render in its popover (`nav-views-panel`, a portal outside the
+  landmark), mounted only while it is open, groups open (`MenuItems` layout `sidebar`).
 - **One renderer.** `shell-api` exports `MenuItems`, which takes a region's filtered items and the
   current area, and `useRegionItems`, which applies the area filter and the last resort.
   `AppChrome.tsx` and `SetupChrome.tsx` render through `MenuItems`, keeping only their layout;

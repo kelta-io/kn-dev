@@ -6,6 +6,7 @@
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
 import { expect, requireSlices, tenantPath, test } from '../../support/ui';
+import { openAppNav } from '../../support/pages';
 import type { Page } from '@playwright/test';
 
 async function gotoHome(page: Page): Promise<void> {
@@ -71,9 +72,8 @@ test.describe('End-user navigation', () => {
     const collection = await data.titledCollection({canRead: true});
     await gotoHome(page);
 
-    const nav = page.locator('#main-navigation');
-    await expect(nav).toBeVisible();
-    await nav.getByRole('link', { name: collection.displayName }).click();
+    await expect(page.locator('#main-navigation')).toBeVisible();
+    await (await openAppNav(page)).getByRole('link', { name: collection.displayName }).click();
     await expect(page).toHaveURL(new RegExp(`/app/o/${collection.name}$`));
   });
 });

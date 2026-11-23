@@ -7,6 +7,17 @@ import type { Locator, Page } from '@playwright/test';
 import { dialog, tenantPath, waitForContentReady } from './ui';
 
 /**
+ * Opens the app bar's Views popover (`nav-views`, spec p2/22 → Navigation) and answers its panel.
+ * The panel is a portal outside `#main-navigation`, and its links mount only while it is open.
+ */
+export async function openAppNav(page: Page): Promise<Locator> {
+  await page.getByTestId('nav-views').click();
+  const panel = page.getByTestId('nav-views-panel');
+  await panel.waitFor();
+  return panel;
+}
+
+/**
  * `/collections`: the `kn.record-list` block over `collections` (spec Collections list). (review
  * 2026-11-01, finding 15) Route data carries no test ids, so the page has the block's default
  * ids: `record-list`, `data-table`, `row-<i>`, `filter-<field>`, `header-<field>`, `new-button`,
