@@ -6,19 +6,26 @@
 import { useT } from '@kn/ui';
 import {
   Background,
+  BaseEdge,
   type Connection,
   Controls,
   type Edge,
+  EdgeLabelRenderer,
+  type EdgeProps,
+  getSmoothStepPath,
   Handle,
   MarkerType,
   type Node,
   type NodeProps,
   type NodeTypes,
+  Panel,
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
+  useViewport,
 } from '@xyflow/react';
-import { type KeyboardEvent, memo, type ReactNode, useMemo } from 'react';
+import { type KeyboardEvent, memo, type ReactNode, useEffect, useMemo, useRef } from 'react';
 import {
   type Handle as Exit,
   handlesOf,
@@ -70,6 +77,7 @@ const StateBox = memo(function StateBox({ data }: NodeProps<StateNode>): ReactNo
       aria-label={t('core.flows.nodeLabel', { name: data.name, type: detail })}
       aria-pressed={data.selected}
       data-testid={`flow-node-${data.name}`}
+      data-kind={data.type}
       data-start={data.start ? 'true' : undefined}
       data-problem={data.problem ? 'true' : undefined}
       data-status={data.status ?? undefined}
@@ -88,6 +96,9 @@ const StateBox = memo(function StateBox({ data }: NodeProps<StateNode>): ReactNo
       style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
     >
       <Handle type="target" position={Position.Top} isConnectable={!data.readOnly} />
+      <span className="flow-node-icon" aria-hidden="true">
+        {{ choice: '◇', task: '▤', wait: '◷', succeed: '✓', fail: '×', parallel: '⑂', map: '⊞', pass: '→' }[data.type]}
+      </span>
       <span className="truncate font-medium">
         {data.start ? <span aria-hidden="true">{'▸ '}</span> : null}
         {data.name}
@@ -111,11 +122,37 @@ const StateBox = memo(function StateBox({ data }: NodeProps<StateNode>): ReactNo
 
 const NODE_TYPES: NodeTypes = { state: StateBox };
 
+type EditableEdge = Edge<{ insert?: () => void; caption: string }, 'transition'>;
+function TransitionEdge(props: EdgeProps<EditableEdge>) {
+  const [path, x, y] = getSmoothStepPath(props);
+  return (
+    <>
+      <BaseEdge path={path} {...(props.markerEnd ? { markerEnd: props.markerEnd } : {})} style={props.style} />
+      <EdgeLabelRenderer>
+        <div
+          className="flow-edge-label nodrag nopan"
+          style={{ transform: `translate(-50%,-50%) translate(${x}px,${y}px)` }}
+        >
+          {props.label && <span title={String(props.label)}>{props.label}</span>}
+          {props.data?.insert && (
+            <button type="button" aria-label={props.data.caption} onClick={props.data.insert}>
+              {'+'}
+            </button>
+          )}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+const EDGE_TYPES = { transition: TransitionEdge };
+
 export interface FlowCanvasProps {
   readonly machine: Machine;
   readonly path: MachinePath;
   readonly positions: Positions;
   readonly testId: string;
+  readonly focus?: { name: string } | undefined;
+  readonly onInsert?: (name: string, handle: Exit) => void;
   readonly selected?: string | null;
   readonly problems?: ReadonlySet<string>;
   /** Run screen: each state's latest step status; a state without one is dimmed. */
@@ -127,11 +164,22 @@ export interface FlowCanvasProps {
   readonly onDelete?: (name: string) => void;
 }
 
-function exitLabel(t: ReturnType<typeof useT>, state: Readonly<Record<string, unknown>>, exit: Exit): string {
+export function exitLabel(t: ReturnType<typeof useT>, state: Readonly<Record<string, unknown>>, exit: Exit): string {
   if (exit === 'next') return t('core.flows.exitNext');
   if (exit === 'default') return t('core.flows.exitDefault');
   const [kind, index] = exit.split(':') as [string, string];
-  if (kind === 'choice') return t('core.flows.exitRule', { n: Number(index) + 1 });
+  if (kind === 'choice') {
+    const rule = Array.isArray(state.choices) ? state.choices[Number(index)] : null;
+    if (rule && typeof rule.variable === 'string' && typeof rule.operator === 'string') {
+      const field = rule.variable.replace(/^\$\./, '');
+      if (rule.operator === 'isPresent')
+        return t(rule.value === false ? 'core.flows.absent' : 'core.flows.present', { field });
+      const comparison: Record<string, string> = { eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤' };
+      if (comparison[rule.operator] && ['string', 'number', 'boolean'].includes(typeof rule.value))
+        return `${field} ${comparison[rule.operator]} ${rule.value}`;
+    }
+    return t('core.flows.exitRule', { n: Number(index) + 1 });
+  }
   const catcher = (state.catch as readonly Readonly<Record<string, unknown>>[] | undefined)?.[Number(index)];
   const errors = Array.isArray(catcher?.errors) ? (catcher.errors as readonly string[]).join(', ') : '';
   return t('core.flows.exitCatch', { errors });
@@ -150,9 +198,23 @@ function Canvas({
   onMove,
   onConnect,
   onDelete,
+  focus,
+  onInsert,
 }: FlowCanvasProps): ReactNode {
   const t = useT();
   const placed = useMemo(() => placeMachine(machine, path, positions), [machine, path, positions]);
+  const container = useRef<HTMLDivElement>(null);
+  const flow = useReactFlow();
+  const { zoom } = useViewport();
+  const centered = useRef<typeof focus>(undefined);
+  useEffect(() => {
+    if (!focus || centered.current === focus) return;
+    const at = placed[focus.name];
+    if (!at) return;
+    centered.current = focus;
+    const width = container.current?.clientWidth ?? 800;
+    void flow.setViewport({ x: width * (width > 760 ? 0.35 : 0.5) - (at.x + NODE_WIDTH / 2), y: 100 - at.y, zoom: 1 });
+  }, [focus, placed, flow]);
   const nodes = useMemo<StateNode[]>(() => {
     const onKey = (name: string, event: KeyboardEvent<HTMLDivElement>) => {
       const at = placed[name] ?? { x: 0, y: 0 };
@@ -212,6 +274,11 @@ function Canvas({
           const caught = transition.handle.startsWith('catch:');
           return {
             id: `${transition.from}:${transition.handle}`,
+            type: readOnly ? 'smoothstep' : 'transition',
+            data: {
+              caption: t('core.flows.insert', { from: transition.from, to: transition.to }),
+              insert: onInsert ? () => onInsert(transition.from, transition.handle) : undefined,
+            },
             source: transition.from,
             sourceHandle: transition.handle,
             target: transition.to,
@@ -222,15 +289,30 @@ function Canvas({
             ...(caught ? { style: { strokeDasharray: '6 4' } } : {}),
           };
         }),
-    [machine, t],
+    [machine, t, readOnly, onInsert],
   );
   return (
-    <div className="h-[28rem] w-full rounded-md border border-border bg-muted" data-testid={testId}>
+    <div
+      ref={container}
+      className={readOnly ? 'h-[28rem] w-full rounded-md border border-border bg-muted' : 'flow-graph'}
+      data-testid={testId}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
-        fitView
+        edgeTypes={EDGE_TYPES}
+        fitView={readOnly}
+        onInit={(instance) => {
+          if (readOnly) return;
+          const at = placed[machine.startAt ?? ''] ?? Object.values(placed)[0];
+          if (at)
+            void instance.setViewport({
+              x: (container.current?.clientWidth ?? 800) / 2 - at.x - NODE_WIDTH / 2,
+              y: 82 - at.y,
+              zoom: 1,
+            });
+        }}
         minZoom={0.2}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
@@ -250,7 +332,25 @@ function Canvas({
         }}
       >
         <Background />
-        <Controls showInteractive={false} />
+        {readOnly ? (
+          <Controls showInteractive={false} />
+        ) : (
+          <Panel position="bottom-right" className="flow-zoom">
+            <button type="button" aria-label={t('core.flows.zoomOut')} onClick={() => void flow.zoomOut()}>
+              {'−'}
+            </button>
+            <span>
+              {Math.round(zoom * 100)}
+              {'%'}
+            </span>
+            <button type="button" aria-label={t('core.flows.zoomIn')} onClick={() => void flow.zoomIn()}>
+              {'+'}
+            </button>
+            <button type="button" onClick={() => void flow.fitView({ padding: 0.12 })}>
+              {t('core.flows.fit')}
+            </button>
+          </Panel>
+        )}
       </ReactFlow>
     </div>
   );
@@ -259,7 +359,7 @@ function Canvas({
 /** The canvas with its own xyflow store, so two canvases on one page never share state. */
 export function FlowCanvas(props: FlowCanvasProps): ReactNode {
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider key={JSON.stringify(props.path)}>
       <Canvas {...props} />
     </ReactFlowProvider>
   );

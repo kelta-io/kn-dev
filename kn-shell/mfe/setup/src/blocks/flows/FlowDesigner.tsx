@@ -22,13 +22,11 @@ import {
   ErrorMessage,
   Field,
   Input,
-  Label,
   Menu,
   NativeSelect,
   Page,
   PageHeader,
   Skeleton,
-  Switch,
   Tabs,
   TabsPanel,
   useT,
@@ -47,6 +45,7 @@ import {
   copyStates,
   deleteStates,
   everyState,
+  type Handle,
   isObject,
   type JsonObject,
   type MachinePath,
@@ -75,7 +74,7 @@ import {
   undo,
 } from './draft.ts';
 import { JsonField } from './JsonField.tsx';
-import { layoutForSave, placeMachine, positionAfter, positionsOf } from './layout.ts';
+import { layoutForSave, NODE_HEIGHT, NODE_WIDTH, placeMachine, positionAfter, positionsOf } from './layout.ts';
 import {
   detailOf,
   errorsOf,
@@ -403,14 +402,25 @@ function Editor({
     }
   };
 
-  const add = (type: string, tool?: string) => {
+  const add = (type: string, tool?: string, exit?: Handle) => {
     const after = selection.name !== null && machine.states[selection.name] !== undefined ? selection.name : undefined;
-    const added = addState(definition, selection.path, type, { after, tool });
+    const added = addState(definition, selection.path, type, { after, tool, exit });
     const placed = placeMachine(machine, selection.path, draft.positions);
     const position = positionAfter(placed, after);
+    // Let automatic layout make room when inserting into an automatically placed path.
+    const autoInsert =
+      exit && !Object.keys(machine.states).some((name) => draft.positions[statePointer(selection.path, name)]);
+    if (!autoInsert) {
+      while (
+        Object.values(placed).some(
+          (at) => Math.abs(position.x - at.x) < NODE_WIDTH && Math.abs(position.y - at.y) < NODE_HEIGHT,
+        )
+      )
+        position.x += NODE_WIDTH + 40;
+    }
     setDefinition(added.definition, undefined, {
       ...draft.positions,
-      [statePointer(selection.path, added.name)]: position,
+      ...(!autoInsert && { [statePointer(selection.path, added.name)]: position }),
     });
     setSelection({ path: selection.path, name: added.name });
   };
@@ -550,26 +560,16 @@ function Editor({
       <LeaveGuard dirty={dirty} />
       <PageHeader
         title={displayName}
-        description={<span className="font-mono text-xs">{savedName}</span>}
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            {dirty ? <Badge testId="flow-designer-dirty">{t('core.flows.unsaved')}</Badge> : null}
-            <div className="flex items-center gap-2" title={dirty ? t('core.flows.activeWaits') : undefined}>
-              <Switch
-                id="flow-designer-active"
-                testId="flow-designer-active"
-                checked={saved.attributes.active === true}
-                disabled={dirty || busy}
-                aria-describedby={dirty ? 'flow-designer-active-hint' : undefined}
-                onCheckedChange={() => void toggleActive()}
-              />
-              <Label htmlFor="flow-designer-active">{t('core.flows.active')}</Label>
-              {dirty ? (
-                <span id="flow-designer-active-hint" className="sr-only">
-                  {t('core.flows.activeWaits')}
-                </span>
-              ) : null}
-            </div>
+            {dirty ? (
+              <Badge testId="flow-designer-dirty">
+                {t(saved.attributes.active === true ? 'core.flows.unsavedActive' : 'core.flows.unsaved')}
+              </Badge>
+            ) : null}
+            <span className="flow-status" data-active={saved.attributes.active === true}>
+              {t(saved.attributes.active === true ? 'core.flows.active' : 'core.flows.inactive')}
+            </span>
             <Button
               type="button"
               variant="secondary"
@@ -595,6 +595,13 @@ function Editor({
                 </Button>
               }
               items={[
+                {
+                  key: 'activation',
+                  label: t(saved.attributes.active === true ? 'core.flows.deactivate' : 'core.flows.activate'),
+                  disabled: dirty || busy,
+                  testId: 'flow-designer-active',
+                  onSelect: () => void toggleActive(),
+                },
                 {
                   key: 'copy',
                   label: t('core.flows.copy'),
@@ -883,9 +890,5 @@ export function FlowDesigner({ props }: ViewComponentProps): ReactNode {
   if (loaded.isError || loaded.data === undefined) {
     return <ErrorMessage title={t('core.flows.loadError')} onRetry={() => void loaded.refetch()} />;
   }
-  return (
-    <Page>
-      <Editor key={flowId} flowId={flowId} routes={routes} initial={loaded.data} user={me.data ?? 'unknown'} />
-    </Page>
-  );
+  return <Editor key={flowId} flowId={flowId} routes={routes} initial={loaded.data} user={me.data ?? 'unknown'} />;
 }

@@ -328,6 +328,7 @@ export function addState(
   type: string,
   options: {
     readonly after?: string | undefined;
+    readonly exit?: Handle | undefined;
     readonly tool?: string | undefined;
     readonly name?: string | undefined;
   } = {},
@@ -337,6 +338,14 @@ export function addState(
   let added: JsonObject = skeleton(type, options.tool);
   let states: Record<string, JsonObject> = { ...machine.states };
   const after = options.after === undefined ? undefined : states[options.after];
+  if (options.after && options.exit) {
+    const edge = transitions(machine).find((edge) => edge.from === options.after && edge.handle === options.exit);
+    if (edge && (EXITS.has(type) || type === 'choice')) {
+      added = type === 'choice' ? { ...added, default: edge.to } : { ...added, next: edge.to };
+      const extended = withMachine(definition, path, { ...machine, states: { ...states, [name]: added } });
+      return { definition: connect(extended, path, options.after, options.exit, name), name };
+    }
+  }
   if (after !== undefined && options.after !== undefined && EXITS.has(typeOfState(after))) {
     if (EXITS.has(type)) {
       added = typeof after.next === 'string' ? { ...added, next: after.next } : { ...added, end: true };

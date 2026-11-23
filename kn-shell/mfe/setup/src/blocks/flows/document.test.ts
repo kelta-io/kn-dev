@@ -214,3 +214,11 @@ describe('document', () => {
     expect(stateOfPointer(definition, '/startAt')).toBeNull();
   });
 });
+
+it('inserts a state on only the requested choice branch and preserves its destination', () => {
+  const original = machineAt(choiceFlow, []).states.Check ?? {};
+  const { definition, name } = addState(choiceFlow, [], 'pass', { after: 'Check', exit: 'default' });
+  const states = machineAt(definition, []).states;
+  expect(states.Check).toEqual({ ...original, default: name });
+  expect(states[name]).toEqual({ type: 'pass', next: original.default });
+});

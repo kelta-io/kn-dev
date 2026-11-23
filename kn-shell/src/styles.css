@@ -5,6 +5,7 @@
 @import "@kn/blocks/sources.css";
 /* The flow canvas's structural rules (kn-dev spec p3/13 D1): the setup bundle ships no stylesheet. */
 @import "@xyflow/react/dist/base.css";
+@import "./flow-designer.css";
 @source "./";
 
 .pdf-actions {
