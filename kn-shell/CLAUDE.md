@@ -294,7 +294,11 @@ adapter). Spec `kn-dev/specs/p3/12-approvals-ui.md`.
   "id"}` for the signed-in user) shows `nav-count-<key>` from `GET /api/{collection}/_aggregate`:
   "99+" above 99, nothing at 0; `403` and `404` hide it quietly, a `401` is the client's session
   handling, another failure logs once. No user, no request. `MenuCountSlots` (in `ShellRoot`) lets
-  at most `ui.menus.max-counts` badges show, menus in document order, then item order.
+  at most `ui.menus.max-counts` badges show, menus in document order, then item order. The app
+  chrome's Views popover sits in a `MenuCountsProvider`: it reads the first `ui.menus.max-counts`
+  count links while the popover is closed, `MenuCountTotal` shows their sum on the button
+  (`nav-views-count`, Craig 2026-11-23), and each link's `MenuCount` inside shows the provider's
+  value instead of reading again.
 - **The refetch bound** (`src/shell/refetch.ts`, `RefetchThrottle`): at most one read per
   `ui.realtime.min-refetch-ms`, none while hidden (one on becoming visible), a random delay after a
   `resync`, window focus through the same bound, never a timer of its own.

@@ -6,7 +6,9 @@
 // frame of its collection, at most once per `ui.realtime.min-refetch-ms` and only while the document
 // is visible; after a `resync` with a random delay; and when the window regains focus. Never on a
 // timer. At most `ui.menus.max-counts` badges show across the menus on screen, in menu order, then
-// item order (`MenuCountSlots`).
+// item order (`MenuCountSlots`). A menu behind a closed button (the app chrome's Views) reads its
+// links' counts through `MenuCountsProvider`, shows their sum on the button (`MenuCountTotal`) and
+// shares each value with the link's badge once it opens: one read per link (Craig, 2026-11-23).
 import { isUserToken, type UserToken, withUser } from '@kn/blocks';
 import { isApiError, type QueryPair, type UiMenuItems, type UiMenuItemsItem } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
@@ -14,10 +16,12 @@ import {
   createContext,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -111,11 +115,29 @@ export function countText(count: number): string | null {
   return count <= 0 ? null : count > 99 ? '99+' : String(count);
 }
 
+/** The links of `items` that carry a sendable count, in item order (a group's links in place). */
+export function countLinks(items: UiMenuItems): { readonly key: string; readonly count: MenuItemCount }[] {
+  return items.flatMap((item) => {
+    if (item.children !== undefined) {
+      return countLinks(item.children);
+    }
+    const count = menuCountOf(item);
+    return count === null ? [] : [{ key: item.key, count }];
+  });
+}
+
 /** The keys of the links of `items` that carry a sendable count, in item order (a group's links in place). */
 export function countKeys(items: UiMenuItems): string[] {
-  return items.flatMap((item) =>
-    item.children !== undefined ? countKeys(item.children) : menuCountOf(item) === null ? [] : [item.key],
-  );
+  return countLinks(items).map((link) => link.key);
+}
+
+/** The sum of the counts a closed menu holds; the unknown and failed ones add nothing. */
+export function countTotal(values: Iterable<number | null>): number {
+  let total = 0;
+  for (const value of values) {
+    total += value !== null && value > 0 ? value : 0;
+  }
+  return total;
 }
 
 interface RegisteredMenu {
@@ -209,8 +231,8 @@ export function useMenuCountSlots(items: UiMenuItems, element: RefObject<Element
 /** Statuses that hide the badge without a word: no read of that collection, or no such collection. */
 const QUIET = new Set([401, 403, 404]);
 
-/** The badge of one link: reads its count, follows its collection, shows nothing at 0 or on failure. */
-export function MenuCount({ itemKey, count }: { readonly itemKey: string; readonly count: MenuItemCount }): ReactNode {
+/** One link's count, read and followed as the header says; null while unknown, on failure or without a user. */
+function useMenuCountValue(itemKey: string, count: MenuItemCount): number | null {
   const client = useApi();
   const { principal, settings } = useShell();
   const query = countQuery(count, principal.userId);
@@ -283,13 +305,92 @@ export function MenuCount({ itemKey, count }: { readonly itemKey: string; readon
     }
   });
 
+  return value;
+}
+
+function CountBadge({ testId, value }: { readonly testId: string; readonly value: number | null }): ReactNode {
   const text = value === null ? null : countText(value);
   return text === null ? null : (
     <span
-      data-testid={`nav-count-${itemKey}`}
+      data-testid={testId}
       className="ml-1 inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 font-medium text-primary-fg text-xs leading-5"
     >
       {text}
     </span>
   );
+}
+
+/** The counts a `MenuCountsProvider` reads, by link key. */
+const MenuCountValues = createContext<ReadonlyMap<string, number | null> | null>(null);
+
+function ReadMenuCount({ itemKey, count }: { readonly itemKey: string; readonly count: MenuItemCount }): ReactNode {
+  return <CountBadge testId={`nav-count-${itemKey}`} value={useMenuCountValue(itemKey, count)} />;
+}
+
+/**
+ * The badge of one link: shows nothing at 0 or on failure. Under a `MenuCountsProvider` that reads
+ * this link it shows the provider's value; else it reads and follows its own count.
+ */
+export function MenuCount({ itemKey, count }: { readonly itemKey: string; readonly count: MenuItemCount }): ReactNode {
+  const shared = useContext(MenuCountValues);
+  return shared?.has(itemKey) === true ? (
+    <CountBadge testId={`nav-count-${itemKey}`} value={shared.get(itemKey) ?? null} />
+  ) : (
+    <ReadMenuCount itemKey={itemKey} count={count} />
+  );
+}
+
+function CountReader({
+  itemKey,
+  count,
+  report,
+}: {
+  readonly itemKey: string;
+  readonly count: MenuItemCount;
+  readonly report: (key: string, value: number | null) => void;
+}): ReactNode {
+  const value = useMenuCountValue(itemKey, count);
+  useEffect(() => report(itemKey, value), [report, itemKey, value]);
+  return null;
+}
+
+/**
+ * Reads the counts of a menu that sits behind a closed button: its first `ui.menus.max-counts`
+ * count links in item order, the ones its `MenuItems` shows once open. Each is read and followed
+ * once, here, while the chrome is mounted; the links' badges inside and `MenuCountTotal` show them.
+ */
+export function MenuCountsProvider({
+  items,
+  children,
+}: {
+  readonly items: UiMenuItems;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { settings } = useShell();
+  const max = maxMenuCounts(settings);
+  const links = useMemo(() => countLinks(items).slice(0, max), [items, max]);
+  const [values, setValues] = useState<ReadonlyMap<string, number | null>>(() => new Map());
+  const report = useCallback((key: string, value: number | null) => {
+    setValues((previous) =>
+      previous.has(key) && previous.get(key) === value ? previous : new Map(previous).set(key, value),
+    );
+  }, []);
+  const shared = useMemo(
+    () => new Map(links.map((link) => [link.key, values.get(link.key) ?? null] as const)),
+    [links, values],
+  );
+  return (
+    <MenuCountValues.Provider value={shared}>
+      {links.map((link) => (
+        <CountReader key={link.key} itemKey={link.key} count={link.count} report={report} />
+      ))}
+      {children}
+    </MenuCountValues.Provider>
+  );
+}
+
+/** A closed menu's badge: the sum of the counts its `MenuCountsProvider` reads ("99+" above 99, nothing at 0). */
+export function MenuCountTotal({ testId }: { readonly testId: string }): ReactNode {
+  const shared = useContext(MenuCountValues);
+  return <CountBadge testId={testId} value={countTotal(shared?.values() ?? [])} />;
 }
