@@ -726,6 +726,13 @@
           },
           "type": "array"
         },
+        "hierarchy": {
+          "enum": [
+            "tree",
+            "scoped"
+          ],
+          "type": "string"
+        },
         "routes": {
           "additionalProperties": false,
           "properties": {

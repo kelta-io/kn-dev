@@ -9429,6 +9429,16 @@
                 "type": "array",
                 "x-kn-order": 6
               },
+              "hierarchy": {
+                "description": "A route's hierarchy presentation (the shell reads it; a view node ignores it). `tree`: the page browses the hierarchy that `collection`'s `hierarchy-definition` entry defines, and on the route `core.app.home` the shell keeps that hierarchy beside every app page. `scoped`: the list shows the records of the branch selected in that hierarchy, by the definition's `listScopes` for this route. Absent: a plain list.",
+                "enum": [
+                  "tree",
+                  "scoped"
+                ],
+                "title": "Hierarchy",
+                "type": "string",
+                "x-kn-order": 11
+              },
               "routes": {
                 "additionalProperties": false,
                 "description": "The names of the sibling list, detail, new and edit routes; the shell fills their `collection` and `id` parameters.",

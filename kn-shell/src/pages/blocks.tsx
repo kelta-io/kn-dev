@@ -24,6 +24,7 @@ import {
 import { ModuleRecordActions } from '../router/recordActions.tsx';
 import { useShell } from '../shell/context.tsx';
 import { AssignedView, useRouteSlots, useTabParam } from '../slots/slots.tsx';
+import { hierarchyMode } from './hierarchyMode.ts';
 import { useHierarchySelection } from './hierarchySelection.ts';
 
 const HierarchyPage = lazy(() => import('./HierarchyPage.tsx').then((m) => ({ default: m.HierarchyPage })));
@@ -35,13 +36,15 @@ function useRouteName(): string {
 }
 
 export function RecordListPage(props: PageProps): ReactNode {
-  if (props.view === 'customer-directory-tree')
+  // The route's `hierarchy` prop chooses the presentation (spec p2/22 → Hierarchy).
+  const mode = hierarchyMode(props);
+  if (mode === 'tree')
     return (
       <Suspense fallback={null}>
         <HierarchyPage {...props} />
       </Suspense>
     );
-  if (props.view === 'hierarchy-scoped') return <HierarchyList {...props} />;
+  if (mode === 'scoped') return <HierarchyList {...props} />;
   return <StandardListPage {...props} />;
 }
 
@@ -83,7 +86,7 @@ function HierarchyList(props: PageProps) {
           </select>
         )}
       </div>
-      <StandardListPage {...props} key={id + rule.field} view={undefined} fixedFilters={fixed} />
+      <StandardListPage {...props} key={id + rule.field} fixedFilters={fixed} />
     </div>
   );
 }

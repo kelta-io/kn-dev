@@ -5,7 +5,7 @@
 import { useApi } from '@kn/sdk/react';
 import { Button, Icon, Menu, Popover, useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-
+import { homeHierarchy } from '../pages/hierarchyMode.ts';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
 import { parseTarget } from '../router/targets.ts';
@@ -30,14 +30,8 @@ export function AppChrome(): ReactNode {
   const active = rows.find((row) => row.name === chosen) ?? rows[0];
   // Kn-dev spec p5/10: on a `portal` row the chrome shows the portal's items.
   const area = appChromeArea(useCurrentRow()?.area);
-  const home = parseTarget(routes.get('core.app.home')?.target);
-  const directory =
-    area === 'app' &&
-    home.kind === 'component' &&
-    home.params.view === 'customer-directory-tree' &&
-    typeof home.params.collection === 'string'
-      ? home.params
-      : null;
+  // The home route's `hierarchy: tree` keeps its hierarchy beside every app page (spec p2/22).
+  const hierarchy = area === 'app' ? homeHierarchy(parseTarget(routes.get('core.app.home')?.target)) : null;
   const [showViews, setShowViews] = useState(false);
   const items = useRegionItems('app', area, active?.name);
   // A choice made in this page replaces the stored value: it is never removed as stale.
@@ -102,13 +96,9 @@ export function AppChrome(): ReactNode {
         <ChromeSlots slot="shell.header" area="app" />
         <UserMenu area={area} />
       </header>
-      {directory ? (
+      {hierarchy ? (
         <Suspense fallback={null}>
-          <HierarchyFrame
-            key={workspace.slug}
-            collection={String(directory.collection)}
-            title={String(directory.title ?? 'Hierarchy')}
-          >
+          <HierarchyFrame key={workspace.slug} collection={hierarchy.collection} title={hierarchy.title}>
             <Main />
           </HierarchyFrame>
         </Suspense>
