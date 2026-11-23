@@ -21,8 +21,14 @@ use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 /// A new entry span for a request to `target` (the raw request target: only its path is
 /// recorded). The method is bounded ([`kn_edge_core::metrics::span_method`], kn-dev spec p5/18
 /// C1). Its other fields are recorded as the request goes.
+///
+/// The span is a root whatever span is current: its parent is only what [`join`] sets. In the
+/// all-in-one binary the edge shares worker threads with core, and a core span left entered there
+/// would otherwise become the parent, so unrelated requests, other tenants' included, would share
+/// one trace (Phase 5 gate diagnostic 3: Tempo refused such a trace as too large).
 pub(crate) fn request_span(method: &str, target: &[u8]) -> Span {
     tracing::info_span!(
+        parent: None,
         "edge.request",
         otel.kind = "server",
         kn.entry = true,
@@ -202,6 +208,31 @@ mod tests {
             Some("/acme/api/users")
         );
         assert_eq!(traced.attribute("edge.request", "kn.entry").as_deref(), Some("true"));
+    }
+
+    /// C2: an entry span opened while another span is current is still a root: its own trace,
+    /// no parent. In the all-in-one binary a core span can be current on the worker thread.
+    #[test]
+    fn entry_span_is_a_root_inside_another_span() {
+        let traced = kn_telemetry::testing::Traced::new();
+        tracing::dispatcher::with_default(traced.dispatch(), || {
+            let outer = tracing::info_span!("wasm.compile");
+            let _entered = outer.enter();
+            let span = request_span("GET", b"/acme/api/users");
+            join(&span, &ClientTrace::None);
+            stamp(
+                &span,
+                &Stamp {
+                    request_id: "rid".to_owned(),
+                    ..Stamp::default()
+                },
+            );
+            drop(span);
+        });
+        let outer = traced.span("wasm.compile");
+        let entry = traced.span("edge.request");
+        assert_ne!(entry.span_context.trace_id(), outer.span_context.trace_id());
+        assert_eq!(entry.parent_span_id, SpanId::INVALID);
     }
 
     /// C2: a refusal before the tenant resolved exports no tenant and no user.
