@@ -5,8 +5,8 @@
  *
  * schemas/ holds kn-protocol's `schemas/config/config-type-schema.v1.schema.json`,
  * `config-graph.v1.schema.json` and `schemas/jsonapi/document.schema.json` (with
- * `error-document.schema.json`, which it names) as of kn-protocol#41 (spec p2/08's build): copy
- * them again when they change.
+ * `error-document.schema.json`, which it names): copy them again when they change. The gate
+ * tooling's `metadata-contract-copies.test.mjs` fails when a meta-schema copy differs.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

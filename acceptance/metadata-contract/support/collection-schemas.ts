@@ -41,6 +41,14 @@ export function collectionTypeSchemaCheck(): ValidateFunction {
 /** The record envelope (openapi/core/records.yaml, spec p2/40 D6): never schema properties. */
 export const AUDIT_ATTRIBUTES = ['createdAt', 'updatedAt'] as const;
 export const AUDIT_RELATIONSHIPS = ['createdBy', 'updatedBy'] as const;
+/**
+ * Computed attributes a record extension adds to every answer (kn-core `RecordExtension`): not
+ * fields of the collection, so not in its schema. Their contract is kn-protocol's resource schema
+ * (tenant-modules: schemas/modules/tenant-module.v1.schema.json, spec p4/04 C20, C31; p4/05 C17).
+ */
+export const COMPUTED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  'tenant-modules': ['resolvedSettings', 'health', 'deadLetters'],
+};
 
 export interface Definition {
   readonly name: string;
@@ -180,7 +188,10 @@ export function disagreements(collection: string, form: RecordForm, resource: un
   if (!isRecord(resource)) return [`${collection}: not a resource`];
   const where = `${collection}/${String(resource.id)}`;
   if (resource.type !== collection) problems.push(`${where}: type ${String(resource.type)}`);
-  const attributes = isRecord(resource.attributes) ? resource.attributes : {};
+  const computed = COMPUTED_ATTRIBUTES[collection] ?? [];
+  const attributes = Object.fromEntries(
+    Object.entries(isRecord(resource.attributes) ? resource.attributes : {}).filter(([name]) => !computed.includes(name)),
+  );
   const relationships = isRecord(resource.relationships) ? resource.relationships : {};
   // A polymorphic reference with no target type is a null attribute; otherwise a relationship.
   const untyped = [...form.polymorphic].filter((name) => name in attributes && attributes[name] === null);
