@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use cedar_policy::{Context, Entities, Entity, PolicySet, Request, RestrictedExpression};
+use futures::StreamExt as _;
 use kn_nats::Nats;
 use kn_nats::config::ConfigDelivery;
 use kn_routes::Route;
@@ -31,6 +32,10 @@ pub const MAX_GENERATION: u64 = 9_007_199_254_740_991;
 const RETRY_ATTEMPTS: u32 = 10;
 const RETRY_FIRST: Duration = Duration::from_millis(250);
 const RETRY_LAST: Duration = Duration::from_secs(4);
+/// Tenants a full reload fetches at once. One after another, a replica that reconnects to NATS
+/// stays closed for the sum of every tenant's fetch (seconds with a dozen tenants on a loaded
+/// core); a bound keeps the burst on core small.
+const LOAD_CONCURRENCY: usize = 8;
 /// Every compiler input followed by the edge, with tenant lifecycle changes.
 pub const INPUT_NAMES: [&str; 11] = [
     AUTHZ_GENERATIONS,
@@ -639,6 +644,9 @@ impl TenantPolicies {
     /// failed backstop closes the whole follower until its next tick (600 s by default). One
     /// tenant's transient answer, such as a replica that has not yet reached a watermark another
     /// replica's event raised, must not close every tenant for that long.
+    ///
+    /// Tenants load [`LOAD_CONCURRENCY`] at a time, so the replica reopens after the slowest
+    /// few fetches, not after the sum of all of them.
     pub async fn load_all(self: &Arc<Self>) -> Result<(), CallError> {
         self.follower_lost();
         let epoch = self.state.read().map_err(refused)?.epoch;
@@ -656,13 +664,16 @@ impl TenantPolicies {
             }
             state.ready = true;
         }
-        for tenant in tenants.into_iter().filter(|tenant| tenant.is_routable()) {
-            if let Err(error) = self.reload(tenant.id).await {
+        let mut loads = futures::stream::iter(tenants.into_iter().filter(|tenant| tenant.is_routable()))
+            .map(|tenant| async move { (tenant.id, self.reload(tenant.id).await) })
+            .buffer_unordered(LOAD_CONCURRENCY);
+        while let Some((tenant, answer)) = loads.next().await {
+            if let Err(error) = answer {
                 if !self.owns_recovery(epoch) {
                     return Err(error);
                 }
-                tracing::warn!(tenant = %tenant.id, %error, "tenant policy load failed; retrying this tenant alone");
-                self.retry_alone(tenant.id);
+                tracing::warn!(%tenant, %error, "tenant policy load failed; retrying this tenant alone");
+                self.retry_alone(tenant);
             }
         }
         Ok(())
@@ -1445,6 +1456,31 @@ mod tests {
             1,
             "a disconnected transport asks nothing"
         );
+    }
+
+    /// Phase 5 gate diagnostic 3 (all-in-one): after a NATS reconnect the follower reloaded
+    /// eleven tenants one after another, about a second each on a loaded core, and every
+    /// request in that window waited on `settled` past its five-second budget.
+    #[tokio::test(start_paused = true)]
+    async fn a_full_reload_fetches_tenants_concurrently_within_its_bound() {
+        let core = Arc::new(FakeCore::default());
+        let tenants: Vec<Uuid> = (0..20).map(|n| core.add_tenant(&format!("t{n}"), "ACTIVE")).collect();
+        let policies = Arc::new(TenantPolicies::new(core.clone()));
+        policies.set_test_connected(true);
+        core.delay_tenant_policies(Duration::from_secs(1));
+        let started = tokio::time::Instant::now();
+        policies.load_all().await.unwrap();
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(4), "20 one-second fetches took {took:?}");
+        assert_eq!(core.tenant_policy_calls(), tenants.len());
+        assert!(core.tenant_policy_peak() > 1, "the fetches overlap");
+        assert!(
+            core.tenant_policy_peak() <= LOAD_CONCURRENCY,
+            "at most {LOAD_CONCURRENCY} at once"
+        );
+        for tenant in tenants {
+            assert!(policies.version(tenant).is_some(), "every tenant loaded");
+        }
     }
 
     struct Fixture {
