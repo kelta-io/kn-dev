@@ -6,6 +6,7 @@
  * capability's binding, discovery's checks in order) are kn-identity and kn-core integration tests.
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
 import {
   adminForMutation, Browser, formWith, claimPassword, createUser, optional as authOptional, retireUser, uniqueEmail, type TestUser,
 } from '../support/auth';
@@ -341,7 +342,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
     test("a method's profiles limit who may use it", async ({ playwright, request }) => {
       const { kc, p, account } = await linked(playwright, request, { method: { profiles: ['System Administrator'] } });
       const { run } = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(failedNotice(run.callback), run.callback.text.slice(0, 200)).toBe(true);
       await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', provider: p.name });
     });
@@ -391,7 +392,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const user = await keltaUser(request);
       const account = await kc.user(realm, user.email, false);
       const { run } = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(failedNotice(run.callback)).toBe(true);
       expect(await identitiesOf(request, user.id)).toEqual([]);
       await auditWith(request, 'sign-in.failed', { reason: 'email-unverified', provider: p.name });
@@ -408,7 +409,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
     test('link rule never refuses an unlinked identity', async ({ playwright, request }) => {
       const { kc, p, user, account } = await linked(playwright, request, { linkRule: 'never' });
       const { run } = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(await identitiesOf(request, user.id)).toEqual([]);
       await auditWith(request, 'sign-in.failed', { reason: 'link-not-allowed', provider: p.name }, user.id);
     });
@@ -417,7 +418,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const { kc, p, user, account } = await linked(playwright, request, { linkRule: 'confirm-password' });
       const password = await claimPassword(playwright, request, adminForMutation(), user);
       const { b, run } = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       const form = confirmForm(run.callback);
       expect(form, `the confirmation page: ${run.callback.text.slice(0, 200)}`).not.toBeNull();
       expect(form?.action).toBe(`${env.issuer}/federation/confirm`);
@@ -477,7 +478,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const p = await provider(request, undo, realm, { linkRule: 'verified-email' });
       const account = await kc.user(realm, uniqueEmail('nobody'), true);
       const { run } = await signsIn(playwright, kc, p, account);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(failedNotice(run.callback)).toBe(true);
       await auditWith(request, 'sign-in.failed', { reason: 'no-account', provider: p.name });
     });
@@ -487,7 +488,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       expect((await signsIn(playwright, kc, p, account)).run.code).not.toBeNull();
       const second = await kc.user(realm, user.email, true);
       const { run } = await signsIn(playwright, kc, p, second);
-      expect(run.code).toBeNull();
+      expectNoCode(run.code);
       expect(await identitiesOf(request, user.id)).toHaveLength(1);
       await auditWith(request, 'sign-in.failed', { reason: 'already-linked', provider: p.name }, user.id);
     });
@@ -549,7 +550,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const callback = await atKeycloak(kc, s.idp, account);
       expect((await deliver(b, callback)).code).not.toBeNull();
       const replay = await deliver(b, callback);
-      expect(replay.code).toBeNull();
+      expectNoCode(replay.code);
       expect(replay.callback.status).toBe(400);
       await auditWith(request, 'sign-in.failed', { reason: 'federation-state-invalid' });
     });
@@ -561,7 +562,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const callback = await atKeycloak(kc, s.idp, account);
       const intruder = await browser(playwright);
       const forged = await deliver(intruder, callback);
-      expect(forged.code).toBeNull();
+      expectNoCode(forged.code);
       expect(forged.callback.status).toBe(400);
       expect((await deliver(b, callback)).code, 'the real browser still completes').not.toBeNull();
     });
@@ -575,7 +576,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const callback = await atKeycloak(kc, s.idp, account);
       const elsewhere = callback.replace(`${env.issuer}/`, `${String(b2).replace(/\/+$/, '')}/`);
       const refused = await deliver(b, elsewhere);
-      expect(refused.code).toBeNull();
+      expectNoCode(refused.code);
       expect(refused.callback.status).toBe(400);
       expect((await deliver(b, callback)).code, 'the state was not spent').not.toBeNull();
     });
@@ -586,7 +587,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const s = await start(b, p.method);
       const callback = await atKeycloak(kc, s.idp, account);
       const tampered = await deliver(b, withParam(callback, 'state', `${stateOf(s)}x`));
-      expect(tampered.code).toBeNull();
+      expectNoCode(tampered.code);
       expect(tampered.callback.status).toBe(400);
       expect((await deliver(b, withParam(callback, 'state', null))).callback.status).toBe(400);
     });
@@ -600,7 +601,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const second = await start(b, p.method);
       const firstCallback = await atKeycloak(kc, first.idp, account);
       const stale = await deliver(b, firstCallback);
-      expect(stale.code).toBeNull();
+      expectNoCode(stale.code);
       expect(stale.callback.status).toBe(400);
       expect((await deliver(b, await atKeycloak(kc, second.idp, account))).code, 'the second start completes').not.toBeNull();
     });
@@ -614,7 +615,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const callback = await atKeycloak(kc, s.idp, account);
       const elsewhere = callback.replace(`/federation/callback/${p.name}`, `/federation/callback/${q.name}`);
       const refused = await deliver(b, elsewhere);
-      expect(refused.code).toBeNull();
+      expectNoCode(refused.code);
       expect(refused.callback.status).toBe(400);
       expect((await deliver(b, callback)).code, 'the state was not spent').not.toBeNull();
     });
@@ -626,7 +627,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const callback = await atKeycloak(kc, s.idp, account);
       expect(new URL(callback).searchParams.get('iss'), 'Keycloak sends iss (RFC 9207)').not.toBeNull();
       const mixed = await deliver(b, withParam(callback, 'iss', `${keycloak.issuerOrigin}/realms/other`));
-      expect(mixed.code).toBeNull();
+      expectNoCode(mixed.code);
       expect(failedNotice(mixed.callback)).toBe(true);
       await auditWith(request, 'sign-in.failed', { reason: 'idp-mix-up', provider: p.name });
     });
@@ -641,7 +642,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       url.searchParams.set('state', stateOf(s));
       url.searchParams.set('iss', realm.issuer);
       const answer = await deliver(b, url.toString());
-      expect(answer.code).toBeNull();
+      expectNoCode(answer.code);
       expect(failedNotice(answer.callback)).toBe(true);
       expect(answer.callback.text).not.toContain('leaked text');
       const entry = await auditWith(request, 'sign-in.failed', { reason: 'idp-error', idpError: 'access_denied', provider: p.name });
@@ -654,7 +655,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const row = await rowBy(request, 'users', 'email', user.email);
       undo.add(await changeRow(request, 'users', row as Json, { status: 'INACTIVE' }));
       const refused = await signsIn(playwright, kc, p, account);
-      expect(refused.run.code).toBeNull();
+      expectNoCode(refused.run.code);
       await auditWith(request, 'sign-in.failed', { reason: 'user-not-active', provider: p.name }, user.id);
       const back = await patchRow(request, 'users', user.id, { status: 'ACTIVE' });
       expect(back.status, show(back)).toBe(200);
@@ -669,7 +670,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const method = await rowBy(request, 'auth-methods', 'name', p.method);
       undo.add(await changeRow(request, 'auth-methods', method as Json, { enabled: false }));
       const refused = await deliver(b, callback);
-      expect(refused.code).toBeNull();
+      expectNoCode(refused.code);
       await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', provider: p.name });
     });
 
@@ -681,7 +682,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const credential = await rowBy(request, 'credentials', 'name', p.credential);
       undo.add(await changeRow(request, 'credentials', credential as Json, { active: false }));
       const refused = await deliver(b, callback);
-      expect(refused.code).toBeNull();
+      expectNoCode(refused.code);
       expect(failedNotice(refused.callback)).toBe(true);
       await auditWith(request, 'sign-in.failed', { reason: 'provider-unavailable', provider: p.name });
     });
@@ -695,7 +696,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const callback = await atKeycloak(kc, s.idp, account);
       await new Promise((resolve) => setTimeout(resolve, 65_000));
       const expired = await deliver(b, callback);
-      expect(expired.code).toBeNull();
+      expectNoCode(expired.code);
       expect(expired.callback.status).toBe(400);
     });
 
