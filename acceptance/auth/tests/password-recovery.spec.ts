@@ -58,6 +58,10 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
     await setting(request, 'identity.auto-invite-on-create', false);
     const user = await userWithPassword(playwright, request, apiClient());
     undo.add(() => retire(request, user.id));
+    // Setting the password queues the user.password_changed notice (p2/17 R9). It is the first mail
+    // (auto-invite is off; a handed-over link mails nothing). Wait for it, so a case's later
+    // `mailIds` snapshot holds it and never counts it as a reset mail.
+    await expect.poll(async () => (await mailIds(user.email)).length, { timeout: 60_000 }).toBeGreaterThan(0);
     return user;
   }
 
