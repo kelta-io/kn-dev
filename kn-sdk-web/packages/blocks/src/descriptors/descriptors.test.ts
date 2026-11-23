@@ -20,6 +20,7 @@ describeDescriptors({
       value: "The caller's state, never metadata.",
       onChange: "The caller's state, never metadata.",
       errors: "The server's diagnostics by pointer, at run time.",
+      reorderableArrays: 'The builder inspector opts into reordering the arrays in its generated form.',
       renderField: 'A function: custom controls for setup code.',
     },
     'kn.record-form': {
