@@ -555,7 +555,8 @@ export interface Poller {
 /**
  * Creates a machine app in `owner`'s tenant (`client_credentials`, `scopes: [api]`, `system` as its
  * `permissions.system`), mints its secret on `issuer` and gets a machine token at the issuer's
- * token endpoint with `client_secret_basic`. The token lives an hour, longer than any suite.
+ * token endpoint with `client_secret_basic`. The token lives `ttlSeconds`: by default an hour,
+ * longer than any suite; the expired-token case asks for the shortest the app allows (300 s).
  */
 export async function createPoller(
   request: APIRequestContext,
@@ -563,13 +564,14 @@ export async function createPoller(
   issuer: string,
   system: readonly string[],
   label = 'poller',
+  ttlSeconds = 3600,
 ): Promise<Poller> {
   const created = await create(request, owner, '/api/connected-apps', 'connected-apps', {
     name: uniqueName('acc-p602').replace(/_/g, '-').toLowerCase(),
     clientType: 'confidential',
     grantTypes: ['client_credentials'],
     scopes: ['api'],
-    accessTokenTtlSeconds: 3600,
+    accessTokenTtlSeconds: ttlSeconds,
     ...(system.length === 0 ? {} : { permissions: { system: [...system] } }),
   });
   expect(created.status, show(created)).toBe(201);

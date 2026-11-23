@@ -30,6 +30,29 @@
       "propertyNames": { "$ref": "#/$defs/topology" },
       "additionalProperties": { "$ref": "#/$defs/topologyResult" }
     },
+    "group": {
+      "description": "Only in a group's evidence (`verdict.mjs merge --group`, reports/p<n>-<group>-gate.json; kn-dev spec p6/11 C3): the group it judges. Its `passed` and `topologies` are that group's; its runs pair by the group's hash in place of the list's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "hash", "slices", "suites", "needs"],
+      "properties": {
+        "name": { "$ref": "#/$defs/groupName" },
+        "hash": { "$ref": "#/$defs/sha256" },
+        "slices": { "type": "array", "items": { "type": "string", "pattern": "^p[1-9][0-9]*/[0-9]{2}[a-z]?$" } },
+        "suites": { "description": "The group's entries, in list order.", "type": "array", "items": { "type": "string" } },
+        "needs": {
+          "description": "Each group it needs (transitively): its hash and whether it passed in the runs this result rests on.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/groupName" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hash", "passed"],
+            "properties": { "hash": { "$ref": "#/$defs/sha256" }, "passed": { "type": "boolean" } }
+          }
+        }
+      }
+    },
     "runs": {
       "description": "Every run verdict the merge read (from this attempt's jobs and earlier gate.json files), deduplicated by topology, workflow run, attempt and run number.",
       "type": "array",
@@ -38,6 +61,7 @@
   },
   "$defs": {
     "topology": { "enum": ["all-in-one", "split"] },
+    "groupName": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "distribution": {
@@ -91,7 +115,14 @@
         "distribution": { "$ref": "#/$defs/distribution" },
         "commits": { "$ref": "#/$defs/commits" },
         "workflow": { "$ref": "#/$defs/workflow" },
-        "startedAt": { "type": "string", "format": "date-time" }
+        "startedAt": { "type": "string", "format": "date-time" },
+        "groups": {
+          "description": "Grouped lists only (spec p6/11 C4): the groups this run selects (KN_GATE_GROUPS); their needs run too. Absent: every group.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/groupName" }
+        }
       }
     },
     "outcome": {
@@ -110,6 +141,7 @@
         "project": { "type": "string" },
         "gate": { "type": "boolean", "description": "false for a later-phase or an excluded case: its outcome does not count." },
         "later": { "$ref": "#/$defs/later" },
+        "notGated": { "$ref": "#/$defs/notGated" },
         "excluded": { "type": "string", "description": "The exclusion's reason." },
         "outcome": { "$ref": "#/$defs/outcome" },
         "detail": { "type": "string", "description": "The skip reason, the first error line or the probe line's detail. Never a secret: the suites print none." }
@@ -125,6 +157,28 @@
         "slices": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^p[1-9][0-9]*-[0-9]{2}[a-z]?$" } }
       }
     },
+    "notGated": {
+      "description": "A case of a grouped list whose slice tags of the list's phase all name a not-gated slice (the list's notGated, spec p6/11 C9): recorded, not gated, no exclusion.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slices"],
+      "properties": {
+        "slices": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^p[1-9][0-9]*/[0-9]{2}[a-z]?$" } }
+      }
+    },
+    "groupRun": {
+      "description": "One gate group in one run (spec p6/11 C3): its hash; passed when no run-level problem and every entry of it and of its needs has no problem and every gate case passed; its own gate cases, failed and skipped among them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash", "passed", "cases", "failed", "skipped"],
+      "properties": {
+        "hash": { "$ref": "#/$defs/sha256" },
+        "passed": { "type": "boolean" },
+        "cases": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 }
+      }
+    },
     "suiteResult": {
       "type": "object",
       "additionalProperties": false,
@@ -136,7 +190,8 @@
         "gate": { "type": "integer", "minimum": 0 },
         "passed": { "type": "integer", "minimum": 0 },
         "excluded": { "type": "integer", "minimum": 0 },
-        "later": { "type": "integer", "minimum": 0, "description": "Later-phase cases; absent in verdicts written before the rule (2026-11-02)." }
+        "later": { "type": "integer", "minimum": 0, "description": "Later-phase cases; absent in verdicts written before the rule (2026-11-02)." },
+        "notGated": { "type": "integer", "minimum": 0, "description": "Not-gated cases; grouped lists only." }
       }
     },
     "exclusionUse": {
@@ -200,8 +255,15 @@
             "passed": { "type": "integer", "minimum": 0 },
             "failed": { "type": "integer", "minimum": 0 },
             "excluded": { "type": "integer", "minimum": 0, "description": "Cases the list's exclusions took." },
-            "later": { "type": "integer", "minimum": 0, "description": "Later-phase cases, out by rule; absent in verdicts written before the rule (2026-11-02)." }
+            "later": { "type": "integer", "minimum": 0, "description": "Later-phase cases, out by rule; absent in verdicts written before the rule (2026-11-02)." },
+            "notGated": { "type": "integer", "minimum": 0, "description": "Cases of not-gated slices; grouped lists only (spec p6/11 C9)." }
           }
+        },
+        "groups": {
+          "description": "Grouped lists only (spec p6/11 C3): every group that ran, its needs included.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/groupName" },
+          "additionalProperties": { "$ref": "#/$defs/groupRun" }
         },
         "suites": { "type": "array", "items": { "$ref": "#/$defs/suiteResult" } },
         "exclusions": { "type": "array", "items": { "$ref": "#/$defs/exclusionUse" } },

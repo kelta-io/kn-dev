@@ -8,6 +8,12 @@
 // same hash and tests commit, and none of those runs'
 // exclusions waits for approval. The jobs may come from different attempts: a split-only failure
 // reruns only split.
+//
+// A grouped list (kn-dev spec p6/11 C3) merges one group at a time (`group`): its runs pair by the
+// group's hash (and its needs' hashes) in place of the list's, a run counts as passed for it when
+// the group passed in it and its execution checks all held, and the two runs of a job resolve the
+// same selection of the group's and its needs' entries. A list edit that leaves the group alone
+// leaves its evidence valid.
 import { checkExecution } from "./execution.mjs";
 import { InputError, schemaValidator } from "./list.mjs";
 import { readJson } from "./run.mjs";
@@ -40,16 +46,31 @@ export function runsFrom(files) {
   return [...unique.values()].sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
 }
 
-const pairKey = (run) => `${run.phase}|${run.distribution.sha256}|${run.commits.knAcceptance ?? run.commits.knDev}|${run.list.sha256}`;
-// Topologies may have different approved exclusions. Within one topology pair the
-// resolved selection must be identical, including cases excluded or tagged as later.
-const selectionKey = (run) => JSON.stringify(run.cases.map((c) =>
-  [c.suite, c.id, c.gate, c.excluded ?? null, c.later ?? null],
-).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
-const ref = (run) => ({ runId: run.workflow.runId, attempt: run.workflow.attempt, run: run.run, passed: run.passed });
+/**
+ * How runs are judged: the whole list (`group` null) or one group of it, `{ name, members, suites }`
+ * (members: the group and its needs; suites: their entries' ids).
+ */
+function judge(group) {
+  const bound = group === null
+    ? (run) => run.list.sha256
+    : (run) => group.members.map((m) => `${m}=${run.groups?.[m]?.hash ?? "-"}`).join(",");
+  const pairKey = (run) => `${run.phase}|${run.distribution.sha256}|${run.commits.knAcceptance ?? run.commits.knDev}|${bound(run)}`;
+  // A group's run passed when the group passed in it and every execution check held (the seal's;
+  // checkExecution refuses a run without one, except historical Phase 1 runs, which have no groups).
+  const passed = group === null
+    ? (run) => run.passed
+    : (run) => run.groups?.[group.name]?.passed === true && (run.execution === undefined || Object.values(run.execution.receipt?.checks ?? { sealed: false }).every(Boolean));
+  // Topologies may have different approved exclusions. Within one topology pair the
+  // resolved selection must be identical, including cases excluded or tagged as later.
+  const selectionKey = (run) => JSON.stringify(run.cases.filter((c) => group === null || group.suites.includes(c.suite)).map((c) =>
+    [c.suite, c.id, c.gate, c.excluded ?? null, c.later ?? null, c.notGated ?? null],
+  ).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const ref = (run) => ({ runId: run.workflow.runId, attempt: run.workflow.attempt, run: run.run, passed: passed(run) });
+  return { pairKey, passed, selectionKey, ref };
+}
 
 /** Each job's result: passed, or why not. */
-function jobsOf(runs) {
+function jobsOf(runs, { pairKey, passed, selectionKey }) {
   const jobs = new Map();
   for (const run of runs) {
     const key = `${run.topology}|${run.workflow.runId}|${run.workflow.attempt}`;
@@ -60,7 +81,7 @@ function jobsOf(runs) {
     job.runs.sort((a, b) => a.run - b.run);
     const first = job.runs.find((r) => r.run === 1);
     const second = job.runs.find((r) => r.run === 2);
-    const failed = job.runs.find((r) => !r.passed);
+    const failed = job.runs.find((r) => !passed(r));
     let reason = null;
     if (failed) reason = `run ${failed.run} of ${failed.workflow.runId}/${failed.workflow.attempt} failed`;
     else if (!first || !second) reason = `job ${job.runs[0].workflow.runId}/${job.runs[0].workflow.attempt} has no ${first ? "second" : "first"} run`;
@@ -71,18 +92,20 @@ function jobsOf(runs) {
 }
 
 /** Merges run verdicts into a gate result. `topologies` are the ones the gate needs. */
-export function merge(runs, topologies, now = new Date()) {
-  const result = mergeEvaluations(runs, topologies, now);
+export function merge(runs, topologies, now = new Date(), group = null) {
+  const result = mergeEvaluations(runs, topologies, now, group);
   for (const run of runs) checkExecution(run);
   return result;
 }
 
 /** Shared pure evaluator. Milestone callers verify their own distinct execution receipts. */
-export function mergeEvaluations(runs, topologies, now = new Date()) {
-  if (runs.length === 0) throw new InputError("no run verdicts to merge");
+export function mergeEvaluations(runs, topologies, now = new Date(), group = null) {
+  if (runs.length === 0) throw new InputError(group ? `no run verdict of group ${group.name} to merge` : "no run verdicts to merge");
   const phases = new Set(runs.map((r) => r.phase));
   if (phases.size !== 1) throw new InputError(`the verdicts are of different phases (${[...phases].join(", ")})`);
-  const jobs = jobsOf(runs);
+  const judged = judge(group);
+  const { pairKey, ref } = judged;
+  const jobs = jobsOf(runs, judged);
   const passing = jobs.filter((j) => j.passed);
   // The newest key on which every topology has a passing job.
   const keys = [...new Set(passing.map((j) => j.key))].filter((key) => topologies.every((t) => passing.some((j) => j.topology === t && j.key === key)));
@@ -120,6 +143,18 @@ export function mergeEvaluations(runs, topologies, now = new Date()) {
     distribution: reference.distribution,
     commits: reference.commits,
     topologies: result,
+    ...(group === null ? {} : {
+      group: {
+        name: group.name,
+        hash: group.hash,
+        slices: group.slices,
+        suites: group.own,
+        needs: Object.fromEntries(group.members.filter((m) => m !== group.name).map((m) => [m, {
+          hash: reference.groups?.[m]?.hash ?? group.hashes[m],
+          passed: basis.length > 0 && basis.every((r) => r.groups?.[m]?.passed === true),
+        }])),
+      },
+    }),
     runs,
   };
   const problems = validateGate(gate);

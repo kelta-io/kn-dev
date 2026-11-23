@@ -140,6 +140,27 @@ const ALERTING: (&str, &str) = ("kn-alerting", "127.0.0.1:${KN_DEV_ALERTING_PORT
 /// Spec p6/05 C27: kn-support, profile `tenant-modules`, and its loopback port.
 const SUPPORT: (&str, &str) = ("kn-support", "127.0.0.1:${KN_DEV_SUPPORT_PORT:-8094}:8080");
 const KIT_ISSUER: &str = "http://kn-conformance:9000/api/modules";
+/// Kn-dev spec p6/11 C5: the Phase 6 gate overlays, each with the healthy edge the tenant modules
+/// wait for in its topology; the tenant modules they run, with their image variables
+/// (`distribution.py env` names each from its `modules` key, C7); the conformance twins of C6 in
+/// `compose/modules.yaml`; and kn-files' twin, which the split overlay alone defines.
+const PHASE_SIX_GATE_OVERLAYS: [(&str, &str); 2] = [
+    ("compose.p6.gate.yaml", "kn"),
+    ("compose.split.p6.gate.yaml", "kn-edge"),
+];
+const TENANT_MODULES: [(&str, &str); 3] = [
+    ("kn-alerting", "KN_ALERTING_IMAGE"),
+    ("kn-alerting-previous", "KN_ALERTING_PREVIOUS_IMAGE"),
+    ("kn-support", "KN_SUPPORT_IMAGE"),
+];
+const PHASE_SIX_TWINS: [(&str, &str); 2] = [
+    ("kn-alerting-conformance", "KN_ALERTING_IMAGE"),
+    ("kn-support-conformance", "KN_SUPPORT_IMAGE"),
+];
+const FILES_TWIN: (&str, &str) = ("kn-files-conformance", "KN_FILES_IMAGE");
+const MINIO_FILE: &str = "compose/minio.yaml";
+/// The kit's base URL the twins declare (`compose/modules.yaml`'s `x-kit-base`).
+const KIT_BASE: &str = "https://module.conformance.test";
 /// Spec p4/15 C6: kn-notify's conformance replica and what it alone runs on, in the split gate
 /// overlay only; the variable that points it at the kit's keys; its own database and NATS.
 const NOTIFY_REPLICA: [&str; 5] = [
@@ -1173,7 +1194,9 @@ fn the_phase_six_split_stack_serves_kn_files_by_image() {
     );
     for name in compose_files() {
         let file = load(&name);
-        let runs_store = file["services"].get("minio").is_some();
+        // The Phase 6 gate overlays only reset MinIO's ports (spec p6/11 C5): a file runs it when it
+        // names its image.
+        let runs_store = file["services"]["minio"].get("image").is_some();
         if runs_store {
             assert_eq!(
                 name, "compose/minio.yaml",
@@ -2006,6 +2029,11 @@ fn only_the_phase_four_test_overlays_add_the_module_fixture() {
                         "services.kn-alerting.environment.KN_MODULE_BASE_URL".to_owned(),
                         "https://module-fixture:8443/kn-alerting".to_owned()
                     ),
+                    // Spec p6/11 D5: kn-alerting's previous version, for the upgrade case.
+                    (
+                        "services.kn-alerting-previous.environment.KN_MODULE_BASE_URL".to_owned(),
+                        "https://module-fixture:8443/kn-alerting-previous".to_owned()
+                    ),
                     (
                         "services.kn-support.environment.KN_MODULE_BASE_URL".to_owned(),
                         "https://module-fixture:8443/kn-support".to_owned()
@@ -2132,7 +2160,8 @@ fn the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_co
 /// Spec p4/12 C25, p4/15 C4, C7: `stripe-mock`, the module services and kn-billing's plain-HTTP
 /// flag exist in one file, `compose/modules.yaml`, which only the Phase 4 test overlays include. No
 /// other compose file sets the flag or names the mock, so no install calls a Stripe stand-in or
-/// lowers kn-billing's transport; only the Phase 4 gate overlays touch a module service (above).
+/// lowers kn-billing's transport; only the Phase 4 and Phase 6 gate overlays touch a module service
+/// (above and below).
 /// The mock is pinned by digest and publishes no port. The installed modules and the mock start
 /// only in the profile `modules`, each module's own port on loopback; the conformance probe's
 /// modules only in `conformance`, publishing nothing, trusting the kit and naming no service of the
@@ -2146,12 +2175,15 @@ fn only_the_p4_test_overlays_run_the_module_services() {
         services(&modules),
         [
             "kn-alerting",
+            "kn-alerting-conformance",
+            "kn-alerting-previous",
             "kn-billing",
             "kn-billing-conformance",
             "kn-conformance",
             "kn-module-stub",
             "kn-module-stub-conformance",
             "kn-support",
+            "kn-support-conformance",
             STRIPE_MOCK
         ],
         "{MODULES_FILE}"
@@ -2311,7 +2343,12 @@ fn only_the_p4_test_overlays_run_the_module_services() {
         "{MODULES_FILE}: the kit publishes a port"
     );
 
-    let gates: Vec<&str> = PHASE_FOUR_GATE_OVERLAYS.iter().map(|(name, _)| *name).collect();
+    // Spec p6/11 C5: the Phase 6 gate overlays run the tenant modules and their twins by digest.
+    let gates: Vec<&str> = PHASE_FOUR_GATE_OVERLAYS
+        .iter()
+        .chain(PHASE_SIX_GATE_OVERLAYS.iter())
+        .map(|(name, _)| *name)
+        .collect();
     for name in compose_files() {
         let file = load(&name);
         let overlay = PHASE_FOUR_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name);
@@ -2764,5 +2801,305 @@ fn only_the_phase_five_gate_overlays_run_the_openid_conformance_suite() {
             PHASE_FIVE_GATE_OVERLAYS.iter().any(|(gate, _)| *gate == name),
             "{name}: only the Phase 5 gate overlays include {OIDF_FILE}"
         );
+    }
+}
+
+/// The edge's module variables on split (`compose.split.p4.gate.yaml`'s): the platform's issuer on
+/// the split origin, and its JWKS and API at `kn-edge` on the stack's network.
+fn split_module_environment() -> Value {
+    serde_json::json!({
+        "KN_MODULE_ISSUER": "http://app.localhost:${KN_DEV_HTTP_PORT:-8080}/api/modules",
+        "KN_MODULE_JWKS_URL": "http://kn-edge:8080/api/modules/.well-known/jwks.json",
+        "KN_MODULE_API_BASE": "http://kn-edge:8080",
+    })
+}
+
+/// Kn-dev spec p6/11 C5, R6: each Phase 6 gate overlay (the split one in place of the all-in-one
+/// one, `distribution.py stack-files`) publishes no port of what the Phase 6 test overlays add
+/// (MinIO, its one-shot, the tenant modules), builds nothing (every module service of the phase
+/// and every twin has `build: null`, and the build secrets are reset), and hands over by content,
+/// from `KN_GATE_TEST_CA_BUNDLE`, the one file-sourced config the phase adds: kn-support's copy of
+/// the test CA bundle. A CI runner's daemon cannot see the checkout a file source names. It
+/// includes nothing and changes no volume or network.
+#[test]
+fn the_phase_six_gate_overlays_publish_no_port_build_nothing_and_read_configs_by_content() {
+    let modules = load(MODULES_FILE);
+    let minio = load(MINIO_FILE);
+    // The file-sourced configs the Phase 6 stacks read: kn-support's bundle, and nothing of MinIO.
+    let mut file_configs = Vec::new();
+    for file in [&modules, &minio] {
+        if let Some(configs) = file["configs"].as_object() {
+            for (name, definition) in configs {
+                if definition.get("file").is_some() {
+                    file_configs.push(name.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(file_configs, ["support-test-ca-bundle"]);
+    for (gate_name, _) in PHASE_SIX_GATE_OVERLAYS {
+        let gate = load(gate_name);
+        assert_eq!(gate["x-kn-phase"], serde_json::json!(6), "{gate_name}");
+        assert!(includes(&gate).is_empty(), "{gate_name} includes nothing");
+        for service in services(&minio) {
+            assert_eq!(
+                gate["services"][&service]["ports"],
+                serde_json::json!([]),
+                "{gate_name}: {service} publishes no port"
+            );
+        }
+        for service in services(&gate) {
+            let definition = &gate["services"][&service];
+            if let Some(ports) = definition.get("ports") {
+                assert_eq!(
+                    ports,
+                    &serde_json::json!([]),
+                    "{gate_name}: {service} publishes {ports}"
+                );
+            }
+            if let Some(build) = definition.get("build") {
+                assert_eq!(build, &Value::Null, "{gate_name}: {service} builds");
+            }
+            if modules["services"].get(&service).is_some() {
+                assert_eq!(
+                    definition["build"],
+                    Value::Null,
+                    "{gate_name}: {service}'s build is reset"
+                );
+                assert_eq!(
+                    definition["profiles"],
+                    serde_json::json!([]),
+                    "{gate_name}: {service} starts with `up`"
+                );
+            }
+        }
+        for (service, _) in TENANT_MODULES.iter().chain(PHASE_SIX_TWINS.iter()) {
+            assert!(gate["services"].get(*service).is_some(), "{gate_name} runs {service}");
+        }
+        let mut by_content = serde_json::Map::new();
+        for name in &file_configs {
+            by_content.insert(
+                name.clone(),
+                serde_json::json!({ "environment": TEST_CA_BUNDLE_CONTENT }),
+            );
+        }
+        assert_eq!(
+            gate["configs"],
+            Value::Object(by_content),
+            "{gate_name}: configs by content, and nothing else"
+        );
+        assert_eq!(
+            gate["secrets"],
+            serde_json::json!({ "github_token": null, "GIT_AUTH_TOKEN": null }),
+            "{gate_name}: the module services' build secrets are reset, and nothing else"
+        );
+        for key in ["volumes", "networks"] {
+            assert!(gate.get(key).is_none(), "{gate_name} has {key}");
+        }
+    }
+}
+
+/// Kn-dev spec p6/11 C5, C7, R5: on both topologies the tenant modules run from their pinned image
+/// variables, built from nothing, started by `up` once the platform's edge is healthy, publishing
+/// no port; on split they verify and call through `kn-edge` on the split origin's issuer, as
+/// kn-billing does. kn-alerting-previous is kn-alerting at the tag before the pinned one, behind
+/// the module fixture's proxy at `/kn-alerting-previous` (D5). Once `distribution.yaml` is at
+/// phase 6 it pins every variable named here.
+#[test]
+fn the_tenant_modules_run_by_digest_on_both_topologies() {
+    let modules = load(MODULES_FILE);
+    for (gate_name, edge) in PHASE_SIX_GATE_OVERLAYS {
+        let gate = load(gate_name);
+        for (service, variable) in TENANT_MODULES {
+            assert_eq!(
+                required_image(&gate, gate_name, service),
+                variable,
+                "{gate_name}: {service}"
+            );
+            let definition = &gate["services"][service];
+            for (key, value) in [
+                ("build", Value::Null),
+                ("profiles", serde_json::json!([])),
+                ("ports", serde_json::json!([])),
+                (
+                    "depends_on",
+                    serde_json::json!({ edge: { "condition": "service_healthy" } }),
+                ),
+            ] {
+                assert_eq!(definition[key], value, "{gate_name}: {service}.{key}");
+            }
+            if edge == "kn-edge" {
+                assert_eq!(
+                    definition["environment"],
+                    split_module_environment(),
+                    "{gate_name}: {service}"
+                );
+            } else {
+                assert!(
+                    definition.get("environment").is_none(),
+                    "{gate_name}: {service} keeps the all-in-one defaults"
+                );
+            }
+        }
+    }
+    let previous = &modules["services"]["kn-alerting-previous"];
+    assert_eq!(previous["profiles"], serde_json::json!(["tenant-modules"]));
+    assert_eq!(
+        env(&modules, "kn-alerting-previous", "KN_MODULE_BASE_URL"),
+        "https://module-fixture:8443/kn-alerting-previous"
+    );
+    assert!(
+        previous["build"]["context"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_PREVIOUS_REF:-v0.1.0}"),
+        "kn-alerting-previous builds kn-alerting's previous tag locally: {}",
+        previous["build"]
+    );
+    assert_eq!(
+        previous["healthcheck"], modules["services"]["kn-alerting"]["healthcheck"],
+        "kn-alerting-previous is healthy as kn-alerting is"
+    );
+    let distribution = load("distribution.yaml");
+    if distribution["phase"].as_i64().unwrap_or_default() >= 6 {
+        let pinned = pinned_image_variables();
+        for (_, variable) in TENANT_MODULES.iter().chain([FILES_TWIN].iter()) {
+            assert!(
+                pinned.iter().any(|p| p == variable),
+                "distribution.yaml pins no {variable}"
+            );
+        }
+    }
+}
+
+/// Kn-dev spec p6/11 C5 (spec p5/23 C4): in the gate the runner container is `sns-fixture` on the
+/// stack's network, so kn-support loses the test stack's host entry on both topologies, and no
+/// Phase 6 gate overlay names the SNS fixture or the host gateway.
+#[test]
+fn kn_support_has_no_host_entry_in_the_gate() {
+    assert_eq!(
+        load(MODULES_FILE)["services"][SUPPORT.0]["extra_hosts"],
+        serde_json::json!([SNS_HOST_ENTRY]),
+        "the local test stack resolves the fixture on this machine"
+    );
+    for (gate_name, _) in PHASE_SIX_GATE_OVERLAYS {
+        let gate = load(gate_name);
+        assert_eq!(
+            gate["services"][SUPPORT.0]["extra_hosts"],
+            serde_json::json!([]),
+            "{gate_name}"
+        );
+        for needle in [SNS_HOST, "host-gateway"] {
+            let named = mentions_of(&gate, needle);
+            assert!(named.is_empty(), "{gate_name} names {needle}: {named:?}");
+        }
+        for service in services(&gate) {
+            if service != SUPPORT.0 {
+                assert!(
+                    gate["services"][&service].get("extra_hosts").is_none(),
+                    "{gate_name}: {service}"
+                );
+            }
+        }
+    }
+}
+
+/// Kn-dev spec p6/11 C6: the Phase 6 conformance twins trust the kit's issuer, declare the kit's
+/// base URL and name no service of the stack, as kn-billing's does: the kit plays the platform.
+/// kn-support's twin gets no S3, SNS or egress host, no plain HTTP and no CA: the kit's records
+/// API holds no mailbox, so every inbound call is `404` before any fetch; its required files host
+/// is the filler kn-support's own conformance.yml uses. They are in the profile `conformance`
+/// locally and run by digest in the gate. kn-files' twin is split only (core's internal API), in
+/// `compose.split.p6.gate.yaml`, by its pinned image, trusting the kit's issuer and its native
+/// JWKS route behind the stack's internal token, as kn-mcp's twin does.
+#[test]
+fn the_phase_6_conformance_twins_name_no_stack_service() {
+    let modules = load(MODULES_FILE);
+    for (twin, _) in PHASE_SIX_TWINS {
+        let definition = &modules["services"][twin];
+        assert_eq!(definition["profiles"], serde_json::json!(["conformance"]), "{twin}");
+        assert!(definition.get("ports").is_none(), "{twin} publishes a port");
+        assert!(definition.get("extra_hosts").is_none(), "{twin} has a host entry");
+        assert!(definition.get("configs").is_none(), "{twin} mounts a config");
+        assert_eq!(env(&modules, twin, "KN_MODULE_ISSUER"), KIT_ISSUER, "{twin}");
+        assert_eq!(env(&modules, twin, "KN_MODULE_BASE_URL"), KIT_BASE, "{twin}");
+        for name in ["KN_MODULE_JWKS_URL", "KN_MODULE_API_BASE"] {
+            assert!(definition["environment"].get(name).is_none(), "{twin} sets {name}");
+        }
+        for stack in [
+            STRIPE_MOCK,
+            "http://kn:",
+            "kn-edge",
+            FIXTURE_HOST,
+            SNS_HOST,
+            "minio",
+            "store.localhost",
+        ] {
+            let named = mentions_of(definition, stack);
+            assert!(named.is_empty(), "{twin} names {stack}: {named:?}");
+        }
+    }
+    let support = &modules["services"]["kn-support-conformance"]["environment"];
+    for name in [
+        "KN_SUPPORT_S3_HOSTS",
+        "KN_SUPPORT_SNS_CERT_HOSTS",
+        "KN_SUPPORT_SNS_CERT_SUBJECTS",
+        "KN_SUPPORT_EGRESS_ALLOWED_HOSTS",
+        "KN_SUPPORT_INSECURE_HTTP",
+        EXTRA_CA_FILE,
+    ] {
+        assert!(support.get(name).is_none(), "kn-support-conformance sets {name}");
+    }
+    assert_eq!(support["KN_SUPPORT_FILES_HOSTS"], "files.example.com:443");
+
+    for (gate_name, _) in PHASE_SIX_GATE_OVERLAYS {
+        let gate = load(gate_name);
+        for (twin, variable) in PHASE_SIX_TWINS {
+            assert_eq!(required_image(&gate, gate_name, twin), variable, "{gate_name}: {twin}");
+            assert_eq!(
+                gate["services"][twin],
+                serde_json::json!({ "image": gate["services"][twin]["image"], "build": null, "profiles": [] }),
+                "{gate_name}: {twin} runs by digest and changes nothing else"
+            );
+        }
+    }
+    assert!(
+        load("compose.p6.gate.yaml")["services"].get(FILES_TWIN.0).is_none(),
+        "the all-in-one overlay runs no kn-files twin"
+    );
+    let gate_name = "compose.split.p6.gate.yaml";
+    let gate = load(gate_name);
+    let (twin, variable) = FILES_TWIN;
+    assert_eq!(required_image(&gate, gate_name, twin), variable);
+    let definition = &gate["services"][twin];
+    assert_eq!(definition["profiles"], serde_json::json!(["conformance"]));
+    assert_eq!(definition["command"], serde_json::json!(["serve"]));
+    for key in ["build", "ports", "extra_hosts", "volumes"] {
+        assert!(definition.get(key).is_none(), "{twin} has {key}");
+    }
+    let token = env(&load("compose.split.p5.yaml"), "kn-mcp", INTERNAL_TOKEN).to_owned();
+    assert_eq!(env(&gate, twin, INTERNAL_TOKEN), token);
+    assert_eq!(
+        load("compose.split.p5.gate.yaml")["configs"][TWIN_TOKEN_CONFIG],
+        serde_json::json!({ "content": token }),
+        "the token file the twin mounts is compose.split.p5.gate.yaml's, layered before this one"
+    );
+    assert_eq!(env(&gate, twin, "KN_CORE_INTERNAL_URL"), "http://kn-core:8080");
+    assert_eq!(env(&gate, twin, "KN_MODULE_ISSUER"), KIT_ISSUER);
+    assert_eq!(
+        env(&gate, twin, "KN_MODULE_JWKS_URL"),
+        "http://kn-conformance:9000/internal/modules/module-call-jwks"
+    );
+    assert_eq!(
+        definition["configs"],
+        serde_json::json!([{ "source": TWIN_TOKEN_CONFIG, "target": env(&gate, twin, "KN_MODULE_JWKS_TOKEN_FILE") }])
+    );
+    assert!(
+        definition["environment"].get("KN_MODULE_API_BASE").is_none(),
+        "{twin} calls no platform API"
+    );
+    for stack in ["minio", "store.localhost", "kn-edge", FIXTURE_HOST, SNS_HOST] {
+        let named = mentions_of(definition, stack);
+        assert!(named.is_empty(), "{twin} names {stack}: {named:?}");
     }
 }

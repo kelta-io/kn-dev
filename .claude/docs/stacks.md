@@ -312,7 +312,12 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       with `GH_TOKEN`, as kn-billing is; healthy once `/livez` answers on 8081; install store on
       the volume `kn-alerting-state`; its own port `127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}` (the
       stub has 8092), which the cases read as `KN_ALERTING_URL`. The stack reaches it at the
-      fixture's `/kn-alerting`. No gate overlay runs it until spec p6/11.
+      fixture's `/kn-alerting`. The Phase 6 gate overlays run it by digest (below).
+    - `kn-alerting-previous` (spec p6/11 D5), kn-alerting at the tag before the pinned one
+      (`KN_DEV_ALERTING_PREVIOUS_REF`, default `v0.1.0`), for the upgrade case: install store on
+      `kn-alerting-previous-state`, its own port
+      `127.0.0.1:${KN_DEV_ALERTING_PREVIOUS_PORT:-8095}` (`KN_ALERTING_PREVIOUS_URL`), reached at
+      the fixture's `/kn-alerting-previous`.
     - `kn-support` (spec p6/05 C27), built the same way (`KN_DEV_SUPPORT_REF`, default `v0.3.0`),
       install store on `kn-support-state`, its own port `127.0.0.1:${KN_DEV_SUPPORT_PORT:-8094}`
       (`KN_SUPPORT_URL`), reached at the fixture's `/kn-support`. TEST ONLY configuration:
@@ -323,20 +328,25 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       `host-gateway` entry, as for `kn`), trusting its own copy of
       `compose/test-ca-bundle.test-only.pem` (`KN_TLS_EXTRA_CA_FILE`); those three names are its
       `KN_SUPPORT_EGRESS_ALLOWED_HOSTS`. Its inbound cases need the Phase 6 test overlay (MinIO).
-      No gate overlay runs it until spec p6/11.
+      The Phase 6 gate overlays run it by digest (below).
   - profile `conformance`, the conformance probe's modules: `kn-module-stub-conformance` and
     `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
     and naming no service of the stack (kn-billing's Stripe base is `https://stripe.invalid`). The
     kit makes its keys per run, so a module the stack installed cannot be its target. Neither is
     ready until a kit run serves its keys, so no healthcheck reads `/readyz`: kn-billing's checks
     `/livez`, since `up --wait` refuses a disabled healthcheck (gate run 43626310595).
+    Spec p6/11 C6 adds `kn-alerting-conformance` and `kn-support-conformance` the same way, from
+    the tenant modules' build contexts. kn-support's twin gets no S3, SNS or egress host, no plain
+    HTTP and no CA (the kit's records API holds no mailbox, so every inbound call is `404` before
+    any fetch); its required `KN_SUPPORT_FILES_HOSTS` is the filler `files.example.com:443`, as in
+    kn-support's own `conformance.yml`, which nothing calls.
   - profile `kit`, `kn-conformance` (kn-sdk-rust's conformance kit): only
     `docker compose run --rm --use-aliases kn-conformance run …` starts it, one run per target
     (`acceptance/modules/conformance.sh`); `up` never does.
 
   `compose.split.p4.test.yaml` declares the two build secrets, since the split stack builds
   nothing else. Only this file sets `KN_BILLING_STRIPE_INSECURE_HTTP` or names `stripe-mock`, and
-  only it and the Phase 4 gate overlays define a module service
+  only it and the Phase 4 and Phase 6 gate overlays define a module service
   (`kn/tests/compose.rs › only_the_p4_test_overlays_run_the_module_services`).
 - **The module services in the gate** (spec p4/15 C4, C5): `compose.p4.gate.yaml` and
   `compose.split.p4.gate.yaml` run them by `KN_BILLING_IMAGE`, `KN_MODULE_STUB_IMAGE` and
@@ -507,7 +517,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
 Spec p6/04 C1, C17 → kn-files and its store. Each file declares `x-kn-phase: 6`, so
 `distribution.py` reads them only for a Phase 6 distribution, and `stack-files --phase 6` layers
 them after Phase 5's (there is no shared `compose.p6.yaml`: kn-files is a split-only service, and a
-shared overlay reaches `kn` too; slice p6/11 adds the gate overlays).
+shared overlay reaches `kn` too). The gate overlays are below (Phase 6 gate overlays).
 
 - **kn-files on split** (`compose.split.p6.yaml`): `kn-files-migrate` (`migrate`, after
   `kn-mcp-migrate`, the order of `kn migrate`) and `kn-files` (`serve`) from `KN_FILES_IMAGE`,
@@ -573,6 +583,36 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   -f compose.split.p5.yaml -f compose.split.p5.test.yaml -f compose.split.p6.yaml \
   -f compose.split.p6.test.yaml up --wait
 ```
+
+### Phase 6 gate overlays (`compose.p6.gate.yaml`, `compose.split.p6.gate.yaml`)
+
+Spec p6/11 C5, C6. Both declare `x-kn-phase: 6`; `distribution.py stack-files --phase 6` layers
+the all-in-one one after `compose.p6.test.yaml` and, on split, `compose.split.p6.gate.yaml` in its
+place after `compose.split.p6.test.yaml`, so the split file carries everything the shared one does.
+
+- **The tenant modules by digest**: `kn-alerting`, `kn-alerting-previous` and `kn-support` from
+  `KN_ALERTING_IMAGE`, `KN_ALERTING_PREVIOUS_IMAGE` and `KN_SUPPORT_IMAGE` (`distribution.py env`,
+  named from each `modules` key, spec C7), with `build: !reset null`, `profiles: !reset []` and
+  `ports: !reset []`, each started by `up` once the edge is healthy (`kn`; `kn-edge` on split, with
+  the split origin's issuer and `kn-edge`'s JWKS and API, as kn-billing's). The gate ignores
+  `KN_DEV_*_REF`, the local build refs.
+- **kn-support** loses its `sns-fixture:host-gateway` entry (the runner container is
+  `sns-fixture` on the stack's network from phase 5), and its `support-test-ca-bundle` comes by
+  content from `KN_GATE_TEST_CA_BUNDLE`, which `gate.sh` sets from phase 4.
+- **MinIO** and `minio-init` publish no port. kn-files runs from `compose.split.p6.yaml`'s
+  pinned image already.
+- **The twins**: `kn-alerting-conformance` and `kn-support-conformance` from the modules' image
+  variables, build reset, profile cleared so `up` starts them. `kn-files-conformance`, split only
+  (`compose.split.p6.gate.yaml`, profile `conformance`), from `KN_FILES_IMAGE`, as
+  `compose.split.p5.gate.yaml`'s kn-mcp twin: a native module trusting the kit's issuer and native
+  JWKS route behind the stack's internal token (the config `conformance-internal-token` of
+  `compose.split.p5.gate.yaml`, layered before it), reading core's internal API, which the
+  all-in-one stack keeps on `kn`'s loopback. `acceptance/modules/conformance-files.sh` starts it.
+- The build secrets are reset; nothing else changes. `kn/tests/compose.rs ›
+  the_phase_six_gate_overlays_publish_no_port_build_nothing_and_read_configs_by_content`,
+  `› the_tenant_modules_run_by_digest_on_both_topologies`,
+  `› kn_support_has_no_host_entry_in_the_gate` and
+  `› the_phase_6_conformance_twins_name_no_stack_service` pin them.
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 

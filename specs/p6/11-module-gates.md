@@ -1,8 +1,9 @@
 # P6.11 — Module gates: `acceptance/gate/p6.yaml`, gate groups, the Phase 6 gate stacks, conformance, parity v6
 
-> **Status:** ⚪ Draft, 2026-11-23. Waits for Craig's review of the spec and Q1–Q2 (§5).
-> **Not a security slice as specced:** this PR touches `specs/` only. The build (§10) is a
-> security PR: it changes `.github/workflows/gate.yml` (CODEOWNERS always covers `/.github/`) and
+> **Status:** 🟡 Built, 2026-11-23, in one security PR (§10 → As built). Craig approved the spec
+> with D1–D5 and decided Q1 and Q2 as recommended (2026-11-23). Not yet gated: the orchestrator
+> pins phase 6 and starts the first diagnostic after this build merges (C7).
+> **Security:** the build (§10) is a security PR: it changes `.github/workflows/gate.yml` (CODEOWNERS always covers `/.github/`) and
 > adds one entry to [`.github/security-paths.yaml`](../../.github/security-paths.yaml) (C11). It
 > reads kn-alerting's and kn-support's `kn-conformance.json` and `kn-files/crates/kn-files/kn-conformance.json`
 > in place and never edits them.
@@ -10,7 +11,7 @@
 > `scripts/gate.sh`, `scripts/distribution.py`, `.github/workflows/gate.yml`, the Phase 6 compose
 > overlays and `compose/modules.yaml`, `distribution.yaml`, `reports/`, `inventory/gen/parity.py`).
 > kn-alerting and kn-support are pinned by tag; neither repo changes. · **Extractor session:** the
-> p6/11 extractor session, 2026-11-23 · **Implementer session:** —
+> p6/11 extractor session, 2026-11-23 · **Implementer session:** the p6/11 implementer session, 2026-11-23
 > **Reference:** Kelta Next only: kn-dev `3febdc50` (the runner of specs p2/39, p3/16, p4/15 and
 > p5/23 as built; [`README.md`](README.md) → The gate and its Decisions; specs p6/01–p6/07 and
 > p6/10 as built). Today's Kelta has no gate, so this spec reads nothing there.
@@ -173,7 +174,7 @@ R4, R10):
 Product and cost calls for Craig, each with a recommendation. Everything else is a design call
 (below).
 
-- **Q1. Which Phase 5 pass does a Phase 6 group need?** README Q3 says "on a distribution whose
+- **Q1. Which Phase 5 pass does a Phase 6 group need?** **Decided (Craig, 2026-11-23): as recommended.** README Q3 says "on a distribution whose
   Phase 5 gate passed". Read literally, the distribution hash must match `reports/p5-gate.json`'s.
   But the phase 6 pin differs from a phase 5 pin by the phase, the two tenant modules, kn-files'
   image and MinIO, none of which the Phase 5 list runs. So a literal reading forces the Phase 5
@@ -185,7 +186,7 @@ Product and cost calls for Craig, each with a recommendation. Everything else is
   still means a new commit and a new Phase 5 pair. The alternative is the literal hash: then the
   orchestrator pins phase 6 (after this slice is built) before the Phase 5 pair, and both lists run
   on that one pin, with `phase: 5` dispatched for the Phase 5 runs.
-- **Q2. The run budget for Phase 6.** README Q3 applies Phase 5's budget per module group: up to
+- **Q2. The run budget for Phase 6.** **Decided (Craig, 2026-11-23): as recommended.** README Q3 applies Phase 5's budget per module group: up to
   three diagnostic runs, then the pair. With groups in one list, one run proves every group at
   once. *Recommendation:* count runs per dispatch, not per group. Phase 6 gets up to three
   diagnostic runs (each one run per topology, every group), then the pair. A group that fails in
@@ -261,10 +262,25 @@ both topology pairs, merged into `reports/p6-<group>-gate.json`. Its tooling has
 
 ## 9. Build record
 
-Empty until the build. The implementer records the first diagnostic's measured budgets (C12),
-kn-files' conformance count (C6), and whether the `kn-alerting` and `kn-support` packages already
-grant kn-dev read access (C7); if not, granting it is a GitHub UI step for Craig, as it was for
-kn-billing.
+The build (2026-11-23, one PR, → As built):
+
+- **Counts.** `verdict.mjs counts --list acceptance/gate/p6.yaml` matches every entry: kn-alerting
+  70 (C8's three negatives included), kn-sandboxes-config 28, kn-sandboxes-auth 12, kn-files 28,
+  kn-support 107, kn-api-calls 46. The probes: kn-alerting 43 passes (its CI report at v0.2.0, run
+  44792758692, kit 0.42.0), kn-support 42 (its CI report at v0.3.0, run 45196803345, kit 0.44.0),
+  kn-files 38 (C6; measured here with the kit in process at 8e02ddda, kit 0.44.0, 19 skips).
+- **kn-files' 38 is measured in process**, with an in-memory store and a tenant check that always
+  agrees. The gate's twin checks the tenant at core and reads the real store settings, so the first
+  diagnostic confirms it; a different count there is a list fix, not a product call.
+- **Budgets (C12)**: `timeouts.run` 240 and `probe` 900 are Annex A's estimates. The first
+  diagnostic measures them.
+- **Package access (C7)**: not checked from here (the agent token has no package admin scope). If
+  the first diagnostic's pull of `kn-alerting` or `kn-support` is denied, granting kn-dev read
+  access to each package is Craig's GitHub UI step, as it was for kn-billing.
+- **Not run**: `gate.yml`, `scripts/gate.sh run` and any `distribution.yaml` change (the
+  orchestrator pins phase 6 after this merges, C7). Checked locally: the gate tooling's tests,
+  `scripts/gate_test.sh`, `scripts/test_*.py`, the parity tests, `docker compose config` of both
+  Phase 6 gate stacks with every profile, and `cargo test -p kn --test compose`.
 
 ## 10. Still to do
 
@@ -280,6 +296,48 @@ The build, in three kn-dev PRs, each its own security PR where it touches a list
 3. **The list and parity** (C1, C12–C13): `p6.yaml` from Annex A with measured counts,
    `parity.py --phase 6`. It does not pin: the orchestrator pins phase 6 and starts the first
    diagnostic (C7).
+
+### As built (2026-11-23)
+
+Changes from the spec, each the implementer's call:
+
+- **One PR, not three.** §10's three PRs landed as one security PR: every part touches a listed
+  path or the gate list the other parts check, and splitting them would have merged runner code no
+  list exercises.
+- **The group tests live in `acceptance/gate/test/groups.test.mjs`**, not in §6's list, counts,
+  merge and run test files: they share one grouped fixture list (`helpers.mjs › groupedList`).
+- **An entry's `timeout` is outside its group's hash**, as the list's `timeouts` are (C3): a
+  timeout is a budget, not what the cases prove.
+- **`AUTH_BASE_URL` stays unset for `kn-tenant-modules`** (C10 lists it), as for `kn-auth`: the
+  runner reaches every issuer at its own origin, and on split a base would rewrite the issuers.
+- **Q1's check is `parity.py --phase 6 --exit-groups`**, which finds each group report's
+  `distribution.yaml` in git history and compares `distribution.py platform-hash` with the one
+  `reports/p5-gate.json` was judged on. `parity.yml` therefore checks out full history, runs on a
+  change to `acceptance/gate/p*.yaml` or `scripts/distribution.py`, accepts
+  `p<n>-<group>-gate.json` from phase 6, and refuses a `p6-gate.json` beside group reports.
+- **A conformance target records its module's version** (`moduleVersion` in
+  `acceptance/modules/conformance/<key>.json`); `distribution.py check` refuses one that differs
+  from the pinned tag, so a pin that moves a module moves its expected outcomes too. kn-files'
+  target has none (a native module, pinned by image).
+- **`distribution.py`'s default module repo drops a trailing `-previous`**: the key
+  `kn-alerting-previous` reads `kelta-io/kn-alerting` without a `repo:` field (C7 allows either).
+- **kn-files' twin inputs** (`acceptance/modules/conformance/inputs/kn-files/`) join
+  `distribution.py`'s byte-for-byte copy check beside kn-notify's, kn-mcp's and kn-observability's.
+- **kn-support's target deselects three kit checks** (`kitArgs: --skip auth.valid
+  auth.replayed-jti auth.unknown-kid-refetches`), as its own CI does: its inbound route answers 404
+  for a mailbox the kit cannot create, so those checks cannot pass. The kit reports no deselected
+  check, so the target still lists every check it reports. `conformance.sh` appends a target's
+  `kitArgs`.
+- **kn-support's twin gets a files host after all** (C6 says none): `KN_SUPPORT_FILES_HOSTS` is a
+  required variable, so it takes the filler its CI uses, `files.example.com:443`, which nothing
+  calls.
+- **`kn-alerting-previous` is new in `compose/modules.yaml`** (profile `tenant-modules`, port
+  8095, `KN_DEV_ALERTING_PREVIOUS_REF` default `v0.1.0`), so the local test stacks run the upgrade
+  case as the gate does.
+- **`fixtures.sh` waits for the Phase 6 modules**: from `KN_PHASE=6` the default
+  `KN_GATE_MODULE_READY` adds kn-alerting's, kn-alerting-previous' and kn-support's `/livez`.
+- **specs/p6/04's §3 C1 row is one line again**: it was broken across three, which parity's
+  table parser reads as three rows.
 
 ## Annex A — draft `acceptance/gate/p6.yaml`
 

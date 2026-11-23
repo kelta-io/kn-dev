@@ -9,7 +9,9 @@ No network: kn-dev's history, the modules' repos and the registry are a fake (Fa
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
 import os
 import subprocess
@@ -464,6 +466,135 @@ class PinTest(Base):
         self.assertEqual(d.check(written, self.sources, self.repo.root, log=lambda _: None), [])
         pinned["modules"] = {}
         self.assertEqual(d.yaml.safe_load(d.dump(pinned))["modules"], {})
+
+
+# Spec p6/11 C5, C7: the Phase 6 gate overlay reads kn-alerting, the version before it (one repo,
+# two keys) and kn-support, and runs MinIO, an infrastructure image only Phase 6 adds.
+MINIO = f"minio/minio:RELEASE.2025-01-01@sha256:{'7' * 64}"
+P6_GATE = f"""\
+x-kn-phase: 6
+services:
+  kn-alerting:
+    image: ${{KN_ALERTING_IMAGE:?run distribution.py env}}
+  kn-alerting-previous:
+    image: ${{KN_ALERTING_PREVIOUS_IMAGE:?run distribution.py env}}
+  kn-support:
+    image: ${{KN_SUPPORT_IMAGE:?run distribution.py env}}
+  minio:
+    image: {MINIO}
+"""
+ALERTING, ALERTING_PREVIOUS, SUPPORT = "a1" * 20, "a0" * 20, "5e" * 20
+P6_TAGS = {"kn-alerting": "v0.2.0", "kn-alerting-previous": "v0.1.0", "kn-support": "v0.3.0"}
+
+
+class ModuleGatesTest(Base):
+    """Spec p6/11 C6, C7 and Q1: module keys that share a repo, `pin --phase 6`, the conformance
+    targets' versions and the platform hash."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo.add({"compose.p6.gate.yaml": P6_GATE})
+        for repo, tag, commit in (
+            ("kelta-io/kn-alerting", "v0.2.0", ALERTING),
+            ("kelta-io/kn-alerting", "v0.1.0", ALERTING_PREVIOUS),
+            ("kelta-io/kn-support", "v0.3.0", SUPPORT),
+        ):
+            self.sources.tags[(repo, tag)] = commit
+            self.sources.images[(f"ghcr.io/{repo}", commit)] = digest_of(repo, commit)
+
+    def pin6(self) -> dict:
+        return d.pin(self.data, self.sources, self.repo.root, phase=6, modules=P6_TAGS, log=lambda _: None)
+
+    def test_pin_phase_6_takes_kn_alerting_its_previous_version_and_kn_support_from_the_overlays(self) -> None:
+        pinned = self.pin6()
+        self.assertEqual((pinned["phase"], pinned["name"]), (6, "phase-6"))
+        self.assertEqual(sorted(pinned["modules"]), ["kn-alerting", "kn-alerting-previous", "kn-billing", "kn-support"])
+        # No current entry: the repo is kelta-io/<key>, `-previous` removed.
+        self.assertEqual(pinned["modules"]["kn-alerting-previous"], {
+            "repo": "kelta-io/kn-alerting", "tag": "v0.1.0", "commit": ALERTING_PREVIOUS,
+            "digest": digest_of("kelta-io/kn-alerting", ALERTING_PREVIOUS),
+        })
+        self.assertEqual(pinned["modules"]["kn-alerting"]["repo"], "kelta-io/kn-alerting")
+        self.assertEqual(pinned["modules"]["kn-support"]["commit"], SUPPORT)
+        self.assertEqual(pinned["infrastructure"]["minio"], MINIO)
+        self.assertEqual(d.check(pinned, self.sources, self.repo.root, log=lambda _: None), [])
+        # A phase 5 pin of the same checkout reads none of them.
+        self.assertEqual(sorted(d.pin(self.data, self.sources, self.repo.root, phase=5, log=lambda _: None)["modules"]), ["kn-billing"])
+        with self.assertRaisesRegex(d.Problem, "kelta-io/kn-alerting has no tag v9"):
+            d.pin(self.data, self.sources, self.repo.root, phase=6, modules=dict(P6_TAGS, **{"kn-alerting-previous": "v9"}), log=lambda _: None)
+
+    def test_two_module_keys_may_share_a_repo(self) -> None:
+        pinned = self.pin6()
+        self.assertEqual(d.schema_problems(pinned), [])
+        images = d.pinned_images(pinned)
+        self.assertEqual(images["kn-alerting"], f"ghcr.io/kelta-io/kn-alerting@{digest_of('kelta-io/kn-alerting', ALERTING)}")
+        self.assertEqual(images["kn-alerting-previous"], f"ghcr.io/kelta-io/kn-alerting@{digest_of('kelta-io/kn-alerting', ALERTING_PREVIOUS)}")
+        self.assertEqual(d.module_problems(pinned, self.sources), [])
+        # Each key's digest is checked at its own commit of the shared repo.
+        pinned["modules"]["kn-alerting-previous"]["digest"] = pinned["modules"]["kn-alerting"]["digest"]
+        self.assertEqual(d.module_problems(pinned, self.sources), [
+            f"modules.kn-alerting-previous: ghcr.io/kelta-io/kn-alerting:{ALERTING_PREVIOUS} is "
+            f"{digest_of('kelta-io/kn-alerting', ALERTING_PREVIOUS)} (registry), not {digest_of('kelta-io/kn-alerting', ALERTING)}",
+        ])
+
+    def test_env_names_each_modules_variable_from_its_key(self) -> None:
+        lines = d.env_lines(self.pin6())
+        self.assertIn(f"export KN_ALERTING_IMAGE=ghcr.io/kelta-io/kn-alerting@{digest_of('kelta-io/kn-alerting', ALERTING)}", lines)
+        self.assertIn(f"export KN_ALERTING_PREVIOUS_IMAGE=ghcr.io/kelta-io/kn-alerting@{digest_of('kelta-io/kn-alerting', ALERTING_PREVIOUS)}", lines)
+        self.assertIn(f"export KN_SUPPORT_IMAGE=ghcr.io/kelta-io/kn-support@{digest_of('kelta-io/kn-support', SUPPORT)}", lines)
+        self.assertIn(f"export KN_BILLING_IMAGE=ghcr.io/kelta-io/kn-billing@{DIGEST['h']}", lines)
+
+    def test_a_conformance_target_s_version_is_the_pinned_module_s(self) -> None:
+        pinned = self.pin6()
+        target = d.CONFORMANCE_TARGETS / "kn-alerting.json"
+        self.repo.add({str(target): json.dumps({"target": "kn-alerting", "moduleVersion": "0.2.0", "checks": {}})})
+        self.assertEqual(d.conformance_target_problems(pinned, self.repo.root), [])
+        self.repo.add({str(target): json.dumps({"target": "kn-alerting", "moduleVersion": "0.1.0", "checks": {}})})
+        found = d.check(pinned, self.sources, self.repo.root, log=lambda _: None)
+        self.assertEqual(found, [f"{target}: moduleVersion 0.1.0, but modules.kn-alerting pins v0.2.0: take the outcomes from its report at that tag"])
+        # A target that records no version (kn-billing.json's form) and a module with no target pass.
+        self.repo.add({str(target): "{}", str(d.CONFORMANCE_TARGETS / "kn-billing.json"): '{"checks": {}}'})
+        self.assertEqual(d.conformance_target_problems(pinned, self.repo.root), [])
+        self.repo.add({str(target): "[1]"})
+        self.assertEqual(d.conformance_target_problems(pinned, self.repo.root), [f"{target}: not a JSON object"])
+
+    def test_platform_hash_ignores_phase_6_additions(self) -> None:
+        phase_5 = d.pin(self.data, self.sources, self.repo.root, phase=5, log=lambda _: None)
+        phase_6 = self.pin6()
+        root = self.repo.root
+        base = d.platform_hash(phase_5, root, 5)
+        self.assertRegex(base, r"^[0-9a-f]{64}$")
+        self.assertEqual(d.platform_hash(phase_6, root, 5), base, "Phase 6's modules, MinIO and phase leave it alone")
+        self.assertNotEqual(d.platform_hash(phase_6, root, 6), base, "at phase 6 its additions count")
+        for change in (
+            lambda x: x["images"]["kn-core"].update(digest=DIGEST["a"]),
+            lambda x: x["platform"].update(commit=C["d"]),
+            lambda x: x["modules"]["kn-billing"].update(digest=DIGEST["b"]),
+            lambda x: x["infrastructure"].update(nats=f"nats:2@sha256:{'9' * 64}"),
+            lambda x: x["gate"].update(playwright=PW.replace("f" * 64, "e" * 64)),
+        ):
+            changed = copy.deepcopy(phase_6)
+            change(changed)
+            self.assertNotEqual(d.platform_hash(changed, root, 5), base)
+        # The canonical document, as inventory/gen/parity.py reproduces it.
+        document = {
+            "commit": C["e"],
+            "images": {k: v["digest"] for k, v in phase_5["images"].items()},
+            "modules": {"kn-billing": DIGEST["h"]},
+            "infrastructure": dict(phase_5["infrastructure"]),
+            "playwright": PW,
+        }
+        text = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        self.assertEqual(base, d.hashlib.sha256(text.encode()).hexdigest())
+
+    def test_platform_hash_command_prints_the_hash(self) -> None:
+        pinned = self.pin6()
+        path = self.repo.root / "distribution.yaml"
+        path.write_text(d.dump(pinned))
+        out = io.StringIO()
+        with mock.patch.object(d, "ROOT", self.repo.root), contextlib.redirect_stdout(out):
+            self.assertEqual(d.main(["--file", str(path), "platform-hash"]), 0)
+        self.assertEqual(out.getvalue().strip(), d.platform_hash(pinned, self.repo.root, 5))
 
 
 def sha(text: str) -> str:

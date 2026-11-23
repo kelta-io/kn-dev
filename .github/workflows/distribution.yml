@@ -7,8 +7,9 @@ name: distribution
 # manifests (their @playwright/test is gate.playwright's version), the tools and the schema. A
 # history-form file (phases 1-4) is not checked: `pin` writes the current form.
 #
-# Secrets: KN_BILLING_DEPLOY_KEY and KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the
-# out-of-tree module kn-billing and the kn-sdk-rust mirror. The job's own token reads this
+# Secrets: KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY, KN_SUPPORT_DEPLOY_KEY and
+# KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the out-of-tree modules kn-billing, kn-alerting
+# and kn-support (spec p6/11 C7) and the kn-sdk-rust mirror. The job's own token reads this
 # repository and the GHCR packages (packages: read).
 
 on:
@@ -82,13 +83,16 @@ jobs:
         timeout-minutes: 2
         env:
           KN_BILLING_DEPLOY_KEY: ${{ secrets.KN_BILLING_DEPLOY_KEY }}
+          KN_ALERTING_DEPLOY_KEY: ${{ secrets.KN_ALERTING_DEPLOY_KEY }}
+          KN_SUPPORT_DEPLOY_KEY: ${{ secrets.KN_SUPPORT_DEPLOY_KEY }}
           KN_SDK_RUST_DEPLOY_KEY: ${{ secrets.KN_SDK_RUST_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           # One read-only key per repository; git reaches each through its own SSH host alias.
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          for pair in kn-billing:KN_BILLING_DEPLOY_KEY kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
+          for pair in kn-billing:KN_BILLING_DEPLOY_KEY kn-alerting:KN_ALERTING_DEPLOY_KEY \
+              kn-support:KN_SUPPORT_DEPLOY_KEY kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
             repo=${pair%%:*} var=${pair#*:}
             [ -n "${!var:-}" ] || { echo "::warning::$var is not set: kelta-io/$repo is read with the job's token only"; continue; }
             key=~/.ssh/deploy-$repo

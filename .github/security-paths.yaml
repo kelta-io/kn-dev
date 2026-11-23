@@ -45,6 +45,9 @@ paths:
   - path: /acceptance/platform-modules/support/certs/
     spec: p5/13
     reason: "the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS"
+  - path: /acceptance/tenant-modules/support/certs/
+    spec: p6/11
+    reason: "the SNS fixture's CA, leaf and signing keys decide which SNS signer the Phase 6 gate's kn-support trusts (kn-dev spec p6/11 C11)"
   - path: /kn-core/crates/core-authz/
     spec: rule 10
     reason: "Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10)."

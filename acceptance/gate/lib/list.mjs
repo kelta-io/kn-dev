@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import YAML from "yaml";
+import { digest } from "./execution.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const GATE_DIR = path.resolve(HERE, "..");
@@ -124,7 +125,7 @@ export function listProblems(list, root = REPO_ROOT) {
     // A suite that skips a topology needs an exclusion that says why, for each of its files.
     for (const topology of list.topologies) {
       if (!suite.topologies || suite.topologies.includes(topology)) continue;
-      const probes = kindOf(suite) === "probes" ? Object.keys(suite.probes) : [suite.testDir ?? "tests"];
+      const probes = kindOf(suite) === "probes" ? Object.keys(suite.probes) : [suite.testDir === "." ? "any-file" : suite.testDir ?? "tests"];
       for (const file of probes) {
         const covered = list.exclude.some(
           (e) => (!e.topologies || e.topologies.includes(topology)) && patternOf(e.case).test(`${suite.dir}/${file} › any case`),
@@ -138,7 +139,122 @@ export function listProblems(list, root = REPO_ROOT) {
       if (!list.topologies.includes(topology)) problems.push(`exclude[${i}]: topology ${topology} is not in the list's topologies`);
     }
   }
+  problems.push(...groupProblems(list));
   return problems;
+}
+
+/**
+ * Gate groups (spec p6/11 C2): with `groups:`, every entry names a known group, a slice is in one
+ * group at most and of the list's phase, `needs` names known groups without a cycle, and a
+ * not-gated slice is in no group. A list without `groups:` (phases 1–5) has no `group` and no
+ * `notGated`: the whole list is one implicit group.
+ */
+export function groupProblems(list) {
+  const problems = [];
+  if (list.groups === undefined) {
+    if (list.notGated !== undefined) problems.push("notGated needs groups: a list without groups gates every slice it selects");
+    for (const suite of list.suites) if (suite.group !== undefined) problems.push(`suite ${suite.id}: group ${suite.group}, but the list has no groups`);
+    return problems;
+  }
+  const names = Object.keys(list.groups);
+  const owner = new Map();
+  for (const [name, group] of Object.entries(list.groups)) {
+    for (const slice of group.slices) {
+      if (Number(SLICE_ID.exec(slice)?.[1]) !== list.phase) problems.push(`group ${name}: slice ${slice} is not of phase ${list.phase}`);
+      if (owner.has(slice)) problems.push(`slice ${slice} is in groups ${owner.get(slice)} and ${name}`);
+      else owner.set(slice, name);
+    }
+    for (const need of group.needs) {
+      if (!names.includes(need)) problems.push(`group ${name}: needs the unknown group ${need}`);
+    }
+  }
+  // A `needs` cycle: a group reachable from itself.
+  for (const name of names) {
+    const seen = new Set();
+    const walk = (from) => {
+      for (const need of list.groups[from]?.needs ?? []) {
+        if (need === name) return true;
+        if (seen.has(need)) continue;
+        seen.add(need);
+        if (walk(need)) return true;
+      }
+      return false;
+    };
+    if (walk(name)) problems.push(`group ${name}: its needs form a cycle`);
+  }
+  for (const { slice } of list.notGated ?? []) {
+    if (Number(SLICE_ID.exec(slice)?.[1]) !== list.phase) problems.push(`notGated: slice ${slice} is not of phase ${list.phase}`);
+    if (owner.has(slice)) problems.push(`notGated: slice ${slice} is in group ${owner.get(slice)}`);
+  }
+  for (const suite of list.suites) {
+    if (suite.group === undefined) problems.push(`suite ${suite.id}: no group (the list has groups)`);
+    else if (!names.includes(suite.group)) problems.push(`suite ${suite.id}: unknown group ${suite.group}`);
+  }
+  for (const name of names) {
+    if (!list.suites.some((s) => s.group === name)) problems.push(`group ${name}: no entry`);
+  }
+  return problems;
+}
+
+/** A slice id `p<phase>/<nn>` (the groups' and notGated's spelling). */
+export const SLICE_ID = /^p([1-9][0-9]*)\/([0-9]{2}[a-z]?)$/;
+
+/** A slice tag (`p6-05`) as its slice id (`p6/05`). */
+export const sliceOfTag = (tag) => tag.replace("-", "/");
+
+/** The groups to run: `selected` (names) and their `needs`, transitively; every group when empty. */
+export function groupsClosure(list, selected = []) {
+  if (list.groups === undefined) {
+    if (selected.length > 0) throw new InputError(`${selected.join(",")}: the list has no groups (spec p6/11 C4: groups start at phase 6)`);
+    return null;
+  }
+  const names = Object.keys(list.groups);
+  for (const name of selected) if (!names.includes(name)) throw new InputError(`no group ${name} in the list (${names.join(", ")})`);
+  if (selected.length === 0) return names;
+  const keep = new Set();
+  const add = (name) => {
+    if (keep.has(name)) return;
+    keep.add(name);
+    for (const need of list.groups[name].needs) add(need);
+  };
+  for (const name of selected) add(name);
+  return names.filter((n) => keep.has(n));
+}
+
+/** A group's needs, transitively, without itself. */
+export function needsOf(list, name) {
+  return groupsClosure(list, [name]).filter((n) => n !== name);
+}
+
+/** The case-id prefixes of an entry: its test folder, or each probe script. */
+export function entryPrefixes(suite) {
+  if (kindOf(suite) === "probes") return Object.keys(suite.probes).map((script) => `${suite.dir}/${script} › `);
+  return [`${caseBase(suite)}/`];
+}
+
+/** The folder a Playwright entry's case ids start with: <dir>/<testDir>, or <dir> for testDir ".". */
+export function caseBase(suite) {
+  const testDir = suite.testDir ?? "tests";
+  return testDir === "." ? suite.dir : `${suite.dir}/${testDir}`;
+}
+
+/**
+ * The group hash (spec p6/11 Terms, C3): SHA-256 of the group's canonical definition: the list's
+ * phase and env, the group's item, its entries in list order (each without its `timeout`: a budget
+ * selects no case, D4) and the exclusions that pertain to them. An exclusion pertains to an entry
+ * when its literal part before the first `*` and the entry's case-id prefix start one another.
+ * Evidence binds to it in place of the list's hash, so a new group or a budget leaves every
+ * other group's report valid.
+ */
+export function groupHash(list, name) {
+  const entries = list.suites.filter((s) => s.group === name);
+  const prefixes = entries.flatMap(entryPrefixes);
+  const exclude = list.exclude.filter((e) => {
+    const literal = e.case.split("*")[0];
+    return prefixes.some((p) => literal.startsWith(p) || p.startsWith(literal));
+  });
+  const suites = entries.map(({ timeout, ...rest }) => rest);
+  return digest({ phase: list.phase, env: list.env, group: { name, ...list.groups[name] }, suites, exclude });
 }
 
 /** Reads and validates a gate list; throws InputError with every problem. */
@@ -179,18 +295,21 @@ export function selectionOf(suite) {
  * The suites of one topology, in run order, as gate.sh runs them: the merged environment
  * (list, then suite), the Playwright arguments or the probe scripts, and each step's timeout.
  */
-export function planOf(list, topology) {
+export function planOf(list, topology, groups = []) {
   if (!list.topologies.includes(topology)) throw new InputError(`topology ${topology} is not in the list (${list.topologies.join(", ")})`);
+  // Spec p6/11 C4: the selected groups and their needs, in list order.
+  const kept = groupsClosure(list, groups);
   const steps = [];
   for (const suite of list.suites) {
     if (suite.topologies && !suite.topologies.includes(topology)) continue;
+    if (kept !== null && !kept.includes(suite.group)) continue;
     const env = { ...list.env, ...(suite.env ?? {}) };
     if (kindOf(suite) === "playwright") {
       const args = ["--retries=0", ...selectionOf(suite)];
-      steps.push({ id: suite.id, kind: "playwright", dir: suite.dir, env, args, cases: suite.cases, timeout: suite.timeout, ...(suite.fixture ? { fixture: suite.fixture } : {}) });
+      steps.push({ id: suite.id, kind: "playwright", dir: suite.dir, env, args, cases: suite.cases, timeout: suite.timeout, ...(suite.fixture ? { fixture: suite.fixture } : {}), ...(suite.group ? { group: suite.group } : {}) });
     } else {
       const scripts = Object.entries(suite.probes).map(([script, pass]) => ({ script, pass, timeout: list.timeouts.probe }));
-      steps.push({ id: suite.id, kind: "probes", dir: suite.dir, env, scripts });
+      steps.push({ id: suite.id, kind: "probes", dir: suite.dir, env, scripts, ...(suite.group ? { group: suite.group } : {}) });
     }
   }
   return steps;

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schemas.kelta.io/kn-protocol/schemas/modules/conformance-fixtures.v1.schema.json",
+  "version": 1,
+  "settings": {
+    "ingest.max-observations": 100,
+    "slots.seen-write-seconds": 300,
+    "match.reopen-quiet-minutes": 30,
+    "fanout.page-size": 200,
+    "fanout.max-pages-per-run": 5,
+    "fanout.inline-seconds": 0,
+    "dispatch.batch-size": 200,
+    "dispatch.concurrency": 8,
+    "dispatch.claim-seconds": 120,
+    "dispatch.backoff-seconds": [
+      30,
+      120,
+      600,
+      1800
+    ],
+    "dispatch.max-attempts": 5,
+    "dispatch.max-age-minutes": 60,
+    "channels.entitlement-key": "",
+    "channels.when-unlisted": [
+      "email"
+    ],
+    "channels.when-unavailable": [
+      "email"
+    ]
+  },
+  "jobs": {
+    "fan-out": {
+      "parameters": {}
+    }
+  },
+  "routes": {
+    "observation-batches": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/vnd.api+json"
+        },
+        "body": {
+          "text": "{\"data\":{\"type\":\"observation-batches\",\"attributes\":{\"observations\":[{\"source\":\"parks\",\"externalId\":\"pine-lake\",\"slotKey\":\"2026-12-01\",\"status\":\"open\",\"observedAt\":\"2026-11-19T12:00:00Z\"}]}}}"
+        }
+      }
+    }
+  }
+}

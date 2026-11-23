@@ -440,5 +440,429 @@ class ParityTest(unittest.TestCase):
                 parity.visible_changes(spec)
 
 
+# --- Phase 6: gate groups (spec p6/11 C3, C13, C14, Q1)
+
+P6_LIST = {
+    "schema": 1, "phase": 6, "topologies": ["all-in-one", "split"], "env": {"KN_PHASE": "6"},
+    "groups": {
+        "alpha": {"slices": ["p6/01"], "needs": [], "why": "the alpha module"},
+        "beta": {"slices": ["p6/02"], "needs": ["alpha"], "why": "the beta module"},
+    },
+    "notGated": [{"slice": "p6/03", "why": "not built: waits for a product call"}],
+    "suites": [
+        {"id": "kn-alpha", "group": "alpha", "dir": "acceptance/tm", "testDir": ".", "fixture": "kn-tenant-modules",
+         "grep": "@p6-01", "cases": 2, "timeout": 3600},
+        {"id": "kn-alpha-probe", "group": "alpha", "dir": "acceptance/modules", "probes": {"conformance.sh": 1}},
+        {"id": "kn-beta", "group": "beta", "dir": "acceptance/beta", "fixture": "kn-config", "grep": "@p6-02", "cases": 1},
+    ],
+    "exclude": [
+        {"case": "acceptance/modules/conformance.sh › *", "topologies": ["split"], "why": "alpha's probe, split only"},
+        {"case": "acceptance/beta/tests/skip.spec.ts › *", "why": "a beta case out by approval"},
+    ],
+    "timeouts": {"run": 240},
+}
+
+P6_ROWS = [
+    {"id": "mod.alpha", "name": "Alpha row", "decision": "port", "target": {"phase": 6}},
+    {"id": "mod.beta", "name": "Beta row", "decision": "port", "target": {"phase": 6}},
+    {"id": "mod.earlier", "name": "Phase 5 row", "decision": "port", "target": {"phase": 5}},
+]
+
+P6_TESTS = [
+    {"id": "kn-dev:acceptance/tm/kn-alpha/a.spec.ts", "suite": "acceptance/tm", "rows": ["mod.alpha"], "tags": []},
+    {"id": "kn-dev:acceptance/beta/tests/b.spec.ts", "suite": "acceptance/beta", "rows": ["mod.beta"], "tags": []},
+]
+
+P6_README = """# Phase 6
+
+## Slices
+
+| # | Slice | Inventory rows | Spec |
+|---|---|---|---|
+| 01 | Alpha | `mod.alpha` | x |
+| 02 | Beta | `mod.beta` | x |
+| 03 | Not built | `mod.unbuilt` | x |
+"""
+
+STUB_DISTRIBUTION = '''"""A stand-in for scripts/distribution.py's platform_hash (spec p6/11 Q1)."""
+import hashlib
+import json
+
+
+class Problem(Exception):
+    pass
+
+
+def platform_hash(data, root, phase):
+    if phase != 5:
+        raise Problem("the stand-in hashes phase 5 only")
+    document = {"commit": data["platform"]["commit"], "images": data["images"]}
+    return hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
+'''
+
+
+def distribution_text(commit: str, digest: str = "1", phase: int = 5, extra: str = "") -> str:
+    return (f"schema: 2\nphase: {phase}\nplatform: {{ commit: {commit} }}\n"
+            f"images: {{ kn: {{ digest: 'sha256:{digest * 64}' }} }}\n{extra}")
+
+
+def p6_cases(beta_outcome: str = "passed") -> list[dict]:
+    return [
+        case("acceptance/tm/kn-alpha/a.spec.ts", "watches › one", suite="kn-alpha"),
+        case("acceptance/tm/kn-alpha/a.spec.ts", "watches › two", suite="kn-alpha"),
+        case("acceptance/modules/conformance.sh", "PASS checks", suite="kn-alpha-probe"),
+        case("acceptance/beta/tests/b.spec.ts", "beta › one", outcome=beta_outcome, suite="kn-beta"),
+        case("acceptance/beta/tests/skip.spec.ts", "out", outcome="skipped", gate=False, suite="kn-beta"),
+    ]
+
+
+def p6_run(topology: str, number: int, gate_list: dict, beta_outcome: str = "passed", sha: str = "f" * 64) -> dict:
+    result = run(topology, number, p6_cases(beta_outcome))
+    result["phase"] = 6
+    result["commits"].pop("knAcceptance")
+    result["distribution"] = {"name": "kelta-next-p6", "sha256": sha}
+    result["list"] = {"path": "acceptance/gate/p6.yaml", "sha256": "6" * 64}
+    result["suites"] = [{"id": s, "dir": d, "kind": k, "gate": g, "passed": p, "excluded": 0}
+                        for s, d, k, g, p in (("kn-alpha", "acceptance/tm", "playwright", 2, 2),
+                                              ("kn-alpha-probe", "acceptance/modules", "probes", 1, 1),
+                                              ("kn-beta", "acceptance/beta", "playwright", 1,
+                                               int(beta_outcome == "passed")))]
+    result["exclusions"] = [{"case": e["case"], "why": e["why"], "status": "accepted", "matched": 1,
+                             **({"topologies": e["topologies"]} if "topologies" in e else {})} for e in gate_list["exclude"]]
+    beta_ok = beta_outcome == "passed"
+    result["groups"] = {
+        "alpha": {"hash": parity.group_hash(gate_list, "alpha"), "passed": True, "cases": 3, "failed": 0, "skipped": 0},
+        "beta": {"hash": parity.group_hash(gate_list, "beta"), "passed": beta_ok, "cases": 1,
+                 "failed": int(not beta_ok), "skipped": 0},
+    }
+    seal_for_test(result)
+    return result
+
+
+def group_report(name: str, gate_list: dict, runs: list[dict]) -> dict:
+    def ok(r: dict) -> bool:
+        return r["groups"][name]["passed"] and all(r["execution"]["receipt"]["checks"].values())
+    topologies = {}
+    for r in runs:
+        topologies.setdefault(r["topology"], {"passed": True, "runs": []})["runs"].append(
+            {"runId": r["workflow"]["runId"], "attempt": r["workflow"]["attempt"], "run": r["run"], "passed": ok(r)})
+    for t in topologies.values():
+        t["passed"] = all(ref["passed"] for ref in t["runs"])
+    passed = all(t["passed"] for t in topologies.values())
+    item = gate_list["groups"][name]
+    return {"schema": 1, "kind": "gate", "phase": 6, "passed": passed, "reasons": [] if passed else [f"{name} failed"],
+            "generatedAt": "2026-11-24T05:00:00Z", "distribution": runs[0]["distribution"], "commits": runs[0]["commits"],
+            "topologies": topologies,
+            "group": {"name": name, "hash": parity.group_hash(gate_list, name), "slices": item["slices"],
+                      "suites": [e["id"] for e in gate_list["suites"] if e["group"] == name],
+                      "needs": {n: {"hash": parity.group_hash(gate_list, n), "passed": True} for n in item["needs"]}},
+            "runs": runs}
+
+
+class Phase6Fixture:
+    """A phase 6 root: the list, rows of phases 5 and 6, specs p5 and p6, a git history of distribution.yaml."""
+
+    def __init__(self, gate_list: dict = P6_LIST) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.list = copy.deepcopy(gate_list)
+        for d in ("inventory", "reports", "specs/p5", "specs/p6", "acceptance/gate", "scripts"):
+            (self.root / d).mkdir(parents=True, exist_ok=True)
+        (self.root / "inventory/features.yaml").write_text(yaml.safe_dump(P6_ROWS, sort_keys=False))
+        (self.root / "specs/p5/01-earlier.md").write_text(SPEC.replace("P1.01", "P5.01"))
+        (self.root / "specs/p6/01-alpha.md").write_text(SPEC.replace("P1.01", "P6.01"))
+        (self.root / "specs/p6/README.md").write_text(P6_README)
+        (self.root / "scripts/distribution.py").write_text(STUB_DISTRIBUTION)
+        self.write_list()
+
+    def write_list(self) -> None:
+        (self.root / "acceptance/gate/p6.yaml").write_text(yaml.safe_dump(self.list, sort_keys=False, allow_unicode=True))
+
+    def freeze_mapping(self) -> None:
+        (self.root / "reports/p6-acceptance-tests.json").write_text(json.dumps(P6_TESTS))
+        (self.root / "reports/p6-acceptance-meta.json").write_text(json.dumps({"refSha": DEV}))
+
+    def commit_distribution(self, text: str) -> str:
+        """Commits distribution.yaml with `text`; the sha256 of its bytes."""
+        path = self.root / "distribution.yaml"
+        path.write_text(text)
+        git = ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        if not (self.root / ".git").exists():
+            subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run([*git, "add", "distribution.yaml"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "pin"], check=True)
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def exit_group(self, name: str, beta_outcome: str = "passed", sha: str = "f" * 64) -> dict:
+        runs = [p6_run(t, n, self.list, beta_outcome, sha) for t in ("all-in-one", "split") for n in (1, 2)]
+        report = group_report(name, self.list, runs)
+        (self.root / f"reports/p6-{name}-gate.json").write_text(json.dumps(report))
+        return report
+
+    def pass_phase_5(self, sha: str, passed: bool = True) -> None:
+        gate = gate_result([run(t, n, good_cases()) for t in ("all-in-one", "split") for n in (1, 2)], passed=passed)
+        gate["phase"] = 5
+        gate["distribution"] = {"name": "kelta-next-p5", "sha256": sha}
+        for result in [gate, *gate["runs"]]:
+            result["phase"] = 5
+            result["commits"].pop("knAcceptance", None)
+        for result in gate["runs"]:
+            result["distribution"] = gate["distribution"]
+            seal_for_test(result)
+        (self.root / "reports/p5-gate.json").write_text(json.dumps(gate))
+        # Phase 5's own frozen inputs, so its committed report checks too (the workflow checks every phase).
+        (self.root / "reports/p5-acceptance-tests.json").write_text(json.dumps(
+            [{"id": "kn-dev:kn/api/tests/green.spec.ts", "suite": "kn/api", "rows": ["mod.earlier"], "tags": []}]))
+        (self.root / "reports/p5-acceptance-meta.json").write_text(json.dumps({"refSha": DEV}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            parity.main(["--root", str(self.root), "--phase", "5"])
+
+    def run(self, *args: str) -> tuple[int, str]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = parity.main(["--root", str(self.root), "--phase", "6", *args])
+        return rc, err.getvalue()
+
+    def report(self) -> str:
+        return (self.root / "reports/p6-parity.md").read_text()
+
+    def close(self) -> None:
+        self.tmp.cleanup()
+
+
+class Phase6Test(unittest.TestCase):
+    def fixture(self, **kwargs) -> Phase6Fixture:
+        f = Phase6Fixture(**kwargs)
+        self.addCleanup(f.close)
+        return f
+
+    def test_the_group_hash_is_list_mjs_s(self) -> None:
+        # acceptance/gate/lib/list.mjs groupHash: phase, env, the group's item, its entries without
+        # `timeout`, and the exclusions whose literal part and an entry's prefix start one another.
+        definition = {
+            "phase": 6, "env": {"KN_PHASE": "6"},
+            "group": {"name": "alpha", **P6_LIST["groups"]["alpha"]},
+            "suites": [{k: v for k, v in e.items() if k != "timeout"} for e in P6_LIST["suites"][:2]],
+            "exclude": [P6_LIST["exclude"][0]],
+        }
+        self.assertEqual(parity.group_hash(P6_LIST, "alpha"), hashlib.sha256(canonical(definition)).hexdigest())
+        self.assertEqual(parity.entry_prefixes(P6_LIST["suites"][0]), ["acceptance/tm/"])
+        self.assertEqual(parity.entry_prefixes(P6_LIST["suites"][1]), ["acceptance/modules/conformance.sh › "])
+        self.assertEqual(parity.entry_prefixes(P6_LIST["suites"][2]), ["acceptance/beta/tests/"])
+        self.assertEqual(parity.group_exclusions(P6_LIST, "beta"), [P6_LIST["exclude"][1]])
+
+    def test_phase_6_reads_every_group_report_and_checks_its_hash(self) -> None:
+        f = self.fixture()
+        f.freeze_mapping()
+        f.exit_group("alpha")
+        f.exit_group("beta")
+        self.assertEqual(f.run(), (0, ""))
+        report = f.report()
+        self.assertIn("**Groups exited: 2 of 2.**", report)
+        self.assertIn("### `alpha`", report)
+        self.assertIn("### `beta`", report)
+        self.assertIn(f"| `alpha` | p6/01 | — | `{parity.group_hash(f.list, 'alpha')[:12]}` | "
+                      "`reports/p6-alpha-gate.json`, passed | passed | passed |", report)
+        self.assertIn("- Needs: `alpha` passed at", report)
+        # A group's cases table holds its own entries and exclusions only.
+        beta = report.split("### `beta`", 1)[1].split("## 3.", 1)[0]
+        self.assertIn("| kn-beta | `acceptance/beta` |", beta)
+        self.assertNotIn("kn-alpha", beta)
+        self.assertIn("acceptance/beta/tests/skip.spec.ts › *", beta)
+        self.assertNotIn("conformance.sh", beta)
+        # A new group and a budget leave every report valid.
+        f.list["groups"]["gamma"] = {"slices": ["p6/03"], "needs": [], "why": "a new group"}
+        f.list["notGated"] = []
+        f.list["suites"].append({"id": "kn-gamma", "group": "gamma", "dir": "acceptance/gamma", "cases": 1})
+        f.list["suites"][0]["timeout"] = 7200
+        f.list["timeouts"]["run"] = 480
+        f.write_list()
+        self.assertEqual(f.run()[0], 0)
+        # An edited entry makes its group's report stale, and only that group's.
+        f.list["suites"][2]["cases"] = 2
+        f.write_list()
+        rc, err = f.run()
+        self.assertEqual(rc, 2)
+        self.assertIn("reports/p6-beta-gate.json: group beta's report is stale", err)
+        f.list["suites"][2]["cases"] = 1
+        f.list["exclude"][0]["why"] = "an edited exclusion"
+        f.write_list()
+        self.assertIn("group alpha's report is stale", f.run()[1])
+        f.list["exclude"][0]["why"] = P6_LIST["exclude"][0]["why"]
+        f.list["env"]["EXTRA"] = "1"
+        f.write_list()
+        self.assertIn("group alpha's report is stale", f.run()[1])
+        # A report of no group of the list, and a run that did not run the group at its hash.
+        f.list["env"].pop("EXTRA")
+        f.write_list()
+        (f.root / "reports/p6-delta-gate.json").write_text((f.root / "reports/p6-alpha-gate.json").read_text())
+        self.assertIn("the list has no group delta", f.run()[1])
+        (f.root / "reports/p6-delta-gate.json").unlink()
+        path = f.root / "reports/p6-alpha-gate.json"
+        report = json.loads(path.read_text())
+        report["runs"][0]["groups"]["alpha"]["hash"] = "0" * 64
+        path.write_text(json.dumps(report))
+        self.assertIn("did not run group alpha at its hash", f.run()[1])
+
+    def test_a_group_passes_on_its_own_cases_when_another_group_fails(self) -> None:
+        f = self.fixture()
+        f.freeze_mapping()
+        report = f.exit_group("alpha", beta_outcome="failed")
+        self.assertTrue(report["passed"])
+        self.assertFalse(report["runs"][0]["passed"], "the run failed: beta failed in it")
+        self.assertEqual(f.run(), (0, ""))
+        self.assertEqual(row_line(f.report(), "mod.alpha"),
+                         "| `mod.alpha` | Alpha row | port | `alpha` | green (2) | green (2) |")
+        # A forged group pass in a sealed run whose execution check failed is refused.
+        path = f.root / "reports/p6-alpha-gate.json"
+        report = json.loads(path.read_text())
+        report["runs"][0]["execution"]["receipt"]["checks"]["cleanup"] = False
+        report["runs"][0]["passed"] = False
+        path.write_text(json.dumps(report))
+        self.assertIn("lacks two matching sealed passing runs", f.run()[1])
+
+    def test_a_row_of_an_unexited_group_is_pending_and_refused_by_exit(self) -> None:
+        f = self.fixture()
+        # No group report and no frozen mapping yet: every row waits for its group.
+        self.assertEqual(f.run(), (0, ""))
+        report = f.report()
+        self.assertIn("**Groups exited: 0 of 2.**", report)
+        self.assertIn("(not frozen yet: no group has exited)", report)
+        self.assertIn("None: no group report is committed yet.", report)
+        self.assertEqual(row_line(report, "mod.alpha"),
+                         "| `mod.alpha` | Alpha row | port | `alpha` | pending (`alpha`) | pending (`alpha`) |")
+        self.assertIn("| pending | 2 | 2 |", report)
+        # alpha exits; beta has no report.
+        f.freeze_mapping()
+        sha = f.commit_distribution(distribution_text(DEV))
+        f.pass_phase_5(sha)
+        f.exit_group("alpha", sha=sha)
+        self.assertEqual(f.run(), (0, ""))
+        report = f.report()
+        self.assertEqual(row_line(report, "mod.alpha"),
+                         "| `mod.alpha` | Alpha row | port | `alpha` | green (2) | green (2) |")
+        self.assertEqual(row_line(report, "mod.beta"),
+                         "| `mod.beta` | Beta row | port | `beta` | pending (`beta`) | pending (`beta`) |")
+        self.assertEqual(f.run("--check", "--exit-groups"), (0, ""))
+        rc, err = f.run("--check", "--exit")
+        self.assertEqual(rc, 1)
+        self.assertIn("group beta has not exited", err)
+        self.assertIn("mod.beta is pending (beta) on split", err)
+        self.assertNotIn("mod.alpha", err)
+        # A committed report that did not pass keeps its rows pending, and its exit fails.
+        f.exit_group("beta", beta_outcome="failed", sha=sha)
+        self.assertEqual(f.run()[0], 0)
+        self.assertIn("pending (`beta`)", row_line(f.report(), "mod.beta"))
+        rc, err = f.run("--check", "--exit-groups")
+        self.assertEqual(rc, 1)
+        self.assertIn("group beta's report did not pass", err)
+        # Both exit: Phase 6 closes.
+        f.exit_group("beta", sha=sha)
+        self.assertEqual(f.run(), (0, ""))
+        self.assertEqual(f.run("--check", "--exit"), (0, ""))
+        # A mapping that is not the newest exit's commit.
+        (f.root / "reports/p6-acceptance-meta.json").write_text(json.dumps({"refSha": "b" * 40}))
+        self.assertIn("the row mapping is from bbbbbbbbbbbb", f.run("--exit-groups")[1])
+        # A group report needs the frozen mapping.
+        (f.root / "reports/p6-acceptance-tests.json").unlink()
+        self.assertEqual(f.run()[0], 2)
+
+    def test_phase_6_covers_only_phase_6_rows_and_links_p5(self) -> None:
+        f = self.fixture()
+        self.assertEqual(f.run(), (0, ""))
+        report = f.report()
+        self.assertIn("# Phase 6 parity report", report)
+        self.assertIn("The rows through Phase 5 are in [`reports/p5-parity.md`](p5-parity.md).", report)
+        self.assertIn("| `mod.alpha` |", report)
+        self.assertNotIn("mod.earlier", report)
+        self.assertIn("### P6.01 — A slice (`specs/p6/01-alpha.md`)", report)
+        self.assertNotIn("specs/p5/", report)
+        self.assertFalse((f.root / "reports/p5-parity.md").exists())
+        self.assertEqual(f.run("--check"), (0, ""))
+        (f.root / "acceptance/gate/p6.yaml").unlink()
+        self.assertEqual(f.run()[0], 2, "phase 6 reads its list")
+
+    def test_a_groups_exit_needs_the_phase_5_pass_on_the_same_platform(self) -> None:
+        f = self.fixture()
+        f.freeze_mapping()
+        p5 = f.commit_distribution(distribution_text(DEV))
+        # The phase 6 pin adds modules on the same platform: the same platform hash.
+        p6 = f.commit_distribution(distribution_text(DEV, phase=6, extra="modules: { kn-alerting: {} }\n"))
+        f.exit_group("alpha", sha=p6)
+        f.run()
+        rc, err = f.run("--exit-groups")
+        self.assertEqual(rc, 1)
+        self.assertIn("group alpha: no committed reports/p5-gate.json", err)
+        f.pass_phase_5(p5, passed=False)
+        self.assertIn("group alpha: reports/p5-gate.json did not pass", f.run("--exit-groups")[1])
+        f.pass_phase_5(p5)
+        self.assertEqual(f.run("--exit-groups"), (0, ""))
+        # Another image digest (or another commit) is another platform.
+        other = f.commit_distribution(distribution_text(DEV, digest="2", phase=6))
+        f.exit_group("alpha", sha=other)
+        rc, err = f.run("--exit-groups")
+        self.assertEqual(rc, 1)
+        self.assertIn("group alpha: its platform", err)
+        self.assertIn("is not the one Phase 5 passed on", err)
+        # A distribution that is in no commit of the history.
+        f.exit_group("alpha", sha="9" * 64)
+        self.assertIn("is not in this checkout's history", f.run("--exit-groups")[1])
+        self.assertIsNone(parity.find_distribution(f.root, "9" * 64))
+        self.assertEqual(parity.find_distribution(f.root, p5)["platform"]["commit"], DEV)
+
+    def test_the_real_platform_hash_loads(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        platform_hash, problem = parity.load_platform_hash(root)
+        self.assertTrue(callable(platform_hash))
+        self.assertTrue(issubclass(problem, Exception))
+
+    def test_exit_groups_is_refused_below_phase_6(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parity.main(["--phase", "2", "--exit-groups"])
+
+    def test_phases_1_to_5_stay_byte_stable(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        for phase in sorted(int(p.name[1:].split("-", 1)[0]) for p in (root / "reports").glob("p[1-5]-parity.md")):
+            with self.subTest(phase=phase):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    rc = parity.main(["--root", str(root), "--phase", str(phase), "--check"])
+                self.assertEqual((rc, err.getvalue()), (0, ""))
+
+    def test_workflow_checks_group_reports(self) -> None:
+        f = self.fixture()
+        f.freeze_mapping()
+        sha = f.commit_distribution(distribution_text(DEV))
+        f.pass_phase_5(sha)
+        root = Path(__file__).resolve().parents[2]
+        dest = f.root / "inventory/gen"
+        dest.mkdir()
+        for name in ("parity.py", "official_execution.py"):
+            shutil.copyfile(root / "inventory/gen" / name, dest / name)
+        workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
+        script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
+        summary = f.root / "summary.md"
+        env = {**os.environ, "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+               "GITHUB_STEP_SUMMARY": str(summary)}
+
+        def workflow_run() -> subprocess.CompletedProcess:
+            return subprocess.run(["bash", "-c", script], cwd=f.root, env=env, capture_output=True, text=True)
+
+        # A phase 6 report without a group report is an orphan.
+        self.assertEqual(f.run()[0], 0)
+        result = workflow_run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("without reports/p6-gate.json", result.stderr)
+        # One group exited: its exit is checked, the other group's rows wait.
+        f.exit_group("alpha", sha=sha)
+        self.assertEqual(f.run()[0], 0)
+        result = workflow_run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Phase 6 parity matches its group reports", summary.read_text())
+        # A group report without the regenerated parity report fails.
+        f.exit_group("beta", sha=sha)
+        self.assertNotEqual(workflow_run().returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,64 @@
+# Phase 6 all-in-one gate overlay (kn-dev spec p6/11 C5), layered last, after compose.p6.test.yaml:
+#
+#   python3 scripts/distribution.py --file <phase 6 file> stack-files all-in-one --phase 6
+#
+# As compose.p4.gate.yaml does for kn-billing: the Phase 6 tenant modules of compose/modules.yaml
+# (kn-alerting, kn-alerting-previous for the upgrade case, kn-support) run from distribution.yaml's
+# images by digest, nothing built, no port published, each started by `up` once `kn` is healthy.
+# kn-support loses its host entry (in the gate the runner container is `sns-fixture` on the stack's
+# network, spec p5/23 C4), and its copy of the test CA bundle comes by content from
+# KN_GATE_TEST_CA_BUNDLE (scripts/gate.sh): a CI runner's Docker daemon cannot see the runner's
+# checkout. MinIO and its one-shot publish no port. The conformance twins of kn-alerting and
+# kn-support (profile `conformance`, spec C6) run from the same images. The split stack's gate
+# overlay is compose.split.p6.gate.yaml: this file waits on `kn`, which the split stack does not
+# run.
+x-kn-phase: 6
+
+services:
+  minio:
+    ports: !reset []
+  minio-init:
+    ports: !reset []
+
+  kn-alerting:
+    image: ${KN_ALERTING_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+    ports: !reset []
+    depends_on:
+      kn:
+        condition: service_healthy
+  kn-alerting-previous:
+    image: ${KN_ALERTING_PREVIOUS_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+    ports: !reset []
+    depends_on:
+      kn:
+        condition: service_healthy
+  kn-support:
+    image: ${KN_SUPPORT_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+    ports: !reset []
+    extra_hosts: !reset []
+    depends_on:
+      kn:
+        condition: service_healthy
+  kn-alerting-conformance:
+    image: ${KN_ALERTING_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+  kn-support-conformance:
+    image: ${KN_SUPPORT_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+
+configs:
+  support-test-ca-bundle: !override
+    environment: KN_GATE_TEST_CA_BUNDLE
+
+secrets:
+  # The module services' builds read these; the gate builds nothing.
+  github_token: !reset null
+  GIT_AUTH_TOKEN: !reset null

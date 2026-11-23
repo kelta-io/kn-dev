@@ -10,6 +10,8 @@ on:
       - inventory/**
       - reports/**
       - specs/p*/**
+      - acceptance/gate/p*.yaml
+      - scripts/distribution.py
       - scripts/requirements-distribution.txt
       - .github/workflows/parity.yml
   push:
@@ -18,6 +20,8 @@ on:
       - inventory/**
       - reports/**
       - specs/p*/**
+      - acceptance/gate/p*.yaml
+      - scripts/distribution.py
       - scripts/requirements-distribution.txt
       - .github/workflows/parity.yml
 
@@ -38,6 +42,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
+        with:
+          # parity.py --exit-groups finds each gate result's distribution.yaml in its history (spec p6/11 Q1).
+          fetch-depth: 0
       - name: Python 3.12 and the requirements
         timeout-minutes: 5
         run: |
@@ -60,15 +67,26 @@ jobs:
           python - <<'PY'
           import os, pathlib, re, subprocess, sys
           reports = pathlib.Path("reports")
-          phases = set()
+          phases, grouped = set(), set()
           for pattern in ("p*-gate.json", "p*-parity.md"):
               for path in reports.glob(pattern):
-                  match = re.fullmatch(r"p([1-9][0-9]*)-(?:gate\.json|parity\.md)", path.name)
-                  if not match:
+                  # A phase's gate result, its parity report, or a group's report (p6-<group>-gate.json, spec p6/11 C3).
+                  match = re.fullmatch(r"p([1-9][0-9]*)(?:-([a-z][a-z0-9-]*))?-(gate\.json|parity\.md)", path.name)
+                  if not match or (match[2] and (match[3] != "gate.json" or int(match[1]) < 6)):
                       sys.exit(f"invalid phase report filename: {path}")
                   phases.add(int(match[1]))
+                  if match[2]:
+                      grouped.add(int(match[1]))
           for phase in sorted(phases):
               gate = reports / f"p{phase}-gate.json"
+              if phase in grouped:
+                  if gate.is_file():
+                      sys.exit(f"{gate} beside group reports: a grouped phase has one report per group")
+                  # Each committed group's exit (C14); the phase closes with `--exit` once every group exited.
+                  subprocess.run([sys.executable, "inventory/gen/parity.py", "--phase", str(phase), "--check", "--exit-groups"], check=True)
+                  with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                      summary.write(f"Phase {phase} parity matches its group reports and every committed group's exit checks passed.\n")
+                  continue
               if not gate.is_file():
                   sys.exit(f"reports/p{phase}-parity.md without {gate}: a report requires a gate result")
               subprocess.run([sys.executable, "inventory/gen/parity.py", "--phase", str(phase), "--check", "--exit"], check=True)

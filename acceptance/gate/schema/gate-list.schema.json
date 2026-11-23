@@ -20,6 +20,26 @@
       "description": "Variables every suite and probe runs with. KN_SLICES is refused here and in every suite (spec R8).",
       "$ref": "#/$defs/env"
     },
+    "groups": {
+      "description": "Gate groups (kn-dev spec p6/11 C2): a name to the slices whose cases its entries hold, the groups it needs and why it exists. Each group has its own verdict, report and exit; every entry then names its group. Lists of phases 1-5 have none: the whole list is one implicit group.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "$ref": "#/$defs/group" }
+    },
+    "notGated": {
+      "description": "Slices of the list's phase with no group yet, each with its reason (spec p6/11 C9). Their cases are recorded, not gated, and need no exclusion.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slice", "why"],
+        "properties": {
+          "slice": { "$ref": "#/$defs/slice" },
+          "why": { "type": "string", "minLength": 10 }
+        }
+      }
+    },
     "suites": {
       "description": "In run order (spec 'Order'). Every suite runs even when an earlier one failed.",
       "type": "array",
@@ -65,6 +85,18 @@
   },
   "$defs": {
     "topology": { "enum": ["all-in-one", "split"] },
+    "slice": { "description": "A slice id, p<phase>/<nn>.", "type": "string", "pattern": "^p[1-9][0-9]*/[0-9]{2}[a-z]?$" },
+    "groupName": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slices", "needs", "why"],
+      "properties": {
+        "slices": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/slice" } },
+        "needs": { "description": "Groups that must pass in the same run for this one to pass.", "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/groupName" } },
+        "why": { "type": "string", "minLength": 3 }
+      }
+    },
     "seconds": { "type": "integer", "minimum": 1 },
     "suiteId": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "dir": {
@@ -91,13 +123,14 @@
         "id": { "$ref": "#/$defs/suiteId" },
         "dir": { "$ref": "#/$defs/dir" },
         "testDir": {
-          "description": "The suite's Playwright testDir, relative to dir (default tests).",
+          "description": "The suite's Playwright testDir, relative to dir (default tests); \".\" is dir itself, and its case ids are <dir>/<file> › ….",
           "type": "string",
           "default": "tests"
         },
         "config": { "type": "string", "pattern": "^playwright(?:\\.[a-z0-9-]+)?\\.config\\.(ts|mjs)$" },
         "files": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^tests/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.spec\\.ts$" } },
-        "fixture": { "enum": ["kn-api", "kn-edge", "kn-identity", "kn-identity-direct-login-off", "kn-platform", "kn-ui", "kn-authz", "kn-authz-runtime", "kn-metadata-contract", "kn-config", "kn-ui-runtime"] },
+        "group": { "$ref": "#/$defs/groupName" },
+        "fixture": { "enum": ["kn-api", "kn-edge", "kn-identity", "kn-identity-direct-login-off", "kn-platform", "kn-ui", "kn-authz", "kn-authz-runtime", "kn-metadata-contract", "kn-config", "kn-ui-runtime", "kn-auth", "kn-automation", "kn-platform-modules", "kn-tenant-modules"] },
         "grep": { "description": "Playwright's --grep (a pass of its own).", "type": "string", "minLength": 1 },
         "grepInvert": { "description": "Playwright's --grep-invert: the cases another entry of the same folder runs in a pass of its own.", "type": "string", "minLength": 1 },
         "env": { "$ref": "#/$defs/env" },
@@ -117,6 +150,7 @@
       "properties": {
         "id": { "$ref": "#/$defs/suiteId" },
         "dir": { "$ref": "#/$defs/dir" },
+        "group": { "$ref": "#/$defs/groupName" },
         "env": { "$ref": "#/$defs/env" },
         "topologies": { "$ref": "#/$defs/topologies" },
         "probes": {

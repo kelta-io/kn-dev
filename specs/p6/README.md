@@ -101,7 +101,7 @@ the mapping only.
 | 08 | kn-campaigns. A new out-of-tree repo. A campaign names a collection, its email field, a filter and a `message-templates` row. The recipients are resolved through the public API as the install's principal. A send is a module job that claims batches and mails each one through `notify.send` as non-transactional mail, so kn-notify's suppression list, one-click unsubscribe and bounce feedback apply (spec p5/13). It runs under a per-second throttle setting and the `campaignEmailsPerDay` quota. Stats come from the recipients' delivery states. Test send, schedule and cancel are included. The suppression admin page is a view of kn-notify's `email-suppressions`. | kn-campaigns, kn-dev | module repo | `campaigns.campaigns`, `campaigns.suppressions` (`later`, Q1) | — | none in kn-dev | ⚪ |
 | 09 | Bulk record jobs (security). A core job type `records.bulk`: insert, update, upsert or delete from an uploaded CSV or JSON file. Each row goes through the write pipeline as the caller, so permissions, field security, validation and hooks apply to every row, unlike today's `MANAGE_DATA` bypass. Per-row results are a log collection, downloadable as CSV, and a job can be aborted. The jobs page is a seeded view. | kn-core, kn-protocol, kn-shell, kn-dev | core | `dataops.bulk-jobs` (`later`, Q1) | — | kn-core's write pipeline (`core-metadata/src/pipeline.rs`), record tools | ⚪ |
 | 10 | API calls and the `api-operation` tool (security). A tenant config type `apis` holds a base URL, an optional vault credential (`api-key`, `basic-auth`, `bearer-token`, bound to the base URL) and hand-written operations; each operation becomes a derived `flow-tools` row `api.<api>.<operation>` of kind `api-operation` (spec p3 design call 4). Core sends it through `kn-egress` to hosts an admin approves in `egress-hosts` (`MANAGE_EGRESS`), https and public addresses only. The call id is the idempotency key, the timeout is enforced, and secrets are redacted from results. The APIs page is a view. OpenAPI import (`api-specs`) stays later (spec Q1). | kn-core, kn-protocol, kn-sdk-rust, kn-dev | core | `external-data.call-api` (`port`, Q1); `external-data.api-specs` stays `later` | — | kn-core vault and flow tools; kn-sdk-rust `kn-egress` | ✅ [spec](10-api-operations.md) |
-| 11 | Module gates: `acceptance/gate/p6.yaml` and the runner wiring. Each built module's black-box suite, its inbound webhook cases and `kn-conformance` against it. The modules and their stand-ins join the gate stacks through Phase 6 overlays: MinIO, and signed SNS and HMAC test senders. | kn-dev | — | — | each module it gates | the test senders' keys and CAs, if any (rule 10, kn-dev's own) | ⚪ [spec](11-module-gates.md) |
+| 11 | Module gates: `acceptance/gate/p6.yaml` and the runner wiring. Each built module's black-box suite, its inbound webhook cases and `kn-conformance` against it. The modules and their stand-ins join the gate stacks through Phase 6 overlays: MinIO, and signed SNS and HMAC test senders. | kn-dev | — | — | each module it gates | the test senders' keys and CAs, if any (rule 10, kn-dev's own) | 🟡 built, [spec](11-module-gates.md) |
 
 **Security slices:** 03, 04, 05, 09 and 10. Each spec gets the reviewer bot before Craig's
 review. Each code PR names the security paths it touches and waits for Craig's GitHub review
@@ -280,9 +280,12 @@ get groups of their own rather than joining a module's (its D2), and 08 and 09 w
   `compose.split.p6.yaml`, `compose.split.p6.test.yaml`, and their gate overlays, each
   `x-kn-phase: 6`). They add the built modules as registered versions, and the stand-ins of
   design call 11, each by digest in `distribution.yaml`.
-- **Exit, per module**: its group passes twice in a row on both topologies, on one
-  `distribution.yaml` hash whose Phase 5 gate passed. Then:
-  - commit `reports/p6-<module>-gate.json`;
+- **Exit, per group**: its group passes twice in a row on both topologies, on a platform whose
+  Phase 5 gate passed: `reports/p5-gate.json` with the same `platform.commit` and the same digest
+  for every image the Phase 5 stack runs (Craig, 2026-11-23, spec 11 Q1). Runs are counted per
+  dispatch: up to 3 diagnostics, then the pair; a group that fails in the pair gets one re-pair of
+  itself alone (spec 11 Q2). Then:
+  - commit `reports/p6-<group>-gate.json`;
   - turn its rows green in the inventory;
   - note it in ROADMAP's Phase 6 status.
 

@@ -38,8 +38,15 @@
 #                    KN_DEV_ALERTING_REF (default its latest tag). Healthy once kn-module's probe
 #                    listener answers `/livez`. Its own address is
 #                    http://localhost:${KN_DEV_ALERTING_PORT:-8093}: the cases read it as
-#                    KN_ALERTING_URL, the upstream of the module fixture's proxy. No gate overlay
-#                    runs it yet (spec p6/11 adds the Phase 6 gate overlays).
+#                    KN_ALERTING_URL, the upstream of the module fixture's proxy. The Phase 6 gate
+#                    overlays run it by KN_ALERTING_IMAGE (spec p6/11 C5).
+#   kn-alerting-previous
+#                    kn-alerting at the tag before the pinned one (KN_DEV_ALERTING_PREVIOUS_REF,
+#                    default v0.1.0, slice p6/01's version), for the upgrade case (spec p6/11 D5),
+#                    proxied at /kn-alerting-previous. Its own address is
+#                    http://localhost:${KN_DEV_ALERTING_PREVIOUS_PORT:-8095}: the cases read it as
+#                    KN_ALERTING_PREVIOUS_URL. The Phase 6 gate overlays run it by
+#                    KN_ALERTING_PREVIOUS_IMAGE.
 #   kn-support       Built the same way at KN_DEV_SUPPORT_REF (default its latest tag), on
 #                    http://localhost:${KN_DEV_SUPPORT_PORT:-8094}: the cases read it as
 #                    KN_SUPPORT_URL. Its inbound mail cases need the Phase 6 test overlay's MinIO
@@ -52,10 +59,12 @@
 #                    trusts it through its own copy of compose/test-ca-bundle.test-only.pem.
 #                    KN_SUPPORT_INSECURE_HTTP admits MinIO's plain HTTP; KN_SUPPORT_EGRESS_ALLOWED_HOSTS
 #                    lets those three names resolve to private addresses. Without the Phase 6 overlay
-#                    it still starts; its inbound cases skip.
+#                    it still starts; its inbound cases skip. The Phase 6 gate overlays run it by
+#                    KN_SUPPORT_IMAGE, with no host entry (the runner is `sns-fixture` there) and
+#                    the CA bundle by content.
 #
 # How the stack reaches a module service: through the module fixture's proxy (spec p4/10 C35), at
-# /kn-billing, /kn-alerting, /kn-support and /conformance-stub, so core trusts no new CA, name or egress entry.
+# /kn-billing, /kn-alerting, /kn-alerting-previous, /kn-support and /conformance-stub, so core trusts no new CA, name or egress entry.
 # KN_MODULE_BASE_URL is that proxied base.
 #
 # How a module service reaches the stack: it verifies calls against the platform's module issuer,
@@ -76,6 +85,12 @@
 # does). They are not ready until a kit run serves their issuer's keys, so no healthcheck reads
 # `/readyz`: the stub's distroless image has none, and kn-billing's checks its probe listener's
 # `/livez`. `docker compose up --wait` refuses a service whose healthcheck is disabled.
+# kn-alerting-conformance and kn-support-conformance (spec p6/11 C6) are the Phase 6 tenant
+# modules' twins, the same way: they trust the kit's issuer and name no service of the stack.
+# kn-support's gets no S3, SNS or files host it calls: the kit's records API holds no mailbox, so
+# every inbound call is 404 before any fetch (spec p6/05 C7). KN_SUPPORT_FILES_HOSTS is required,
+# so it takes the filler kn-support's own conformance.yml uses, which nothing calls. Only the
+# Phase 6 gate overlays run them by digest; conformance.sh selects them with TARGETS.
 #
 # Profile `kit`, the conformance kit (kn-sdk-rust's `kn-conformance`): only `docker compose run
 # --rm --use-aliases kn-conformance run …` starts it, one run per target, as `kn-conformance` on
@@ -90,6 +105,9 @@ x-billing-build: &billing-build
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-alerting-build: &alerting-build
   context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_REF:-v0.2.0}
+  secrets: [github_token, GIT_AUTH_TOKEN]
+x-alerting-previous-build: &alerting-previous-build
+  context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_PREVIOUS_REF:-v0.1.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-support-build: &support-build
   context: https://github.com/kelta-io/kn-support.git#${KN_DEV_SUPPORT_REF:-v0.3.0}
@@ -152,6 +170,27 @@ services:
       - kn-alerting-state:/var/lib/kn-alerting
     ports:
       - 127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}:8080
+    healthcheck:
+      # As kn-billing's: kn-module's probe listener, `/livez` (spec p4/10 C8).
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kn-alerting-previous:
+    image: kelta-next/kn-alerting:previous
+    profiles: [tenant-modules]
+    build: *alerting-previous-build
+    environment:
+      KN_MODULE_BASE_URL: https://module-fixture:8443/kn-alerting-previous
+      KN_MODULE_ISSUER: ${KN_DEV_MODULES_PLATFORM_ORIGIN:-http://localhost:${KN_DEV_HTTP_PORT:-8080}}/api/modules
+      KN_MODULE_JWKS_URL: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}/api/modules/.well-known/jwks.json
+      KN_MODULE_API_BASE: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}
+      KN_ALERTING_STATE_DIR: /var/lib/kn-alerting
+    volumes:
+      - kn-alerting-previous-state:/var/lib/kn-alerting
+    ports:
+      - 127.0.0.1:${KN_DEV_ALERTING_PREVIOUS_PORT:-8095}:8080
     healthcheck:
       # As kn-billing's: kn-module's probe listener, `/livez` (spec p4/10 C8).
       test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
@@ -237,6 +276,42 @@ services:
       timeout: 3s
       retries: 30
 
+  kn-alerting-conformance:
+    image: kelta-next/kn-alerting:dev
+    profiles: [conformance]
+    build: *alerting-build
+    environment:
+      KN_MODULE_BASE_URL: *kit-base
+      KN_MODULE_ISSUER: *kit-issuer
+      KN_ALERTING_STATE_DIR: /var/lib/kn-alerting
+    volumes:
+      - kn-alerting-conformance-state:/var/lib/kn-alerting
+    healthcheck:
+      # Live, not ready: ready only once a kit run serves the keys it trusts.
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kn-support-conformance:
+    image: kelta-next/kn-support:dev
+    profiles: [conformance]
+    build: *support-build
+    environment:
+      KN_MODULE_BASE_URL: *kit-base
+      KN_MODULE_ISSUER: *kit-issuer
+      KN_SUPPORT_STATE_DIR: /var/lib/kn-support
+      # Required; a filler host, never called (kn-support's conformance.yml uses the same).
+      KN_SUPPORT_FILES_HOSTS: files.example.com:443
+    volumes:
+      - kn-support-conformance-state:/var/lib/kn-support
+    healthcheck:
+      # Live, not ready: ready only once a kit run serves the keys it trusts.
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   kn-conformance:
     image: kelta-next/kn-conformance:dev
     profiles: [kit]
@@ -249,10 +324,13 @@ volumes:
   # kn-module's install stores (spec p4/10 C21, p4/12 C22).
   kn-billing-state:
   kn-alerting-state:
+  kn-alerting-previous-state:
   kn-support-state:
   kn-module-stub-state:
   kn-module-stub-conformance-state:
   kn-billing-conformance-state:
+  kn-alerting-conformance-state:
+  kn-support-conformance-state:
 
 configs:
   # kn-support's copy of the test CA bundle (compose.p4.test.yaml's `test-ca-bundle` for `kn`):

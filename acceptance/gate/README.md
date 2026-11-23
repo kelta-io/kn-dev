@@ -490,6 +490,59 @@ the runner `--add-host suite.conformance.test:127.0.0.1 --add-host server:127.0.
 shares its `/etc/hosts`), brings its stack down with `--profile oidf`, and the runner image carries
 `kn-identity/conformance/`'s five inputs and the suite's runner scripts at `SUITE_COMMIT`.
 
+### The Phase 6 list and gate groups (P6.11)
+
+[`p6.yaml`](p6.yaml) is not cumulative (spec p6/11, README Q3): it holds the Phase 6 slices' cases
+only, each entry selecting its slices by their `@p6-NN` tags (`grep`), so no Phase 1–5 case runs
+here. It is the first list with **gate groups** (C2):
+
+- `groups:` maps a name to `{slices, needs, why}`; every entry names its `group`. `alerting`
+  (p6/01, p6/02), `sandboxes` (p6/03), `files` (p6/04), `support` (p6/05–p6/07, needs `files`) and
+  `api-calls` (p6/10).
+- `notGated:` lists the slices with no group yet, with their reasons (p6/08, p6/09, C9). Their
+  cases are marked `notGated` in `cases.json`, counted apart (`counts.notGated`) and never decide a
+  verdict; they need no exclusion.
+- `verdict.mjs validate` refuses an entry with no group or an unknown one, a slice in two groups, a
+  slice of another phase, an unknown need or a needs cycle, and a group with no entry. `counts` and
+  `resolve` refuse a case with no slice tag of the list's phase, a case of a slice in no group and
+  not in `notGated:`, and a case an entry selects whose tag names another group's slice.
+- **Per-group verdicts** (C3): `verdict.json`'s `groups:` holds each group's hash and whether it
+  passed: no run-level problem, and every entry of the group and of its `needs` passed every gate
+  case with no problem of its own. A group's hash covers the list's phase and env, the group, its
+  entries in list order without their `timeout`, and the exclusions that pertain to them; the
+  list's `timeouts` and every other group are outside it.
+- **Per-group evidence**: `verdict.mjs merge --group <name>` pairs runs by that group's and its
+  needs' hashes and checks them against the current list; `gate.sh merge` writes one
+  `p6-<group>-gate.json` per group the runs ran (`verdict.mjs groups`). A list without groups keeps
+  the Phase 1–5 behaviour byte for byte.
+- `KN_GATE_GROUPS` (`gate.yml`'s `groups` input) runs only the named groups and their needs
+  (`meta.json`'s `groups`, `plan --groups`); refused below phase 6 and on a list without groups.
+- **Exit** (Craig, 2026-11-23, Q1): a group exits once it passed twice in a row on both topologies
+  on a platform whose Phase 5 gate passed: the committed `reports/p5-gate.json` has the same
+  `platform.commit` and the same digest for every image the Phase 5 stack runs (`distribution.py
+  platform-hash`, checked by `parity.py --phase 6 --exit-groups`). **Budget** (Q2): runs are
+  counted per dispatch, up to three diagnostics, then the pair; a group that fails in the pair gets
+  one re-pair of itself alone.
+
+The entries: `kn-alerting` (`acceptance/tenant-modules`, `testDir: "."`, so its case ids are
+`acceptance/tenant-modules/<file> › …`), `kn-conformance-alerting` (`conformance.sh` with
+`TARGETS=kn-alerting`), `kn-sandboxes-config` and `kn-sandboxes-auth` (the config and auth folders'
+p6/03 cases under their own mappings), `kn-files` (`acceptance/platform-modules`' p6/04 cases),
+`kn-conformance-files` (`conformance-files.sh`, the kit against kn-files' twin, split only: it reads
+core's internal API), `kn-support`, `kn-conformance-support` and `kn-api-calls`
+(`acceptance/automation`'s p6/10 cases).
+
+`kn-tenant-modules`' variables (`env.sh`, C4): tenant A's API base, admin and issuer, tenant B and
+its issuer, the platform admin, `MODULE_FIXTURE_ORIGIN=https://module-fixture:8443`, the modules'
+own addresses (`KN_ALERTING_URL`, `KN_ALERTING_PREVIOUS_URL`, `KN_SUPPORT_URL`, `KN_BILLING_URL`:
+`http://<service>:8080`), `MINIO_URL=http://minio:9000` with MinIO's test-only root login
+(registered in `$SECRETS.minted` before use, so the secret scan finds it, R8), the SNS fixture
+(`SNS_FIXTURE_HOST=sns-fixture`, `SNS_FIXTURE_BIND=0.0.0.0`), the test CA bundle and the UI users.
+`AUTH_BASE_URL` stays unset, as for `kn-auth`. Every optional variable the suite reads is set (R3;
+`env.test.mjs › no kn-tenant-modules case reads an optional variable the gate leaves unset`).
+`fixtures.sh` with `KN_PHASE=6` also waits for kn-alerting's, kn-alerting-previous' and
+kn-support's `/livez`.
+
 ### Phase-aware stack resolution
 
 Distribution files record `phase`; a historical file without one is phase 1. From phase 5 a

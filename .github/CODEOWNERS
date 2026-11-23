@@ -29,6 +29,8 @@
 /compose/lgtm/ @cklinker
 # spec p5/13: the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS
 /acceptance/platform-modules/support/certs/ @cklinker
+# spec p6/11: the SNS fixture's CA, leaf and signing keys decide which SNS signer the Phase 6 gate's kn-support trusts (kn-dev spec p6/11 C11)
+/acceptance/tenant-modules/support/certs/ @cklinker
 # spec rule 10: Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
 /kn-core/crates/core-authz/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

@@ -5,6 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import YAML from "yaml";
 import { loadList } from "../lib/list.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -76,4 +77,46 @@ export function attempt(status, retry = 0, extra = {}) {
     attachments: [],
     ...extra,
   };
+}
+
+/**
+ * The fixture list as a grouped list (spec p6/11 C2): `core` (p1/01: demo), `api` (p1/02: contract
+ * and both probes, needing core), and p1/03 not gated; `change` edits it before it is written.
+ */
+export function groupedList(change = () => {}) {
+  const file = path.join(tempDir("kn-gate-grouped-"), "gate.yaml");
+  writeFileSync(file, YAML.stringify(groupedListValue(change)));
+  return loadList(file, ROOT);
+}
+
+/** groupedList's list as a value, unvalidated. */
+export function groupedListValue(change = () => {}) {
+  const list = YAML.parse(readFileSync(path.join(ROOT, "gate.yaml"), "utf-8"));
+  list.groups = {
+    core: { slices: ["p1/01"], needs: [], why: "the demo suite" },
+    api: { slices: ["p1/02"], needs: ["core"], why: "the contract cases and the probes" },
+  };
+  list.notGated = [{ slice: "p1/03", why: "not built: waits for a product call" }];
+  for (const suite of list.suites) suite.group = suite.id === "demo" ? "core" : "api";
+  change(list);
+  return list;
+}
+
+/** Tags every case of a Playwright report: demo's @p1-01, contract's @p1-02, unless `tags` says. */
+export function tagReport(report, id, tags = (t) => t) {
+  const walk = (node) => {
+    for (const spec of node.specs ?? []) spec.tags = tags([...(spec.tags ?? []), id === "demo" ? "p1-01" : "p1-02"], spec);
+    for (const child of node.suites ?? []) walk(child);
+  };
+  for (const top of report.suites ?? []) walk(top);
+  return report;
+}
+
+/** A copy of the passing run with every Playwright case tagged for its group (tagReport). */
+export function groupedRunDir(meta = {}, tags) {
+  const dir = runDir(meta);
+  for (const id of ["demo", "contract"]) {
+    for (const file of ["list.json", "results.json"]) editJson(dir, `${id}/${file}`, (r) => tagReport(r, id, tags));
+  }
+  return dir;
 }

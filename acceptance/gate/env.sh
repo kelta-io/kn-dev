@@ -83,7 +83,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules | kn-auth | kn-platform-modules)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules | kn-auth | kn-platform-modules | kn-tenant-modules)
     [[ -z "$script" ]] || usage ;;
   kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
@@ -93,7 +93,8 @@ case "$suite" in
     esac ;;
   settings-propagation) [[ -z "$script" || "$script" == settings-propagation.sh ]] || usage ;;
   edge-lifecycle) [[ -z "$script" || "$script" == edge-lifecycle.sh ]] || usage ;;
-  kn-conformance) [[ -z "$script" || "$script" == conformance.sh ]] || usage ;;
+  kn-conformance | kn-conformance-alerting | kn-conformance-support) [[ -z "$script" || "$script" == conformance.sh ]] || usage ;;
+  kn-conformance-files) [[ -z "$script" || "$script" == conformance-files.sh ]] || usage ;;
   kn-conformance-notify) [[ -z "$script" || "$script" == conformance-notify.sh ]] || usage ;;
   kn-conformance-p5) [[ -z "$script" || "$script" == conformance-p5.sh ]] || usage ;;
   kn-cli-smoke) [[ -z "$script" || "$script" == cli-smoke.sh ]] || usage ;;
@@ -410,6 +411,31 @@ case "$suite" in
     test_cas
     export RELAY_MAILPIT_URL="${RELAY_MAILPIT_URL:-http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026}}"
     export SNS_FIXTURE_HOST=sns-fixture SNS_FIXTURE_BIND=0.0.0.0 ;;
+  kn-tenant-modules)
+    # acceptance/tenant-modules (Phase 6, spec p6/11 C10; its README → Environment): tenant A's
+    # admin and issuer, the platform admin (a tenant module is a registered version), tenant B and
+    # its issuer; the module fixture, which the suite's worker runs in this container as
+    # `module-fixture`, and the modules' own addresses on the stack's network, the upstreams of
+    # its proxy (kn-alerting-previous: the upgrade case, spec p6/11 D5); MinIO with its root login
+    # (compose/minio.yaml's test-only literal, registered as a run secret before use) and the SNS
+    # fixture, which the worker serves as `sns-fixture` (gate.sh from phase 5); the browser cases'
+    # sign-ins, the member being tenant A's PORTAL user, as for kn-ui-runtime. MAILPIT_URL comes
+    # from gate.sh. AUTH_BASE_URL stays unset: the runner reaches each issuer at its own origin.
+    unset AUTH_BASE_URL
+    export API_BASE_URL="$A_BASE" OIDC_ISSUER="$GATE_A_ISSUER" TENANT_B_ISSUER="$GATE_B_ISSUER"
+    admin_a; platform; tenant_b
+    export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
+    export KN_ALERTING_URL=http://kn-alerting:8080 KN_ALERTING_PREVIOUS_URL=http://kn-alerting-previous:8080
+    export KN_SUPPORT_URL=http://kn-support:8080 KN_BILLING_URL=http://kn-billing:8080
+    export MINIO_URL=http://minio:9000 MINIO_ROOT_USER=kn-dev-minio-root
+    MINIO_ROOT_PASSWORD=kn-dev-minio-root-test-only
+    (umask 077 && printf '%s\n' "$MINIO_ROOT_PASSWORD" >>"$file.minted")
+    export MINIO_ROOT_PASSWORD
+    export SNS_FIXTURE_HOST=sns-fixture SNS_FIXTURE_BIND=0.0.0.0
+    test_cas
+    export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
+    export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
+    export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD" ;;
   kn-auth)
     # acceptance/auth (Phase 5, spec p5/23 C3): tenant A's issuer, API base and admin (also the
     # code-flow user, with the shell's platform client: its ID token has the claims the suite's
@@ -440,11 +466,18 @@ case "$suite" in
     mint DELEGATE_TOKEN "$GATE_A_ISSUER" "$GATE_DELEGATE_USERNAME" GATE_DELEGATE_PASSWORD
     mint SESSION_TOKEN "$GATE_A_ISSUER" "$GATE_SESSION_USERNAME" GATE_SESSION_PASSWORD
     export SESSION_CLIENT_ID="$GATE_TOKEN_CLIENT" ;;
-  kn-conformance)
-    # acceptance/modules/conformance.sh (spec p4/15 C7): the gate's compose command, through which
-    # it runs the kit, and the secret inventory its input fixtures' secrets are registered in. It
-    # needs no fixture user: the kit plays the platform.
+  kn-conformance | kn-conformance-alerting | kn-conformance-support)
+    # acceptance/modules/conformance.sh (spec p4/15 C7; the Phase 6 entries pick their target with
+    # the list's TARGETS, spec p6/11 C6): the gate's compose command, through which it runs the
+    # kit, and the secret inventory its input fixtures' secrets are registered in. It needs no
+    # fixture user: the kit plays the platform.
     export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs" ;;
+  kn-conformance-files)
+    # kn-files, a native module (spec p6/11 C6, split only): as kn-conformance-p5, its twin reads
+    # core's internal API for tenant A.
+    [[ -n "${GATE_A_TENANT_ID:-}" ]] || die "kn-conformance-files needs tenant A's id (fixtures.sh with KN_PHASE=5)"
+    export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs"
+    export TENANT_SLUG="$GATE_TENANT_A" TENANT_ID="$GATE_A_TENANT_ID" ;;
   kn-conformance-notify)
     # The kn-notify target (spec p4/15 C6): as kn-conformance, plus tenant A's slug (the calls'
     # tenant, which the replica's tenant check passes), the platform's module issuer (the replica

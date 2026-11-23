@@ -15,7 +15,8 @@ phase: 5
 name: phase-5
 platform: {commit: <kn-dev main sha>, version: 2026.11.1}   # version only on a release
 images:   {kn-core: {digest: sha256:…, builtFrom: <sha>}, …}  # every image of monorepo/affects.toml
-modules:  {kn-billing: {repo: kelta-io/kn-billing, tag: v0.2.1, commit: …, digest: sha256:…}}
+modules:  {kn-billing: {repo: kelta-io/kn-billing, tag: v0.2.1, commit: …, digest: sha256:…},
+           kn-alerting-previous: {repo: kelta-io/kn-alerting, tag: v0.1.0, …}, …}
 infrastructure: {postgres: <image@digest>, …}                 # the compose files' literal images
 gate:     {playwright: <image@digest>}
 ```
@@ -27,9 +28,15 @@ gate:     {playwright: <image@digest>}
 - **kn-cli's `files`** (spec p5/19 C23): the `kn-cli` image also pins each target's binary
   (`darwin-arm64`, `linux-arm64`, `linux-x64`) by `{sha256, size}`, read from the image's
   `/cli/manifest.json`.
-- **`modules`** are the out-of-tree modules the stacks run (kn-billing): by tag, peeled commit
-  and image digest. A module builds on kn-sdk-rust only by a released tag of the mirror
-  `kelta-io/kn-sdk-rust`.
+- **`modules`** are the out-of-tree modules the stacks run (kn-billing; from phase 6 kn-alerting,
+  kn-alerting-previous and kn-support, spec p6/11 C7): by tag, peeled commit and image digest. A
+  module builds on kn-sdk-rust only by a released tag of the mirror `kelta-io/kn-sdk-rust`.
+  - The **key** is the stacks' image variable (`KN_ALERTING_PREVIOUS_IMAGE` →
+    `kn-alerting-previous`); the **image** is `ghcr.io/<repo>`. So two keys may share a repo:
+    `kn-alerting-previous` is kn-alerting at the tag before the pinned one, which the gate's
+    upgrade case installs first.
+  - `pin` takes a new key's repo from the current file, else `kelta-io/<key>` with a trailing
+    `-previous` removed (`kn-alerting-previous` → `kelta-io/kn-alerting`).
 - **`infrastructure`** holds the compose files' literal third-party images, and `gate.playwright`
   the Playwright image every suite of `acceptance/` pins. The suites are the kn-dev commit's own
   `acceptance/`: nothing to pin.
@@ -46,8 +53,9 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   NAME] [--version V]` writes the file. The commit is `--commit`, else the newest first-parent
   commit of `main` whose `:<commit>` exists for every image (CI pushes a complete set on every main
   push). `--phase N` (spec p3/16 C5) writes `phase: N` and `name: phase-N` (unless `--name`) and
-  takes the infrastructure and module images from phase N's compose files; without it the file
-  keeps its phase. A module's tag is `--module NAME=TAG`, else the current file's. `--version`
+  takes the infrastructure and module images from phase N's compose files (`--phase 6`: the
+  Phase 6 overlays' kn-alerting, kn-alerting-previous and kn-support, and MinIO); without it the
+  file keeps its phase. A module's tag is `--module NAME=TAG`, else the current file's. `--version`
   writes `platform.version` (`release.yml` does).
 - `python3 scripts/distribution.py check` fails when:
   - the file breaks the schema, or an image is missing from or unknown to `affects.toml`;
@@ -69,20 +77,38 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
     or a copy lacks `kn-module.json` or `kn-package.json` (spec p5/23 C9);
   - an `infrastructure.oidf-*` pin (the OpenID conformance suite's server, nginx and mongo, which
     `compose/oidf.yaml` runs) differs from `kn-identity/conformance/pins.env`'s
-    `SUITE_SERVER_IMAGE`, `SUITE_NGINX_IMAGE` or `MONGO_IMAGE` (spec p5/23 C8; `pin` refuses it too).
+    `SUITE_SERVER_IMAGE`, `SUITE_NGINX_IMAGE` or `MONGO_IMAGE` (spec p5/23 C8; `pin` refuses it too);
+  - a module's conformance target, `acceptance/modules/conformance/<key>.json`, records a
+    `moduleVersion` other than the module's pinned tag without its `v` (spec p6/11 C6:
+    `"moduleVersion": "0.2.0"` for `tag: v0.2.0`). It is the `module.version` of the kit's report
+    the outcomes were taken from. A target without the field records no version and is not
+    checked (kn-billing.json today).
 - `eval "$(python3 scripts/distribution.py env)"` exports `<NAME>_IMAGE=<image@digest>` for every
-  image and module (the name upper-cased, `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`,
-  `KN_BILLING_IMAGE`, …. The split and gate stacks read platform images only from these.
+  image and module (the name, a module's key, upper-cased, `-` to `_`): `KN_IMAGE`,
+  `KN_CORE_IMAGE`, `KN_BILLING_IMAGE`, `KN_ALERTING_IMAGE`, `KN_ALERTING_PREVIOUS_IMAGE`,
+  `KN_SUPPORT_IMAGE`, …. The split and gate stacks read platform images only from these.
 - `python3 scripts/distribution.py get <dotted.key>` prints one value (`get platform.commit`,
   `get gate.playwright`); `stack-files <topology> --phase N` prints the gate's compose files. A
   gate phase above the distribution's phase is refused; an earlier phase's list may run on a
   later pin.
+- `python3 scripts/distribution.py platform-hash [--phase N]` (default 5; spec p6/11 Q1) prints
+  the SHA-256 (hex) of what phase N's stacks run: the canonical JSON (`sort_keys`, separators
+  `,` `:`, `ensure_ascii=False`, UTF-8) of `{commit, images, modules, infrastructure, playwright}`:
+  `platform.commit`, every image's digest by name, the digests of the modules whose key a compose
+  file through phase N reads, the pinned image of each infrastructure service a compose file
+  through phase N runs, and `gate.playwright`. A later phase's modules and infrastructure do not
+  count, so a phase 6 pin hashes at phase 5 as the phase 5 pin of the same commit does. A Phase 6
+  group's exit needs a committed `reports/p5-gate.json` whose distribution has the same phase-5
+  hash (`inventory/gen/parity.py` imports `platform_hash(data, root, phase)`). Compare hashes
+  taken with one checkout's compose files.
 - **Registry access:** `GHCR_TOKEN` or `GITHUB_TOKEN` (`packages: read`), else `gh auth token`.
   There is no CI-log fallback: a token that cannot read the packages fails the command.
 - **Git access:** this checkout for kn-dev's own commits; `git ls-remote` and shallow fetches of
-  `https://github.com/<repo>` for the modules and the kn-sdk-rust mirror. In CI, two read-only
-  deploy keys reach them: `KN_BILLING_DEPLOY_KEY` (kn-billing) and `KN_SDK_RUST_DEPLOY_KEY` (the
-  mirror).
+  `https://github.com/<repo>` for the modules and the kn-sdk-rust mirror. In CI, read-only deploy
+  keys reach them: `KN_BILLING_DEPLOY_KEY` (kn-billing), `KN_ALERTING_DEPLOY_KEY` (kn-alerting, both
+  its keys), `KN_SUPPORT_DEPLOY_KEY` (kn-support) and `KN_SDK_RUST_DEPLOY_KEY` (the mirror);
+  `gate.yml`'s topology jobs and `distribution.yml` pass them. The job token pulls the module
+  images (`packages: read`), so each module package grants kn-dev read access.
 - `KN_DISTRIBUTION_REPO` (default `kelta-io/kn-dev`) names the repository whose commits and source
   labels are checked, and `KN_IMAGE_TAG_PREFIX` the prefix of its image tags (the rehearsal's
   `rehearsal-`).
