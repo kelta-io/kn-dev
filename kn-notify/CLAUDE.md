@@ -69,6 +69,12 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   `primaryColor` must match `^#[0-9a-f]{6}$`. A failing value becomes `null`, never an error.
 - The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
+- `tenant.appUrl` (spec p6/07 C16) is `template::app_url`: `{platform.ui-base-url, else
+  platform.public-base-url}/{slug}`, no trailing slash, empty when both are blank; read per render
+  from the tenant's settings view (`Values::tenant_app_url`, `settings::UI_BASE_URL` in
+  `PREFIXES`). A module or flow mail links into the tenant's app with it. Tests:
+  `template::tests::{tenant_app_url_from_ui_base_url_else_public, app_url_empty_when_unset,
+  app_url_is_reserved}`.
 - The packaged identity templates (`user.invite`, `user.password_reset`,
   `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.10.0 (spec p6/06 C13: the port version 2), so the crate is 2.10.0:
   `package::tests` requires the two to match) show

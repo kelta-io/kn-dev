@@ -13,7 +13,7 @@ pub fn definitions_json() -> &'static str {
 /// Definition provenance installed by Core.
 pub const OWNER: &str = "module:kn-notify";
 /// The layers actually read by the service, HTTP query renderer, relay and config subscription.
-pub const PREFIXES: [&str; 14] = [
+pub const PREFIXES: [&str; 15] = [
     "notify.",
     // A tenant relay is reached through kn-egress's TCP connector (kn-dev spec p5/12 C5, C6).
     "net.egress.",
@@ -30,7 +30,11 @@ pub const PREFIXES: [&str; 14] = [
     "metadata.validation.",
     // The module-call issuer is `{platform.public-base-url}/api/modules` (kn-dev spec p4/07 C18).
     PUBLIC_BASE_URL,
+    // `tenant.appUrl` in every render (kn-dev spec p6/07 C16).
+    UI_BASE_URL,
 ];
+/// The web UI's base URL, the root of `tenant.appUrl` (kn-dev spec p6/07 C16).
+pub const UI_BASE_URL: &str = "platform.ui-base-url";
 /// Core's public base URL, the root of the module-call issuer.
 pub const PUBLIC_BASE_URL: &str = "platform.public-base-url";
 #[derive(Deserialize)]
@@ -256,6 +260,13 @@ impl Values {
         let base: String = self.view.get(PUBLIC_BASE_URL).ok()?;
         let base = base.trim().trim_end_matches('/');
         (!base.is_empty()).then(|| base.to_owned())
+    }
+    /// `tenant.appUrl` of the tenant `slug` (kn-dev spec p6/07 C16):
+    /// `{platform.ui-base-url, else platform.public-base-url}/{slug}`, empty when both are blank.
+    pub fn tenant_app_url(&self, slug: &str) -> String {
+        let ui: Option<String> = self.view.get(UI_BASE_URL).ok();
+        let public: Option<String> = self.view.get(PUBLIC_BASE_URL).ok();
+        crate::template::app_url(ui.as_deref(), public.as_deref(), slug)
     }
     /// `notify.feedback.ses.topic-arns`: the tenant's SNS topics (kn-dev spec p5/13 C15).
     pub fn feedback_topics(&self) -> Vec<String> {

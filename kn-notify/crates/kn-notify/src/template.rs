@@ -61,6 +61,21 @@ impl Brand {
     }
 }
 
+/// `tenant.appUrl` (kn-dev spec p6/07 C16): `{ui_base_url, else public_base_url}/{slug}`, each
+/// base trimmed and without a trailing `/`; empty when both are blank, so a template can link into
+/// the tenant's app without knowing the platform's address.
+pub fn app_url(ui_base_url: Option<&str>, public_base_url: Option<&str>, slug: &str) -> String {
+    let base = [ui_base_url, public_base_url]
+        .into_iter()
+        .flatten()
+        .map(|base| base.trim().trim_end_matches('/'))
+        .find(|base| !base.is_empty());
+    match base {
+        Some(base) if !slug.is_empty() => format!("{base}/{slug}"),
+        _ => String::new(),
+    }
+}
+
 /// Caller-bounded variables plus reserved context read from Core/the validated recipient.
 pub struct Context<'a> {
     /// Committed tenant display name; never fabricated from a slug.
@@ -69,6 +84,9 @@ pub struct Context<'a> {
     pub tenant_slug: &'a str,
     /// The tenant's checked brand.
     pub tenant_brand: &'a Brand,
+    /// `tenant.appUrl` (kn-dev spec p6/07 C16): [`app_url`] of the platform's UI and public base
+    /// URLs and the slug, empty when both are blank.
+    pub tenant_app_url: &'a str,
     /// The validated single addr-spec.
     pub recipient: &'a Secret<String>,
     /// Already schema/byte validated caller variables.
@@ -159,6 +177,7 @@ pub fn render(
         json!({
             "name": context.tenant_name,
             "slug": context.tenant_slug,
+            "appUrl": context.tenant_app_url,
             "brand": {
                 "logoUrl": context.tenant_brand.logo_url,
                 "primaryColor": context.tenant_brand.primary_color,
@@ -232,6 +251,7 @@ mod tests {
                 tenant_name: "Acme",
                 tenant_slug: "acme",
                 tenant_brand: &brand,
+                tenant_app_url: "",
                 recipient: &recipient,
                 variables: &variables,
             },
@@ -258,6 +278,7 @@ mod tests {
                         tenant_name: "Acme",
                         tenant_slug: "acme",
                         tenant_brand: &brand,
+                        tenant_app_url: "",
                         recipient: &recipient,
                         variables: &variables
                     },
@@ -276,6 +297,7 @@ mod tests {
             tenant_name: "Acme",
             tenant_slug: "acme",
             tenant_brand: &brand,
+            tenant_app_url: "",
             recipient: &recipient,
             variables: &variables,
         };
@@ -352,6 +374,7 @@ mod tests {
                     tenant_name: "Acme",
                     tenant_slug: "acme",
                     tenant_brand: &brand,
+                    tenant_app_url: "",
                     recipient: &recipient,
                     variables: &variables,
                 },
@@ -406,6 +429,7 @@ mod tests {
                 tenant_name: "Acme & Co",
                 tenant_slug: "acme",
                 tenant_brand: brand,
+                tenant_app_url: "",
                 recipient: &recipient,
                 variables: &variables,
             },
@@ -428,6 +452,85 @@ mod tests {
         "user.mfa_reset",
         "user.mfa_locked",
     ];
+    /// kn-dev spec p6/07 C16: the UI base URL first, else the public one, then the slug.
+    #[test]
+    fn tenant_app_url_from_ui_base_url_else_public() {
+        assert_eq!(
+            app_url(
+                Some("https://app.example.com/"),
+                Some("https://api.example.com"),
+                "acme"
+            ),
+            "https://app.example.com/acme"
+        );
+        assert_eq!(
+            app_url(Some("  "), Some("https://api.example.com/base/"), "acme"),
+            "https://api.example.com/base/acme"
+        );
+        assert_eq!(
+            app_url(None, Some("http://localhost:8080"), "acme"),
+            "http://localhost:8080/acme"
+        );
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let rendered = render(
+            Sources {
+                subject: "x",
+                html: "{{ tenant.appUrl }}/m/kn-support",
+                text: Some("{{ tenant.appUrl }}"),
+            },
+            Context {
+                tenant_name: "Acme",
+                tenant_slug: "acme",
+                tenant_brand: &Brand::default(),
+                tenant_app_url: "https://app.example.com/acme",
+                recipient: &recipient,
+                variables: &json!({}),
+            },
+            limits(),
+        )
+        .unwrap();
+        // HTML escaping writes `/` as `&#x2f;`, which an attribute decodes back.
+        assert_eq!(
+            rendered.html.expose(),
+            "https:&#x2f;&#x2f;app.example.com&#x2f;acme/m/kn-support"
+        );
+        assert_eq!(
+            rendered.text.unwrap().expose(),
+            "https://app.example.com/acme"
+        );
+    }
+
+    /// C16: both settings blank (or no slug) is an empty `tenant.appUrl`, never a relative link.
+    #[test]
+    fn app_url_empty_when_unset() {
+        assert_eq!(app_url(None, None, "acme"), "");
+        assert_eq!(app_url(Some(""), Some(" / "), "acme"), "");
+        assert_eq!(app_url(Some("https://app.example.com"), None, ""), "");
+    }
+
+    /// C16: `tenant` stays reserved, so a caller cannot set its own `appUrl`.
+    #[test]
+    fn app_url_is_reserved() {
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let result = render(
+            Sources {
+                subject: "x",
+                html: "{{ tenant.appUrl }}",
+                text: None,
+            },
+            Context {
+                tenant_name: "Acme",
+                tenant_slug: "acme",
+                tenant_brand: &Brand::default(),
+                tenant_app_url: "https://app.example.com/acme",
+                recipient: &recipient,
+                variables: &json!({"tenant": {"appUrl": "https://evil.example"}}),
+            },
+            limits(),
+        );
+        assert_eq!(result.unwrap_err(), Error::Reserved);
+    }
+
     #[test]
     fn tenant_brand_is_in_the_context() {
         let recipient = Secret::new("ada@example.com".to_owned());
@@ -443,6 +546,7 @@ mod tests {
                 tenant_name: "Acme",
                 tenant_slug: "acme",
                 tenant_brand: &brand,
+                tenant_app_url: "",
                 recipient: &recipient,
                 variables: &variables,
             },
@@ -541,6 +645,7 @@ mod tests {
                     tenant_name: "Acme & Co",
                     tenant_slug: "acme",
                     tenant_brand: &brand,
+                    tenant_app_url: "",
                     recipient: &recipient,
                     variables: &variables,
                 },
@@ -618,6 +723,7 @@ mod tests {
                     tenant_name: "Acme & Co",
                     tenant_slug: "acme",
                     tenant_brand: &brand,
+                    tenant_app_url: "",
                     recipient: &recipient,
                     variables: &variables,
                 },
