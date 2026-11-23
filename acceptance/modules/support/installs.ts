@@ -16,7 +16,7 @@
  */
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { call, isRecord, resourceOf, show, until, type ApiResult, type Client, type Resource } from './api';
+import { call, isRecord, resourceOf, show, until, whileBusy, type ApiResult, type Client, type Resource } from './api';
 import { assertionOf, jwksUrl, moduleIssuer, verifyCall, type JsonWebKey } from './module-call';
 import type { FixtureHandler, FixtureResponse, FixtureSpace, ModuleFixture, RecordedRequest } from './module-fixture.mjs';
 import { fetchVersion, publishModule, storedOf, VERSIONS, type Json, type ModuleOptions, type Published, type TreeFile } from './modules';
@@ -116,16 +116,19 @@ export function stepsOf(result: ApiResult): Record<string, unknown>[] {
   return Array.isArray(steps) ? steps.filter(isRecord) : [];
 }
 
-/** Plans `planned`, expects no blocker, applies it; returns the apply's answer (`201`). */
+/**
+ * Plans `planned`, expects no blocker, applies it; returns the apply's answer (`201`). A `503` with
+ * `Retry-After` on either step is sent again (`whileBusy`): a setup step, not the case's assertion.
+ */
 export async function planAndApply(
   request: APIRequestContext,
   client: Client,
   planned: PlanRequest,
   allowDestructive = false,
 ): Promise<{ plan: ApiResult; applied: ApiResult }> {
-  const plan = await planOf(request, client, planned);
+  const plan = await whileBusy(() => planOf(request, client, planned));
   expect(blockersOf(plan), show(plan)).toEqual([]);
-  const applied = await applyOf(request, client, planned, digestOf(plan), allowDestructive);
+  const applied = await whileBusy(() => applyOf(request, client, planned, digestOf(plan), allowDestructive));
   expect(applied.status, show(applied)).toBe(201);
   return { plan, applied };
 }
