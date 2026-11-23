@@ -120,8 +120,9 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   transaction, counts the other matching rows (`store::count_matching`) and refuses at the limit
   with `409 QUOTA_EXCEEDED` (`meta.quota`, `limit`, `used`, `parentId`). A failing count fails
   the write (C11). Seats count `ACTIVE`, `LOCKED` and `PENDING_ACTIVATION` users.
-  Platform writers skip the stage unless `PlatformWriter::runs_quota` says otherwise (today
-  only `PORTAL_SIGNUP`, kn-dev spec p5/11).
+  Platform writers skip the stage unless `PlatformWriter::runs_quota` says otherwise
+  (`PORTAL_SIGNUP`, kn-dev spec p5/11; `FEDERATION`, JIT provisioning, spec p5/07 C12; the
+  sandboxes').
 - **`expires`** (kn-dev spec p5/11): a `count` quota may name a `DATETIME` field of its
   collection; a row whose value is set and not in the future does not count, in the stage 8b
   count (`store::count_unexpired`), the in-memory match and the usage. Check 7 refuses another
