@@ -58,6 +58,7 @@ export interface FormField {
 }
 
 export interface JsonSchemaFormProps {
+  readonly reorderableArrays?: boolean | undefined;
   readonly schema: FormSchema;
   readonly value: Readonly<Record<string, unknown>>;
   readonly onChange: (value: Readonly<Record<string, unknown>>) => void;
@@ -84,7 +85,10 @@ export interface FormulaContext {
 const NO_FIELDS: FormulaContext = { fieldSchema: {} };
 
 interface Context
-  extends Pick<JsonSchemaFormProps, 'errors' | 'idPrefix' | 'disabled' | 'renderField' | 'formula' | 'collection'> {
+  extends Pick<
+    JsonSchemaFormProps,
+    'errors' | 'idPrefix' | 'disabled' | 'renderField' | 'formula' | 'collection' | 'reorderableArrays'
+  > {
   /** The template key a `template-variables` widget reads: its `x-kn-template-from` sibling's plain value. */
   readonly template?: string | undefined;
 }
@@ -780,6 +784,30 @@ function ArrayControl({
               context={{ ...context, renderField: undefined }}
               onChange={(next) => set(items.map((old, place) => (place === index ? next : old)))}
             />
+            {context.reorderableArrays && (
+              <div className="flex gap-1">
+                {([-1, 1] as const).map((offset) => {
+                  const target = index + offset;
+                  return (
+                    <Button
+                      key={offset}
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={context.disabled || target < 0 || target >= items.length}
+                      onClick={() => {
+                        const reordered = [...items];
+                        reordered.splice(index, 1);
+                        reordered.splice(target, 0, entry);
+                        set(reordered);
+                      }}
+                    >
+                      {t(offset < 0 ? 'blocks.schemaForm.moveUp' : 'blocks.schemaForm.moveDown', { label: itemLabel })}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -987,6 +1015,7 @@ export function JsonSchemaForm({
   renderField,
   formula,
   collection,
+  reorderableArrays,
 }: JsonSchemaFormProps): ReactNode {
   return (
     <div className="grid gap-3">
@@ -995,7 +1024,7 @@ export function JsonSchemaForm({
         value={value}
         onChange={onChange}
         pointer=""
-        context={{ errors, idPrefix, disabled, renderField, formula, collection }}
+        context={{ errors, idPrefix, disabled, renderField, formula, collection, reorderableArrays }}
       />
     </div>
   );

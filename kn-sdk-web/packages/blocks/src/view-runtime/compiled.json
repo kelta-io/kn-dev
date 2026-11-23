@@ -622,6 +622,24 @@
           "type": "string",
           "x-kn-bindable": true
         },
+        "columnLayout": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "columns": {
           "items": {
             "type": "string"
@@ -768,7 +786,7 @@
       "type": "object"
     },
     "slots": [],
-    "version": "1.6.1"
+    "version": "1.7.0"
   },
   {
     "bundle": null,

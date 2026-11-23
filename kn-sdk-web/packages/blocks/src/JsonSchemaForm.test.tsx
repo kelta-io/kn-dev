@@ -47,6 +47,14 @@ function Harness({
   );
 }
 
+it('moves an array item one position in an editable layout', async () => {
+  const onValue = vi.fn();
+  renderBlock(<Harness initial={{ tags: ['first', 'second'] }} reorderableArrays onValue={onValue} />);
+  expect(screen.getByRole('button', { name: 'Move Tags 1 up' })).toBeDisabled();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Move Tags 2 up' }));
+  expect(onValue).toHaveBeenLastCalledWith({ tags: ['second', 'first'] });
+});
+
 interface TemplateRow {
   readonly key: string;
   readonly locale: string;

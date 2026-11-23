@@ -150,6 +150,27 @@ describe('RecordList', () => {
     expect(screen.queryByTestId('search-input')).not.toBeInTheDocument();
   });
 
+  it('uses layout order and captions while preserving field names for sorting and links', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(
+      <RecordList
+        collection="tasks"
+        routes={ROUTES}
+        columns={['title']}
+        columnLayout={[{ field: 'estimate', label: 'Work estimate' }, { field: 'title' }]}
+      />,
+    );
+    const table = await screen.findByTestId('data-table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.dataset.testid),
+    ).toEqual(['header-estimate', 'header-title']);
+    await user.click(within(table).getByRole('button', { name: 'Work estimate' }));
+    await waitFor(() => expect(lastList(server).get('sort')).toBe('estimate'));
+    expect(within(screen.getByTestId('row-0')).getByRole('link')).toBeVisible();
+  });
+
   it('takes table headers from tenant messages while sorting by the original field', async () => {
     const user = userEvent.setup();
     const { server } = renderBlock(<RecordList collection="tasks" routes={ROUTES} columns={['title', 'estimate']} />, {

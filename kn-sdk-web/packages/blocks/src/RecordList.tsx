@@ -102,6 +102,8 @@ export interface RecordListProps {
    * Defaults to the display field, then up to seven others without the audit fields.
    */
   readonly columns?: readonly string[] | undefined;
+  /** Field order and heading overrides for fixed lists. */
+  readonly columnLayout?: readonly { readonly field: string; readonly label?: string }[] | undefined;
   readonly filters?: readonly FilterSpec[] | undefined;
   readonly rowActions?: ReadonlyArray<'edit' | 'delete'> | undefined;
   /**
@@ -369,7 +371,8 @@ function RecordListBody({
   collection,
   routes,
   title,
-  columns,
+  columns: legacyColumns,
+  columnLayout,
   filters = NO_FILTERS,
   rowActions = NO_ACTIONS,
   rowParams,
@@ -387,6 +390,14 @@ function RecordListBody({
   const canCreate = writable && allowed.canCreate && newRoute !== undefined;
   const canEdit = writable && allowed.canEdit && rowActions.includes('edit') && editRoute !== undefined;
   const canDelete = writable && allowed.canDelete && rowActions.includes('delete');
+  const columns = useMemo(
+    () => columnLayout?.map((column) => column.field) ?? legacyColumns,
+    [columnLayout, legacyColumns],
+  );
+  const columnLabels = useMemo(
+    () => new Map(columnLayout?.map((column) => [column.field, column.label])),
+    [columnLayout],
+  );
   const directColumns = useMemo(() => listColumns(schema, permissions, columns), [schema, permissions, columns]);
   const { relatedColumns, include } = useRelatedListColumns(schema, permissions, columns);
   const shown =
@@ -557,6 +568,7 @@ function RecordListBody({
               collection={collection}
               label={label}
               shown={shown}
+              columnLabels={columnLabels}
               records={records}
               relatedColumns={relatedColumns}
               included={list.data?.included}
