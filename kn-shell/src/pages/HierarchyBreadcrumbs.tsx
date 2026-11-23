@@ -67,7 +67,7 @@ export function HierarchyBreadcrumbs({
   ];
   const record = useRecord(collection ?? '', id ?? '', {
     enabled: isRecord && fields.length > 0 && !!schema.data,
-    fields: { [collection ?? '']: fields },
+    ...(isRecord && collection ? { fields: { [collection]: fields } } : {}),
     staleTime: 30000,
   }).data?.record;
   const home = routes.path(directoryHome);
