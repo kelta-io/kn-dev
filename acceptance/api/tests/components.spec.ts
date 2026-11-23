@@ -93,6 +93,8 @@ const PROP_KEYWORDS = new Set([
   'x-kn-bindable',
   // Spec p2/41 R16: the prop names the collection or config type the component writes.
   'x-kn-writes',
+  // Spec p6/06 C17: the prop names the view state entry a view input writes.
+  'x-kn-state',
 ]);
 
 /**

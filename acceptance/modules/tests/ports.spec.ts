@@ -541,7 +541,8 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
       tier: 'platform',
       actions: [expect.objectContaining({ key: 'email', runtime: 'native' })],
       jobs: [expect.objectContaining({ key: 'email-log.retention', runtime: 'native' })],
-      provides: [expect.objectContaining({ port: NOTIFY_SEND, version: 1, operations: [expect.objectContaining({ op: 'send', runtime: 'native' })] })],
+      // Spec p6/06 C13: version 2, which serves version 1 calls unchanged (spec p4/07 C1).
+      provides: [expect.objectContaining({ port: NOTIFY_SEND, version: 2, operations: [expect.objectContaining({ op: 'send', runtime: 'native' })] })],
     });
     expect(manifest.baseUrl, 'a native module has no base URL').toBeUndefined();
   });

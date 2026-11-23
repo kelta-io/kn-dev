@@ -603,6 +603,39 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p6/10 C2: an approved host of its own per body. Port 443 is the default.
+  'egress-hosts': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p610-host').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ host: `${prefix}-${n++}.example.com`, description: 'Acceptance host' }),
+        cleanup: () => dropNamed(request, 'egress-hosts', 'host', prefix),
+      };
+    },
+  },
+  // Spec p6/10 C1: an API's baseUrl host must be approved, so prepare approves one; the APIs go
+  // before it (deleting a host an API names is 409 IN_USE). `name` is `^[a-z][a-z0-9-]{0,39}$`.
+  apis: {
+    async prepare(request) {
+      const host = `${uniqueName('acc-p610-apihost').replaceAll('_', '-').toLowerCase()}.example.com`;
+      const approved = await call(request, 'POST', '/api/egress-hosts', {
+        data: { type: 'egress-hosts', attributes: { host, description: 'Acceptance API host' } },
+      });
+      expect(approved.status, show(approved)).toBe(201);
+      const prefix = uniqueName('acc-p610-api').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance API', baseUrl: `https://${host}`,
+          operations: [{ key: 'get-item', displayName: 'Get item', method: 'GET', path: '/items' }] }),
+        async cleanup() {
+          await dropNamed(request, 'apis', 'name', prefix);
+          const dropped = await call(request, 'DELETE', `/api/egress-hosts/${resourceOf(approved).id}`);
+          expect(dropped.status, show(dropped)).toBe(204);
+        },
+      };
+    },
+  },
   // Spec p3/11: an inactive approval process on a collection of its own, one step whose
   // approver is the submitter's manager (no user or field to create). `name` is
   // `^[a-z0-9][a-z0-9._-]{0,99}$`; `collection` is the collection's name (by key, restrict), so
