@@ -93,7 +93,8 @@ The write validator refuses, with a `source.pointer` per failure:
 ### `kn.record-list` (`@kn/blocks`, kn-sdk-web)
 
 One block, minor version up, with new props: `views` (boolean, default `false`) turns on the
-toolbar below; `view` names a view by `name` for a page that pins one. `core.app.records` sets
+toolbar below; `view` names a view by `name` for a page that pins one, and nothing else (a
+hierarchy presentation is the `hierarchy` prop, spec p2/22 → Hierarchy). `core.app.records` sets
 `views: true`; the setup lists keep today's toolbar.
 
 - **URL state** is the source of truth for a list: `?view=<id>&filter=<json>&sort=a,-b&page=<n>&pageSize=<n>&group=<field>&mode=<mode>&cols=a,b`.

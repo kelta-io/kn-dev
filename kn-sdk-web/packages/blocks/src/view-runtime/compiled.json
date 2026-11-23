@@ -708,6 +708,13 @@
           },
           "type": "array"
         },
+        "hierarchy": {
+          "enum": [
+            "tree",
+            "scoped"
+          ],
+          "type": "string"
+        },
         "routes": {
           "additionalProperties": false,
           "properties": {
@@ -768,7 +775,7 @@
       "type": "object"
     },
     "slots": [],
-    "version": "1.6.1"
+    "version": "1.7.0"
   },
   {
     "bundle": null,

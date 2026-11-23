@@ -222,6 +222,16 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
   marks the link whose route and params match. As built (#741): the landmark holds one Views
   button (`nav-views`); the items render in its popover (`nav-views-panel`, a portal outside the
   landmark), mounted only while it is open, groups open (`MenuItems` layout `sidebar`).
+- **Hierarchy** (as built by #741; made data 2026-11-23). A `kn.record-list` route's `hierarchy`
+  prop (`kn.record-list` 1.7.0, enum `tree` | `scoped`, absent for a plain list) chooses the
+  presentation. `tree`: the page browses the hierarchy that the `hierarchy-definition` entry of the
+  route's `collection` defines. When the route `core.app.home` targets `kn.record-list` with
+  `hierarchy: tree` and a literal `collection`, the app chrome keeps that hierarchy (title: the
+  route's `title` prop) beside every app page. `scoped`: the list shows the records of the branch
+  selected there, by the definition's `listScopes` for this route; its `view` stays a pinned saved
+  view (spec p2/28). The shell decides on the prop only, never on a route, view or collection name
+  (rules 0 and 1): #741 keyed both on magic `view` values, which a tenant's route rows now carry as
+  `hierarchy` instead. Tests: kn-shell `src/pages/hierarchyMode.test.ts`.
 - **One renderer.** `shell-api` exports `MenuItems`, which takes a region's filtered items and the
   current area, and `useRegionItems`, which applies the area filter and the last resort.
   `AppChrome.tsx` and `SetupChrome.tsx` render through `MenuItems`, keeping only their layout;

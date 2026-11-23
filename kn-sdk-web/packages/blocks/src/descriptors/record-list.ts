@@ -8,7 +8,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.6.1',
+  version: '1.7.0',
   placements: ['route', 'view'],
   codeExport: {
     module: '@kn/blocks',
@@ -214,6 +214,14 @@ export const recordListDescriptor: ComponentDescriptor = {
         pattern: '^[a-z][a-z0-9-]*$',
         maxLength: 100,
         'x-kn-order': 10,
+      },
+      hierarchy: {
+        type: 'string',
+        enum: ['tree', 'scoped'],
+        title: 'Hierarchy',
+        description:
+          "A route's hierarchy presentation (the shell reads it; a view node ignores it). `tree`: the page browses the hierarchy that `collection`'s `hierarchy-definition` entry defines, and on the route `core.app.home` the shell keeps that hierarchy beside every app page. `scoped`: the list shows the records of the branch selected in that hierarchy, by the definition's `listScopes` for this route. Absent: a plain list.",
+        'x-kn-order': 11,
       },
     },
     additionalProperties: false,
