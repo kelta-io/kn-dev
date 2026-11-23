@@ -1,6 +1,6 @@
 # P6.04 — kn-files: attachments (security)
 
-> **Status:** 🟡 Built, 2026-11-20: the code PR waits for Craig's review (security); §10 lists what it changed in this spec. Drafted 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
+> **Status:** ✅ Built 2026-11-22: kelta-io/kn-dev#739, merged after Craig's review (security); §10 lists what it changed in this spec. Drafted 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
 > its Q1 the same day: the tenants due to move use support mailboxes, so support (05–07) is built,
 > and it needs this slice first (`README.md` → Slices). **Security slice**: the reviewer bot
 > reviewed this spec on kelta-io/kn-dev#697, and §9 answers each finding. Its code PRs add

@@ -1,8 +1,8 @@
 # P6.01 — kn-alerting: the repo, the watch model and member watches
 
-> **Status:** 🔵 Building 2026-11-19: `kelta-io/kn-alerting` exists and its release `v0.1.0`
-> (kelta-io/kn-alerting#1) is tagged. This kn-dev PR carries C9, the suite, the compose service and
-> the docs; see "As built" below §6.
+> **Status:** ✅ Built 2026-11-20: kelta-io/kn-alerting#1 (the module, release `v0.1.0`) and
+> kelta-io/kn-dev#699 (C9, the suite, the compose service and the docs); see "As built" below §6.
+> The suites first run at slice 11's gate.
 > 🟡 Spec drafted 2026-11-19. Approved as written under Craig's standing approval of
 > 2026-11-19: he approved the Phase 6 slice list, and Q2–Q4 as recommended ("Yes, as
 > recommended", `specs/p6/README.md` → Decisions). Q1 (which tenants move first) is open;

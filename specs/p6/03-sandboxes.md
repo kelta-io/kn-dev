@@ -1,6 +1,6 @@
 # P6.03 — Sandboxes (security)
 
-> **Status:** 🟡 Built, 2026-11-19: the code PR waits for Craig's review (security). Craig decided §5 Q1–Q3 on 2026-11-19, as recommended; §10 lists what the code PR changed in this spec. Craig approved the Phase 6 slice list on
+> **Status:** ✅ Built 2026-11-20: kelta-io/kn-dev#724, merged after Craig's review (security). Craig decided §5 Q1–Q3 on 2026-11-19, as recommended; §10 lists what the code PR changed in this spec. Craig approved the Phase 6 slice list on
 > 2026-11-19, with Q2–Q4 as recommended (`README.md` → Decisions). Q1 there (which tenants move
 > first) is open; sandboxes are wave 1. **Security slice**: the reviewer bot reviewed this spec on
 > kelta-io/kn-dev#694, and §9 answers each finding. Its code PRs create a tenant and its first
