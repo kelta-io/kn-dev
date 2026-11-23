@@ -99,6 +99,16 @@
     "entry": "src/blocks/index.ts",
     "export": "mfaRuleBlock"
   },
+  "kn.audit-column": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "auditColumnBlock"
+  },
+  "kn.audit-filter": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "auditFilterBlock"
+  },
   "kn.config-audit": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

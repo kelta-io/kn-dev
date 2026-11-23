@@ -17,7 +17,7 @@ import { CredentialEditor } from './config/CredentialEditor.tsx';
 import { PlatformCredentials } from './config/PlatformCredentials.tsx';
 import { QuotaAction, QuotaColumn, Quotas } from './config/Quotas.tsx';
 import { SettingsEditor } from './config/SettingsEditor.tsx';
-import { SetupAudit } from './config/SetupAudit.tsx';
+import { AuditColumn, AuditFilter, SetupAudit } from './config/SetupAudit.tsx';
 import { Tenants } from './config/Tenants.tsx';
 import { defineBlock } from './define.ts';
 import { EmailTestSend } from './notify/EmailTestSend.tsx';
@@ -59,6 +59,8 @@ export const routeFormBlock = defineBlock('kn.route-form', RouteForm);
 export const configEditorBlock = defineBlock('kn.config-editor', ConfigEditor);
 // Kn-dev spec p5/05 C14: a sign-in method's `mfa` rule, in a record form's view or a config editor's `fieldEditors`.
 export const mfaRuleBlock = defineBlock('core.auth-methods.mfa-rule', MfaRuleBlock);
+export const auditColumnBlock = { ...defineBlock('kn.audit-column', AuditColumn), role: 'cell' as const };
+export const auditFilterBlock = defineBlock('kn.audit-filter', AuditFilter);
 export const configAuditBlock = defineBlock('kn.config-audit', SetupAudit);
 export const configDictionaryBlock = defineBlock('kn.config-dictionary', ConfigDictionary);
 export const settingsBlock = defineBlock('kn.settings', SettingsEditor);

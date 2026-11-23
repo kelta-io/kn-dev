@@ -22,7 +22,7 @@ import {
   useT,
 } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { createContext, type FormEvent, type ReactNode, useContext, useId, useState } from 'react';
 import { type AuditFilters, auditQuery, NO_AUDIT_FILTERS, nextPosition, nextRange } from './model.ts';
 
 interface Entry {
@@ -51,7 +51,92 @@ interface TypeRow {
 
 const PAGE_SIZES = [1, 10, 25, 50, 100] as const;
 
-export function SetupAudit({ props }: ViewComponentProps): ReactNode {
+const columnLabels = {
+  changedAt: 'changedAt',
+  configType: 'type',
+  recordId: 'record',
+  operation: 'operation',
+  actorId: 'actor',
+  changedFields: 'fields',
+} as const;
+const filterLabels = {
+  configType: 'type',
+  recordId: 'record',
+  actorId: 'actor',
+  since: 'since',
+  until: 'until',
+} as const;
+type ColumnName = keyof typeof columnLabels;
+const CurrentEntry = createContext<Entry | null>(null);
+const FilterForm = createContext<{
+  draft: AuditFilters;
+  types: readonly TypeRow[];
+  change: (field: keyof AuditFilters, value: string) => void;
+} | null>(null);
+
+function Column({ field, label, testId }: { field: ColumnName; label?: string; testId?: string }) {
+  const t = useT();
+  const entry = useContext(CurrentEntry);
+  if (!entry)
+    return <TableHeaderCell testId={testId}>{label || t(`core.audit.${columnLabels[field]}`)}</TableHeaderCell>;
+  const row = entry.attributes;
+  let value: string;
+  switch (field) {
+    case 'recordId':
+      value = `${row.recordId} · v${row.version}`;
+      break;
+    case 'actorId':
+      value = row.actorId ?? row.source;
+      break;
+    case 'changedFields':
+      value = row.changedFields.join(', ');
+      break;
+    default:
+      value = row[field];
+  }
+  return <TableCell data-testid={testId}>{value}</TableCell>;
+}
+
+export function AuditColumn({ props, testId }: ViewComponentProps) {
+  return <Column field={props.field as ColumnName} label={String(props.label ?? '')} testId={testId} />;
+}
+
+function Filter({ field, label }: { field: keyof AuditFilters; label?: string }) {
+  const t = useT();
+  const id = useId();
+  const form = useContext(FilterForm);
+  if (!form) return null;
+  const change = (event: { target: { value: string } }) => form.change(field, event.target.value);
+  return (
+    <Field id={id} label={label || t(`core.audit.${filterLabels[field]}`)}>
+      {(aria) =>
+        field === 'configType' ? (
+          <NativeSelect {...aria} value={form.draft[field]} onChange={change}>
+            <option value="">{t('core.audit.allTypes')}</option>
+            {form.types.map((type) => (
+              <option key={type.id} value={type.attributes.name}>
+                {type.attributes.displayName ?? type.attributes.name}
+              </option>
+            ))}
+          </NativeSelect>
+        ) : (
+          <Input
+            {...aria}
+            value={form.draft[field]}
+            onChange={change}
+            {...(field === 'since' || field === 'until' ? { placeholder: t(`core.audit.${field}Example`) } : {})}
+          />
+        )
+      }
+    </Field>
+  );
+}
+
+export function AuditFilter({ props }: ViewComponentProps) {
+  return <Filter field={props.field as keyof AuditFilters} label={String(props.label ?? '')} />;
+}
+
+export function SetupAudit({ props, slots }: ViewComponentProps): ReactNode {
   const t = useT();
   const api = useApi();
   const initialSize = typeof props.pageSize === 'number' ? props.pageSize : 25;
@@ -77,8 +162,11 @@ export function SetupAudit({ props }: ViewComponentProps): ReactNode {
     setFilters(draft);
     setBefore(null);
   };
-  const set = (name: keyof AuditFilters) => (event: { target: { value: string } }) =>
-    setDraft({ ...draft, [name]: event.target.value });
+  const columns =
+    slots.columns ?? (Object.keys(columnLabels) as ColumnName[]).map((field) => <Column key={field} field={field} />);
+  const controls =
+    slots.filters ??
+    (Object.keys(filterLabels) as (keyof AuditFilters)[]).map((field) => <Filter key={field} field={field} />);
   return (
     <Page testId="config-audit">
       <PageHeader
@@ -97,34 +185,15 @@ export function SetupAudit({ props }: ViewComponentProps): ReactNode {
         }
       />
       <form className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6" onSubmit={apply} aria-label={t('core.audit.filters')}>
-        <Field id="audit-type" label={t('core.audit.type')}>
-          {(aria) => (
-            <NativeSelect {...aria} value={draft.configType} onChange={set('configType')}>
-              <option value="">{t('core.audit.allTypes')}</option>
-              {types.data?.map((type) => (
-                <option key={type.id} value={type.attributes.name}>
-                  {type.attributes.displayName ?? type.attributes.name}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </Field>
-        <Field id="audit-record" label={t('core.audit.record')}>
-          {(aria) => <Input {...aria} value={draft.recordId} onChange={set('recordId')} />}
-        </Field>
-        <Field id="audit-actor" label={t('core.audit.actor')}>
-          {(aria) => <Input {...aria} value={draft.actorId} onChange={set('actorId')} />}
-        </Field>
-        <Field id="audit-since" label={t('core.audit.since')}>
-          {(aria) => (
-            <Input {...aria} placeholder={t('core.audit.sinceExample')} value={draft.since} onChange={set('since')} />
-          )}
-        </Field>
-        <Field id="audit-until" label={t('core.audit.until')}>
-          {(aria) => (
-            <Input {...aria} placeholder={t('core.audit.untilExample')} value={draft.until} onChange={set('until')} />
-          )}
-        </Field>
+        <FilterForm.Provider
+          value={{
+            draft,
+            types: types.data ?? [],
+            change: (field, value) => setDraft((previous) => ({ ...previous, [field]: value })),
+          }}
+        >
+          {controls}
+        </FilterForm.Provider>
         <div className="flex items-end">
           <Button type="submit">{t('core.audit.apply')}</Button>
         </div>
@@ -139,26 +208,12 @@ export function SetupAudit({ props }: ViewComponentProps): ReactNode {
       {page.data !== undefined && page.data.data.length > 0 ? (
         <Table>
           <thead>
-            <TableRow>
-              <TableHeaderCell>{t('core.audit.changedAt')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.audit.type')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.audit.record')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.audit.operation')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.audit.actor')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.audit.fields')}</TableHeaderCell>
-            </TableRow>
+            <TableRow>{columns}</TableRow>
           </thead>
           <tbody>
             {page.data.data.map((entry) => (
               <TableRow key={entry.id} data-testid="config-audit-entry" data-entry-id={entry.id}>
-                <TableCell>{entry.attributes.changedAt}</TableCell>
-                <TableCell>{entry.attributes.configType}</TableCell>
-                <TableCell>
-                  {entry.attributes.recordId} · v{entry.attributes.version}
-                </TableCell>
-                <TableCell>{entry.attributes.operation}</TableCell>
-                <TableCell>{entry.attributes.actorId ?? entry.attributes.source}</TableCell>
-                <TableCell>{entry.attributes.changedFields.join(', ')}</TableCell>
+                <CurrentEntry.Provider value={entry}>{columns}</CurrentEntry.Provider>
               </TableRow>
             ))}
           </tbody>

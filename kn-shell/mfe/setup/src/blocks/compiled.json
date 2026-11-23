@@ -57,6 +57,65 @@
   },
   {
     "events": [],
+    "key": "kn.audit-column",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": [
+            "changedAt",
+            "configType",
+            "recordId",
+            "operation",
+            "actorId",
+            "changedFields"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.audit-filter",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": [
+            "configType",
+            "recordId",
+            "actorId",
+            "since",
+            "until"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.brand",
     "props": {
       "additionalProperties": false,
@@ -244,8 +303,17 @@
       },
       "type": "object"
     },
-    "slots": [],
-    "version": "1.0.0"
+    "slots": [
+      {
+        "multiple": true,
+        "name": "columns"
+      },
+      {
+        "multiple": true,
+        "name": "filters"
+      }
+    ],
+    "version": "1.1.0"
   },
   {
     "events": [],

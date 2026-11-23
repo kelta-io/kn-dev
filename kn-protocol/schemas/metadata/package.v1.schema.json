@@ -2574,6 +2574,115 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Displays a field of an audit entry.",
+          "displayName": "Audit column",
+          "events": [],
+          "icon": "history",
+          "key": "kn.audit-column",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": [
+                  "changedAt",
+                  "configType",
+                  "recordId",
+                  "operation",
+                  "actorId",
+                  "changedFields"
+                ],
+                "title": "Audit field",
+                "type": "string"
+              },
+              "label": {
+                "title": "Column heading",
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Filters audit entries by a supported query field.",
+          "displayName": "Audit filter",
+          "events": [],
+          "icon": "history",
+          "key": "kn.audit-filter",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": [
+                  "configType",
+                  "recordId",
+                  "actorId",
+                  "since",
+                  "until"
+                ],
+                "title": "Audit field",
+                "type": "string"
+              },
+              "label": {
+                "title": "Filter label",
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "Named by the person's name; the initials are hidden behind it.",
             "pattern": "img"
@@ -3863,12 +3972,23 @@
             },
             "type": "object"
           },
-          "slots": [],
+          "slots": [
+            {
+              "description": "Audit columns in display order.",
+              "multiple": true,
+              "name": "columns"
+            },
+            {
+              "description": "Search filters in display order.",
+              "multiple": true,
+              "name": "filters"
+            }
+          ],
           "testIds": {
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -34895,23 +35015,151 @@
           "active": true,
           "area": "setup",
           "definition": {
+            "schemaVersion": 1,
+            "state": {},
+            "sources": {},
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "audit",
                 "kind": "component",
+                "id": "audit",
+                "type": "kn.config-audit",
+                "componentVersion": "1.1.0",
                 "props": {
                   "pageSize": 25
                 },
-                "slots": {},
-                "type": "kn.config-audit"
+                "slots": {
+                  "columns": [
+                    {
+                      "kind": "component",
+                      "id": "column-changedAt",
+                      "type": "kn.audit-column",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "changedAt",
+                        "label": "Changed at"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "column-operation",
+                      "type": "kn.audit-column",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "operation"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "column-configType",
+                      "type": "kn.audit-column",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "configType"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "column-recordId",
+                      "type": "kn.audit-column",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "recordId"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "column-actorId",
+                      "type": "kn.audit-column",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "actorId"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "column-changedFields",
+                      "type": "kn.audit-column",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "changedFields"
+                      },
+                      "slots": {},
+                      "events": {}
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "kind": "component",
+                      "id": "filter-configType",
+                      "type": "kn.audit-filter",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "configType",
+                        "label": "Configuration type"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "filter-recordId",
+                      "type": "kn.audit-filter",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "recordId"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "filter-actorId",
+                      "type": "kn.audit-filter",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "actorId"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "filter-since",
+                      "type": "kn.audit-filter",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "since"
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "filter-until",
+                      "type": "kn.audit-filter",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "field": "until"
+                      },
+                      "slots": {},
+                      "events": {}
+                    }
+                  ]
+                },
+                "events": {}
               }
-            ],
-            "schemaVersion": 1,
-            "sources": {},
-            "state": {}
+            ]
           },
           "description": "Every change to the configuration, newest first.",
           "displayName": "Setup audit trail",

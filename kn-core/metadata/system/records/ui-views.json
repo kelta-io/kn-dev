@@ -444,11 +444,139 @@
             "kind": "component",
             "id": "audit",
             "type": "kn.config-audit",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "pageSize": 25
             },
-            "slots": {},
+            "slots": {
+              "columns": [
+                {
+                  "kind": "component",
+                  "id": "column-changedAt",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "changedAt",
+                    "label": "Changed at"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-operation",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "operation"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-configType",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "configType"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-recordId",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "recordId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-actorId",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "actorId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "column-changedFields",
+                  "type": "kn.audit-column",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "changedFields"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "filters": [
+                {
+                  "kind": "component",
+                  "id": "filter-configType",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "configType",
+                    "label": "Configuration type"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-recordId",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "recordId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-actorId",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "actorId"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-since",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "since"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "filter-until",
+                  "type": "kn.audit-filter",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "until"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
             "events": {}
           }
         ]
