@@ -6166,7 +6166,7 @@
   notes: |
     Human replies carry a VERP token; HTML rendered sandboxed.
     Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
-    spec: specs/p6/06-support-console.md (built 2026-11-22: kn-dev #762–#768, kn-support#2 waits for Craig's review): threads and messages are records read through list views
+    spec: specs/p6/06-support-console.md (built 2026-11-22: kn-dev #762–#768 and #770, kn-support#2 and #3): threads and messages are records read through list views
     and seeded pages; claim, assign, set-status and reply are kn-support direct actions on the thread (core checks the permission and
     the read); a reply goes through kn-notify.send v2 (Reply-To, From name, In-Reply-To, References, Auto-Submitted) with the signed
     reply token; the view runtime gains the `module` adapter; kn-support.mail-body renders sanitized HTML in an empty-sandbox frame.

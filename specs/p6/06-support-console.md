@@ -3,9 +3,9 @@
 > **Status:** 🟡 Built, 2026-11-22. The kn-dev part: `Call::record` for direct actions
 > (kelta-io/kn-dev#762, released as kn-sdk-rust v0.44.0), the view runtime's `module` adapter (#763),
 > the Trusted Types rule for the mail frame (#764), `kn-notify.send` version 2 (#766), view routes as
-> a collection's record page (#767) and the view inputs (#768). The kn-support part: module 0.2.0 in
-> kelta-io/kn-support#2, which waits for Craig's review. As-built notes follow §3 and C13, C15 and
-> C17; Q1 (§5) was found while building.
+> a collection's record page (#767), the view inputs (#768) and the server-side check of a module
+> invoke (#770). The kn-support part: module 0.2.0 in kelta-io/kn-support#2 and #3. As-built notes
+> follow §3 and C13, C15 and C17; Q1 (§5) was found while building.
 > **Security paths:** not a security slice in the README's list, but its code PRs touch security
 > paths, so each waits for Craig's review (CLAUDE.md rule 10):
 > - kn-dev: kn-notify (listed whole) gains `kn-notify.send` version 2 (C13);
