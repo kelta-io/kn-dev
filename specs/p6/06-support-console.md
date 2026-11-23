@@ -4,8 +4,10 @@
 > (kelta-io/kn-dev#762, released as kn-sdk-rust v0.44.0), the view runtime's `module` adapter (#763),
 > the Trusted Types rule for the mail frame (#764), `kn-notify.send` version 2 (#766), view routes as
 > a collection's record page (#767), the view inputs (#768) and the server-side check of a module
-> invoke (#770). The kn-support part: module 0.2.0 in kelta-io/kn-support#2 and #3. As-built notes
-> follow §3 and C13, C15 and C17; Q1 (§5) was found while building.
+> invoke (#770); the edge serving a new install's public routes without waiting behind other
+> tenants' config events (#772). The kn-support part: module 0.2.0 in kelta-io/kn-support#2, #3 and
+> #4. Every case of `console.spec.ts` passed on a local stack. As-built notes follow §3 and C13, C15
+> and C17; Q1 (§5) was found while building.
 > **Security paths:** not a security slice in the README's list, but its code PRs touch security
 > paths, so each waits for Craig's review (CLAUDE.md rule 10):
 > - kn-dev: kn-notify (listed whole) gains `kn-notify.send` version 2 (C13);
@@ -237,8 +239,11 @@ What the rows left open, decided while building kelta-io/kn-support#2:
   - The dialogs use `kn.record-input` (Assign: active internal users), six `kn.button`s (Status)
     and a multi-line `kn.text-input` (Reply). **Send** runs `reply`, then clears the body and
     closes the dialog; the clear and the close run only on `outcome: output`.
+  - The thread page's fields and its messages list sit in the record detail's `body` slot (a
+    `kn.record-section` of `kn.record-field`s, then the `kn.related-list`): a record block reads
+    the record of the detail it sits in, and beside it renders nothing.
   - The thread and message routes name their collection in `params.collection`, so a related-list
-    row opens the module's page, not the generic record page (#767).
+    row's link (its first column) opens the module's page, not the generic record page (#767).
 
 ## 4. Not ported
 
