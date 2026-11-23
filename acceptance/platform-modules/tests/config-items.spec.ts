@@ -3,7 +3,9 @@
 // p5/20 (support/slices.ts).
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, errorsOf, isRecord, member, need, pat, resourcesOf, show, whileBusy, type ApiResult, type Client } from '../support/api';
+import {
+  admin, call, create, errorsOf, isRecord, need, pat, resourceOf, resourcesOf, show, sleep, update, whileBusy, type ApiResult, type Client,
+} from '../support/api';
 import { forSlice } from '../support/slices';
 
 const PLANS = '/api/admin/config/plans';
@@ -111,6 +113,47 @@ async function remove(request: APIRequestContext, refs: readonly Ref[]): Promise
   await write(request, [], present);
 }
 
+/** POSTs a resource as the admin and answers its id; a 503 while the tenant converges is retried. */
+async function made(request: APIRequestContext, path: string, type: string, attributes: Record<string, unknown>, relationships?: Record<string, unknown>): Promise<string> {
+  const result = await whileBusy(() => create(request, admin, path, type, attributes, relationships));
+  expect(result.status, show(result)).toBe(201);
+  return resourceOf(result).id;
+}
+
+interface Reader {
+  readonly client: Client;
+  readonly userId: string;
+  readonly profileId: string;
+}
+
+/**
+ * A user of its own profile with API_ACCESS and VIEW_SETUP and without CUSTOMIZE_APPLICATION, called
+ * through a PAT the admin mints for it (`/api/admin/users/{id}/tokens`, as acceptance/authz does).
+ * The gate's member is a Standard User, which has no VIEW_SETUP.
+ */
+async function setupReader(request: APIRequestContext): Promise<Reader> {
+  const profileId = await made(request, '/api/profiles', 'profiles', { name: unique('Acc setup reader'), description: 'kn-dev acceptance p5/20' });
+  const profile = { profileId: { data: { type: 'profiles', id: profileId } } };
+  for (const permissionName of ['API_ACCESS', 'VIEW_SETUP']) {
+    await made(request, '/api/profile-system-permissions', 'profile-system-permissions', { permissionName }, profile);
+  }
+  const email = `${unique('acc-p520-reader')}@example.com`;
+  const userId = await made(request, '/api/users', 'users', { email, firstName: 'Setup', lastName: 'Reader', userType: 'INTERNAL', status: 'ACTIVE' }, profile);
+  const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+  const minted = await whileBusy(() =>
+    create(request, admin, `/api/admin/users/${userId}/tokens`, 'personal-access-tokens', { name: unique('acc-p520'), expiresAt }),
+  );
+  expect(minted.status, 'mint the setup reader a PAT').toBe(201);
+  const token = String(resourceOf(minted).attributes.token);
+  return { client: { label: 'tenant A setup reader', base: admin.base, token }, userId, profileId };
+}
+
+/** Deactivates the reader and removes its profile; any status is accepted (cleanup). */
+async function dropReader(request: APIRequestContext, reader: Reader): Promise<void> {
+  await update(request, admin, `/api/users/${reader.userId}`, 'users', reader.userId, { status: 'INACTIVE' });
+  await call(request, admin, 'DELETE', `/api/profiles/${reader.profileId}`);
+}
+
 function codes(result: ApiResult): string[] {
   return errorsOf(result).map((error) => String(error.code));
 }
@@ -214,11 +257,14 @@ test.describe('P5.20 the plan/apply items form', forSlice('p5/20'), () => {
   });
 
   test('a delete of a package row is ITEM_NOT_WRITABLE', async ({ request }) => {
-    const rows = await call(request, admin, 'GET', '/api/admin/config/types/collections/items?filter[provenance]=core&page[size]=1');
+    // Core seeds the tenant's built-in profiles (System Administrator, Standard User, …), so every
+    // tenant has a core profile row; core ships no collection row.
+    const rows = await call(request, admin, 'GET', '/api/admin/config/types/profiles/items?filter[provenance]=core&page[size]=1');
     expect(rows.status, show(rows)).toBe(200);
     const row = resourcesOf(rows)[0];
-    test.skip(row === undefined, 'the tenant has no core collection row');
-    const refused = await planRaw(request, { items: [], deletes: [{ type: 'collections', key: String(row?.attributes.key) }] });
+    expect(row, 'the tenant has a core profile row').toBeDefined();
+    expect(row?.attributes.provenance).toBe('core');
+    const refused = await planRaw(request, { items: [], deletes: [{ type: 'profiles', key: String(row?.attributes.key) }] });
     expect(refused.status, show(refused)).toBe(422);
     expect(codes(refused)).toContain('ITEM_NOT_WRITABLE');
     expect(pointers(refused)).toContain('/data/attributes/deletes/0');
@@ -327,13 +373,23 @@ test.describe('P5.20 the plan/apply items form', forSlice('p5/20'), () => {
   });
 
   test('a member without CUSTOMIZE_APPLICATION can plan items but not apply them', async ({ request }) => {
-    const reader = need(member, 'MEMBER_TOKEN is not set');
-    const entry = picklist(unique('acc_items'));
-    const planned = await planRaw(request, { items: [entry] }, reader);
-    test.skip(planned.status === 403, 'the member profile has no VIEW_SETUP on this stack');
-    const result = planOf(planned);
-    const refused = await applyRaw(request, [entry], [], result, false, reader);
-    expect(refused.status, show(refused)).toBe(403);
+    const reader = await setupReader(request);
+    try {
+      const entry = picklist(unique('acc_items'));
+      // The new profile's grants reach every replica within the settle window (as acceptance/authz).
+      const deadline = Date.now() + 15_000;
+      let planned = await planRaw(request, { items: [entry] }, reader.client);
+      while (planned.status === 403 && Date.now() < deadline) {
+        await sleep(250);
+        planned = await planRaw(request, { items: [entry] }, reader.client);
+      }
+      const result = planOf(planned);
+      const refused = await applyRaw(request, [entry], [], result, false, reader.client);
+      expect(refused.status, show(refused)).toBe(403);
+      expect(await item(request, 'global-picklists', String(entry.content.name)), 'the refused apply wrote nothing').toBeNull();
+    } finally {
+      await dropReader(request, reader);
+    }
   });
 
   test('a PAT cannot apply a delete without an approval', async ({ request }) => {

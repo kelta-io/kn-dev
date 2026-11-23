@@ -101,9 +101,12 @@ platform case skips without both; it creates a tenant and decommissions it at th
 
 The `kelta config` cases (spec p5/20, `tests/cli-config.spec.ts`) read the same variables and share
 one browser sign-in per worker. The items-form cases (`tests/config-items.spec.ts`) read `API_BASE_URL`
-and `API_TOKEN` (a session, so a destructive apply needs no approval), and optionally `MEMBER_TOKEN`
-and `API_PAT` (their cases skip without them). Both write global picklists, collections and the tenant
-setting `edge.cors.allowed-origin-patterns` named or valued for the run, and remove them.
+and `API_TOKEN` (a session, so a destructive apply needs no approval), and optionally `API_PAT` (its
+case skips without it). The member case makes its own user: a profile with `API_ACCESS` and
+`VIEW_SETUP` only, a user on it and a PAT the admin mints for it; it deactivates the user and removes
+the profile at the end. The package-row case deletes one of core's seeded profiles, which every tenant
+has. Both write global picklists, collections and the tenant setting `edge.cors.allowed-origin-patterns`
+named or valued for the run, and remove them.
 
 The agent-ergonomics cases (spec p5/22, `tests/cli-agent.spec.ts`) read the same variables as the CLI
 command cases and give each run its own `HOME` (a temporary directory), so `kelta mcp install` never
