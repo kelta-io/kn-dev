@@ -73,6 +73,14 @@ async function withTenantSetting<T>(request: APIRequestContext, key: string, val
   }
 }
 
+/**
+ * Slows tenant A's jobs to batches of 5 rows at one row a second for one case (review B5), so a
+ * case can act between batches. Both settings are tenant-settable at most the inherited value.
+ */
+function slowJobs<T>(request: APIRequestContext, body: () => Promise<T>): Promise<T> {
+  return withTenantSetting(request, 'bulk.batch-size', 5, () => withTenantSetting(request, 'bulk.rows-per-second', 1, body));
+}
+
 async function records(request: APIRequestContext, client: Client, target: Scratch): Promise<Resource[]> {
   const read = await call(request, client, 'GET', `/api/${target.name}?page[size]=200&sort=title`);
   expect(read.status, show(read)).toBe(200);
@@ -149,7 +157,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     expect(resourceOf(updated).attributes).toMatchObject({ title: 'new', amount: 1 });
   });
 
-  test('an xlsx update job reads the first sheet', async ({ request }) => {
+  test('an xlsx insert job reads the first sheet', async ({ request }) => {
     // Q2: the fixture holds two sheets; only the first ("Rows") is read. An insert, so the
     // workbook needs no per-run ids.
     const into = await target(request);
@@ -341,11 +349,11 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const into = await target(request);
     await grantMember(request, into, { canRead: true, canCreate: true });
-    const grant = await grantBulkToMembers(request, admin, await profileId(request, 'Standard User'));
+    const grant = await grantBulkToMembers(request, admin, await profileId(request, 'Standard User'), asMember);
     try {
       expectError(await postJob(request, asMember, { operation: 'delete', collection: into.name, file: csvFile('id\nx\n') }), 403, 'FORBIDDEN');
     } finally {
-      await revokeGrant(request, admin, grant);
+      await revokeGrant(request, admin, grant, asMember);
     }
   });
 
@@ -362,12 +370,12 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     const into = await target(request);
     await grantMember(request, into, { canRead: true, canCreate: true, canEdit: true });
     const standard = await profileId(request, 'Standard User');
-    const grant = await grantBulkToMembers(request, admin, standard);
+    const grant = await grantBulkToMembers(request, admin, standard, asMember);
     const field = await call(request, admin, 'GET', `/api/fields?filter[collectionId][eq]=${into.id}&filter[name][eq]=amount`);
     try {
       // Created while the member may write `amount` (C8 checks the columns then); made read-only
       // while the slowed job runs, so its later batches are decided on the member's new rights.
-      await withTenantSetting(request, 'bulk.rows-per-second', 1, async () => {
+      await slowJobs(request, async () => {
         const job = await createJob(request, asMember, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(300)) });
         await until(() => readJob(request, asMember, job.id), (read) => Number(read.attributes.rowsProcessed) > 0, 60_000);
         const readOnly = await create(request, admin, '/api/profile-field-permissions', 'profile-field-permissions', { visibility: 'READ_ONLY' }, {
@@ -388,7 +396,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
         }
       });
     } finally {
-      await revokeGrant(request, admin, grant);
+      await revokeGrant(request, admin, grant, asMember);
     }
   });
 
@@ -413,36 +421,38 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     }
   });
 
-  test('a system-maintained column fails its rows', async ({ request }) => {
+  test('a system-maintained column is refused as not writable', async ({ request }) => {
+    // C8: a column the caller can see but no row could write is one 400 at create, not a failed row each.
     scratch = await scratchCollection(request, admin, [...FIELDS, { name: 'tally', type: 'INTEGER', systemMaintained: true }]);
-    const job = await runJob(request, admin, { operation: 'insert', collection: scratch.name, file: csvFile('title,tally\na,1\n') });
-    expect(job.attributes).toMatchObject({ rowsSucceeded: 0, rowsFailed: 1 });
-    const [failed] = await resultsOf(request, admin, job.id);
-    expect(codesOf(failed as Resource)).toEqual(['systemMaintained']);
+    const refused = await postJob(request, admin, { operation: 'insert', collection: scratch.name, file: csvFile('title,tally\na,1\n') });
+    expect(expectError(refused, 400, 'bulkColumnNotWritable').meta?.column).toBe('tally');
   });
 
   test("removing the owner's permission fails the job at its next batch", async ({ request }) => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const into = await target(request);
     await grantMember(request, into, { canRead: true, canCreate: true });
-    const grant = await grantBulkToMembers(request, admin, await profileId(request, 'Standard User'));
-    let job: Resource;
+    const grant = await grantBulkToMembers(request, admin, await profileId(request, 'Standard User'), asMember);
+    let revoked = false;
     try {
-      // Slow the job to one row a second so the revoke lands before its last batch.
-      job = await withTenantSetting(request, 'bulk.rows-per-second', 1, () =>
-        createJob(request, asMember, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(400)) }),
-      );
+      // Batches of 5 at one row a second: the revoke lands while most rows are still waiting.
+      await slowJobs(request, async () => {
+        const job = await createJob(request, asMember, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(400)) });
+        await until(() => readJob(request, admin, job.id), (read) => Number(read.attributes.rowsProcessed) > 0, 60_000);
+        await revokeGrant(request, admin, grant, asMember);
+        revoked = true;
+        const done = await finished(request, admin, job.id);
+        expect(done.attributes).toMatchObject({ status: 'FAILED', errorCode: 'ACTOR_UNAVAILABLE' });
+        expect(Number(done.attributes.rowsProcessed)).toBeLessThan(400);
+      });
     } finally {
-      await revokeGrant(request, admin, grant);
+      if (!revoked) await revokeGrant(request, admin, grant, asMember);
     }
-    const done = await finished(request, admin, job.id);
-    expect(done.attributes).toMatchObject({ status: 'FAILED', errorCode: 'ACTOR_UNAVAILABLE' });
-    expect(Number(done.attributes.rowsProcessed)).toBeLessThan(400);
   });
 
   test('a third active job is refused with BULK_JOB_LIMIT', async ({ request }) => {
     const into = await target(request);
-    await withTenantSetting(request, 'bulk.rows-per-second', 1, async () => {
+    await slowJobs(request, async () => {
       const jobs = [
         await createJob(request, admin, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(300)) }),
         await createJob(request, admin, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(300)) }),
@@ -464,7 +474,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
 
   test('cancel stops the job between batches and keeps written rows', async ({ request }) => {
     const into = await target(request);
-    await withTenantSetting(request, 'bulk.rows-per-second', 1, async () => {
+    await slowJobs(request, async () => {
       const job = await createJob(request, admin, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(600)) });
       await until(() => readJob(request, admin, job.id), (read) => Number(read.attributes.rowsProcessed) > 0, 60_000);
       const cancelled = await call(request, admin, 'PATCH', `${JOBS}/${job.id}`, {
@@ -494,7 +504,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
 
   test('only a final job can be deleted, with its results', async ({ request }) => {
     const into = await target(request);
-    await withTenantSetting(request, 'bulk.rows-per-second', 1, async () => {
+    await slowJobs(request, async () => {
       const running = await createJob(request, admin, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(300)) });
       expectError(await call(request, admin, 'DELETE', `${JOBS}/${running.id}`), 409, 'BULK_JOB_ACTIVE');
       await call(request, admin, 'PATCH', `${JOBS}/${running.id}`, { data: { type: 'bulk-jobs', id: running.id, attributes: { status: 'CANCELLED' } } });
@@ -540,9 +550,12 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     for (const cell of rows.flat()) expect(/^[=+\-@\t\r]/.test(cell), `cell ${cell}`).toBe(false);
   });
 
-  test('an Accept of neither JSON:API nor CSV is 406', async ({ request }) => {
+  test('the results answer JSON:API to */* and 406 to an Accept of neither', async ({ request }) => {
     const into = await target(request);
     const job = await runJob(request, admin, { operation: 'insert', collection: into.name, file: csvFile('title\na\n') });
+    const any = await getWithAccept(request, admin, `${JOBS}/${job.id}/results`, '*/*');
+    expect(any.status).toBe(200);
+    expect(any.headers['content-type']).toContain('application/vnd.api+json');
     expect((await getWithAccept(request, admin, `${JOBS}/${job.id}/results`, 'text/html')).status).toBe(406);
   });
 

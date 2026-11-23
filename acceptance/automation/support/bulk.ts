@@ -169,20 +169,29 @@ export function codesOf(result: Resource): string[] {
   return Array.isArray(errors) ? errors.map((error) => String((error as Record<string, unknown>).code)) : [];
 }
 
-/** Grants or removes BULK_RECORD_JOBS on the Standard User profile; returns the grant's id when added. */
-export async function grantBulkToMembers(request: APIRequestContext, admin: Client, profile: string): Promise<string> {
+/**
+ * Grants BULK_RECORD_JOBS to `profile` and waits until `probe` (a user of that profile) may list
+ * jobs: a grant reaches authorization through the config broadcast, not on the write (review N2).
+ * Returns the grant's id.
+ */
+export async function grantBulkToMembers(request: APIRequestContext, admin: Client, profile: string, probe: Client): Promise<string> {
   const grant = await create(
     request,
     admin,
     '/api/profile-system-permissions',
     'profile-system-permissions',
-    { permissionName: PERMISSION, granted: true },
+    { permissionName: PERMISSION },
     { profileId: { data: { type: 'profiles', id: profile } } },
   );
   expect(grant.status, show(grant)).toBe(201);
+  const listed = await until(() => call(request, probe, 'GET', JOBS), (read) => read.status === 200, RUN_WAIT_MS);
+  expect(listed.status, `the grant reached ${probe.label}: ${show(listed)}`).toBe(200);
   return resourceOf(grant).id;
 }
 
-export async function revokeGrant(request: APIRequestContext, admin: Client, grantId: string): Promise<void> {
-  await call(request, admin, 'DELETE', `/api/profile-system-permissions/${grantId}`);
+/** Removes a grant and waits until `probe` may no longer list jobs. */
+export async function revokeGrant(request: APIRequestContext, admin: Client, grantId: string, probe: Client): Promise<void> {
+  const removed = await call(request, admin, 'DELETE', `/api/profile-system-permissions/${grantId}`);
+  expect(removed.status, show(removed)).toBe(204);
+  await until(() => call(request, probe, 'GET', JOBS), (read) => read.status === 403, RUN_WAIT_MS);
 }
