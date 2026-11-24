@@ -51,7 +51,7 @@ suites:                                # in run order
   - { id: edge-lifecycle, dir: acceptance/platform, probes: { edge-lifecycle.sh: 3 }, env: { CASES: lifecycle }, topologies: [split] }
   # Phase 3 (spec p3/16 C1, C2): scheduled jobs, flows, approvals, the vault, webhooks and the git
   # connector against the GitHub stand-in; its browser cases sign in as the shell does.
-  - { id: kn-automation, dir: acceptance/automation, cases: 379, timeout: 3600 }
+  - { id: kn-automation, dir: acceptance/automation, cases: 385, timeout: 3600 }
 
 exclude:
   # Approved for Phase 1 (p1.yaml) and still true of the topologies.

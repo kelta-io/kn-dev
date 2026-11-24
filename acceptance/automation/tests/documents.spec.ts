@@ -5,15 +5,19 @@
  * Kelta Next only. Black-box through `/api/document-templates`, `/api/document-assets`,
  * `/api/documents` (with `/file` and `/pages/{n}`), `/api/document-previews`,
  * `/api/document-template-options`, the scratch collections' record routes and `/api/flow-runs`.
- * Status (2026-11-23): written with the spec; typechecked and listed, not yet run. Routes,
- * attribute names and error codes are the spec's; the implementer corrects a case in the slice's
- * PR with the spec. `forSlice('p6/12')` skips them until a stack lists the slice (KN_SLICES).
+ * Status (2026-11-23): written with the spec and revised with its review; typechecked and listed,
+ * not yet run. Routes, attribute names and error codes are the spec's; the implementer corrects a
+ * case in the slice's PR with the spec. `forSlice('p6/12')` skips them until a stack lists the
+ * slice (KN_SLICES).
  * Environment: support/api.ts and support/documents.ts. The member cases need MEMBER_TOKEN, the
  * cross-tenant case TENANT_B_*, and the byte budget case PLATFORM_BASE_URL with PLATFORM_TOKEN.
  * The limit cases set tenant A's `documents.*` settings for their own duration and remove them.
  *
- * One invoice collection with a line collection (MASTER_DETAIL, inverse `lines`) and a rollup of
- * the lines' quantities serves every case; each case makes its own invoice records.
+ * One customer collection, an invoice collection with a customer lookup (inverse `invoices`), a
+ * line collection (MASTER_DETAIL, inverse `lines`) and a rollup of the lines' quantities serve most
+ * cases; each case makes its own invoice records. A case that needs other access or flags makes its
+ * own collection and deletes it. Cleanup runs in dependency order and asserts every delete: field
+ * grants, jobs, flows, templates, assets, the rollup, then lines, invoices and customers.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
@@ -21,7 +25,6 @@ import {
   admin,
   anonymous,
   call,
-  dropScratch,
   errorsOf,
   expectError,
   member,
@@ -32,9 +35,11 @@ import {
   scratchCollection,
   show,
   tenantB,
+  until,
   type Client,
   type Resource,
   type Scratch,
+  type ScratchField,
 } from '../support/api';
 import { grantMember, me, postRecord } from '../support/approvals';
 import {
@@ -48,7 +53,10 @@ import {
   TEMPLATES,
   addField,
   createTemplate,
+  deleted,
   documentIds,
+  drop,
+  dropField,
   field,
   generate,
   generated,
@@ -74,20 +82,20 @@ import {
 import {
   createFlow,
   createScheduledJob,
-  deleteFlow,
-  deleteScheduledJob,
   errorNameOf,
   finishedJobRun,
   finishedRun,
   launched,
   outputOf,
+  postFlow,
   runNow,
 } from '../support/flows';
 import { removeTenantSetting, writeTenantSetting } from '../support/retention';
 import { forSlice } from '../support/slices';
 
 const MEMBER_PROFILE = 'Standard User';
-const MARKUP = '#panic("x") *b* _i_ $x$ @ref <b>t</b> #import "@preview/cetz:0.3.0": *';
+const MARKUP = '#pagebreak() #panic("x") *b* _i_ $x$ @ref <b>t</b> #import "@preview/cetz:0.3.0": *';
+const CUSTOMER = 'Analytical Engines Ltd';
 
 /** The invoice body: heading, a fields grid, the lines table and the rollup. */
 function invoiceBody(): Node[] {
@@ -100,6 +108,7 @@ function invoiceBody(): Node[] {
         { label: [text('Amount')], value: [field('amount', { format: { style: 'currency' } })] },
         { label: [text('Issued')], value: [field('issued', { format: { style: 'date', length: 'long' } })] },
         { label: [text('Due')], value: [field('dueAt', { format: { style: 'date', length: 'long' } })] },
+        { label: [text('Account')], value: [field('customer.name')] },
       ],
     },
     {
@@ -121,14 +130,21 @@ const AT = {
   amount: '/body/1/rows/1/value/0',
   issued: '/body/1/rows/2/value/0',
   due: '/body/1/rows/3/value/0',
+  account: '/body/1/rows/4/value/0',
   units: '/body/3/content/1',
 } as const;
+
+/** The pointer a flow save error names for the generate step's template (spec p3/06 C12). */
+const STEP_TEMPLATE = '/data/attributes/definition/states/Generate/parameters/template';
 
 test.describe.configure({ mode: 'serial' });
 
 test.describe('P6.12 documents', forSlice('p6/12'), () => {
+  let customers: Scratch | null = null;
   let invoices: Scratch | null = null;
   let lines: Scratch | null = null;
+  let rollupAdded = false;
+  let account: Resource;
   let base: Resource;
   let memberReads = false;
   const templates: string[] = [];
@@ -145,18 +161,36 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
     if (lines === null) throw new Error('the line collection was not created');
     return lines;
   };
+  const customerCollection = (): Scratch => {
+    if (customers === null) throw new Error('the customer collection was not created');
+    return customers;
+  };
 
-  async function invoice(request: APIRequestContext, attributes: Record<string, unknown> = {}): Promise<Resource> {
-    return postRecord(request, admin, inv(), {
-      number: `INV-${Date.now().toString(36)}`,
-      customerName: 'Ada Lovelace',
-      amount: 1234.5,
-      amount_currency_code: 'EUR',
-      issued: '2026-03-04',
-      dueAt: '2026-03-04T23:30:00Z',
-      secret: 'not for members',
-      ...attributes,
-    });
+  async function customer(request: APIRequestContext, name: string): Promise<Resource> {
+    return postRecord(request, admin, customerCollection(), { name });
+  }
+
+  async function invoice(
+    request: APIRequestContext,
+    attributes: Record<string, unknown> = {},
+    customerId: string = account.id,
+  ): Promise<Resource> {
+    return postRecord(
+      request,
+      admin,
+      inv(),
+      {
+        number: `INV-${Date.now().toString(36)}`,
+        customerName: 'Ada Lovelace',
+        amount: 1234.5,
+        amount_currency_code: 'EUR',
+        issued: '2026-03-04',
+        dueAt: '2026-03-04T23:30:00Z',
+        secret: 'not for members',
+        ...attributes,
+      },
+      { customer: { data: { type: customerCollection().name, id: customerId } } },
+    );
   }
 
   async function addLine(request: APIRequestContext, invoiceId: string, description: string, qty: number): Promise<void> {
@@ -173,9 +207,13 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
 
   const keyOf = (resource: Resource): string => String(resource.attributes.key);
 
-  /** The member reads invoices and lines (spec p2/04 R9: a new collection is closed to members). */
+  /**
+   * The member reads customers, invoices and lines (spec p2/04 R9: a new collection is closed to
+   * members). The base template shows all three, so a member's generation and read need each.
+   */
   async function letMemberRead(request: APIRequestContext): Promise<void> {
     if (memberReads) return;
+    await grantMember(request, customerCollection(), {});
     await grantMember(request, inv(), {});
     await grantMember(request, lineCollection(), {});
     memberReads = true;
@@ -188,13 +226,37 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
     try {
       return await body();
     } finally {
-      await unhideField(request, grant);
       hidden.splice(hidden.indexOf(grant), 1);
+      await unhideField(request, grant);
+    }
+  }
+
+  /**
+   * Runs `body` with a collection of its own. Afterwards deletes the templates `body` made on it,
+   * then the collection (a template's collection is a restrict reference, spec C3).
+   */
+  async function withCollection<T>(
+    request: APIRequestContext,
+    fields: readonly ScratchField[],
+    body: (scratch: Scratch, templateOn: (nodes: readonly Node[]) => Promise<Resource>) => Promise<T>,
+  ): Promise<T> {
+    const scratch = await scratchCollection(request, admin, fields);
+    const made: string[] = [];
+    try {
+      return await body(scratch, async (nodes) => {
+        const created = await createTemplate(request, admin, templateAttributes(scratch.name, nodes));
+        made.push(created.id);
+        return created;
+      });
+    } finally {
+      for (const id of made) await deleted(request, admin, `${TEMPLATES}/${id}`);
+      await drop(request, scratch);
     }
   }
 
   test.beforeAll(async ({ request }) => {
     test.setTimeout(180_000);
+    customers = await scratchCollection(request, admin, [{ name: 'name', type: 'STRING' }]);
     invoices = await scratchCollection(request, admin, [
       { name: 'number', type: 'STRING' },
       { name: 'customerName', type: 'STRING' },
@@ -202,6 +264,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       { name: 'issued', type: 'DATE' },
       { name: 'dueAt', type: 'DATETIME' },
       { name: 'secret', type: 'STRING' },
+      { name: 'customer', type: 'LOOKUP', referenceTarget: customers.name, inverseName: 'invoices' },
     ]);
     lines = await scratchCollection(request, admin, [
       { name: 'description', type: 'STRING' },
@@ -213,20 +276,37 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       type: 'ROLLUP_SUMMARY',
       rollup: { childCollection: lines.name, relationshipField: 'invoice', function: 'SUM', field: 'qty' },
     });
+    rollupAdded = true;
+    account = await customer(request, CUSTOMER);
     base = await template(request, invoiceBody(), {
       footer: [paragraph({ type: 'pageNumber' }, text(' / '), { type: 'pageCount' })],
     });
   });
 
   test.afterAll(async ({ request }) => {
-    for (const grant of hidden.splice(0)) await unhideField(request, grant);
-    for (const id of jobs.splice(0)) await deleteScheduledJob(request, admin, id);
-    for (const id of flows.splice(0)) await deleteFlow(request, admin, id);
-    // A collection's delete deletes its documents (spec C28), so the scratch drop cleans them up.
-    await dropScratch(request, admin, lines);
-    await dropScratch(request, admin, invoices);
-    for (const id of templates.splice(0)) await call(request, admin, 'DELETE', `${TEMPLATES}/${id}`);
-    for (const id of assets.splice(0)) await call(request, admin, 'DELETE', `${ASSETS}/${id}`);
+    test.setTimeout(180_000);
+    // Dependency order (a job names its flow, a flow its template, a template its collection and
+    // assets, the rollup the line collection, a line its invoice, an invoice its customer). Every
+    // step runs and asserts; the failures are reported together.
+    const failures: string[] = [];
+    const step = async (what: string, run: () => Promise<void>): Promise<void> => {
+      try {
+        await run();
+      } catch (error) {
+        failures.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    };
+    for (const grant of hidden.splice(0)) await step(`field grant ${grant}`, () => unhideField(request, grant));
+    for (const id of jobs.splice(0)) await step(`job ${id}`, () => deleted(request, admin, `/api/scheduled-jobs/${id}`));
+    for (const id of flows.splice(0)) await step(`flow ${id}`, () => deleted(request, admin, `/api/flows/${id}`));
+    for (const id of templates.splice(0)) await step(`template ${id}`, () => deleted(request, admin, `${TEMPLATES}/${id}`));
+    for (const id of assets.splice(0)) await step(`asset ${id}`, () => deleted(request, admin, `${ASSETS}/${id}`));
+    if (rollupAdded && invoices !== null) await step('the units rollup', () => dropField(request, inv(), 'units'));
+    // A collection's delete deletes its documents (spec C28).
+    await step('lines', () => drop(request, lines));
+    await step('invoices', () => drop(request, invoices));
+    await step('customers', () => drop(request, customers));
+    expect(failures, 'every cleanup step succeeds').toEqual([]);
   });
 
   test.describe('templates', () => {
@@ -258,6 +338,20 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expectError(refused, 400, 'documentPathNotAllowed', '/data/attributes/body/0/content/0/path');
     });
 
+    test('an encrypted field cannot be merged', async ({ request }) => {
+      const fields: ScratchField[] = [
+        { name: 'title', type: 'STRING' },
+        { name: 'sealed', type: 'STRING', encrypted: true },
+      ];
+      await withCollection(request, fields, async (sealed) => {
+        const result = await postTemplate(request, admin, templateAttributes(sealed.name, [paragraph(field('sealed'))]));
+        // A wrong build's template would hold the collection: delete it before the collection goes.
+        if (result.status === 201) await deleted(request, admin, `${TEMPLATES}/${resourceOf(result).id}`);
+        const refused = expectError(result, 400, 'documentFieldNotMergeable', '/data/attributes/body/0/content/0/path');
+        expect(refused.meta).toMatchObject({ reason: 'protected' });
+      });
+    });
+
     test('an asset that does not exist is refused', async ({ request }) => {
       const refused = await postTemplate(request, admin, templateAttributes(inv().name, [{ type: 'image', asset: 'acc-no-such-asset' }]));
       expectError(refused, 400, 'reference', '/data/attributes/body/0/asset');
@@ -279,8 +373,10 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expectError(await postTemplate(request, asMember, templateAttributes(inv().name, invoiceBody())), 403, 'FORBIDDEN');
     });
 
-    test('template options list only active templates the caller may use', async ({ request }) => {
+    test('template options list only templates the caller may use', async ({ request }) => {
+      // "May use": active, the caller holds its permission, and the caller reads its collection.
       const asMember = need(member, 'MEMBER_TOKEN is not set');
+      await letMemberRead(request);
       const inactive = await template(request, invoiceBody(), { active: false });
       const gated = await template(request, invoiceBody(), { permission: 'CUSTOMIZE_APPLICATION' });
       const keysFor = async (client: Client): Promise<string[]> => {
@@ -318,6 +414,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expect(Number(document.attributes.byteSize)).toBeGreaterThan(0);
       expect(String(document.attributes.sha256)).toMatch(/^[0-9a-f]{64}$/);
       expect(document.attributes, 'the fields used are never served').not.toHaveProperty('fieldsUsed');
+      expect(document.attributes, 'the records used are never served').not.toHaveProperty('recordsUsed');
       const again = await call(request, admin, 'GET', `${DOCUMENTS}/${document.id}`);
       expect(again.status, show(again)).toBe(200);
       expect(resourceOf(again).id).toBe(document.id);
@@ -359,25 +456,21 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       const replay = await generate(request, admin, input);
       expect(replay.status, show(replay)).toBe(200);
       expect(resourceOf(replay).id).toBe(first.id);
-      expect(replay.body.meta).toMatchObject({ replayed: true });
+      expect(replay.body.meta, 'the top-level meta').toMatchObject({ replayed: true });
       expect(await documentIds(request, admin, inv(), record.id)).toEqual([first.id]);
       expectError(await generate(request, admin, { ...input, record: other.id }), 409, 'IDEMPOTENCY_KEY_REUSED');
     });
 
     test('a record the caller cannot read is 404, and anonymous is 401', async ({ request }) => {
       const asMember = need(member, 'MEMBER_TOKEN is not set');
-      const closed = await scratchCollection(request, admin, [{ name: 'title', type: 'STRING' }]);
-      try {
-        const closedTemplate = await createTemplate(request, admin, templateAttributes(closed.name, [paragraph(field('title'))]));
-        templates.push(closedTemplate.id);
+      await withCollection(request, [{ name: 'title', type: 'STRING' }], async (closed, templateOn) => {
+        const closedTemplate = await templateOn([paragraph(field('title'))]);
         const record = await postRecord(request, admin, closed, { title: 'members cannot read me' });
         const input = { template: keyOf(closedTemplate), collection: closed.name, record: record.id };
         expectError(await generate(request, asMember, input), 404, 'NOT_FOUND');
         expectError(await generate(request, admin, { ...input, record: '01900000-0000-7000-8000-000000000000' }), 404, 'NOT_FOUND');
         expect((await generate(request, anonymous, input)).status).toBe(401);
-      } finally {
-        await dropScratch(request, admin, closed);
-      }
+      });
     });
 
     test("an inactive template or another collection's is 422", async ({ request }) => {
@@ -417,11 +510,13 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       const asMember = need(member, 'MEMBER_TOKEN is not set');
       await letMemberRead(request);
       const withSecret = await template(request, [paragraph(text('Secret: '), field('secret'))]);
+      // The probe record waits out the grant's propagation; the asserted record is never generated before it.
+      const probe = await invoice(request);
       const record = await invoice(request);
       const input = { template: keyOf(withSecret), collection: inv().name, record: record.id };
       await whileHidden(request, 'secret', async () => {
         await expect
-          .poll(async () => (await generate(request, asMember, input)).status, { timeout: 15_000 })
+          .poll(async () => (await generate(request, asMember, { ...input, record: probe.id })).status, { timeout: 15_000 })
           .toBe(422);
         const refused = expectError(await generate(request, asMember, input), 422, 'DOCUMENT_FIELD_HIDDEN');
         expect(refused.meta?.pointer, 'the template pointer, never the field name').toBe('/body/0/content/1');
@@ -467,6 +562,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
 
     test('the tenant byte budget is 422 and a tenant admin cannot raise it', async ({ request }) => {
       const operator = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
+      // Both values are inside the setting's range (1 to 1 099 511 627 776, spec C35).
       const raised = await writeTenantSetting(request, admin, 'documents.max-tenant-bytes', 10 ** 12);
       expect(raised.status, show(raised)).toBe(403);
       const record = await invoice(request);
@@ -482,12 +578,56 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       }
     });
 
+    test("a user's generations per hour are limited", async ({ request }) => {
+      const record = await invoice(request);
+      const input = { template: keyOf(base), collection: inv().name, record: record.id };
+      const set = await writeTenantSetting(request, admin, 'documents.generate.max-per-user-per-hour', 1);
+      expect([200, 201], show(set)).toContain(set.status);
+      try {
+        // The admin generated earlier this hour, so a limit of 1 is reached at once or after one more.
+        await expect.poll(async () => (await generate(request, admin, input)).status, { timeout: 15_000 }).toBe(429);
+        const limited = await generate(request, admin, input);
+        expectError(limited, 429, 'DOCUMENT_RATE_LIMITED');
+        expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+      } finally {
+        await removeTenantSetting(request, admin, 'documents.generate.max-per-user-per-hour');
+      }
+    });
+
     test('values that look like markup render as text', async ({ request }) => {
-      const record = await invoice(request, { customerName: MARKUP });
-      await addLine(request, record.id, MARKUP, 1);
-      await generated(request, admin, { template: keyOf(base), collection: inv().name, record: record.id });
-      const shown = await previewed(request, admin, { template: keyOf(base), record: record.id });
+      const plainRecord = await invoice(request, { customerName: 'Plain customer' });
+      await addLine(request, plainRecord.id, 'Plain line', 1);
+      const markupRecord = await invoice(request, { customerName: MARKUP });
+      await addLine(request, markupRecord.id, MARKUP, 1);
+      const plain = await generated(request, admin, { template: keyOf(base), collection: inv().name, record: plainRecord.id });
+      const marked = await generated(request, admin, { template: keyOf(base), collection: inv().name, record: markupRecord.id });
+      expect(marked.attributes.pageCount, 'a #pagebreak() in a value breaks no page').toBe(plain.attributes.pageCount);
+      const shown = await previewed(request, admin, { template: keyOf(base), record: markupRecord.id });
       expect(valueAt(shown, AT.customer)).toBe(MARKUP);
+    });
+
+    test('generating writes no record history', async ({ request }) => {
+      await withCollection(request, [{ name: 'title', type: 'STRING' }], async (tracked, templateOn) => {
+        const flagged = await call(request, admin, 'PATCH', `/api/collections/${tracked.id}`, {
+          data: { type: 'collections', id: tracked.id, attributes: { trackHistory: true } },
+        });
+        expect(flagged.status, show(flagged)).toBe(200);
+        const own = await templateOn([paragraph(field('title'))]);
+        // The flag reaches the writer through the definition version: wait for the first version.
+        const record = await postRecord(request, admin, tracked, { title: 'tracked' });
+        const historyPath = `/api/${tracked.name}/${record.id}/_history`;
+        const before = await until(
+          () => call(request, admin, 'GET', historyPath),
+          (result) => resourcesOf(result).length > 0,
+          30_000,
+        );
+        const versions = resourcesOf(before).length;
+        expect(versions, show(before)).toBeGreaterThan(0);
+        await generated(request, admin, { template: keyOf(own), collection: tracked.name, record: record.id });
+        const after = await call(request, admin, 'GET', historyPath);
+        expect(after.status, show(after)).toBe(200);
+        expect(resourcesOf(after), 'a document is not a record write').toHaveLength(versions);
+      });
     });
   });
 
@@ -535,11 +675,19 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
     });
 
     test("totals come from the record's rollup field", async ({ request }) => {
+      // A rollup with no format prints the fewest fraction digits that show it (spec C12).
       const record = await invoice(request);
       for (const [description, qty] of [['a', 1], ['b', 2], ['c', 3]] as const) await addLine(request, record.id, description, qty);
       await expect
         .poll(async () => valueAt(await previewed(request, admin, { template: keyOf(base), record: record.id }), AT.units), { timeout: 15_000 })
         .toBe('6');
+    });
+
+    test("a related record's field is merged", async ({ request }) => {
+      const other = await customer(request, 'Difference Engines BV');
+      const record = await invoice(request, {}, other.id);
+      const shown = await previewed(request, admin, { template: keyOf(base), record: record.id });
+      expect(valueAt(shown, AT.account)).toBe('Difference Engines BV');
     });
 
     test('a member cannot preview', async ({ request }) => {
@@ -572,12 +720,53 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       await expect.poll(async () => (await call(request, asMember, 'GET', path)).status, { timeout: 15_000 }).toBe(200);
       await whileHidden(request, 'secret', async () => {
         await expect.poll(async () => (await call(request, asMember, 'GET', path)).status, { timeout: 15_000 }).toBe(404);
-        expectError(await call(request, asMember, 'GET', `${path}/file`), 404, 'NOT_FOUND');
+        const file = await raw(request, asMember, 'GET', `${path}/file`, { Accept: PDF });
+        expect(file.status, 'the file answers as the document does').toBe(404);
         const listed = await listDocuments(request, asMember, inv(), record.id);
         expect(listed.status, show(listed)).toBe(200);
         expect(resourcesOf(listed).map((item) => item.id)).toEqual([plain.id]);
         expect((await call(request, admin, 'GET', path)).status, 'the admin still sees the field').toBe(200);
       });
+    });
+
+    test('a reader who cannot read the related records gets 404', async ({ request }) => {
+      const asMember = need(member, 'MEMBER_TOKEN is not set');
+      const parents = await scratchCollection(request, admin, [{ name: 'title', type: 'STRING' }]);
+      let children: Scratch | null = null;
+      const made: string[] = [];
+      try {
+        children = await scratchCollection(request, admin, [
+          { name: 'label', type: 'STRING' },
+          { name: 'parent', type: 'MASTER_DETAIL', referenceTarget: parents.name, inverseName: 'children' },
+        ]);
+        // The member reads the parent collection only.
+        await grantMember(request, parents, {});
+        const parentOnly = await createTemplate(request, admin, templateAttributes(parents.name, [paragraph(field('title'))]));
+        made.push(parentOnly.id);
+        const withChildren = await createTemplate(
+          request,
+          admin,
+          templateAttributes(parents.name, [
+            paragraph(field('title')),
+            { type: 'table', source: 'children', columns: [{ header: [text('Label')], cell: [field('label')] }] },
+          ]),
+        );
+        made.push(withChildren.id);
+        const parent = await postRecord(request, admin, parents, { title: 'members read me' });
+        await postRecord(request, admin, children, { label: 'members do not read me' }, {
+          parent: { data: { type: parents.name, id: parent.id } },
+        });
+        const plain = await generated(request, admin, { template: keyOf(parentOnly), collection: parents.name, record: parent.id });
+        const full = await generated(request, admin, { template: keyOf(withChildren), collection: parents.name, record: parent.id });
+        expect((await call(request, asMember, 'GET', `${DOCUMENTS}/${plain.id}`)).status, 'the parent alone is readable').toBe(200);
+        expectError(await call(request, asMember, 'GET', `${DOCUMENTS}/${full.id}`), 404, 'NOT_FOUND');
+        expect((await raw(request, asMember, 'GET', `${DOCUMENTS}/${full.id}/file`, { Accept: PDF })).status).toBe(404);
+        expect(await documentIds(request, asMember, parents, parent.id)).toEqual([plain.id]);
+      } finally {
+        for (const id of made) await deleted(request, admin, `${TEMPLATES}/${id}`);
+        await drop(request, children);
+        await drop(request, parents);
+      }
     });
 
     test("another tenant's document is 404", async ({ request }) => {
@@ -608,27 +797,40 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       const patched = await call(request, admin, 'PATCH', `${DOCUMENTS}/${document.id}`, {
         data: { type: 'documents', id: document.id, attributes: { name: 'changed.pdf' } },
       });
-      expect(patched.status, show(patched)).toBe(405);
+      expectError(patched, 403, 'DOCUMENT_IMMUTABLE');
+      const read = await call(request, admin, 'GET', `${DOCUMENTS}/${document.id}`);
+      expect(resourceOf(read).attributes.name).toBe(document.attributes.name);
     });
   });
 
   test.describe('delete', () => {
     test('delete needs DELETE_DOCUMENTS', async ({ request }) => {
       const asMember = need(member, 'MEMBER_TOKEN is not set');
-      await letMemberRead(request);
-      const record = await invoice(request);
-      const document = await generated(request, admin, { template: keyOf(base), collection: inv().name, record: record.id });
-      const path = `${DOCUMENTS}/${document.id}`;
-      expectError(await call(request, asMember, 'DELETE', path), 403, 'FORBIDDEN');
-      expect((await call(request, admin, 'DELETE', path)).status).toBe(204);
-      expectError(await call(request, admin, 'GET', path), 404, 'NOT_FOUND');
+      await withCollection(request, [{ name: 'title', type: 'STRING' }], async (editable, templateOn) => {
+        // The member may read and edit the record, so only DELETE_DOCUMENTS is missing.
+        await grantMember(request, editable, { canEdit: true });
+        const own = await templateOn([paragraph(field('title'))]);
+        const record = await postRecord(request, admin, editable, { title: 'the member may edit me' });
+        const edited = await call(request, asMember, 'PATCH', `/api/${editable.name}/${record.id}`, {
+          data: { type: editable.name, id: record.id, attributes: { title: 'edited by the member' } },
+        });
+        expect(edited.status, show(edited)).toBe(200);
+        const document = await generated(request, admin, { template: keyOf(own), collection: editable.name, record: record.id });
+        const path = `${DOCUMENTS}/${document.id}`;
+        await expect.poll(async () => (await call(request, asMember, 'GET', path)).status, { timeout: 15_000 }).toBe(200);
+        expectError(await call(request, asMember, 'DELETE', path), 403, 'FORBIDDEN');
+        expect((await call(request, admin, 'DELETE', path)).status).toBe(204);
+        expectError(await call(request, admin, 'GET', path), 404, 'NOT_FOUND');
+      });
     });
 
     test('deleting the record deletes its documents', async ({ request }) => {
+      // Black-box, a missing cascade also answers 404 (C24's record decision); the rows, the usage
+      // and `document.deleted` are kn_core::documents::it::a_record_delete_deletes_its_documents.
       const record = await invoice(request);
       const document = await generated(request, admin, { template: keyOf(base), collection: inv().name, record: record.id });
-      const deleted = await call(request, admin, 'DELETE', `/api/${inv().name}/${record.id}`);
-      expect(deleted.status, show(deleted)).toBe(204);
+      const removed = await call(request, admin, 'DELETE', `/api/${inv().name}/${record.id}`);
+      expect(removed.status, show(removed)).toBe(204);
       expectError(await call(request, admin, 'GET', `${DOCUMENTS}/${document.id}`), 404, 'NOT_FOUND');
     });
   });
@@ -656,6 +858,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
       const result = outputOf(run).result as Record<string, unknown> | undefined;
       expect(result).toMatchObject({ template: keyOf(base) });
+      expect(result, 'run state carries no file hash').not.toHaveProperty('sha256');
       const id = String(result?.id);
       const document = await call(request, admin, 'GET', `${DOCUMENTS}/${id}`);
       expect(document.status, show(document)).toBe(200);
@@ -668,10 +871,19 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       const asMember = need(member, 'MEMBER_TOKEN is not set');
       await letMemberRead(request);
       const withSecret = await template(request, [paragraph(field('secret'))]);
+      const probe = await invoice(request);
       const record = await invoice(request);
       const flow = await createFlow(request, admin, { definition: generateStep(keyOf(withSecret)) });
       flows.push(flow.id);
       const done = await whileHidden(request, 'secret', async () => {
+        // The grant reaches the pod first: the member's own generation is refused.
+        await expect
+          .poll(
+            async () =>
+              (await generate(request, asMember, { template: keyOf(withSecret), collection: inv().name, record: probe.id })).status,
+            { timeout: 15_000 },
+          )
+          .toBe(422);
         const job = await createScheduledJob(request, admin, {
           jobType: 'flow.run',
           parameters: { flow: flow.attributes.name, input: { record: record.id } },
@@ -691,6 +903,20 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expect(done.attributes).toMatchObject({ status: 'FAILED', actorSource: 'RUN_AS' });
       expect(errorNameOf(done)).toBe('Document.FieldHidden');
       expect(await documentIds(request, admin, inv(), record.id)).toEqual([]);
+    });
+
+    test('a template whose collection flows may not read is refused at save', async ({ request }) => {
+      await withCollection(request, [{ name: 'title', type: 'STRING' }], async (closedToFlows, templateOn) => {
+        const lowered = await call(request, admin, 'PATCH', `/api/collections/${closedToFlows.id}`, {
+          data: { type: 'collections', id: closedToFlows.id, attributes: { flowAccess: 'none' } },
+        });
+        expect(lowered.status, show(lowered)).toBe(200);
+        const own = await templateOn([paragraph(field('title'))]);
+        const saved = await postFlow(request, admin, { definition: generateStep(keyOf(own)) });
+        // A wrong build's flow would hold the template: delete it before the collection goes.
+        if (saved.status === 201) await deleted(request, admin, `/api/flows/${resourceOf(saved).id}`);
+        expectError(saved, 422, 'FLOW_PARAMETERS_INVALID', STEP_TEMPLATE);
+      });
     });
   });
 });
