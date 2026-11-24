@@ -427,6 +427,8 @@ case "$suite" in
     export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
     export KN_ALERTING_URL=http://kn-alerting:8080 KN_ALERTING_PREVIOUS_URL=http://kn-alerting-previous:8080
     export KN_SUPPORT_URL=http://kn-support:8080 KN_BILLING_URL=http://kn-billing:8080
+    # kn-campaigns (spec p6/08 C23): its cases are p6/08's, not gated until it is built.
+    export KN_CAMPAIGNS_URL=http://kn-campaigns:8080
     export MINIO_URL=http://minio:9000 MINIO_ROOT_USER=kn-dev-minio-root
     MINIO_ROOT_PASSWORD=kn-dev-minio-root-test-only
     (umask 077 && printf '%s\n' "$MINIO_ROOT_PASSWORD" >>"$file.minted")

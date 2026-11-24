@@ -1868,7 +1868,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-alerting/dispatch.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 99,
+    "line": 109,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "alerting.availability-matcher"
@@ -1878,7 +1878,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-alerting/ingest.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 98,
+    "line": 108,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "alerting.availability-matcher"
@@ -1888,7 +1888,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-alerting/watches.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 97,
+    "line": 107,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "alerting.member-watches",
@@ -1897,9 +1897,20 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/tenant-modules/kn-campaigns/campaigns.spec.ts",
+    "file": "acceptance/tenant-modules/README.md",
+    "line": 110,
+    "suite": "acceptance/tenant-modules",
+    "rows": [
+      "campaigns.campaigns",
+      "campaigns.suppressions"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/tenant-modules/kn-support/console.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 102,
+    "line": 113,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "support.console"
@@ -1909,7 +1920,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-support/inbound.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 101,
+    "line": 112,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "support.inbound-ingest"
@@ -1919,7 +1930,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-support/mailboxes.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 100,
+    "line": 111,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "support.mailbox-admin"
@@ -1929,7 +1940,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-support/sla-auto-reply.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 103,
+    "line": 114,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "support.auto-reply",

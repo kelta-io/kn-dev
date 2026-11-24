@@ -583,6 +583,7 @@ describe("env.sh", () => {
     assert.equal(vars.KN_ALERTING_URL, "http://kn-alerting:8080");
     assert.equal(vars.KN_ALERTING_PREVIOUS_URL, "http://kn-alerting-previous:8080");
     assert.equal(vars.KN_SUPPORT_URL, "http://kn-support:8080");
+    assert.equal(vars.KN_CAMPAIGNS_URL, "http://kn-campaigns:8080");
     assert.equal(vars.KN_BILLING_URL, "http://kn-billing:8080");
     assert.equal(vars.MINIO_URL, "http://minio:9000");
     assert.equal(vars.SNS_FIXTURE_HOST, "sns-fixture");
