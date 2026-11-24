@@ -101,6 +101,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `support/api.ts` | environment, clients, JSON:API calls, scratch collections (with field attributes) | — |
 | `support/approvals.ts` | approval processes, records, member grants, submits, decisions and recalls (specs p3/11, p3/12) | — |
 | `support/browser.ts` | the UI environment, setup route URLs, the admin's sign-in through the shell, `test` whose context captures authentication secrets | — |
+| `support/documents.ts` | document templates and assets, the block tree's builders, generation, previews, the PDF and page downloads, hidden fields, platform settings (spec p6/12) | — |
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
 | `support/git.ts` | the git tenant, the GitHub stand-in's admin API, the connection, pushes, the export as a save commits it | — |
 | `support/mail.ts` | message templates, the email log, Mailpit, the one-step email flow | — |
@@ -125,6 +126,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/flow-designer.spec.ts` | Playwright browser spec (with `request` fixtures) | spec p3/13 §6 |
 | `tests/webhooks.spec.ts` | Playwright `request` spec | spec p3/14 §6 |
 | `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
+| `tests/documents.spec.ts` | Playwright `request` spec | spec p6/12 §6 |
 
 ## Inventory rows
 
@@ -151,3 +153,4 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/git-connector.spec.ts` | — |
 | `tests/api-operations.spec.ts` | `external-data.call-api` |
 | `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import` |
+| `tests/documents.spec.ts` | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation` |
