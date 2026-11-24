@@ -39,7 +39,7 @@ services). The suite runs one worker: the module fixture
 | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | yes | A platform admin: a tenant module is a registered version. Every case skips without both |
 | `KN_ALERTING_URL` | yes | kn-alerting's own address (`http://localhost:${KN_DEV_ALERTING_PORT:-8093}`), the upstream of the fixture's `/kn-alerting` proxy. Every kn-alerting case skips without it |
 | `KN_SUPPORT_URL` | p6/05 | kn-support's own address (`http://localhost:${KN_DEV_SUPPORT_PORT:-8094}`), the upstream of the fixture's `/kn-support` proxy. Every kn-support case skips without it |
-| `KN_CAMPAIGNS_URL` | p6/08 | kn-campaigns' own address (`http://localhost:${KN_DEV_CAMPAIGNS_PORT:-8095}`), the upstream of the fixture's `/kn-campaigns` proxy. Every kn-campaigns case skips without it |
+| `KN_CAMPAIGNS_URL` | p6/08 | kn-campaigns' own address (`http://localhost:${KN_DEV_CAMPAIGNS_PORT:-8096}`), the upstream of the fixture's `/kn-campaigns` proxy. Every kn-campaigns case skips without it |
 | `MINIO_URL` | no | The Phase 6 test overlay's MinIO as this machine reaches it (`http://localhost:${KN_DEV_MINIO_PORT:-9000}`): the kn-support cases that put SES mail into the bucket `ses-inbound` skip without it |
 | `SNS_FIXTURE_HOST`, `SNS_FIXTURE_PORT`, `SNS_FIXTURE_BIND`, `SNS_FIXTURE_CERTS` | no | The kn-support cases' SNS fixture (`support/sns-fixture.ts`, a copy of spec p5/13 Annex B's with its certificates): default `sns-fixture`, 8444, `0.0.0.0`, `support/certs` |
 | `TENANT_B_BASE_URL`, `TENANT_B_TOKEN` | no | Tenant B and its admin: the C1 plan cases and the cross-tenant case skip without both |
