@@ -1,7 +1,7 @@
 /** Draft P2/41 jobs: no hard-coded admin. Real stack, real sign-in, trusted SQL only on the disposable stack. */
 import { forSlice } from '../support/slices';
 import { api, attributes, createView, definition, dropView, expect, heading, name, object, path, render, required, signIn, test, type Json } from '../support/runtime';
-import { catalog, manifest, patch, reset, resetAdminUi, retitleBySql, row, rows, adminPath, sql } from '../support/admin';
+import { breakViewBySql, catalog, manifest, patch, reset, resetAdminUi, retitleBySql, row, rows, adminPath, sql } from '../support/admin';
 
 const member = () => required('MEMBER_TOKEN');
 const block = (type: string, id = 'block'): Json => ({ kind: 'component', id, type, componentVersion: '1.0.0', props: {}, slots: {}, events: {} });
@@ -277,12 +277,15 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
     });
 
     test('a broken chrome view still shows the screen', async ({ page }) => {
-      await sql(`UPDATE ui_view SET definition = '{"broken":true}', updated_at = now()
-        WHERE name = 'core.chrome.setup' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`);
-      await signIn(page);
-      await page.goto(adminPath());
-      await expect(page.getByRole('main')).toBeVisible();
-      await expect(page.getByTestId('open-safe-mode')).toBeVisible();
+      const repair = await breakViewBySql('core.chrome.setup');
+      try {
+        await signIn(page);
+        await page.goto(adminPath());
+        await expect(page.getByRole('main')).toBeVisible();
+        await expect(page.getByTestId('open-safe-mode')).toBeVisible();
+      } finally {
+        await repair();
+      }
     });
   });
 
@@ -343,22 +346,25 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
     });
 
     test('safe mode recovers a broken admin view', async ({ page, request }) => {
-      await sql(`UPDATE ui_view SET definition = '{"broken":true}', updated_at = now()
-        WHERE name = 'core.setup' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`);
-      await signIn(page);
-      await page.goto(`${adminPath()}?safe-mode=1`);
-      await expect(page.getByTestId('safe-mode-banner')).toBeVisible();
-      await expect(page.getByTestId('setup-frame')).toBeVisible();
-      await page.goto(adminPath('/recovery'));
-      await page.getByTestId('admin-changes-reset-all').click();
-      await page.getByTestId('confirm-dialog-confirm').click();
-      // The list re-reads every config type of the admin set (`page[size]=1000` each, in parallel):
-      // on one loaded replica each read took over 5 s (gate 42474510326, split).
-      await expect(page.getByTestId('admin-changes-empty')).toBeVisible({ timeout: 30_000 });
-      expect((await render(request, 'core.setup')).status).toBe(200);
-      const audit = await api(request, 'GET', '/api/audit-events?filter[eventType][eq]=ui.safe-mode.entered');
-      expect(audit.status).toBe(200);
-      expect((audit.body.data as Json[]).length).toBeGreaterThan(0);
+      const repair = await breakViewBySql('core.setup');
+      try {
+        await signIn(page);
+        await page.goto(`${adminPath()}?safe-mode=1`);
+        await expect(page.getByTestId('safe-mode-banner')).toBeVisible();
+        await expect(page.getByTestId('setup-frame')).toBeVisible();
+        await page.goto(adminPath('/recovery'));
+        await page.getByTestId('admin-changes-reset-all').click();
+        await page.getByTestId('confirm-dialog-confirm').click();
+        // The list re-reads every config type of the admin set (`page[size]=1000` each, in parallel):
+        // on one loaded replica each read took over 5 s (gate 42474510326, split).
+        await expect(page.getByTestId('admin-changes-empty')).toBeVisible({ timeout: 30_000 });
+        expect((await render(request, 'core.setup')).status).toBe(200);
+        const audit = await api(request, 'GET', '/api/audit-events?filter[eventType][eq]=ui.safe-mode.entered');
+        expect(audit.status).toBe(200);
+        expect((audit.body.data as Json[]).length).toBeGreaterThan(0);
+      } finally {
+        await repair();
+      }
     });
 
     test('safe mode is not found for a member', async ({ request }) => {
