@@ -6,11 +6,16 @@
 //! - [`settings`]: the `wasm.render.*` readers (C21).
 //! - [`templates`]: the save check of `document-templates` (C5, C6).
 //! - [`assets`]: the save check of `document-assets` (C9).
+//! - [`shape`]: the snapshot as the renderer's typed values (C11–C14, C19).
+//! - [`prepare`]: the template as the renderer takes it: theme tokens, the default name, the
+//!   locale and zone sources (C14, C15).
 
 pub mod assets;
 pub mod engine;
 pub mod fonts;
+pub mod prepare;
 pub mod settings;
+pub mod shape;
 pub mod templates;
 
 /// A lower-case hex `sha256`.

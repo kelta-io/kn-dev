@@ -1185,5 +1185,7 @@ impl DeleteGuard for FieldGuard {
     }
 }
 
+pub mod plan;
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -444,6 +444,15 @@ paths:
   - path: /kn-core/crates/kn-core/src/bulk_jobs/
     spec: p6/09
     reason: "bulk record jobs: the file parsers, the batch runner that writes records as the owner, the results answer"
+  - path: /kn-core/crates/kn-core/src/documents.rs
+    spec: p6/12
+    reason: "documents: who generates and who reads a stored PDF (C10, C24), the rates and the byte budget, the routes' answers"
+  - path: /kn-core/crates/kn-core/src/documents/
+    spec: p6/12
+    reason: "documents: the generation steps, the snapshot read as the generator, C24's read decision, the stored PDFs and their audit events"
+  - path: /kn-core/metadata/system/routes.json
+    spec: p6/12
+    reason: "core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)"
   - path: /kn-core/crates/core-api/src/records.rs
     spec: p6/09
     reason: "the record entry every write path shares: Origin::Bulk and its admissions (review S6)"

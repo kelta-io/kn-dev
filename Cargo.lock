@@ -1114,12 +1114,17 @@ dependencies = [
  "core-storage",
  "core-wasm",
  "futures",
+ "html5ever",
+ "jiff",
+ "jiff-tzdb",
  "kn-settings",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
+ "unicode-normalization",
  "uuid",
 ]
 

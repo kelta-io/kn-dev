@@ -330,6 +330,10 @@ fn direct_store_reads_are_the_checked_list() {
             // condition over the whole stored record; a run's state holds only what its actor
             // reads (C6), projected by `core_api::records::tool_projection`.
             "kn-core/src/flow_records.rs",
+            // Kn-dev spec p6/12 Generate step 3: a generation reads its template, theme and assets,
+            // config rows no caller reads through it; the record itself is read through the record
+            // API (`core_api::records::documents_read`).
+            "kn-core/src/documents/generate.rs",
             // Kn-dev spec p4/05 C12: a record event's record, read again for a module delivery
             // and projected as the install's principal reads it now
             // (`record_tools::principal_projection`).
@@ -540,6 +544,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/config_git/connection.rs",
             "kn-core/src/config_git/push.rs",
             "kn-core/src/config_git/store.rs",
+            // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
+            // collection maps them); every route checks C24 before it answers a row.
+            "kn-core/src/documents/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
             // Kn-dev spec p5/06 C4: the discovery cooldown (`oidc_provider_state`, no collection)

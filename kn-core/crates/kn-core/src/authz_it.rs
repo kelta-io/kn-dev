@@ -3282,6 +3282,7 @@ mod config_items;
 mod config_plan;
 mod delegated;
 mod document_config;
+mod documents;
 mod email_suppressions;
 mod lifecycle_builds;
 mod member_quotas;

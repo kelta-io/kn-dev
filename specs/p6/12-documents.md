@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2) and the config types (§10, C1) are built; the routes, the flow tool and the shell blocks follow. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1) and the documents routes (§10, C2) are built; template options, preview and the cascade (C2b), the flow tool and the shell blocks follow. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -888,3 +888,37 @@ changes; the rule's text above is changed in the PR that implements the note.
   the widened meaning.
 - **Acceptance.** `acceptance/metadata-contract/support/builders.ts` gains a builder for each type
   (an inactive one-paragraph template on its own collection, a 1 by 1 PNG asset).
+
+### C2: the documents routes (`kn-core` `documents`, `core-api` `Origin::Documents`, migration `0111`)
+
+- **Routes in this PR.** `POST`/`GET /{slug}/api/documents`, `GET`/`DELETE`/`PATCH
+  /{slug}/api/documents/{id}`, `…/{id}/file` and `…/{id}/pages/{n}`, served by two of C38's four
+  `routes.json` rows (`core.documents.generate`, `core.documents`). The other two
+  (`document-template-options`, `document-previews`) land with their routes in the next PR (C2b),
+  with template options (C30), preview, the record and collection delete cascade (C28) and the
+  retention job.
+- **The read is the record API's.** Step 7's snapshot read is `core_api::records::documents_read`:
+  `Op::Get` through the record entry's `within`, in a savepoint of the generation's read
+  transaction, with the plan's `include` and sparse fieldsets, origin `Origin::Documents` (sealed
+  values withheld, `API_ACCESS` required, no borrow, labels as an HTTP read), one stale-definition
+  retry. So C10's "the snapshot is the `GET` decision" holds by construction.
+- **Step 8, the rates.** Admission runs inside `Sandbox::render`, so the rates cannot be spent
+  after it from outside. They are spent just before the render call and refunded (the attempt row
+  deleted in its own transaction) when the render answers busy or refuses memory. A renderer that
+  is not compiled yet answers `503 DOCUMENT_RENDER_BUSY` before anything is spent. The effect is
+  the rule's: a busy answer or an early refusal never spends a rate.
+- **C24's list** is filtered in Rust, not in one SQL statement: the list reads the record's
+  documents newest first in keyset batches (`page[after]`, an opaque `createdAt`/`id` cursor) and
+  keeps the readable ones until the page is full, so a page is never short and the `next` link
+  resumes after the last document read. C24 (1) uses the record engine's `labels` over the used
+  records in one statement per collection, then a plain existence read to tell a denied record
+  from a deleted one (C24 (3)).
+- **C28, the update a delete needs** is the object grant `Update` on the root collection
+  (`RecordGate::access`), checked after C24 and `DELETE_DOCUMENTS`.
+- **C14.** A locale or time zone that falls back adds the warning `localeFallback` to the
+  document's `warnings`.
+- **Tests.** The test service never compiles the renderer (B2), so kn-core's DB tests
+  (`authz_it::documents`) cover every step up to the render and every read on documents inserted
+  as step 9 leaves them; a full generation is the acceptance suite's (PR E). The `documents::it`
+  rows of the test map that need a render move to `acceptance/automation/tests/documents.spec.ts`
+  or land with the PR that can run them; each is named there.

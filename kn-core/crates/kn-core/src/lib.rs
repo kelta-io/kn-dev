@@ -20,6 +20,7 @@ mod concurrency;
 pub mod config;
 pub mod config_git;
 pub mod connected_apps;
+pub mod documents;
 pub mod edge;
 pub mod extensions;
 pub mod federation;
@@ -262,6 +263,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let audit_details = audit::DetailsSchemas::load()?;
     let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
     let vault_emitter = emitter.clone();
+    let documents_emitter = emitter.clone();
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
     // Kn-dev spec p4/11: the one sandbox of the process and the module-binding runtime on it.
     // Its code is read from slice 01's store; it reads records through the record entry, bound
@@ -791,6 +793,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let observed_routes = module_route_proxy.clone();
     let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
     let bulk_jobs_state = bulk_jobs::BulkJobs::new(records.clone());
+    let documents_state = documents::Documents::new(records.clone(), documents_emitter, Arc::clone(&renderers));
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -851,6 +854,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         connected_apps::AppsState::new(db.clone(), registry.clone(), tenants.clone(), internal_token.clone()),
         federation,
         bulk_jobs_state,
+        documents_state,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);

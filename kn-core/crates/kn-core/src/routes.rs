@@ -50,6 +50,7 @@ pub struct CoreState {
     connected_apps: crate::connected_apps::AppsState,
     federation: crate::federation::Federation,
     bulk_jobs: crate::bulk_jobs::BulkJobs,
+    documents: crate::documents::Documents,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -85,6 +86,7 @@ impl CoreState {
         connected_apps: crate::connected_apps::AppsState,
         federation: crate::federation::Federation,
         bulk_jobs: crate::bulk_jobs::BulkJobs,
+        documents: crate::documents::Documents,
     ) -> Self {
         Self {
             layers,
@@ -110,7 +112,14 @@ impl CoreState {
             connected_apps,
             federation,
             bulk_jobs,
+            documents,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::documents::Documents {
+    fn from_ref(state: &CoreState) -> Self {
+        state.documents.clone()
     }
 }
 
@@ -270,6 +279,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::federation::add(routes);
     // Kn-dev spec p6/09 C1, C12: the bulk job create and its results.
     let routes = crate::bulk_jobs::add(routes);
+    // Kn-dev spec p6/12 → Routes: generate, the record's documents, one, its file and pages.
+    let routes = crate::documents::add(routes);
     let routes = crate::flow_runs::add(routes);
     let routes = crate::webhooks::add(routes);
     let routes = core_modules::api::add(routes);

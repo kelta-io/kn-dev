@@ -76,6 +76,44 @@ value). The renderer answers the `fileName` texts in a PDF's `values`: the docum
   its future drops. The limits are `wasm.render.*` (`core_documents::settings`), clamped by
   `core_wasm::caps::RENDER_*`. Runbook: `docs/runbooks/wasm.md` → Bootstrap.
 
+## Generating and reading documents (C10–C16, C22–C28)
+
+Module `crates/kn-core/src/documents.rs` and `documents/` (security path). Routes, all
+`Cache-Control: no-store`, behind the edge rows `core.documents.generate` (`POST /api/documents`,
+`readMs` 30000, `maxBodyBytes` from `documents.max-request-bytes`) and `core.documents`
+(`/api/documents/**`), both `auth: required` with `API_ACCESS`:
+
+| Method | Path | Does |
+|---|---|---|
+| POST | `/{slug}/api/documents` | Generate (`documents/generate.rs`): `201` with `Location`, or `200` with `meta.replayed` for a repeated key |
+| GET | `/{slug}/api/documents?filter[collection]=…&filter[record]=…` | The record's readable documents, newest first, `page[size]` 1–100, `page[after]` |
+| GET | `/{slug}/api/documents/{id}` | One document |
+| GET, HEAD | `/{slug}/api/documents/{id}/file` | The PDF, `attachment`, `nosniff`; audit `document.downloaded` (not on `HEAD`); `406` to an `Accept` without `application/pdf` |
+| GET | `/{slug}/api/documents/{id}/pages/{n}` | One `document-pages` resource (a PNG data URI); `document.viewed` once per reader, document and window |
+| DELETE | `/{slug}/api/documents/{id}` | `DELETE_DOCUMENTS` and update of the record; usage lowered, `document.deleted` |
+| PATCH | `/{slug}/api/documents/{id}` | `403 DOCUMENT_IMMUTABLE`, after the access check |
+
+- **Who.** Only a user (`INTERNAL` or `PORTAL`, or a delegated caller acting for one):
+  `documents::access::user_of`. A service principal is `403`.
+- **Generate** runs spec Generate steps 1–8 under one deadline (`documents::deadline_of`: the
+  smaller of `documents.generate.deadline-ms` and the shutdown deadline less 2 s, at least 5 s),
+  `504 DOCUMENT_GENERATION_TIMEOUT` past it. The snapshot is the record API's `GET`
+  (`core_api::records::documents_read`, origin `Origin::Documents`), shaped by
+  `core_documents::shape::values` and placed by `core_documents::prepare`. The rates
+  (`document_attempt`, two advisory locks, `store::spend`) are spent just before
+  `Sandbox::render` and refunded when it is busy or out of memory. Step 9 (`store_rendered`) runs
+  outside the timeout, its statements bounded by the deadline: the tenant's document lock, the
+  storage check, the rows, the usage and `document.generated` in one `TenantTx`.
+- **Access (C24)** is `documents::access::decide`, for every route: a reader reads a document only
+  when it can read the root record, every field used (`document_field`, by field id; a missing
+  field fails closed) and every record used still present (`document_record`; a deleted one hides
+  nothing from a reader of its collection with no row restriction). Every refusal is `404`.
+- **Storage.** `document` (one row per PDF), `document_content`, `document_page`, `document_field`,
+  `document_record`, `document_view`, `document_attempt`, `document_usage` (migration `0111`,
+  `docs/schema.md`). `documents/store.rs` is the only Rust that names them.
+- **Tests.** DB tests `authz_it::documents` (the test service never compiles the renderer, so a
+  generation past its checks is `503`); the full render is the acceptance suite's.
+
 ## Spike: the numbers the limits are set from (C39)
 
 Measured on worker-01 (x86-64), 2026-11-24, with the vendored component

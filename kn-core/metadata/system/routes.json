@@ -586,6 +586,32 @@
       "maxBodyBytes": 73400320
     },
     {
+      "id": "core.documents.generate",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/documents",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      },
+      "maxBodyBytes": 8388608
+    },
+    {
+      "id": "core.documents",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/documents/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,

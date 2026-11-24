@@ -231,7 +231,16 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
         setting: BULK_MAX_FILE_BYTES,
         derive: bulk_body_cap,
     },
+    // Kn-dev spec p6/12 C38: a generation's body (a preview's, with its working copy, joins it).
+    RouteBodyCap {
+        path: "/api/documents",
+        setting: DOCUMENTS_MAX_REQUEST_BYTES,
+        derive: same,
+    },
 ];
+
+/// `documents.max-request-bytes`, the documents POSTs' body limit (kn-dev spec p6/12 C38).
+const DOCUMENTS_MAX_REQUEST_BYTES: &str = "documents.max-request-bytes";
 
 /// `config.apply.max-request-bytes`, a tree's body limit (spec p2/31 R44, R45).
 const CONFIG_MAX_REQUEST_BYTES: &str = "config.apply.max-request-bytes";

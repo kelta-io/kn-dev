@@ -28,7 +28,7 @@ fn user(registry: &SystemCollectionRegistry, spec: Value) -> Collection {
 }
 
 /// Invoices, their lines (a `MASTER_DETAIL` with the inverse name `lines`) and customers.
-fn model() -> Model {
+pub(crate) fn model() -> Model {
     let registry = registry();
     let invoices = user(
         &registry,
@@ -75,18 +75,18 @@ fn model() -> Model {
     Model::new(&registry, vec![invoices, lines, customers])
 }
 
-fn template(body: Value) -> Map<String, Value> {
+pub(crate) fn template(body: Value) -> Map<String, Value> {
     json!({"key": "invoice", "label": "Invoice", "collection": "invoices", "body": body})
         .as_object()
         .unwrap()
         .clone()
 }
 
-fn paragraph(inline: Value) -> Value {
+pub(crate) fn paragraph(inline: Value) -> Value {
     json!({"type": "paragraph", "content": [inline]})
 }
 
-fn field(path: &str) -> Value {
+pub(crate) fn field(path: &str) -> Value {
     json!({"type": "field", "path": path})
 }
 

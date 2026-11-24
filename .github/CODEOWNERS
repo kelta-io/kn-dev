@@ -295,5 +295,11 @@
 /kn-core/crates/kn-core/src/bulk_jobs.rs @cklinker
 # spec p6/09: bulk record jobs: the file parsers, the batch runner that writes records as the owner, the results answer
 /kn-core/crates/kn-core/src/bulk_jobs/ @cklinker
+# spec p6/12: documents: who generates and who reads a stored PDF (C10, C24), the rates and the byte budget, the routes' answers
+/kn-core/crates/kn-core/src/documents.rs @cklinker
+# spec p6/12: documents: the generation steps, the snapshot read as the generator, C24's read decision, the stored PDFs and their audit events
+/kn-core/crates/kn-core/src/documents/ @cklinker
+# spec p6/12: core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)
+/kn-core/metadata/system/routes.json @cklinker
 # spec p6/09: the record entry every write path shares: Origin::Bulk and its admissions (review S6)
 /kn-core/crates/core-api/src/records.rs @cklinker
