@@ -436,7 +436,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     try {
       scratch = await scratchCollection(request, admin, uniqueName('acc_mcp_acc'), ['title']);
       const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'collections', key: scratch.name }));
-      const content = { ...(got.content as Record<string, unknown>), ownerField: 'createdBy', ownerScope: 'owner' };
+      const content = { ...(got.content as Record<string, unknown>), ownerField: 'createdBy', ownerScope: 'ALL' };
       const args = { items: [{ configType: 'collections', content }] };
       const planned = await plan(request, args);
       expect(planned.destructive, JSON.stringify(planned)).toBe(true);
