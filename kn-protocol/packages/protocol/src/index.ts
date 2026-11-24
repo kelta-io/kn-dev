@@ -619,6 +619,8 @@ export type ModuleManifest = {
     hosts: string[];
   };
   permissions?: ModuleManifestPermissions;
+  /** The platform limits the module meters (kn-dev spec p6/08 C16). Keys are unique (`unique`). Registering the version (the `registered` source) upserts, per entry, the platform setting definition `<id>.quota.<key>`: category `quota`, `quota` `{counter: period, period}`, schema `{"type": ["integer", "null"], "minimum": 0}`, allowed scopes platform, tier and tenant, `protected`, exposure `admin`, owner `module:<id>`. The operator sets its tier values as for any quota; the module consumes it as its install's principal with `POST /api/module-quota-consumptions`. A tenant admin's fetch (the `fetched` source) or a distribution seed that declares any is `INVALID_MANIFEST` at `/quotas` with constraint `quotasNeedRegistry`: only the operator adds a platform limit this way, and a distribution module ships its quota definitions as its package's platform content. */
+  quotas?: ModuleManifestQuota[];
   /** The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`). */
   recordAccess?: boolean;
 };
@@ -3126,6 +3128,20 @@ export type UiBridgeMessagePortMessage = (UiBridgeMessageHostMessage | UiBridgeM
  */
 export type UiBridgeMessageLimits = {"handshakeTimeoutMs":10000,"helloRepeatMs":100,"framesPerPage":32,"resizePerSecond":30,"emitPerSecond":20,"messageBytes":262144,"callBodyBytes":1048576,"answerBodyBytes":4194304,"callsInFlight":4,"emitPayloadBytes":65536,"resizeHeightMax":8192,"callQueryPairs":64,"callQueryBytes":2048,"navigateParams":16,"navigateParamLength":256,"callPathLength":1024};
 
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/quota`. */
+export type ModuleManifestQuota = {
+  /** The quota's key within the module; its setting is `<id>.quota.<key>`, at most 128 characters. A key whose setting definition fails the definition checks (a duration word without a unit, kn-dev spec p1/04 C15) is refused at registration (`INVALID_MANIFEST`, `pattern`, at the key). */
+  key: string;
+  /** The UTC calendar period the usage counts in (kn-dev spec p2/06 → Usage). */
+  period: "day" | "month";
+  /** The limit where neither a tier nor the platform sets one; `null` is no limit. */
+  default: number | null;
+  /** The setting's label. */
+  title: string;
+  /** The setting's description. */
+  description?: string;
+};
+
 /**
  * Stable forever: the provenance key `module:<id>`. A `kn-` id is the platform's (C7).
  *
@@ -3911,6 +3927,17 @@ export type TenantModulePlanCredential = {
   present: boolean;
 };
 
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/moduleQuota`. */
+export type TenantModulePlanModuleQuota = {
+  key: string;
+  /** The platform setting `<moduleId>.quota.<key>` that holds the limit. */
+  setting: string;
+  period: "day" | "month";
+  title: string;
+  /** The manifest's `default`, the limit where neither a tier nor the platform sets one (`null`: no limit). The tenant's effective limit is the setting's value, on the settings read; it is not in the plan, so a limit the operator changes never makes a plan stale. */
+  default: number | null;
+};
+
 /**
  * One required port in the consent (kn-dev spec p4/03 C12; kn-dev spec p4/07 C3): the admin sees which module will serve it before consenting.
  *
@@ -3989,6 +4016,8 @@ export type TenantModulePlanConsent = {
   credentials: TenantModulePlanCredential[];
   requires: TenantModulePlanRequirement[];
   ui: TenantModulePlanUi;
+  /** (kn-dev spec p6/08 C16) The platform limits the version meters, in the manifest's order. Present exactly when the manifest declares `quotas`, so the digest of a version without any is unchanged. A limit is not a grant: an upgrade that adds one widens nothing. */
+  quotas?: TenantModulePlanModuleQuota[];
   /** An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing. */
   widened: TenantModulePlanWidening[];
   /** (kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`, and `directActions` (kn-dev spec p5/16 C6) only when it declares `permissions.delegated.directActions: true`. `disclosure` (kn-dev spec p5/16 C8) is on every delegated consent: `approval-requests` and `approval-assignments` declare no permission list, so every install with a delegated grant passes them. */

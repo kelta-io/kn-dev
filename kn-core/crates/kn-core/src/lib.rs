@@ -647,7 +647,9 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         tenants: tenants.clone(),
     })
     // Kn-dev spec p4/11 → Install checks: a JavaScript bundle's check is the engine's compile.
-    .with_bundle_check(module_bindings.clone());
+    .with_bundle_check(module_bindings.clone())
+    // Kn-dev spec p6/08 C16: module quotas consume through the period meter.
+    .with_quota_meter(QuotaMeter::new(quotas.clone()));
     // Kn-dev spec p4/07 C9: the port broker's route for system modules, verifying kn-identity's
     // system calls with its own JWKS.
     let internal_calls = internal::InternalCalls::new(

@@ -861,6 +861,7 @@ mod tests {
                 "core.module-credential-reads",
                 "core.module-events",
                 "core.port-calls",
+                "core.module-quota-consumptions",
                 "core.module-actions",
                 "core.module-action-calls",
                 "core.modules.jwks",

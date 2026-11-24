@@ -8,7 +8,8 @@
 // manifest the schema accepts, the cross-references (`unique`, `wasmComponentUnknown`,
 // `baseUrlRequired`, kn-dev spec p4/07 C1's `portNamespace` and `portSelf`, and spec p4/02 C15a's `permissions` keys, and kn-dev spec p5/01 C2's `permissions.delegated` keys: `unique`, `apiAccessImplied`, and kn-dev spec p5/16 C1's direct actions: `directNeedsPermission`, `directNeedsOwnPermission`, `directNotAsync`),
 // each its own `INVALID_MANIFEST`; then, when those pass too, the source
-// rules: `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`. Every problem is
+// rules: `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`, and kn-dev spec p6/08's
+// `quotasNeedRegistry`. Every problem is
 // `{code, pointer}` (a JSON pointer into the manifest, `meta.pointer` of the error), and an
 // `INVALID_MANIFEST` adds `constraint` (`meta.constraint`).
 
@@ -51,7 +52,7 @@ export function schemaProblem(error) {
 }
 
 const CAPABILITY_LISTS = ['actions', 'jobs', 'subscriptions', 'hooks', 'validators']
-const KEYED_LISTS = ['wasmComponents', ...CAPABILITY_LISTS, 'credentials']
+const KEYED_LISTS = ['wasmComponents', ...CAPABILITY_LISTS, 'credentials', 'quotas']
 
 /** Every capability entry of `manifest`: [pointer, entry], port operations included. */
 function capabilities(manifest) {
@@ -152,8 +153,13 @@ export function sourceProblems(manifest, source, registryIds = new Set()) {
   // kn-dev spec p4/08 C24: the catalog's first-party owner segments and the tenant prefixes, for
   // every source, since a module's component keys and row names start with its id.
   if (RESERVED_IDS.includes(manifest.id)) return [{ code: 'MODULE_ID_RESERVED', pointer: '/id' }]
-  if (source === 'seed') return []
-  const out = []
+  // Kn-dev spec p6/08 C16: a module quota is a platform limit, so only the operator's registration
+  // declares one; a distribution module ships its definitions as package platform content.
+  const quotas = source !== 'registered' && (manifest.quotas ?? []).length > 0
+    ? [{ code: 'INVALID_MANIFEST', constraint: 'quotasNeedRegistry', pointer: '/quotas' }]
+    : []
+  if (source === 'seed') return quotas
+  const out = [...quotas]
   const tier = manifest.tier ?? 'tenant'
   const allowed = source === 'registered' ? ['platform', 'tenant'] : ['tenant']
   if (!allowed.includes(tier)) out.push({ code: 'TIER_NOT_ALLOWED', pointer: '/tier' })

@@ -18,6 +18,8 @@
 //! - Spec p4/07: the port broker and `POST /{slug}/api/port-calls` ([`ports`]); native module
 //!   calls at their native addresses ([`native`]).
 //! - Kn-dev spec p5/08: a connected app's grants and service principal ([`connected_apps`]).
+//! - Kn-dev spec p6/08 C16: module quotas, the definitions a registered version derives and
+//!   `POST /{slug}/api/module-quota-consumptions` ([`quotas`]).
 //! - Kn-dev spec p5/16: direct module action calls, `GET /{slug}/api/module-actions` and
 //!   `POST /{slug}/api/module-action-calls` ([`direct`]).
 
@@ -48,6 +50,7 @@ pub mod plan;
 pub mod ports;
 pub mod principals;
 pub mod publish;
+pub mod quotas;
 pub mod ring;
 pub mod route_answer;
 pub mod routes;

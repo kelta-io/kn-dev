@@ -674,3 +674,16 @@ with the pin (every one in this crate uses `..CallMeta::default()`). The `testin
 `null`, `visitId` the `callId`) and `CallOptions.record` sends `record`. Test:
 `actions::tests::direct_call_carries_its_record`. Out-of-tree modules get it from the first
 `sdk-rust` release after this change.
+
+## P6/08 module quotas
+
+kn-dev spec p6/08 C16. `kn-module` gains `PlatformClient::consume_quota(key, amount)` (`POST
+/{slug}/api/module-quota-consumptions`), answering `QuotaUsage` (`used`, `limit`, the period);
+`QuotaRefusal::of(&error)` reads a `409 QUOTA_EXCEEDED`'s `limit` and `used` (`left()`: what a
+smaller consume may still take). `pack`'s manifest check knows `quotas[]` (a keyed list) and the
+constraint `QUOTAS_NEED_REGISTRY`; `kn-module-pack` leaves that source rule to the registration,
+since a pack cannot know where the version goes. The `testing` stand-in answers the consume
+route from `TestPlatform::set_quota(key, limit, used)` (`404` for an unknown key, `409` with
+`meta` past the limit, nothing consumed) and reads it back with `quota_used`. Test:
+`testing::tests::the_api_answers_the_client`. Out-of-tree modules get it from the first
+`sdk-rust` release after this change.
