@@ -1,9 +1,10 @@
 //! `kn-notify.send` version 2 (kn-dev spec p6/06 C13): the header members, the From rule, the
-//! Message-ID fixed when queued, and version 1 calls served as before.
+//! Message-ID fixed when queued, and version 1 calls served as before. Version 3 (kn-dev spec
+//! p6/08 C14): `statuses`, the calling module's own messages only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 use crate::admission::{AutoSubmitted, Headers};
-use crate::api::tests::{Native, Stack, system_caller};
+use crate::api::tests::{Native, Stack, service_caller, system_caller};
 use crate::settings::Values;
 use crate::template::Rendered;
 use axum::http::StatusCode;
@@ -374,9 +375,39 @@ async fn message_id_fixed_at_queue_and_answered(pool: PgPoolOptions, connect: Pg
     stack.stop().await;
 }
 
+/// C14: v1 and v2 calls are served as before by the version 3 provider; `statuses` needs v3.
 #[sqlx::test(migrations = false)]
-async fn v1_calls_unchanged(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn v1_and_v2_calls_unchanged(pool: PgPoolOptions, connect: PgConnectOptions) {
     let stack = Stack::new(pool, connect).await;
+    let v2 = call(&stack, 2, Uuid::now_v7(), invite()).await;
+    let mut keys: Vec<&str> = v2["output"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["id", "locale", "messageId", "replayed", "status"],
+        "{v2}"
+    );
+    let principal = principal(&stack, stack.core.a).await;
+    for version in [1, 2] {
+        let (status, _) = statuses_in(
+            &stack,
+            stack.core.a,
+            &module("acc-shop", principal),
+            version,
+            json!({"ids": [Uuid::now_v7()]}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "statuses is version 3's (v{version})"
+        );
+    }
     let answer = call(&stack, 1, Uuid::now_v7(), invite()).await;
     let output = answer["output"].as_object().unwrap();
     let mut keys: Vec<&str> = output.keys().map(String::as_str).collect();
@@ -407,4 +438,208 @@ async fn v1_calls_unchanged(pool: PgPoolOptions, connect: PgConnectOptions) {
         );
     }
     stack.stop().await;
+}
+
+/// A caller: the signed claim and the body's `caller`.
+struct From {
+    claim: kn_jose::call::Caller,
+    module: &'static str,
+    tier: &'static str,
+}
+
+fn module(id: &'static str, principal: Uuid) -> From {
+    From {
+        claim: service_caller(principal),
+        module: id,
+        tier: "tenant",
+    }
+}
+
+fn identity() -> From {
+    From {
+        claim: system_caller("kn-identity"),
+        module: "kn-identity",
+        tier: "system",
+    }
+}
+
+/// An install principal of `tenant`: a `SERVICE` user.
+async fn principal(stack: &Stack, tenant: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query("INSERT INTO public.platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,NULL,'SERVICE','ACTIVE',now())")
+        .bind(id)
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    id
+}
+
+/// One call of `op` at `version` in `tenant` as `from`; the status and the answer.
+async fn op_in(
+    stack: &Stack,
+    tenant: Uuid,
+    from: &From,
+    op: &str,
+    version: u64,
+    input: Value,
+) -> (StatusCode, Value) {
+    let call_id = Uuid::now_v7();
+    let body = json!({
+        "callId": call_id, "port": PORT, "version": version, "op": op, "input": input,
+        "caller": {"module": from.module, "tier": from.tier, "tenantModule": null},
+        "timeoutMs": 5000
+    });
+    let key = call_id.to_string();
+    let path = if op == OP { PATH } else { STATUSES_PATH };
+    let response = stack
+        .native(&Native {
+            idempotency_key: Some(&key),
+            caller: Some(from.claim.clone()),
+            ..Native::post(path, tenant, &body)
+        })
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
+async fn statuses_in(
+    stack: &Stack,
+    tenant: Uuid,
+    from: &From,
+    version: u64,
+    input: Value,
+) -> (StatusCode, Value) {
+    op_in(stack, tenant, from, OP_STATUSES, version, input).await
+}
+
+/// `from` sends `case.opened` in `tenant` at v3; the message id.
+async fn sent(stack: &Stack, tenant: Uuid, from: &From) -> String {
+    let input = json!({"to": "bob@example.com", "templateKey": "case.opened", "variables": {"number": "7"}});
+    let (status, answer) = op_in(stack, tenant, from, OP, 3, input).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    answer["output"]["id"]
+        .as_str()
+        .expect("a queued message")
+        .to_owned()
+}
+
+/// C14: `statuses` answers the calling module's own messages in the call's tenant, with the
+/// stored error's code only; another module's, a system message and an unknown id are absent,
+/// and a system caller is answered none.
+#[sqlx::test(migrations = false)]
+async fn statuses_answer_only_the_calling_modules_messages(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    let a = stack.core.a;
+    let shop = module("acc-shop", principal(&stack, a).await);
+    let other = module("acc-other", principal(&stack, a).await);
+    let own = sent(&stack, a, &shop).await;
+    let theirs = sent(&stack, a, &other).await;
+    let system = call(&stack, 3, Uuid::now_v7(), invite()).await["output"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let unknown = Uuid::now_v7().to_string();
+    let ids = json!({"ids": [own, theirs, system, unknown]});
+    let (status, answer) = statuses_in(&stack, a, &shop, 3, ids.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer,
+        json!({"output": {"messages": [{"id": own, "status": "QUEUED", "error": null}]}})
+    );
+    // The error is the stored code, never its text.
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query("UPDATE notify.email_message SET status='FAILED',body_html=NULL,body_text=NULL,last_error='RELAY_REJECTED (535)' WHERE id=$1")
+        .bind(Uuid::parse_str(&own).unwrap())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let (_, answer) = statuses_in(&stack, a, &shop, 3, ids.clone()).await;
+    assert_eq!(
+        answer,
+        json!({"output": {"messages": [{"id": own, "status": "FAILED", "error": "RELAY_REJECTED"}]}})
+    );
+    let (_, answer) = statuses_in(&stack, a, &other, 3, ids.clone()).await;
+    assert_eq!(
+        answer["output"]["messages"],
+        json!([{"id": theirs, "status": "QUEUED", "error": null}])
+    );
+    let (status, answer) = statuses_in(&stack, a, &identity(), 3, ids).await;
+    assert_eq!(
+        (status, answer),
+        (StatusCode::OK, json!({"output": {"messages": []}}))
+    );
+    stack.stop().await;
+}
+
+/// C14, C21: a module's message in another tenant is absent from this tenant's answer, though the
+/// same module sent it.
+#[sqlx::test(migrations = false)]
+async fn statuses_of_another_tenant_are_absent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let (a, b) = (stack.core.a, stack.core.b);
+    let in_a = module("acc-shop", principal(&stack, a).await);
+    let in_b = module("acc-shop", principal(&stack, b).await);
+    let of_b = sent(&stack, b, &in_b).await;
+    let (status, answer) = statuses_in(&stack, a, &in_a, 3, json!({"ids": [of_b]})).await;
+    assert_eq!(
+        (status, answer),
+        (StatusCode::OK, json!({"output": {"messages": []}}))
+    );
+    let (_, answer) = statuses_in(&stack, b, &in_b, 3, json!({"ids": [of_b]})).await;
+    assert_eq!(answer["output"]["messages"][0]["id"], json!(of_b));
+    stack.stop().await;
+}
+
+/// C14: the input's rules, each a `Notify.Invalid` cause at its pointer.
+#[test]
+fn statuses_input_rules() {
+    let id = |n: u128| Uuid::from_u128(n).to_string();
+    assert_eq!(
+        status_ids(&json!({"ids": [id(1), id(2)]})).unwrap().len(),
+        2
+    );
+    let ids: Vec<String> = (0..200).map(id).collect();
+    assert!(status_ids(&json!({"ids": ids})).is_ok());
+    let cases = [
+        (json!([]), "type at /"),
+        (json!({}), "required at /ids"),
+        (json!({"ids": "x"}), "type at /ids"),
+        (json!({"ids": []}), "size at /ids"),
+        (
+            json!({"ids": (0..201).map(id).collect::<Vec<_>>()}),
+            "size at /ids",
+        ),
+        (json!({"ids": [id(1), id(1)]}), "unique at /ids"),
+        (json!({"ids": [id(1), "x"]}), "format at /ids/1"),
+        (
+            json!({"ids": [Uuid::from_u128(1).simple().to_string()]}),
+            "format at /ids/0",
+        ),
+        (
+            json!({"ids": [id(1)], "module": "acc-other"}),
+            "unknown at /module",
+        ),
+    ];
+    for (input, cause) in cases {
+        assert_eq!(status_ids(&input).unwrap_err(), cause, "{input}");
+    }
+    assert_eq!(
+        error_code("RELAY_REJECTED (535)").as_deref(),
+        Some("RELAY_REJECTED")
+    );
+    assert_eq!(
+        error_code("CREDENTIAL_UNAVAILABLE: The vault did not answer").as_deref(),
+        Some("CREDENTIAL_UNAVAILABLE")
+    );
+    assert_eq!(error_code("relay said no"), None);
+    assert_eq!(error_code(""), None);
 }

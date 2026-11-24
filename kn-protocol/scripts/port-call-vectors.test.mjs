@@ -86,16 +86,19 @@ test('the public request, the internal request and the result (C8, C9)', () => {
   assert.equal(result({ ...schema.examples[1].attributes, output: {} }), false, 'an error outcome has no output')
 })
 
-test('kn-notify provides kn-notify.send v2 (which serves v1), kn-identity requires v1 optionally (C19, C22; p6/06 C13)', () => {
+test('kn-notify provides kn-notify.send v3 (which serves v1 and v2), kn-identity requires v1 optionally (C19, C22; p6/06 C13; p6/08 C14)', () => {
   const notify = read('modules/kn-notify/kn-module.json')
   const identity = read('modules/kn-identity/kn-module.json')
-  assert.equal(notify.version, '2.10.0')
+  assert.equal(notify.version, '2.11.0')
   assert.deepEqual(notify.provides, [
     {
       port: 'kn-notify.send',
-      version: 2,
+      version: 3,
       description: 'Sends email from your tenant with its message templates.',
-      operations: [{ op: 'send', runtime: 'native', timeoutMs: 10000 }],
+      operations: [
+        { op: 'send', runtime: 'native', timeoutMs: 10000 },
+        { op: 'statuses', runtime: 'native', timeoutMs: 10000 },
+      ],
     },
   ])
   assert.equal(notify.baseUrl, undefined, 'a native module has no base URL')
@@ -230,4 +233,31 @@ test('kn-files provides kn-files.attachments v1: six native operations, closed i
   assert.ok(!of('idInput')({ id: 'not-a-uuid' }))
   assert.deepEqual(port.$defs.errorName.enum, ['Files.NotFound', 'Files.Forbidden', 'Files.Invalid', 'Files.TooLarge', 'Files.TypeNotAllowed', 'Files.LimitReached', 'Files.StorageFull', 'Files.NotUploaded', 'Files.Unavailable'])
   for (const name of port.$defs.errorName.enum) assert.ok(answer({ error: { name } }), name)
+})
+
+test('kn-notify.send v3: v2 plus statuses, ids in, the caller\'s own states out (p6/08 C14)', () => {
+  const v1 = read('schemas/ports/kn-notify.send.v1.schema.json')
+  const v2 = read('schemas/ports/kn-notify.send.v2.schema.json')
+  const port = read('schemas/ports/kn-notify.send.v3.schema.json')
+  const portAjv = new Ajv2020({ strict: false })
+  addFormats(portAjv)
+  for (const path of ['schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
+  for (const schema of [v1, v2, port]) portAjv.addSchema(schema)
+  const send = portAjv.getSchema(port.$id)
+  const input = portAjv.getSchema(`${port.$id}#/$defs/statusesInput`)
+  const output = portAjv.getSchema(`${port.$id}#/$defs/statusesOutput`)
+  for (const example of [...v2.examples, ...port.examples]) assert.ok(send(example), JSON.stringify(send.errors))
+  for (const example of port.$defs.statusesInput.examples) assert.ok(input(example), JSON.stringify(input.errors))
+  for (const example of port.$defs.statusesOutput.examples) assert.ok(output(example), JSON.stringify(output.errors))
+  const id = (n) => `019a3d6e-5f00-7c3a-9b1e-${String(n).padStart(12, '0')}`
+  assert.ok(input({ ids: Array.from({ length: 200 }, (_, n) => id(n)) }))
+  assert.ok(!input({ ids: Array.from({ length: 201 }, (_, n) => id(n)) }), 'at most 200')
+  assert.ok(!input({ ids: [] }), 'at least one')
+  assert.ok(!input({ ids: [id(1), id(1)] }), 'distinct')
+  assert.ok(!input({ ids: ['x'] }), 'uuids')
+  assert.ok(!input({ ids: [id(1)], module: 'acc-shop' }), 'closed: the caller is the call\'s')
+  assert.ok(output({ messages: [] }), 'none of the ids may be the caller\'s')
+  assert.ok(!output({ messages: [{ id: id(1), status: 'SENT' }] }), 'error is always said')
+  assert.ok(!output({ messages: [{ id: id(1), status: 'FAILED', error: 'RELAY_REJECTED (535) the relay said no' }] }), 'a code, never text')
+  assert.deepEqual(port.$defs.errorName.enum, v2.$defs.errorName.enum)
 })

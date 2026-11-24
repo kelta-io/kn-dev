@@ -1,7 +1,7 @@
 [package]
 name = "kn-notify"
 description = "Kelta Next tenant email templates, durable SMTP delivery and email logs."
-version = "2.10.0" # the module version in module/kn-module.json (spec p4/01): kept, unlike the service crates
+version = "2.11.0" # the module version in module/kn-module.json (spec p4/01): kept, unlike the service crates
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true

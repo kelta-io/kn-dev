@@ -507,6 +507,7 @@ pub fn modules(state: Arc<Api>) -> Routes {
         .post(tools::PATH, action_email)
         .post(JOB_PATH, job_retention)
         .post(ports::PATH, port_send)
+        .post(ports::STATUSES_PATH, port_statuses)
         .post(CREDENTIAL_TEST_PATH, credential_test)
         .with_state(state)
 }
@@ -526,6 +527,7 @@ pub fn modules_router(state: Arc<Api>) -> axum::Router {
         .route(tools::PATH, axum::routing::post(action_email))
         .route(JOB_PATH, axum::routing::post(job_retention))
         .route(ports::PATH, axum::routing::post(port_send))
+        .route(ports::STATUSES_PATH, axum::routing::post(port_statuses))
         .route(CREDENTIAL_TEST_PATH, axum::routing::post(credential_test))
         .with_state(state)
 }
@@ -923,6 +925,33 @@ async fn port_send(State(api): State<Arc<Api>>, request: Request) -> Response {
             tokio::time::timeout(call.deadline, ports::send(&api, &tenant, &call, sent_by))
                 .await
                 .map_err(|_| unavailable())??;
+        Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    }
+}
+/// The port `kn-notify.send`'s `statuses` ([`ports::statuses`], kn-dev spec p6/08 C14): `400` for
+/// a body that is not a `port-call.v1` request of it at version 3 or later; `503` past the call's
+/// deadline or while the database fails; else `200` with `output` or `Notify.Invalid`.
+async fn port_statuses(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    let context = context(&parts, "");
+    let parsed = ports::Call::parse_statuses(&bytes, &call);
+    drop(bytes);
+    let Some((tenant, _)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
+    let result = async {
+        let call = parsed?;
+        let answer = tokio::time::timeout(call.deadline, ports::statuses(&api, &tenant, &call))
+            .await
+            .map_err(|_| unavailable())??;
         Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
     }
     .await;

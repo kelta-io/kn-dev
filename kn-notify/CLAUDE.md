@@ -76,7 +76,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   `template::tests::{tenant_app_url_from_ui_base_url_else_public, app_url_empty_when_unset,
   app_url_is_reserved}`.
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.10.0 (spec p6/06 C13: the port version 2), so the crate is 2.10.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3), so the crate is 2.11.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
   verification, sign-in link and portal invite) with it; without a brand they render as before.
@@ -385,6 +385,26 @@ C22, C24, C27. `src/module_calls.rs` and `src/ports.rs` are security paths: CODE
   scope), `ports::it` (source, secret variables, the cap and replays, dedupe, no logged body),
   `migrate::tests::registers_its_version_and_content`, and `api::tests` (the credential test, the
   internal token opens nothing, the startup gate).
+
+## Delivery states for the sending module (spec p6/08 C14, security path)
+
+[Spec p6/08](../specs/p6/08-campaigns.md) C14; kn-protocol `kn-notify.send.v3.schema.json`. The
+manifest `provides` `kn-notify.send` version 3 with the operations `send` (version 2's, unchanged)
+and `statuses`; `ports::VERSION` is 3 and v1 and v2 calls are served as before.
+
+- **`POST /modules/kn-notify/ports/kn-notify.send/statuses`** (`api::port_statuses`,
+  `ports::statuses`): the same signed native call as `send` (`port-call.v1`, `op: statuses`,
+  `version` 3 or later, else `400 INVALID_PAYLOAD`). Input `{ids}`: 1–200 distinct UUIDs
+  (`ports::status_ids`; else `Notify.Invalid` with `cause` `required at /ids`, `size at /ids`,
+  `unique at /ids`, `format at /ids/<n>`, `unknown at /<member>`).
+- **Only the caller's own mail**: `store::module_statuses` reads, in the call's `TenantTx`, the
+  rows with those ids whose `source` is `module` and `module` the caller's id (from the body core
+  signed). Every other id (another module's, system, API or flow mail, another tenant's, unknown) is
+  absent. A system caller is answered no message. No cap is consumed and nothing is deduplicated.
+- **Output** `{messages: [{id, status, error}]}`: `error` is `ports::error_code` of `last_error`,
+  its leading `[A-Z0-9_]` code (`RELAY_REJECTED`, `ATTEMPTS_EXHAUSTED`), never the static text.
+- Tests: `ports::tests::{statuses_answer_only_the_calling_modules_messages,
+  statuses_of_another_tenant_are_absent, v1_and_v2_calls_unchanged, statuses_input_rules}`.
 
 ## Initial settings lifecycle
 
