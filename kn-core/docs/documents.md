@@ -114,6 +114,42 @@ Module `crates/kn-core/src/documents.rs` and `documents/` (security path). Route
 - **Tests.** DB tests `authz_it::documents` (the test service never compiles the renderer, so a
   generation past its checks is `503`); the full render is the acceptance suite's.
 
+## Template options, preview, the cascade and retention (C28, C30)
+
+- **Template options** (`documents/preview.rs` `options`, edge row
+  `core.document-template-options`): `GET /{slug}/api/document-template-options?filter[collection]=…`
+  needs `GENERATE_DOCUMENTS` and lists the collection's active templates whose `permission` the
+  caller holds, sorted by label then key, as `document-template-options` resources (`id` = key;
+  `key`, `label`, `description`). A collection the caller cannot read is an empty list.
+- **Preview** (`documents/preview.rs` `preview`, edge row `core.document-previews`, `readMs`
+  30000): `POST /{slug}/api/document-previews` needs `CUSTOMIZE_APPLICATION`. The body names a
+  saved `template` (active or not: the editor's draft) or an unsaved `definition` (checked by the
+  template save validator, errors under `/data/attributes/definition`), a `record`, `pages`
+  (default `[1]`, at most `documents.preview.max-pages`) and `dpi` (48–200, default 96). It runs
+  Generate's steps through the render (`generate::build`, the same snapshot read and checks) with
+  `OutputKind::Preview`, holds a share of the render slots no larger than
+  `documents.preview.max-concurrent-per-tenant`, and answers `201` with `pageCount`, the pages as PNG data
+  URIs, the placed `values` (`pointer`, `text`) and `warnings`. It stores nothing, spends no rate
+  and writes no audit. A newer preview of the same user cancels the older one (`documents::Documents.previews`),
+  which answers `503 DOCUMENT_RENDER_BUSY`.
+- **The cascade (C28)** (`documents/cascade.rs`): two delete guards. `document-record-delete` is
+  bound on every collection (`HooksBuilder::delete_guard_every`, system collections skipped) and
+  deletes the documents whose root is the record; `document-collection-delete` is bound on
+  `collections` and deletes the collection's documents. Both run in the delete's transaction,
+  lower `document_usage` and write `document.deleted` with `reason` `record-deleted` or
+  `collection-deleted`, actor `system`. A document that only used the record (a `document_record`
+  row) stays; C24 hides nothing for it from a reader of the collection with no row restriction.
+- **Retention** (`documents/retention.rs`, job type `core.documents.retention`, seeded schedule
+  `documents-retention` at `13 4 * * *`): each run deletes `document_attempt` rows older than an
+  hour, then, when `documents.retention.max-age-days` is above 0, the documents older than that.
+  With `documents.retention.dry-run` it only counts. Batches of 200, at most 50 per run; each
+  deleted document lowers usage and writes `document.deleted` with `reason: retention`, actor
+  `system`. Output `{dryRun, cutoff, matched, deleted, remaining}`.
+- **Tests.** DB tests `authz_it::documents` (`template_options_list_the_usable_templates`,
+  `a_preview_checks_its_body_and_template`, `a_record_delete_deletes_its_documents`,
+  `a_collection_delete_deletes_its_documents`, `retention_deletes_old_documents_and_attempts`) and
+  unit tests `documents::preview::tests`; a rendered preview is the acceptance suite's.
+
 ## Spike: the numbers the limits are set from (C39)
 
 Measured on worker-01 (x86-64), 2026-11-24, with the vendored component

@@ -1828,7 +1828,7 @@ impl Pipeline {
         self.access(tx, request, collection, Access::Delete, Some(&before), None)
             .await?;
         let hooks = self.hooks.of(collection.name());
-        for (_, guard) in &hooks.delete_guards {
+        for (_, guard) in self.hooks.every_delete_guards().iter().chain(&hooks.delete_guards) {
             let context = self.context(collection, request);
             guard
                 .check(context, tx, &before, confirmed)
@@ -1849,7 +1849,7 @@ impl Pipeline {
             runtime.before_delete(call, tx, &before).await?;
         }
         let mut prepared = Vec::new();
-        for (_, guard) in &hooks.delete_guards {
+        for (_, guard) in self.hooks.every_delete_guards().iter().chain(&hooks.delete_guards) {
             let context = self.context(collection, request);
             prepared.extend(guard.prepare(context, tx, &before).await?);
         }

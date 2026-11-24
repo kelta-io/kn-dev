@@ -223,6 +223,8 @@ fn bind_authorization(
     let builder = core_metadata::message_templates::Rules::bind(builder);
     // Kn-dev spec p6/12 C6, C9: the template and asset save checks, and the field delete guard.
     let builder = core_documents::templates::Rules::bind(builder, settings);
+    // Kn-dev spec p6/12 C28: a record's and a collection's documents go with them.
+    let builder = crate::documents::cascade::bind(builder);
     let builder = core_metadata::definitions::bind(
         builder,
         core_metadata::definitions::Config {

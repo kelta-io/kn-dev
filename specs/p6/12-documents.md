@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1) and the documents routes (§10, C2) are built; template options, preview and the cascade (C2b), the flow tool and the shell blocks follow. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2) and template options, preview, the cascade and retention (§10, C2b) are built; the flow tool and the shell blocks follow. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -922,3 +922,32 @@ changes; the rule's text above is changed in the PR that implements the note.
   as step 9 leaves them; a full generation is the acceptance suite's (PR E). The `documents::it`
   rows of the test map that need a render move to `acceptance/automation/tests/documents.spec.ts`
   or land with the PR that can run them; each is named there.
+
+### C2b: template options, preview, the cascade and retention (`kn-core` `documents/preview.rs`, `cascade.rs`, `retention.rs`)
+
+- **Preview shares Generate's code.** `generate::build` is steps 7 and 8 up to the render call
+  (the read, the shaping, the placement, the size check, the assets, the renderer's readiness), so
+  a preview reads exactly what a generation of the same template would. It differs only in the
+  output (`OutputKind::Preview`), the slot share (`documents.preview.max-concurrent-per-tenant`, default 1)
+  and what follows the render: nothing is stored, no rate is spent, no audit is written.
+- **"The older preview is aborted"** is `documents::Documents.previews`, one cancellation token per
+  (tenant, user): a newer preview cancels the older one, which answers `503
+  DOCUMENT_RENDER_BUSY`. One pod only; a user's previews on two pods both run, each in its own
+  slot share.
+- **A saved template previews whether active or not** (the editor previews its draft); its
+  permission is still checked, since preview is `CUSTOMIZE_APPLICATION` but the template's
+  `permission` gates its use.
+- **The record cascade is one guard on every collection.** `core_metadata::HooksBuilder` gained
+  `delete_guard_every`, chained before a collection's own guards in both delete paths of the
+  pipeline (a master-detail cascade included). The guard skips system collections. The
+  collection cascade is a guard on `collections`.
+- **Retention is its own job type**, not the shared sweep: `0` days means keep forever, and every
+  deleted document must lower usage and write `document.deleted`. It also prunes
+  `document_attempt` rows older than an hour (the rates read one hour back), whatever the age
+  setting.
+- **The actor of a cascade or retention delete is `system`** (C36), with the request's
+  correlation id for a cascade.
+- **Tests.** DB tests `authz_it::documents` cover options, preview up to the render (`400`, `422`,
+  the `503` of the uncompiled test renderer), both cascades and a retention run; unit tests
+  `documents::preview::tests` cover the body, its bounds, the cancellation and the options filter.
+  A rendered preview is the acceptance suite's (PR E).

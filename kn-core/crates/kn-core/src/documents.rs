@@ -8,8 +8,11 @@
 //! - [`store`]: the only Rust that names the `document*` tables.
 
 pub(crate) mod access;
+pub mod cascade;
 pub(crate) mod generate;
+pub(crate) mod preview;
 pub(crate) mod read;
+pub mod retention;
 pub(crate) mod store;
 
 use std::sync::Arc;
@@ -41,6 +44,16 @@ pub const DOCUMENT_PATH: &str = "/{slug}/api/documents/{id}";
 pub const FILE_PATH: &str = "/{slug}/api/documents/{id}/file";
 /// One viewer page (C27).
 pub const PAGE_PATH: &str = "/{slug}/api/documents/{id}/pages/{n}";
+/// `GET /{slug}/api/document-template-options` (C30).
+pub const OPTIONS_PATH: &str = "/{slug}/api/document-template-options";
+/// `POST /{slug}/api/document-previews` (→ Preview).
+pub const PREVIEWS_PATH: &str = "/{slug}/api/document-previews";
+/// The options' resource type.
+pub const TEMPLATE_OPTIONS: &str = "document-template-options";
+/// The previews' resource type.
+pub const DOCUMENT_PREVIEWS: &str = "document-previews";
+/// The permission a preview needs.
+pub const CUSTOMIZE_APPLICATION: &str = "CUSTOMIZE_APPLICATION";
 
 /// `GENERATE_DOCUMENTS` (C34).
 pub const GENERATE_DOCUMENTS: &str = "GENERATE_DOCUMENTS";
@@ -103,6 +116,8 @@ pub(crate) struct DocumentSettings {
     pub(crate) viewer_max_pages: u64,
     pub(crate) viewer_dpi: u64,
     pub(crate) render_max_concurrent: u64,
+    pub(crate) preview_max_concurrent: u64,
+    pub(crate) preview_max_pages: u64,
     pub(crate) slot_wait_ms: u64,
     pub(crate) view_window: Duration,
     pub(crate) request_timeout: Duration,
@@ -134,6 +149,8 @@ impl DocumentSettings {
             viewer_max_pages: get("documents.viewer.max-pages", 20, 0, 100),
             viewer_dpi: get("documents.viewer.dpi", 96, 72, 200),
             render_max_concurrent: get("documents.render.max-concurrent-per-tenant", 1, 1, 16),
+            preview_max_concurrent: get("documents.preview.max-concurrent-per-tenant", 1, 1, 16),
+            preview_max_pages: get("documents.preview.max-pages", 3, 1, 10),
             slot_wait_ms: get("documents.render.slot-wait-ms", 1000, 0, 5000),
             view_window: Duration::from_secs(get("documents.audit.view-window-seconds", 3600, 60, 86_400)),
             request_timeout: Duration::from_secs(get("api.request-timeout-seconds", 25, 1, 29)),
@@ -165,6 +182,7 @@ pub struct Documents {
     pub(crate) records: RecordsState<RecordGate>,
     pub(crate) emitter: Emitter,
     pub(crate) renderers: Arc<Renderers>,
+    pub(crate) previews: Arc<preview::Running>,
 }
 
 impl Documents {
@@ -174,12 +192,16 @@ impl Documents {
             records,
             emitter,
             renderers,
+            previews: Arc::default(),
         }
     }
 }
 
 /// `GET /documents`: the two filters and cursor pages (newest first is a stable key).
 pub(crate) const LIST: Policy = Policy::new().filter().cursor();
+
+/// `GET /document-template-options`: one filter, not paged.
+pub(crate) const OPTIONS: Policy = Policy::new().filter();
 
 /// Adds the documents routes (→ Routes).
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -196,6 +218,8 @@ where
         // Not `get_api`: the answer is a PDF (C26).
         .get(FILE_PATH, read::file)
         .get_api(PAGE_PATH, &core_api::routes::NONE, read::page)
+        .get_api(OPTIONS_PATH, &OPTIONS, preview::options)
+        .post_api(PREVIEWS_PATH, &core_api::routes::NONE, preview::preview)
 }
 
 // ---- Answers ---------------------------------------------------------------------------------

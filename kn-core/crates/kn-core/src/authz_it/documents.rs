@@ -403,3 +403,270 @@ async fn a_deleted_line_hides_nothing_from_an_unrestricted_reader(pool: PgPoolOp
         "{status}"
     );
 }
+
+async fn audited(h: &Harness, event_type: &str, expected: usize) -> Vec<Value> {
+    let mut last = Vec::new();
+    for _ in 0..100 {
+        let mut admin = h.tdb.admin().await;
+        last = sqlx::query_scalar(
+            "SELECT details FROM audit_event WHERE tenant_id = $1 AND event_type = $2 ORDER BY occurred_at, id",
+        )
+        .bind(h.b.uuid())
+        .bind(event_type)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        if last.len() >= expected {
+            return last;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{event_type}: {} of {expected}: {last:?}", last.len());
+}
+
+/// C30: the active templates of the collection whose permission the caller holds, by label;
+/// the filter is required.
+#[sqlx::test(migrations = false)]
+async fn template_options_list_the_usable_templates(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoice(&h).await;
+    template(&h, "invoice", true).await;
+    template(&h, "draft", false).await;
+    let body = json!({"key": "gated", "label": "A gated one", "collection": "invoices", "active": true,
+        "permission": "MANAGE_USERS",
+        "body": [{"type": "paragraph", "content": [{"type": "field", "path": "number"}]}]});
+    let (status, body) = h.post(&h.b, h.b.admin, TEMPLATES, body).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let path = format!(
+        "/{}/api/document-template-options?filter[collection]=invoices",
+        h.b.slug
+    );
+    let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let keys: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["gated", "invoice"], "{body}");
+    assert_eq!(body["data"][1]["type"], "document-template-options");
+    assert_eq!(body["data"][1]["attributes"]["label"], "Invoice");
+
+    let (status, body) = h
+        .get(&format!("/{}/api/document-template-options", h.b.slug), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let nowhere = format!("/{}/api/document-template-options?filter[collection]=nope", h.b.slug);
+    let (status, body) = h.get(&nowhere, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"], json!([]));
+}
+
+/// → Preview steps 1–3: the body, an unknown saved key (`422`), an unsaved definition through
+/// the save validator (`400` under `/data/attributes/definition`); past them, no compiled
+/// renderer answers `503`.
+#[sqlx::test(migrations = false)]
+async fn a_preview_checks_its_body_and_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    template(&h, "draft", false).await;
+    let path = format!("/{}/api/document-previews", h.b.slug);
+    let admin = Some(h.b.admin);
+    let preview = |attributes: Value| json!({"data": {"type": "document-previews", "attributes": attributes}});
+
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            admin,
+            Some(preview(json!({"record": record}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            admin,
+            Some(preview(json!({"template": "nope", "record": record}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["errors"][0]["code"], "DOCUMENT_TEMPLATE_UNAVAILABLE");
+
+    let definition = json!({"key": "x", "label": "X", "collection": "invoices",
+        "body": [{"type": "paragraph", "content": [{"type": "field", "path": "nope"}]}]});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            admin,
+            Some(preview(json!({"definition": definition, "record": record}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let at = body["errors"][0]["source"]["pointer"].as_str().unwrap();
+    assert!(at.starts_with("/data/attributes/definition/body/0/content/0"), "{body}");
+
+    // An inactive saved template previews (the editor's draft); the renderer is not compiled.
+    let response = h
+        .send(
+            Method::POST,
+            &path,
+            &h.b,
+            admin,
+            Some(preview(json!({"template": "draft", "record": record}))),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let (_, body) = read(response).await;
+    assert_eq!(body["errors"][0]["code"], "DOCUMENT_RENDER_BUSY");
+}
+
+/// C28: a record's delete deletes its documents (not those that only used it), lowers the usage
+/// and writes `document.deleted` with `reason: record-deleted`.
+#[sqlx::test(migrations = false)]
+async fn a_record_delete_deletes_its_documents(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    let (status, body) = h.post(&h.b, h.b.admin, "invoices", json!({"title": "Other"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let other = body["data"]["id"].as_str().unwrap().to_owned();
+    let number = field_id(&h, "invoices", "number").await;
+    store(&h, &record, None, Some(number), None).await;
+    let kept = store(&h, &other, None, Some(number), Some(record.parse().unwrap())).await;
+
+    let (status, body) = h.delete(&h.b, h.b.admin, "invoices", &record).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let mut admin = h.tdb.admin().await;
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM document WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(left, [kept.id]);
+    assert_eq!(
+        h.count(
+            "SELECT coalesce(sum(bytes), 0)::bigint FROM document_usage WHERE tenant_id = $1",
+            &h.b
+        )
+        .await,
+        1000
+    );
+    let events = audited(&h, "document.deleted", 1).await;
+    assert_eq!(events[0]["reason"], "record-deleted");
+    assert_eq!(events[0]["record"], record);
+}
+
+/// C28: a collection's delete deletes its collection's documents.
+#[sqlx::test(migrations = false)]
+async fn a_collection_delete_deletes_its_documents(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    store(&h, &record, None, Some(field_id(&h, "invoices", "number").await), None).await;
+    let invoices = h.collection_id(&h.b, "invoices").await;
+    let path = api_path(&h.b, &format!("collections/{invoices}?confirmDestructive=true"));
+    let (status, body) = h.call(Method::DELETE, &path, &h.b, Some(h.b.admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        h.count("SELECT count(*) FROM document WHERE tenant_id = $1", &h.b)
+            .await,
+        0
+    );
+    let events = audited(&h, "document.deleted", 1).await;
+    assert_eq!(events[0]["reason"], "collection-deleted");
+}
+
+/// C28: retention deletes documents past the window (`reason: retention`) and attempt rows past
+/// the hour; a newer document stays.
+#[sqlx::test(migrations = false)]
+async fn retention_deletes_old_documents_and_attempts(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("documents.retention.max-age-days", "1"),
+            ("documents.retention.dry-run", "false"),
+        ],
+    )
+    .await;
+    let record = invoice(&h).await;
+    let number = field_id(&h, "invoices", "number").await;
+    let old = store(&h, &record, None, Some(number), None).await;
+    let new = store(&h, &record, None, Some(number), None).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE document SET created_at = now() - interval '2 days' WHERE id = $1")
+        .bind(old.id)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO document_attempt (id, tenant_id, user_id, via, created_at) \
+         VALUES ($1, $2, $3, 'api', now() - interval '2 hours'), ($4, $2, $3, 'api', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(h.b.uuid())
+    .bind(h.b.admin)
+    .bind(Uuid::now_v7())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+
+    let (status, body) = h
+        .get(
+            &format!("/{}/api/scheduled-jobs?filter[name][eq]=documents-retention", h.b.slug),
+            &h.b,
+            h.b.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let job = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let run = json!({"data": {"type": "job-runs", "relationships": {
+        "scheduledJob": {"data": {"type": "scheduled-jobs", "id": job}}}}});
+    let (status, created) = h
+        .call(
+            Method::POST,
+            &format!("/{}/api/job-runs", h.b.slug),
+            &h.b,
+            Some(h.b.admin),
+            Some(run),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let run: Uuid = created["data"]["id"].as_str().unwrap().parse().unwrap();
+    let mut output = Value::Null;
+    for _ in 0..600 {
+        let row: (String, Option<Value>) = sqlx::query_as("SELECT status, output FROM job_run WHERE id = $1")
+            .bind(run)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        if matches!(row.0.as_str(), "SUCCEEDED" | "FAILED") {
+            assert_eq!(row.0, "SUCCEEDED");
+            output = row.1.unwrap_or(Value::Null);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(output["deleted"], 1, "{output}");
+    assert_eq!(output["dryRun"], false, "{output}");
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM document WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(left, [new.id]);
+    assert_eq!(
+        h.count("SELECT count(*) FROM document_attempt WHERE tenant_id = $1", &h.b)
+            .await,
+        1
+    );
+    let events = audited(&h, "document.deleted", 1).await;
+    assert_eq!(events[0]["reason"], "retention");
+}

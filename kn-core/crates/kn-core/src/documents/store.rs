@@ -507,3 +507,85 @@ pub(crate) async fn user_locale(
             .await?;
     Ok(row.unwrap_or_default())
 }
+
+/// Deletes the documents of record `record` of `collection` (C28: a record's own documents,
+/// never the ones that only used it); each one's id, template and freed bytes.
+pub(crate) async fn delete_of_record(
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    record: Uuid,
+) -> Result<Vec<(Uuid, String, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "DELETE FROM document WHERE tenant_id = $1 AND collection = $2 AND record = $3 \
+         RETURNING id, template, stored_bytes",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(collection)
+    .bind(record)
+    .fetch_all(tx.conn())
+    .await
+}
+
+/// Deletes every document of `collection` (C28: the collection's delete); each one's id,
+/// template, record and freed bytes.
+pub(crate) async fn delete_of_collection(
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+) -> Result<Vec<(Uuid, String, Uuid, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "DELETE FROM document WHERE tenant_id = $1 AND collection = $2 \
+         RETURNING id, template, record, stored_bytes",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(collection)
+    .fetch_all(tx.conn())
+    .await
+}
+
+/// Deletes at most `limit` `document_attempt` rows older than an hour (C28); how many.
+pub(crate) async fn prune_attempts(tx: &mut TenantTx<'_>, limit: i64) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query(
+        "DELETE FROM document_attempt WHERE tenant_id = $1 AND id IN ( \
+           SELECT id FROM document_attempt WHERE tenant_id = $1 AND created_at < now() - interval '1 hour' \
+           ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(limit)
+    .execute(tx.conn())
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// How many documents were generated before `cutoff` (microseconds since the epoch).
+pub(crate) async fn count_older(tx: &mut TenantTx<'_>, cutoff: i64) -> Result<u64, sqlx::Error> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM document WHERE tenant_id = $1 \
+         AND created_at < timestamptz 'epoch' + $2::bigint * interval '1 microsecond'",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(cutoff)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(u64::try_from(count).unwrap_or(0))
+}
+
+/// Deletes at most `limit` documents generated before `cutoff`, oldest first; each one's id,
+/// template, collection, record and freed bytes.
+pub(crate) async fn delete_older(
+    tx: &mut TenantTx<'_>,
+    cutoff: i64,
+    limit: i64,
+) -> Result<Vec<(Uuid, String, String, Uuid, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "DELETE FROM document WHERE tenant_id = $1 AND id IN ( \
+           SELECT id FROM document WHERE tenant_id = $1 \
+           AND created_at < timestamptz 'epoch' + $2::bigint * interval '1 microsecond' \
+           ORDER BY created_at, id LIMIT $3 FOR UPDATE SKIP LOCKED) \
+         RETURNING id, template, collection, record, stored_bytes",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(cutoff)
+    .bind(limit)
+    .fetch_all(tx.conn())
+    .await
+}

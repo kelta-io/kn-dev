@@ -231,9 +231,14 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
         setting: BULK_MAX_FILE_BYTES,
         derive: bulk_body_cap,
     },
-    // Kn-dev spec p6/12 C38: a generation's body (a preview's, with its working copy, joins it).
+    // Kn-dev spec p6/12 C38: a generation's body, and a preview's with its working copy.
     RouteBodyCap {
         path: "/api/documents",
+        setting: DOCUMENTS_MAX_REQUEST_BYTES,
+        derive: same,
+    },
+    RouteBodyCap {
+        path: "/api/document-previews",
         setting: DOCUMENTS_MAX_REQUEST_BYTES,
         derive: same,
     },

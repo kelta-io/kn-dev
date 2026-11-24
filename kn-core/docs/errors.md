@@ -468,3 +468,14 @@ list answers `400` at a missing `filter[collection]` or `filter[record]` and `40
 caller cannot read. `…/file` answers `406 NOT_ACCEPTABLE` to an `Accept` that does not admit
 `application/pdf`. `DELETE` answers `403 FORBIDDEN` without `DELETE_DOCUMENTS` or update of the
 record; `PATCH` answers `403 DOCUMENT_IMMUTABLE`.
+
+`GET /{slug}/api/document-template-options` answers `403 FORBIDDEN` without `GENERATE_DOCUMENTS`
+and `400` at a missing `filter[collection]`; a collection the caller cannot read is an empty list,
+not an error. `POST /{slug}/api/document-previews` answers `403 FORBIDDEN` without
+`CUSTOMIZE_APPLICATION`, `400` for a body with neither or both of `template` and `definition`, a
+`pages` list over `documents.preview.max-pages` or a `dpi` off 48–200, and `400` at
+`/data/attributes/definition/…` when an unsaved definition fails the template save validator. Past
+that it answers Generate's codes for the same step (`422 DOCUMENT_TEMPLATE_UNAVAILABLE` for an
+unknown saved key, the C10 read refusals, the size and render failures), `503
+DOCUMENT_RENDER_BUSY` when a newer preview of the same user replaces it, and `504
+DOCUMENT_GENERATION_TIMEOUT` past the deadline. A preview stores nothing and spends no rate.

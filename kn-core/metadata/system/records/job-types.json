@@ -446,6 +446,57 @@
       "since": "p6/09"
     },
     {
+      "key": "core.documents.retention",
+      "displayName": "Document retention",
+      "description": "Deletes documents generated longer ago than documents.retention.max-age-days (0 keeps every document), each with its usage and its document.deleted event, and document_attempt rows older than an hour that no generation pruned. Dry-run counts only (documents.retention.dry-run); the attempt rows go even then.",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p6/12"
+    },
+    {
       "key": "flow.run",
       "displayName": "Run a flow",
       "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",

@@ -355,6 +355,9 @@ pub struct Hooks {
     every: Vec<(String, Arc<dyn AccessHook>)>,
     /// Stage 8a hooks of every collection (spec p2/26), so a new write path cannot miss them.
     every_rules: Vec<(String, Arc<dyn RuleHook>)>,
+    /// Delete guards of every collection (kn-dev spec p6/12 C28: a record's documents go with
+    /// it), run before each collection's own; a cascade's deletes run them too.
+    every_delete_guards: Vec<(String, Arc<dyn DeleteGuard>)>,
     /// The module-binding runtime (kn-dev spec p4/11): stages 6b and 8 and the before-delete
     /// hooks of every user collection that has bindings.
     extensions: Option<Arc<dyn crate::extensions::Extensions>>,
@@ -384,6 +387,11 @@ impl Hooks {
         &self.every_rules
     }
 
+    /// The delete guards bound to every collection, in registration order.
+    pub fn every_delete_guards(&self) -> &[(String, Arc<dyn DeleteGuard>)] {
+        &self.every_delete_guards
+    }
+
     /// The module-binding runtime, when one is wired.
     pub fn extensions(&self) -> Option<&Arc<dyn crate::extensions::Extensions>> {
         self.extensions.as_ref()
@@ -408,7 +416,12 @@ impl Hooks {
         reads.extend(hooks.defaults.iter().flat_map(|(_, hook)| hook.reads(collection)));
         reads.extend(hooks.validators.iter().flat_map(|(_, hook)| hook.reads(collection)));
         reads.extend(hooks.pre_store.iter().flat_map(|(_, hook)| hook.reads(collection)));
-        reads.extend(hooks.delete_guards.iter().flat_map(|(_, hook)| hook.reads(collection)));
+        reads.extend(
+            self.every_delete_guards
+                .iter()
+                .chain(&hooks.delete_guards)
+                .flat_map(|(_, hook)| hook.reads(collection)),
+        );
         reads.sort();
         reads.dedup();
         reads
@@ -419,6 +432,11 @@ impl Hooks {
     pub fn bindings(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.every.iter().map(|(n, _)| format!("* access {n}")).collect();
         lines.extend(self.every_rules.iter().map(|(n, _)| format!("* rules {n}")));
+        lines.extend(
+            self.every_delete_guards
+                .iter()
+                .map(|(n, _)| format!("* delete-guard {n}")),
+        );
         if self.extensions.is_some() {
             lines.push("* extensions module-bindings".to_owned());
         }
@@ -478,6 +496,14 @@ impl HooksBuilder {
     #[must_use]
     pub fn rules_every(mut self, name: &str, hook: Arc<dyn RuleHook>) -> Self {
         self.hooks.every_rules.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a delete guard named `name` to every collection, system or user: it runs before
+    /// each collection's own delete guards.
+    #[must_use]
+    pub fn delete_guard_every(mut self, name: &str, hook: Arc<dyn DeleteGuard>) -> Self {
+        self.hooks.every_delete_guards.push((name.to_owned(), hook));
         self
     }
 

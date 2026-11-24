@@ -42036,6 +42036,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes documents generated longer ago than documents.retention.max-age-days (0 keeps every document), each with its usage and its document.deleted event, and document_attempt rows older than an hour that no generation pruned. Dry-run counts only (documents.retention.dry-run); the attempt rows go even then.",
+          "displayName": "Document retention",
+          "key": "core.documents.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p6/12",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
           "key": "flow.run",
@@ -42392,6 +42443,17 @@
           "jobType": "core.bulk-jobs.retention",
           "missedRuns": "once",
           "name": "bulk-jobs-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "13 4 * * *",
+          "description": "Bounds generated documents by age and prunes generation attempts (kn-dev spec p6/12 C28).",
+          "jobType": "core.documents.retention",
+          "missedRuns": "once",
+          "name": "documents-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"

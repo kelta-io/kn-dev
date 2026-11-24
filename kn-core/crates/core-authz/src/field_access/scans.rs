@@ -334,6 +334,9 @@ fn direct_store_reads_are_the_checked_list() {
             // config rows no caller reads through it; the record itself is read through the record
             // API (`core_api::records::documents_read`).
             "kn-core/src/documents/generate.rs",
+            // Kn-dev spec p6/12 C30: template options list the collection's active templates,
+            // config rows the caller does not read through it (key, label, description only).
+            "kn-core/src/documents/preview.rs",
             // Kn-dev spec p4/05 C12: a record event's record, read again for a module delivery
             // and projected as the install's principal reads it now
             // (`record_tools::principal_projection`).

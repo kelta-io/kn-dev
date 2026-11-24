@@ -725,6 +725,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     bulk_jobs::RETENTION_TYPE,
                     bulk_jobs::retention::BulkRetention::new(records.clone()),
                 ),
+                // Kn-dev spec p6/12 C28: old documents and unpruned attempts.
+                (
+                    documents::retention::RETENTION_TYPE,
+                    documents::retention::DocumentsRetention::new(
+                        records.db().clone(),
+                        records.settings().clone(),
+                        documents_emitter.clone(),
+                    ),
+                ),
             ],
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),

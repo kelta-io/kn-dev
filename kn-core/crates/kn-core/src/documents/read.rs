@@ -98,13 +98,13 @@ fn read_details(row: &Row) -> Value {
 }
 
 /// One request's reader: identity, transaction, caller.
-struct Opened<'db> {
-    identity: Identity,
-    caller: RecordCaller,
-    tx: TenantTx<'db>,
+pub(crate) struct Opened<'db> {
+    pub(crate) identity: Identity,
+    pub(crate) caller: RecordCaller,
+    pub(crate) tx: TenantTx<'db>,
 }
 
-async fn open<'db>(state: &'db Documents, head: &RequestHead, write: bool) -> Result<Opened<'db>, ApiError> {
+pub(crate) async fn open<'db>(state: &'db Documents, head: &RequestHead, write: bool) -> Result<Opened<'db>, ApiError> {
     let gate = state.records.gate();
     let identity = gate.identify(head).await?;
     if gate.subject(&identity).is_none() {

@@ -690,113 +690,36 @@ async fn prepare(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     drop(tx);
-    // Step 7: the snapshot, in its own read-only transaction bounded by the time left.
-    let ready = core_api::records::tool_ready(records, identity).await?;
-    let mut tx = records
-        .db()
-        .begin_tenant_read(&scope)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    let bound = deadline.min(Instant::now() + limits.request_timeout);
-    tx.bound_statements(Some(bound))
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    let slug = head
-        .uri
-        .path()
-        .trim_start_matches('/')
-        .split('/')
-        .next()
-        .unwrap_or_default()
-        .to_owned();
-    let read = core_api::records::DocumentsRead {
-        slug: &slug,
-        collection: &body.collection,
-        id: &body.record.to_string(),
-        params: read_params(&plan),
-        request: request_id.as_str().parse().unwrap_or_else(|_| Uuid::now_v7()),
-    };
-    let snapshot = core_api::records::documents_read(records, identity, &ready, &mut tx, &read)
-        .await
-        .map_err(|error| match error.code() {
-            "INCLUDE_TOO_LARGE" => unprocessable(
-                codes::DATA_TOO_LARGE,
-                "the record's data is too large for a document",
-                None,
-                meta(&[
-                    ("reason", json!("resources")),
-                    (
-                        "limit",
-                        error.errors()[0].pointer("/meta/limit").cloned().unwrap_or(Value::Null),
-                    ),
-                ]),
-            ),
-            _ if error.status() == StatusCode::NOT_FOUND || error.is_denial() => not_found(),
-            _ => error,
-        })?;
-    drop(tx);
-    let place = place(&template.item, view, generator_place, &snapshot);
-    let shaped =
-        shape::values(&model, &plan, &snapshot, &place.zone, limits.shape_limits()).map_err(|e| shape_error(&e))?;
-    // Step 8: the request's size before any asset's bytes are loaded.
-    let render_settings = core_documents::settings::render(view);
-    let mut render_limits = RenderLimits::effective(&render_settings);
-    let display = model
-        .get(&plan.root)
-        .and_then(|root| root.spec.display_field.clone())
-        .filter(|_| template.item.get("fileName").is_none_or(Value::is_null));
-    let rendered_template = prepare::render_template(&template.item, &light, display.as_deref());
-    let template_text = rendered_template.to_string();
-    let values_text = shaped.values.to_string();
-    let fonts = fonts(&template.item);
-    let mut size = template_text.len() + values_text.len() + fonts.iter().map(|f| f.data.len()).sum::<usize>();
-    {
-        let registry = records.engine().pipeline().registry();
-        let mut tx = records
-            .db()
-            .begin_tenant_read(&scope)
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-        let sizes = core_documents::assets::sizes(
-            registry,
-            &mut Tx::Tenant(&mut tx),
-            &templates::asset_keys(&template.item),
-        )
-        .await
-        .map_err(ApiError::from)?;
-        size += sizes
-            .values()
-            .flatten()
-            .map(|s| usize::try_from(*s).unwrap_or(usize::MAX))
-            .sum::<usize>();
-    }
-    if size > render_limits.input_bytes {
-        return Err(render_error(&RenderFailure::InputTooLarge, &render_limits));
-    }
-    let assets = {
-        let mut tx = records
-            .db()
-            .begin_tenant_read(&scope)
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-        assets(state, &mut tx, &template.item).await?
-    };
-    let Some(renderer) = state.renderers.ready() else {
-        return Err(busy());
-    };
-    let request = Request {
-        template: template_text,
-        values: values_text,
-        fonts,
-        assets,
-        locale: place.locale.clone(),
-        time_zone: place.zone_name.clone(),
-        now: now_in(&place.zone),
-        output: OutputKind::Pdf(PdfOptions {
+    let Built {
+        request,
+        shaped,
+        place,
+        mut render_limits,
+        renderer,
+    } = build(
+        state,
+        Snapshot {
+            head,
+            identity,
+            request_id,
+            limits,
+            view,
+            deadline,
+            item: &template.item,
+            model: &model,
+            plan: &plan,
+            collection: &body.collection,
+            record: body.record,
+            generator_place,
+            light: &light,
+        },
+        OutputKind::Pdf(PdfOptions {
             viewer_pages: u32::try_from(limits.viewer_max_pages).unwrap_or(20),
             dpi: u32::try_from(limits.viewer_dpi).unwrap_or(96),
         }),
-    };
+    )
+    .await?;
+    let scope = records.gate().scope(identity);
     // The rates (C35), spent once admission is in sight; a busy render takes its spend back.
     let attempt = {
         let mut tx = records
@@ -957,6 +880,153 @@ async fn prepare(
         })),
         actor,
     ))
+}
+
+/// What a render reads: the request's parts and the template, plan and model step 3 made.
+pub(crate) struct Snapshot<'a> {
+    pub(crate) head: &'a RequestHead,
+    pub(crate) identity: &'a Identity,
+    pub(crate) request_id: &'a RequestId,
+    pub(crate) limits: &'a DocumentSettings,
+    pub(crate) view: &'a View,
+    pub(crate) deadline: Instant,
+    pub(crate) item: &'a Map<String, Value>,
+    pub(crate) model: &'a Model,
+    pub(crate) plan: &'a ReadPlan,
+    pub(crate) collection: &'a str,
+    pub(crate) record: Uuid,
+    pub(crate) generator_place: (Option<String>, Option<String>),
+    pub(crate) light: &'a Map<String, Value>,
+}
+
+/// A render request ready for the sandbox.
+pub(crate) struct Built {
+    pub(crate) request: Request,
+    pub(crate) shaped: shape::Shaped,
+    pub(crate) place: Place,
+    pub(crate) render_limits: RenderLimits,
+    pub(crate) renderer: std::sync::Arc<core_wasm::Renderer>,
+}
+
+/// Step 7 (the snapshot, in its own read-only transaction bounded by the time left) and step 8
+/// up to the render: the size check before any asset loads, the assets, a compiled renderer.
+pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputKind) -> Result<Built, ApiError> {
+    let records = &state.records;
+    let identity = snap.identity;
+    let limits = snap.limits;
+    let deadline = snap.deadline;
+    let head = snap.head;
+    let request_id = snap.request_id;
+    let scope = records.gate().scope(identity);
+    // Step 7: the snapshot, in its own read-only transaction bounded by the time left.
+    let ready = core_api::records::tool_ready(records, identity).await?;
+    let mut tx = records
+        .db()
+        .begin_tenant_read(&scope)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let bound = deadline.min(Instant::now() + limits.request_timeout);
+    tx.bound_statements(Some(bound))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let slug = head
+        .uri
+        .path()
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let read = core_api::records::DocumentsRead {
+        slug: &slug,
+        collection: snap.collection,
+        id: &snap.record.to_string(),
+        params: read_params(snap.plan),
+        request: request_id.as_str().parse().unwrap_or_else(|_| Uuid::now_v7()),
+    };
+    let snapshot = core_api::records::documents_read(records, identity, &ready, &mut tx, &read)
+        .await
+        .map_err(|error| match error.code() {
+            "INCLUDE_TOO_LARGE" => unprocessable(
+                codes::DATA_TOO_LARGE,
+                "the record's data is too large for a document",
+                None,
+                meta(&[
+                    ("reason", json!("resources")),
+                    (
+                        "limit",
+                        error.errors()[0].pointer("/meta/limit").cloned().unwrap_or(Value::Null),
+                    ),
+                ]),
+            ),
+            _ if error.status() == StatusCode::NOT_FOUND || error.is_denial() => not_found(),
+            _ => error,
+        })?;
+    drop(tx);
+    let place = place(snap.item, snap.view, snap.generator_place, &snapshot);
+    let shaped = shape::values(snap.model, snap.plan, &snapshot, &place.zone, limits.shape_limits())
+        .map_err(|e| shape_error(&e))?;
+    // Step 8: the request's size before any asset's bytes are loaded.
+    let render_settings = core_documents::settings::render(snap.view);
+    let render_limits = RenderLimits::effective(&render_settings);
+    let display = snap
+        .model
+        .get(&snap.plan.root)
+        .and_then(|root| root.spec.display_field.clone())
+        .filter(|_| snap.item.get("fileName").is_none_or(Value::is_null));
+    let rendered_template = prepare::render_template(snap.item, snap.light, display.as_deref());
+    let template_text = rendered_template.to_string();
+    let values_text = shaped.values.to_string();
+    let fonts = fonts(snap.item);
+    let mut size = template_text.len() + values_text.len() + fonts.iter().map(|f| f.data.len()).sum::<usize>();
+    {
+        let registry = records.engine().pipeline().registry();
+        let mut tx = records
+            .db()
+            .begin_tenant_read(&scope)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let sizes =
+            core_documents::assets::sizes(registry, &mut Tx::Tenant(&mut tx), &templates::asset_keys(snap.item))
+                .await
+                .map_err(ApiError::from)?;
+        size += sizes
+            .values()
+            .flatten()
+            .map(|s| usize::try_from(*s).unwrap_or(usize::MAX))
+            .sum::<usize>();
+    }
+    if size > render_limits.input_bytes {
+        return Err(render_error(&RenderFailure::InputTooLarge, &render_limits));
+    }
+    let assets = {
+        let mut tx = records
+            .db()
+            .begin_tenant_read(&scope)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        assets(state, &mut tx, snap.item).await?
+    };
+    let Some(renderer) = state.renderers.ready() else {
+        return Err(busy());
+    };
+    let request = Request {
+        template: template_text,
+        values: values_text,
+        fonts,
+        assets,
+        locale: place.locale.clone(),
+        time_zone: place.zone_name.clone(),
+        now: now_in(&place.zone),
+        output,
+    };
+    Ok(Built {
+        request,
+        shaped,
+        place,
+        render_limits,
+        renderer,
+    })
 }
 
 /// Gives back the rate a busy render spent.

@@ -612,6 +612,32 @@
       "permission": "API_ACCESS"
     },
     {
+      "id": "core.document-template-options",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/document-template-options",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "id": "core.document-previews",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/document-previews",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      },
+      "maxBodyBytes": 8388608
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,
