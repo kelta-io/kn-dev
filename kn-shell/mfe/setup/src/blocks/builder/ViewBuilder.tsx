@@ -281,7 +281,10 @@ function Loaded({
   const liveDesign = useLiveDesign();
   const previewing = useBuilder((state) => state.previewing);
   const selected = useBuilder((state) => state.selected);
-  const [tool, setTool] = useState<string | null>(null);
+  // `undefined` until the author picks a tool: the outline then follows a blank stage (R4).
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const stageBlank = useBuilder((state) => state.stageBlank);
+  const tool = picked === undefined ? (stageBlank ? 'outline' : null) : picked;
   const phase = useBuilder((state) => state.phase);
   if (phase === 'loading') {
     return <Skeleton />;
@@ -306,7 +309,7 @@ function Loaded({
               variant="secondary"
               size="sm"
               aria-expanded={tool === name}
-              onClick={() => setTool(tool === name ? null : name)}
+              onClick={() => setPicked(tool === name ? null : name)}
             >
               {t(name === 'outline' ? 'core.flows.outlineToggle' : 'core.builder.palette')}
             </Button>

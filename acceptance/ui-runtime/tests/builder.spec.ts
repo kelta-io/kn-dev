@@ -44,9 +44,15 @@ const save = async (page: Page) => {
 };
 // Setup views and record pages open on the live design surface (kn-shell #781, #782): the outline
 // and the palette are tools the author opens, and the inspector shows for a selection. Every other
-// view keeps the classic canvas.
-const tool = (page: Page, name: 'Outline' | 'Palette') =>
-  page.getByRole('button', { name, exact: true, expanded: false }).click();
+// view keeps the classic canvas. The outline opens by itself while the stage cannot draw (a route
+// sample or a record missing), so a tool is opened only when it is closed.
+const tool = async (page: Page, name: 'Outline' | 'Palette') => {
+  const button = page.getByRole('button', { name, exact: true });
+  await expect(async () => {
+    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+  }).toPass();
+};
 const stored = async (request: Parameters<typeof api>[0], id: string): Promise<Json> => attributes((await api(request, 'GET', `/api/ui-views/${id}`)).body);
 
 test.describe('P2.35 view builder', forSlice('p2/35'), () => {

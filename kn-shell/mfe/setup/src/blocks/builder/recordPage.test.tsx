@@ -174,6 +174,27 @@ describe('the builder on a record page', () => {
     expect(within(fields).getByRole('button', { name: /Amount/ })).toBeDisabled();
   });
 
+  // Spec p2/35 R4 (Craig, 2026-11-24): a stage that cannot draw opens the outline by default.
+  it('opens the outline while the collection has no record to show, until the author closes it', async () => {
+    const { user } = renderBuilder({ 'GET /api/orders': () => list([], '/api/orders') });
+    const outline = await screen.findByRole('button', { name: 'Outline' });
+    await waitFor(() => expect(outline).toHaveAttribute('aria-expanded', 'true'));
+    expect(outline.closest('[data-tool]')).toHaveAttribute('data-tool', 'outline');
+    await user.click(outline);
+    expect(outline).toHaveAttribute('aria-expanded', 'false');
+    expect(outline.closest('[data-layout-editor]')).not.toHaveAttribute('data-tool');
+  });
+
+  it('keeps the outline closed when the stage shows a record', async () => {
+    const { requests } = renderBuilder({
+      'GET /api/orders': () => list([{ type: 'orders', id: 'o1', attributes: { subject: 'First' } }], '/api/orders'),
+    });
+    const outline = await screen.findByRole('button', { name: 'Outline' });
+    await waitFor(() => expect(requests.some((request) => request.path.endsWith('/api/orders'))).toBe(true));
+    await screen.findByTestId('builder-fields');
+    expect(outline).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('offers Assign after publish and writes the assignment after the view', async () => {
     const { user, requests } = renderBuilder();
     await screen.findByTestId('builder-fields');

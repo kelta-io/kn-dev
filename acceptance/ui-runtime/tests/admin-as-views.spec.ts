@@ -240,7 +240,12 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
       await signIn(page);
       await page.goto(adminPath('/views/core.setup/edit'));
       // A setup view opens on the live design surface (kn-shell #782): its nodes are in the outline.
-      await page.getByRole('button', { name: 'Outline', exact: true, expanded: false }).click();
+      // The outline opens by itself while the stage cannot draw (spec p2/35 R4): open it only if closed.
+      const outline = page.getByRole('button', { name: 'Outline', exact: true });
+      await expect(async () => {
+        if ((await outline.getAttribute('aria-expanded')) !== 'true') await outline.click();
+        await expect(outline).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+      }).toPass();
       await expect(page.getByTestId('builder-outline')).toBeVisible();
       const title = name();
       await page.getByTestId('builder-node-heading').click();

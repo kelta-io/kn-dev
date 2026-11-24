@@ -56,31 +56,30 @@ async function recordChoices(api: ApiClient, collection: string, schema: Collect
   }));
 }
 
+/** A record a record page can preview. */
+interface Choice {
+  readonly id: string;
+  readonly label: string;
+}
+
 /** The record a record page previews: the first one the author may read, until they pick another. */
 function RecordChoice({
-  collection,
+  choices,
   value,
   onChange,
 }: {
-  readonly collection: string;
+  readonly choices: readonly Choice[] | undefined;
   readonly value: string;
   readonly onChange: (id: string) => void;
 }): ReactNode {
   const t = useT();
-  const api = useApi();
-  const workspace = useWorkspace();
-  const schema = useBuilder((state) => state.schema);
-  const choices = useQuery({
-    queryKey: ['builder-preview-records', workspace.slug, collection, schema === null],
-    queryFn: ({ signal }) => recordChoices(api, collection, schema, signal),
-  });
-  const first = choices.data?.[0]?.id;
+  const first = choices?.[0]?.id;
   useEffect(() => {
     if (value === '' && first !== undefined) {
       onChange(first);
     }
   }, [value, first, onChange]);
-  if (choices.data !== undefined && choices.data.length === 0) {
+  if (choices !== undefined && choices.length === 0) {
     return <p className="text-sm text-muted-foreground">{t('core.builder.previewNoRecord')}</p>;
   }
   return (
@@ -89,7 +88,7 @@ function RecordChoice({
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >
-      {(choices.data ?? []).map((choice) => (
+      {(choices ?? []).map((choice) => (
         <option key={choice.id} value={choice.id}>
           {choice.label}
         </option>
@@ -144,6 +143,13 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
         : [],
     [row?.area, definition, collection],
   );
+  const schema = useBuilder((state) => state.schema);
+  const choices = useQuery({
+    queryKey: ['builder-preview-records', workspace.slug, collection, schema === null],
+    queryFn: ({ signal }) => recordChoices(api, collection ?? '', schema, signal),
+    enabled: collection !== null,
+  });
+  const noRecord = choices.data !== undefined && choices.data.length === 0;
   const catalog = useBuilder((state) => state.messages);
   const copy = useBuilder((state) => state.copy);
   const message = useMemo(() => messageOf(catalog, copy), [catalog, copy]);
@@ -174,6 +180,13 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
       root.querySelector('[data-layout-selected]')?.removeAttribute('data-layout-selected');
     };
   }, [selected, designing]);
+  // Spec p2/35 R4: a stage that cannot draw (a route sample missing, or no record to show) opens
+  // the outline, so the draft's node tree is in view.
+  const missing = !params.every((name) => samples[name]?.trim()) || (collection !== null && noRecord);
+  useEffect(() => {
+    store.setStageBlank(designing && missing);
+  }, [store, designing, missing]);
+  useEffect(() => () => store.setStageBlank(false), [store]);
   const preview = useMemo<ViewPreview>(() => ({ onInert: () => toast(t('blocks.view.previewInert'), 'neutral') }), [t]);
   // A new draft is a new runtime, as a new content hash is for a stored view.
   const revision = useRef({ definition, count: 0 });
@@ -217,7 +230,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
             />
           </label>
         ))}
-        {collection === null ? null : <RecordChoice collection={collection} value={record} onChange={setRecord} />}
+        {collection === null ? null : <RecordChoice choices={choices.data} value={record} onChange={setRecord} />}
       </div>
       <div
         ref={surface}
