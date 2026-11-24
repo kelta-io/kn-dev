@@ -146,7 +146,7 @@ Module `crates/kn-core/src/documents.rs` and `documents/` (security path). Route
   deleted document lowers usage and writes `document.deleted` with `reason: retention`, actor
   `system`. Output `{dryRun, cutoff, matched, deleted, remaining}`.
 - **Tests.** DB tests `authz_it::documents` (`template_options_list_the_usable_templates`,
-  `a_preview_checks_its_body_and_template`, `a_record_delete_deletes_its_documents`,
+  `a_preview_checks_its_body_and_template`, `a_record_delete_deletes_its_documents`, `a_master_detail_cascade_deletes_its_documents`,
   `a_collection_delete_deletes_its_documents`, `retention_deletes_old_documents_and_attempts`) and
   unit tests `documents::preview::tests`; a rendered preview is the acceptance suite's.
 

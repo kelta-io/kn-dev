@@ -670,3 +670,55 @@ async fn retention_deletes_old_documents_and_attempts(pool: PgPoolOptions, conne
     let events = audited(&h, "document.deleted", 1).await;
     assert_eq!(events[0]["reason"], "retention");
 }
+
+/// C28: a master-detail cascade deletes the documents of every detail record it deletes.
+#[sqlx::test(migrations = false)]
+async fn a_master_detail_cascade_deletes_its_documents(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    let fields = json!([{"name": "title", "type": "STRING"},
+        {"name": "invoice", "type": "MASTER_DETAIL", "reference": {"collection": "invoices", "inverseName": "lines"}}]);
+    let path = definitions_path(&h.b, None);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("invoice_lines", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mut line = create_body("invoice_lines", json!({"title": "One"}));
+    line["data"]["relationships"] = json!({"invoice": {"data": {"type": "invoices", "id": record}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "invoice_lines"),
+            &h.b,
+            Some(h.b.admin),
+            Some(line),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let line: Uuid = body["data"]["id"].as_str().unwrap().parse().unwrap();
+    let stored = store(&h, &record, None, None, None).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE document SET collection = 'invoice_lines', record = $2 WHERE id = $1")
+        .bind(stored.id)
+        .bind(line)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+
+    let (status, body) = h.delete(&h.b, h.b.admin, "invoices", &record).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        h.count("SELECT count(*) FROM document WHERE tenant_id = $1", &h.b)
+            .await,
+        0
+    );
+    let events = audited(&h, "document.deleted", 1).await;
+    assert_eq!(events[0]["reason"], "record-deleted");
+    assert_eq!(events[0]["collection"], "invoice_lines");
+}

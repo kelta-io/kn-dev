@@ -948,6 +948,6 @@ changes; the rule's text above is changed in the PR that implements the note.
 - **The actor of a cascade or retention delete is `system`** (C36), with the request's
   correlation id for a cascade.
 - **Tests.** DB tests `authz_it::documents` cover options, preview up to the render (`400`, `422`,
-  the `503` of the uncompiled test renderer), both cascades and a retention run; unit tests
+  the `503` of the uncompiled test renderer), the record, master-detail and collection cascades and a retention run; unit tests
   `documents::preview::tests` cover the body, its bounds, the cancellation and the options filter.
   A rendered preview is the acceptance suite's (PR E).
