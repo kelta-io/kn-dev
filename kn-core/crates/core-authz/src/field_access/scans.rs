@@ -281,7 +281,6 @@ fn direct_store_reads_are_the_checked_list() {
             "core-authz/src/api.rs",
             // Kn-dev spec p3/11: the submit gate reads the record its submitter must update.
             "core-authz/src/approvals.rs",
-            "core-authz/src/author.rs",
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",
             "core-authz/src/routes.rs",
