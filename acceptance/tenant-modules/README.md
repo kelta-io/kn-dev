@@ -26,7 +26,7 @@ KN_PHASE=6 npx playwright test
 ```
 
 The stack is a Phase 4 (or later) test stack started with `--profile tenant-modules`, which runs
-kn-alerting and kn-support from their repos (`compose/modules.yaml`, `.claude/docs/stacks.md` → The module
+kn-alerting, kn-support and kn-campaigns from their repos (`compose/modules.yaml`, `.claude/docs/stacks.md` → The module
 services). The suite runs one worker: the module fixture
 (`acceptance/modules/support/module-fixture.mjs`) listens on the one port the stack fetches from.
 

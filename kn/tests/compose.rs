@@ -139,6 +139,8 @@ const KIT: (&str, &str) = ("kn-conformance", "KN_CONFORMANCE_IMAGE");
 const ALERTING: (&str, &str) = ("kn-alerting", "127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}:8080");
 /// Spec p6/05 C27: kn-support, profile `tenant-modules`, and its loopback port.
 const SUPPORT: (&str, &str) = ("kn-support", "127.0.0.1:${KN_DEV_SUPPORT_PORT:-8094}:8080");
+/// Kn-dev spec p6/08 C23: kn-campaigns, profile `tenant-modules`, and its loopback port.
+const CAMPAIGNS: (&str, &str) = ("kn-campaigns", "127.0.0.1:${KN_DEV_CAMPAIGNS_PORT:-8096}:8080");
 const KIT_ISSUER: &str = "http://kn-conformance:9000/api/modules";
 /// Kn-dev spec p6/11 C5: the Phase 6 gate overlays, each with the healthy edge the tenant modules
 /// wait for in its topology; the tenant modules they run, with their image variables
@@ -2039,6 +2041,10 @@ fn only_the_phase_four_test_overlays_add_the_module_fixture() {
                         "https://module-fixture:8443/kn-support".to_owned()
                     ),
                     (
+                        "services.kn-campaigns.environment.KN_MODULE_BASE_URL".to_owned(),
+                        "https://module-fixture:8443/kn-campaigns".to_owned()
+                    ),
+                    (
                         "services.kn-module-stub.environment.KN_MODULE_BASE_URL".to_owned(),
                         "https://module-fixture:8443/conformance-stub".to_owned()
                     ),
@@ -2179,6 +2185,7 @@ fn only_the_p4_test_overlays_run_the_module_services() {
             "kn-alerting-previous",
             "kn-billing",
             "kn-billing-conformance",
+            "kn-campaigns",
             "kn-conformance",
             "kn-module-stub",
             "kn-module-stub-conformance",
@@ -2338,6 +2345,30 @@ fn only_the_p4_test_overlays_run_the_module_services() {
         serde_json::json!(["sns-fixture:host-gateway"]),
         "{MODULES_FILE}: kn-support reaches the SNS fixture on this machine"
     );
+    // Kn-dev spec p6/08 C23: kn-campaigns calls only the platform, so it has no test host, CA or
+    // egress entry.
+    assert_eq!(
+        profiles(CAMPAIGNS.0),
+        serde_json::json!(["tenant-modules"]),
+        "{MODULES_FILE}: {}",
+        CAMPAIGNS.0
+    );
+    assert_eq!(
+        modules["services"][CAMPAIGNS.0]["ports"],
+        serde_json::json!([CAMPAIGNS.1]),
+        "{MODULES_FILE}: kn-campaigns' own port is on loopback"
+    );
+    assert_eq!(
+        env(&modules, CAMPAIGNS.0, "KN_MODULE_BASE_URL"),
+        "https://module-fixture:8443/kn-campaigns",
+        "{MODULES_FILE}: the stack reaches kn-campaigns through the fixture's proxy"
+    );
+    for key in ["extra_hosts", "configs"] {
+        assert!(
+            modules["services"][CAMPAIGNS.0].get(key).is_none(),
+            "{MODULES_FILE}: kn-campaigns has {key}"
+        );
+    }
     assert!(
         modules["services"][KIT.0].get("ports").is_none(),
         "{MODULES_FILE}: the kit publishes a port"

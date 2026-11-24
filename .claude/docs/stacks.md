@@ -298,7 +298,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       has no healthcheck: `acceptance/gate/fixtures.sh` waits for its `/livez` (spec p4/15 C8).
 
     The stack reaches each through the module fixture's proxy (`KN_MODULE_BASE_URL`
-    `https://module-fixture:8443/kn-billing`, `/kn-alerting`, `/kn-support` and `/conformance-stub`, spec p4/10 C35), so core
+    `https://module-fixture:8443/kn-billing`, `/kn-alerting`, `/kn-support`, `/kn-campaigns` and `/conformance-stub`, spec p4/10 C35), so core
     trusts nothing new. Each verifies calls against the issuer
     `{platform.public-base-url}/api/modules` and reads the JWKS and the API at the edge on the
     stack's network: the defaults are the all-in-one stack's (`http://localhost:8080`,
@@ -329,6 +329,12 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       `compose/test-ca-bundle.test-only.pem` (`KN_TLS_EXTRA_CA_FILE`); those three names are its
       `KN_SUPPORT_EGRESS_ALLOWED_HOSTS`. Its inbound cases need the Phase 6 test overlay (MinIO).
       The Phase 6 gate overlays run it by digest (below).
+    - `kn-campaigns` (kn-dev spec p6/08 C23), built the same way (`KN_DEV_CAMPAIGNS_REF`, default
+      `v0.1.0`), install store on `kn-campaigns-state`, its own port
+      `127.0.0.1:${KN_DEV_CAMPAIGNS_PORT:-8096}` (`KN_CAMPAIGNS_URL`), reached at the fixture's
+      `/kn-campaigns`. It calls only the platform (kn-notify's port, records, its quota), so it has
+      no test host, CA or egress entry. Not yet in the gate overlays: its gate group is spec
+      p6/11 C9's PR.
   - profile `conformance`, the conformance probe's modules: `kn-module-stub-conformance` and
     `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
     and naming no service of the stack (kn-billing's Stripe base is `https://stripe.invalid`). The
