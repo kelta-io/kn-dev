@@ -48623,6 +48623,24 @@
         },
         {
           "allowedScopes": [
+            "tenant"
+          ],
+          "category": "ui.theme",
+          "default": "default",
+          "description": "Choose the layout style for app pages in this workspace. Setup and portal pages keep their standard appearance.",
+          "exposure": "client",
+          "key": "ui.theme.appearance",
+          "label": "App appearance",
+          "schema": {
+            "enum": [
+              "default",
+              "slate"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
             "tenant",
             "profile"
           ],
