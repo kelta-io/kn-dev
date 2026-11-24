@@ -9,12 +9,17 @@ const TOP_PAGE_ONLY: &[&str] = &["/{slug}/api/_search"];
 /// A user collection, so its collection history answers too (spec p2/30 C15).
 const COLLECTION: &str = "projects";
 
-/// The query a list needs besides the page: search takes its text.
-fn required_query(path: &str) -> &'static str {
-    if path == "/{slug}/api/_search" {
-        "&filter[text]=a"
-    } else {
-        ""
+/// The lists paged by a cursor (kn-dev spec p6/12 → Documents): `self`, and `next` while more
+/// follow; a cursor has no `last`.
+const CURSOR_PAGES: &[&str] = &["/{slug}/api/documents"];
+
+/// The query a list needs besides the page: search takes its text, a record's documents name
+/// the record.
+fn required_query(path: &str, record: &str) -> String {
+    match path {
+        "/{slug}/api/_search" => "&filter[text]=a".to_owned(),
+        "/{slug}/api/documents" => format!("&filter[collection]={COLLECTION}&filter[record]={record}"),
+        _ => String::new(),
     }
 }
 
@@ -72,7 +77,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
         };
         let (status, body) = h
             .get(
-                &format!("{concrete}?page[size]=1{}", required_query(path)),
+                &format!("{concrete}?page[size]=1{}", required_query(path, &record)),
                 &h.a,
                 h.a.admin,
             )
@@ -88,7 +93,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
             continue;
         }
         paged.push(path);
-        let names: &[&str] = if TOP_PAGE_ONLY.contains(&path) {
+        let names: &[&str] = if TOP_PAGE_ONLY.contains(&path) || CURSOR_PAGES.contains(&path) {
             &["self"]
         } else {
             &["self", "first", "last"]
@@ -102,6 +107,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
     assert!(problems.is_empty(), "{problems:#?}");
     for path in [
         "/{slug}/api/_search",
+        "/{slug}/api/documents",
         "/{slug}/api/admin/config/applies",
         "/{slug}/api/admin/config/audit",
         "/{slug}/api/admin/config/types/{type}/items",

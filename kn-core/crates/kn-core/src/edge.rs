@@ -823,7 +823,8 @@ mod tests {
     /// `core.ui.isolated` (C3) on the isolated host, and kn-dev spec p6/03's
     /// `core.api.admin.sandboxes` (the copy's long read timeout), and kn-dev spec p6/09's
     /// `core.bulk-jobs.create` (C5: `POST` only, the file's body cap), and kn-dev spec p6/12's
-    /// `core.documents.generate` and `core.documents` (C38: the generation's read timeout).
+    /// `core.documents.generate`, `core.documents`, `core.document-template-options` and
+    /// `core.document-previews` (C38: the generation's and the preview's read timeouts).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -869,6 +870,8 @@ mod tests {
                 "core.bulk-jobs.create",
                 "core.documents.generate",
                 "core.documents",
+                "core.document-template-options",
+                "core.document-previews",
                 "core.modules.jwks",
                 "core.ui.modules",
                 "core.ui.isolated",

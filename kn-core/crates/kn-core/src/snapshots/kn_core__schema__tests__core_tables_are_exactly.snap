@@ -35,8 +35,16 @@ credential_test
 credential_test_budget
 credential_type
 data_record_version
+document
 document_asset
+document_attempt
+document_content
+document_field
+document_page
+document_record
 document_template
+document_usage
+document_view
 edge_route
 edge_route_policy
 edge_route_version

@@ -220,8 +220,9 @@ pub(crate) async fn list(
 ) -> Response {
     let ctx = core_api::records::context(request_id, &head, state.records.settings());
     let answer = async {
-        let query = list_query(raw.as_deref())?;
+        // The caller first (spec p2/25 R20): a request without one never reaches its query.
         let mut opened = open(&state, &head, false).await?;
+        let query = list_query(raw.as_deref())?;
         let reader = Reader {
             gate: state.records.gate(),
             caller: &opened.caller,
