@@ -1692,6 +1692,44 @@ codes:
     detail: "The call this assertion was made for may not ask this"
     since: p6/04
     description: "Core's `POST /internal/modules/record-access` (kn-dev spec p6/04 C6) for a valid assertion whose call kind may not ask the action: a `SYSTEM` caller, an `htu` path outside `/routes/`, `/ports/` and `/jobs/`, `exists` on a route or port assertion, or `read` or `update` on a job assertion. Plain JSON route; the module maps it to `404 NOT_FOUND` or `Files.NotFound`, never to allowed."
+  - code: BULK_FILE_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The file is larger than bulk jobs allow"
+    source: pointer
+    since: p6/09
+    description: "A bulk job create (`POST /api/bulk-jobs`) whose `file.content`, base64-decoded, is larger than `bulk.max-file-bytes` (kn-dev spec p6/09 C5). Pointer `/data/attributes/file/content`; `meta.limit` is the limit in bytes. A body over the route's derived cap is `413 PAYLOAD_TOO_LARGE` before it is read. Nothing is written."
+  - code: BULK_TOO_MANY_ROWS
+    status: 422
+    title: Unprocessable Content
+    detail: "The file has more rows than bulk jobs allow"
+    source: pointer
+    since: p6/09
+    description: "A bulk job create whose file has more data rows than `bulk.max-rows` (kn-dev spec p6/09 C8). Pointer `/data/attributes/file/content`; `meta.limit` is the limit. Nothing is written."
+  - code: BULK_JOB_LIMIT
+    status: 409
+    title: Conflict
+    detail: "Too many bulk jobs are queued or running"
+    since: p6/09
+    description: "A bulk job create while the tenant already has `bulk.max-active-jobs` jobs `QUEUED` or `RUNNING` (`meta.scope` `tenant`), or the caller has `bulk.max-active-jobs-per-user` (`meta.scope` `user`) (kn-dev spec p6/09 C6). Counted before the parse and again under the tenant's bulk lock. `meta.limit` is the limit. Nothing is written."
+  - code: BULK_JOB_FINAL
+    status: 409
+    title: Conflict
+    detail: "The bulk job has already ended"
+    since: p6/09
+    description: "A cancel (`PATCH /api/bulk-jobs/{id}` with `status: CANCELLED`) of a job that is `COMPLETED`, `FAILED` or `CANCELLED` (kn-dev spec p6/09 C14). Nothing is written."
+  - code: BULK_JOB_ACTIVE
+    status: 409
+    title: Conflict
+    detail: "The bulk job is still queued or running"
+    since: p6/09
+    description: "A `DELETE /api/bulk-jobs/{id}` of a job that is `QUEUED` or `RUNNING` (kn-dev spec p6/09 C14): only a final job is deleted. Cancel it first. Nothing is written."
+  - code: BULK_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "Too many bulk job files are being read; retry shortly"
+    since: p6/09
+    description: "A bulk job create while `bulk.max-concurrent-creates` creates already parse a file in this process (kn-dev spec p6/09 C5), checked before the body is read. `Retry-After: 2`. Nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1969,7 +2007,55 @@ constraints:
   - code: bodyNotAllowed
     since: p6/10
     description: "An `apis` operation that declares a `body` while its `method` is not `POST`, `PUT` or `PATCH` (kn-dev spec p6/10 Annex A). Pointer `/data/attributes/operations/<n>/body`."
+  - code: contentEncoding
+    since: p6/09
+    description: "A string that is not in its declared encoding: a bulk job create's `file.content` that is not standard base64 with padding (RFC 4648 §4) (kn-dev spec p6/09 C5). Pointer `/data/attributes/file/content`."
+  - code: bulkFileInvalid
+    since: p6/09
+    description: "A bulk job file that cannot be read as its format (kn-dev spec p6/09 C8): CSV that is not UTF-8 or a record whose cell count differs from the header's; JSON that is not a top-level array of objects or a member value other than a string, number, boolean, null or array of strings; an `.xlsx` error cell, or one past `bulk.max-rows` + 1 rows or `bulk.max-columns` columns, or an archive past `bulk.xlsx.max-uncompressed-bytes` or `bulk.xlsx.max-entries` (`meta.reason` `too-large`). `meta.row` names the data row when there is one. Pointer `/data/attributes/file/content`; never quotes a cell."
+  - code: bulkFileEmpty
+    since: p6/09
+    description: "A bulk job file with no data row (kn-dev spec p6/09 C8). Pointer `/data/attributes/file/content`."
+  - code: bulkColumnUnknown
+    since: p6/09
+    description: "A bulk job file column that names no field of the collection, or a field hidden from the caller (kn-dev spec p6/09 C8). `meta.column` is the header text. Pointer `/data/attributes/file/content`."
+  - code: bulkColumnNotWritable
+    since: p6/09
+    description: "A bulk job file column naming a field the caller can see but not write: read-only by field security, system-maintained, a formula, rollup or auto-number, or an `immutable` field on `update` or `upsert` (kn-dev spec p6/09 C8). `meta.column`. Pointer `/data/attributes/file/content`."
+  - code: bulkColumnProtected
+    since: p6/09
+    description: "A bulk job file column naming an `encrypted` or `secret` field (kn-dev spec p6/09 C8, spec p2/21): the parsed rows are stored until the job ends and never hold such a value. `meta.column`. Pointer `/data/attributes/file/content`."
+  - code: bulkColumnDuplicate
+    since: p6/09
+    description: "A bulk job file with the same column twice (kn-dev spec p6/09 C8). `meta.column`. Pointer `/data/attributes/file/content`."
+  - code: bulkColumnNotAllowed
+    since: p6/09
+    description: "A bulk job file column the operation refuses: `id` on `insert`, or any column but the match column on `delete` (kn-dev spec p6/09 C8). `meta.column`. Pointer `/data/attributes/file/content`."
+  - code: bulkMatchColumnMissing
+    since: p6/09
+    description: "An `update`, `upsert` or `delete` bulk job file without the match field's column (kn-dev spec p6/09 C8). Pointer `/data/attributes/file/content`."
+  - code: bulkMatchFieldNotUnique
+    since: p6/09
+    description: "A bulk job `matchField` that is not `id` and not unique on its own (`uniqueConstraint: true`, or a one-field `uniqueConstraints` entry) (kn-dev spec p6/09 C7). Pointer `/data/attributes/matchField`."
+  - code: bulkMatchFieldNotAllowed
+    since: p6/09
+    description: "A bulk job `matchField` on `insert` (kn-dev spec p6/09 C7). Pointer `/data/attributes/matchField`."
+  - code: bulkCollectionNotAllowed
+    since: p6/09
+    description: "A bulk job whose `collection` is a system collection: bulk jobs write user collections only (kn-dev spec p6/09 C6). Pointer `/data/attributes/collection`."
+  - code: bulkDelimiterNotAllowed
+    since: p6/09
+    description: "A bulk job `delimiter` with a file that is not CSV (kn-dev spec p6/09 → The job). Pointer `/data/attributes/delimiter`."
 meta:
+  - key: scope
+    since: p6/09
+    description: "Which active-job count a bulk job create reached: `tenant` or `user` (`BULK_JOB_LIMIT`, kn-dev spec p6/09 C6)."
+  - key: column
+    since: p6/09
+    description: "A bulk job file's column, the header text as the caller sent it (`bulkColumn*`, kn-dev spec p6/09 C8)."
+  - key: row
+    since: p6/09
+    description: "The 1-based data row of a bulk job file a problem is in (`bulkFileInvalid`, kn-dev spec p6/09 C8)."
   - key: conflicting
     since: p6/03
     description: "The sandbox a create's name conflicts with, as `{id, name, status}` (`unique` at `/data/attributes/name`, kn-dev spec p6/03 R7)."

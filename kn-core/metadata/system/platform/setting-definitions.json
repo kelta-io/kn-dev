@@ -6280,6 +6280,304 @@
         "counter": "count",
         "collection": "egress-hosts"
       }
+    },
+    {
+      "key": "bulk.max-rows",
+      "label": "Bulk job rows",
+      "description": "The most data rows one bulk record job's file may hold; more is 422 BULK_TOO_MANY_ROWS (Kn-dev spec p6/09 C13). A tenant may only lower it.",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "bulk.max-columns",
+      "label": "Bulk job columns",
+      "description": "The most columns one bulk record job's file may hold (Kn-dev spec p6/09 C13). A tenant may only lower it.",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "bulk.max-file-bytes",
+      "label": "Bulk job file size",
+      "description": "The largest decoded file a bulk record job accepts, in bytes; larger is 422 BULK_FILE_TOO_LARGE. The create route's body cap derives from it (Kn-dev spec p6/09 C13, C5). A tenant may only lower it.",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 52428800,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 10485760,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "bulk.max-active-jobs",
+      "label": "Active bulk jobs",
+      "description": "The most QUEUED or RUNNING bulk record jobs of one tenant (Kn-dev spec p6/09 C13, C6). A tenant may only lower it.",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "bulk.max-active-jobs-per-user",
+      "label": "Active bulk jobs per user",
+      "description": "The most QUEUED or RUNNING bulk record jobs one user owns (Kn-dev spec p6/09 C13, C6). A tenant may only lower it.",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "bulk.rows-per-second",
+      "label": "Bulk job pace",
+      "description": "The most rows a tenant's bulk record jobs apply per second (Kn-dev spec p6/09 C13, C10). A tenant may only lower it.",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "bulk.batch-size",
+      "label": "Bulk job batch size",
+      "description": "The most rows one batch of a bulk record job applies in one transaction (Kn-dev spec p6/09 C13, C9). A tenant may only lower it.",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "bulk.batch-max-seconds",
+      "label": "Bulk batch length",
+      "description": "A batch stops taking rows once it has run this long and commits what it applied (Kn-dev spec p6/09 C13, C9).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.batch-timeout-seconds",
+      "label": "Bulk batch timeout",
+      "description": "A batch past this is cancelled and rolled back; at least twice bulk.batch-max-seconds (Kn-dev spec p6/09 C13, C11).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 300,
+        "x-kn-check": {
+          "name": "at-least-twice",
+          "sibling": "batch-max-seconds"
+        }
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.batch-retry.max-attempts",
+      "label": "Bulk batch attempts",
+      "description": "How often a batch that failed for a transient reason is tried in all (Kn-dev spec p6/09 C13, C11).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.batch-retry.backoff-seconds",
+      "label": "Bulk batch backoff",
+      "description": "The wait before a batch's second attempt, doubling after each (Kn-dev spec p6/09 C13, C11).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.cancel-lock-timeout-ms",
+      "label": "Bulk cancel lock wait",
+      "description": "How long a cancel waits for a running batch's job row lock before it answers 503 (Kn-dev spec p6/09 C13, C14).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.max-concurrent-creates",
+      "label": "Concurrent bulk creates",
+      "description": "The most bulk record job creates one process parses at once; more answers 503 BULK_BUSY (Kn-dev spec p6/09 C13, C5).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.xlsx.max-uncompressed-bytes",
+      "label": "Workbook inflated size",
+      "description": "The most bytes an .xlsx file's entries may inflate to, counted while inflating (Kn-dev spec p6/09 C13, C8).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 524288000
+      },
+      "default": 104857600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.xlsx.max-entries",
+      "label": "Workbook entries",
+      "description": "The most entries an .xlsx file's archive may hold (Kn-dev spec p6/09 C13, C8).",
+      "category": "bulk",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bulk.retention.max-age-days",
+      "label": "Bulk job retention",
+      "description": "core.bulk-jobs.retention deletes final bulk record jobs that ended longer ago than this, with their results (kn-dev spec p6/09 C15).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 90,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "bulk.retention.dry-run",
+      "label": "Bulk job retention dry run",
+      "description": "core.bulk-jobs.retention counts what it would delete and deletes nothing (kn-dev spec p6/09 C15).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
     }
   ]
 }

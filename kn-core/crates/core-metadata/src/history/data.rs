@@ -173,6 +173,8 @@ pub struct NewDataVersion {
     pub flow_run: Option<Uuid>,
     /// The approval request whose outcome wrote (kn-dev spec p3/11 C10).
     pub approval_request: Option<Uuid>,
+    /// The bulk record job whose row wrote (kn-dev spec p6/09 C19).
+    pub bulk_job: Option<Uuid>,
     /// The fields each install's hooks set (kn-dev spec p4/11 C19), in the order the hooks ran.
     pub module_changes: Vec<super::ModuleChange>,
 }
@@ -195,9 +197,9 @@ pub async fn write_data_version(
     let query = sqlx::query_scalar(
         "INSERT INTO data_record_version (id, tenant_id, collection_id, record_id, version_number, change_type, \
                                           change_source, changed_by, changed_fields, snapshot, created_at, flow_run, \
-                                          approval_request_id, module_changes, changed_via) \
+                                          approval_request_id, module_changes, changed_via, bulk_job_id) \
          SELECT $1, $2, $3, $4, COALESCE(MAX(version_number), 0) + 1, $5, $6, $7, $8::jsonb, $9::jsonb, \
-                clock_timestamp(), $10, $11, $12::jsonb, $13 \
+                clock_timestamp(), $10, $11, $12::jsonb, $13, $14 \
          FROM data_record_version WHERE tenant_id = $2 AND collection_id = $3 AND record_id = $4 \
          RETURNING version_number",
     )
@@ -213,7 +215,8 @@ pub async fn write_data_version(
     .bind(version.flow_run)
     .bind(version.approval_request)
     .bind((!version.module_changes.is_empty()).then(|| json!(version.module_changes).to_string()))
-    .bind(version.changed_via);
+    .bind(version.changed_via)
+    .bind(version.bulk_job);
     let number: i32 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
     Ok(i64::from(number))
 }
@@ -227,13 +230,22 @@ pub struct Filter {
     pub record_id: Option<Uuid>,
 }
 
-/// A select of whole version rows, as [`to_version`] reads them.
+/// A data version from its row. [`rows`] selects `bulk_job_id` in the `apply_id` slot (a data
+/// version has no apply, and the row tuple has no room for a 17th column): it moves to
+/// [`Version::bulk_job`] here.
+fn to_data_version(row: VersionRow) -> Result<Version, WriteError> {
+    let mut version = to_version(row)?;
+    version.bulk_job = version.apply_id.take();
+    Ok(version)
+}
+
+/// A select of whole version rows, as [`to_data_version`] reads them.
 macro_rules! rows {
     ($rest:expr) => {
         concat!(
             "SELECT id, collection_id, record_id, version_number::bigint, change_type, change_source, \
              changed_by, changed_fields::text, snapshot::text, \
-             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid, flow_run, approval_request_id, module_changes::text, changed_via \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, bulk_job_id, flow_run, approval_request_id, module_changes::text, changed_via \
              FROM data_record_version ",
             $rest
         )
@@ -298,7 +310,7 @@ pub async fn list(
     .bind(window.offset());
     let rows: Vec<VersionRow> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
     Ok((
-        rows.into_iter().map(to_version).collect::<Result<_, _>>()?,
+        rows.into_iter().map(to_data_version).collect::<Result<_, _>>()?,
         u64::try_from(total).unwrap_or_default(),
     ))
 }
@@ -319,7 +331,7 @@ pub async fn get(
     .bind(record_id)
     .bind(number);
     let row: Option<VersionRow> = on_conn!(tx, |conn| query.fetch_optional(conn).await)?;
-    row.map(to_version).transpose()
+    row.map(to_data_version).transpose()
 }
 
 /// One page of a collection's versions and their count (C15): unprojected. `by_time` is false when
@@ -356,7 +368,7 @@ pub async fn list_collection(
         .bind(window.offset());
     let rows: Vec<VersionRow> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
     Ok((
-        rows.into_iter().map(to_version).collect::<Result<_, _>>()?,
+        rows.into_iter().map(to_data_version).collect::<Result<_, _>>()?,
         u64::try_from(total).unwrap_or_default(),
     ))
 }

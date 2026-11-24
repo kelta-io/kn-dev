@@ -76,6 +76,8 @@ fn built_from_embedded_package_without_db() {
             "oidc-providers",
             "egress-hosts",
             "apis",
+            "bulk-jobs",
+            "bulk-job-results",
         ]
     );
     assert_eq!(registry.package().key(), "core");
@@ -316,6 +318,7 @@ fn service_grantable_defaults_and_seeds() {
     assert_eq!(
         refused.iter().map(String::as_str).collect::<Vec<_>>(),
         [
+            "BULK_RECORD_JOBS",
             "CUSTOMIZE_APPLICATION",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
@@ -354,6 +357,7 @@ fn every_permission_declares_delegation_grantable() {
     assert_eq!(
         refused.iter().map(String::as_str).collect::<Vec<_>>(),
         [
+            "BULK_RECORD_JOBS",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",

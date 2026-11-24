@@ -96,6 +96,7 @@ enum Purpose {
     SandboxLimits,
     SandboxLifecycle,
     ApiTools,
+    BulkJobs,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -173,6 +174,16 @@ const PORTAL_SIGNUP_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt"), ("
 
 /// The sandbox routes' and jobs' maintained fields of `sandboxes` (kn-dev spec p6/03 → The
 /// `sandboxes` collection): everything but `name`, `description` and `copyConfig`.
+/// What `BULK_JOBS` maintains (kn-dev spec p6/09 C9, C11, C14): a job's progress.
+const BULK_JOB_FIELDS: &[(&str, &str)] = &[
+    ("bulk-jobs", "errorCode"),
+    ("bulk-jobs", "rowsProcessed"),
+    ("bulk-jobs", "rowsSucceeded"),
+    ("bulk-jobs", "rowsFailed"),
+    ("bulk-jobs", "startedAt"),
+    ("bulk-jobs", "finishedAt"),
+];
+
 const SANDBOX_FIELDS: &[(&str, &str)] = &[
     ("sandboxes", "slug"),
     ("sandboxes", "sandboxTenantId"),
@@ -275,6 +286,10 @@ impl PlatformWriter {
     /// effect): rows of kind `api-operation` only, written with their item in its transaction.
     /// The only writer of them; a cascade of the item's delete removes them as `DEFINITIONS`.
     pub const API_TOOLS: Self = Self(Purpose::ApiTools);
+    /// A bulk record job's own progress (kn-dev spec p6/09 C9, C11): its status, counters and
+    /// timestamps, once per batch, in the batch's `TenantTx`. Only kn-core's `bulk_jobs` holds it;
+    /// it writes `bulk-jobs` rows only, never a row the job's file names (those are the owner's).
+    pub const BULK_JOBS: Self = Self(Purpose::BulkJobs);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -301,6 +316,7 @@ impl PlatformWriter {
             Purpose::SandboxLimits => "sandbox-limits",
             Purpose::SandboxLifecycle => "sandbox-lifecycle",
             Purpose::ApiTools => "api-tools",
+            Purpose::BulkJobs => "bulk-jobs",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -328,6 +344,7 @@ impl PlatformWriter {
             Purpose::SandboxLimits => &Actor::Platform(Self::SANDBOX_LIMITS),
             Purpose::SandboxLifecycle => &Actor::Platform(Self::SANDBOX_LIFECYCLE),
             Purpose::ApiTools => &Actor::Platform(Self::API_TOOLS),
+            Purpose::BulkJobs => &Actor::Platform(Self::BULK_JOBS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -355,6 +372,7 @@ impl PlatformWriter {
             Self::SANDBOX_LIMITS,
             Self::SANDBOX_LIFECYCLE,
             Self::API_TOOLS,
+            Self::BULK_JOBS,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -383,7 +401,8 @@ impl PlatformWriter {
             | Purpose::SandboxProvision
             | Purpose::SandboxLimits
             | Purpose::SandboxLifecycle
-            | Purpose::ApiTools => false,
+            | Purpose::ApiTools
+            | Purpose::BulkJobs => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -412,7 +431,8 @@ impl PlatformWriter {
             | Purpose::SandboxProvision
             | Purpose::SandboxLimits
             | Purpose::SandboxLifecycle
-            | Purpose::ApiTools => false,
+            | Purpose::ApiTools
+            | Purpose::BulkJobs => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -440,6 +460,7 @@ impl PlatformWriter {
             Purpose::SandboxProvision | Purpose::SandboxLimits | Purpose::SandboxLifecycle => &[],
             // A derived row has no system-maintained field: every field is the item's.
             Purpose::ApiTools => &[],
+            Purpose::BulkJobs => BULK_JOB_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

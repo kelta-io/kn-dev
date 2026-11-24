@@ -170,6 +170,11 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "kn-core/src/internal/portal_signups.rs",
             ],
         ),
+        // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
+        (
+            concat!("PlatformWriter::", "BULK_JOBS"),
+            &["core-metadata/src/pipeline.rs", "kn-core/src/bulk_jobs/progress.rs"],
+        ),
         (
             concat!("PlatformWriter::", "CONNECTED_APPS"),
             &[
@@ -182,6 +187,26 @@ fn platform_writers_are_used_only_by_their_owners() {
     ] {
         assert_eq!(users_of(&[writer]), set(owners), "{writer}");
     }
+}
+
+/// Kn-dev spec p6/09 C19: only the record entry's bulk row builds a bulk request, and only the
+/// pipeline names the source it records.
+#[test]
+fn bulk_source_is_set_only_by_its_constructor() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "bulk(")]),
+        set(&["core-api/src/records.rs"])
+    );
+    // `history.rs` names it as its column value; `extensions.rs` classifies it (kn-dev spec
+    // p4/11 C16: a bulk row runs module bindings as the API does).
+    assert_eq!(
+        users_of(&[concat!("ChangeSource::", "Bulk")]),
+        set(&[
+            "core-metadata/src/extensions.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/pipeline.rs",
+        ])
+    );
 }
 
 /// A writer is never read from a request: no `Deserialize` on the type or its purpose.
@@ -501,6 +526,10 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/audit/receipts.rs",
             "kn-core/src/audit_writer.rs",
             "kn-core/src/audit_writer/dead.rs",
+            // Kn-dev spec p6/09 C9: the bulk job's own tables, its active count and the queue.
+            "kn-core/src/bulk_jobs/batch.rs",
+            "kn-core/src/bulk_jobs/hooks.rs",
+            "kn-core/src/bulk_jobs/store.rs",
             "kn-core/src/cli.rs",
             // Spec p3/15: the git connector's push rows, save-branch ownership, the PAT re-admission
             // and the commit texts; `config-git-pushes` is served by the generic record routes.

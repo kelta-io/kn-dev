@@ -416,3 +416,43 @@ collection then id. Labels come from the display field through `Engine::labels`,
 bound, never logged and never a span field.
 
 Operations: [`runbooks/search.md`](runbooks/search.md).
+
+## Bulk record jobs (kn-dev spec p6/09)
+
+A bulk job applies a file of rows to one user collection, every row through the record entry
+as the job's owner, so permissions, field security, validation rules and hooks apply to each
+row (no `MANAGE_DATA` bypass). Code: `crates/kn-core/src/bulk_jobs.rs`, `bulk_jobs/`.
+
+- **Create.** `POST /{slug}/api/bulk-jobs` (route `core.bulk-jobs.create`) with
+  `{operation, collection, matchField?, delimiter?, dryRun?, file: {name, mediaType, content}}`,
+  `content` standard base64. The caller is a signed-in user (`via` none) holding
+  `BULK_RECORD_JOBS` and the operation's grants on the collection. The body cap is derived from
+  `bulk.max-file-bytes` (`settings::bulk_body_cap`); at most `bulk.max-concurrent-creates`
+  creates parse at once per process (`503 BULK_BUSY`, `Retry-After: 2`, taken before the body is
+  read). The file is parsed (CSV, JSON array, xlsx), its columns checked against the collection
+  (`bulkColumn*`), and the job is written through the pipeline with its parsed rows in
+  `bulk_job_row`, its first batch enqueued in the same transaction. At most
+  `bulk.max-active-jobs` (tenant) and `bulk.max-active-jobs-per-user` jobs are active:
+  `409 BULK_JOB_LIMIT`, counted under an advisory lock.
+- **Batches.** The queue kind `core.records.bulk` runs `bulk.batch-size` rows per job, paced to
+  `bulk.rows-per-second`. Each batch re-checks the owner's identity (`ACTOR_UNAVAILABLE`),
+  `API_ACCESS`, `BULK_RECORD_JOBS` and the collection's id (`COLLECTION_GONE`); each row runs in
+  its own savepoint (a dry run rolls every row back) and gets one `bulk-job-results` row. A
+  match (`update`, `upsert`, `delete`) reads the collection with `filter[<matchField>][eq]` as
+  the owner: none is `NOT_FOUND` (or an insert for `upsert`), two `MATCH_AMBIGUOUS`. The job's
+  counters and status are a pipeline write as `PlatformWriter::BULK_JOBS`, one record event per
+  batch. A batch's timeout is `bulk.batch-timeout-seconds`; a queue give-up ends the job `FAILED`
+  `TIMEOUT`, `EXHAUSTED` or `ABANDONED`.
+- **Cancel.** `PATCH /{slug}/api/bulk-jobs/{id}` with `status: CANCELLED` (the only user
+  change); a final job is `409 BULK_JOB_FINAL`. A delete of an active job is
+  `409 BULK_JOB_ACTIVE`.
+- **Results.** `GET /{slug}/api/bulk-jobs/{id}/results`: the job reads as the caller first,
+  then the generic list of `bulk-job-results` ordered by `row`; `Accept: text/csv` gives a CSV
+  with every cell quoted and a formula's first character prefixed `'`. `fileName`, `columns`,
+  `recordId` and `errors` are computed per reader (`bulk_jobs::extension`): a non-owner sees no
+  hidden field's name, no rule name without `validation-rules` read, and no record id outside
+  their read scope.
+- **Retention.** `core.bulk-jobs.retention` first ends orphans (`QUEUED`/`RUNNING` with no
+  queue job for twice the batch timeout: `FAILED` `ABANDONED`, logged), then
+  deletes final jobs older than `bulk.retention.max-age-days` with their results (dry-run while
+  `bulk.retention.dry-run`).

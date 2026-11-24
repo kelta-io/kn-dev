@@ -4293,6 +4293,350 @@
       }
     },
     {
+      "name": "core.bulk-jobs.list",
+      "displayName": "Bulk jobs",
+      "description": "Every bulk record job the caller may read, newest first, live as each batch runs (kn-dev spec p6/09 C17).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "core.bulkJobs.list.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "jobs",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "bulk-jobs",
+              "routes": {
+                "list": "core.bulk-jobs",
+                "detail": "core.bulk-jobs.detail",
+                "new": "core.bulk-jobs.new"
+              },
+              "columnLayout": [
+                {
+                  "field": "collection"
+                },
+                {
+                  "field": "operation"
+                },
+                {
+                  "field": "status"
+                },
+                {
+                  "field": "rowsTotal"
+                },
+                {
+                  "field": "rowsProcessed"
+                },
+                {
+                  "field": "rowsSucceeded"
+                },
+                {
+                  "field": "rowsFailed"
+                },
+                {
+                  "field": "createdAt"
+                }
+              ],
+              "filters": [
+                {
+                  "field": "status",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Status",
+                  "options": [
+                    {
+                      "label": "Any status",
+                      "value": "any"
+                    },
+                    {
+                      "label": "Queued",
+                      "value": "QUEUED",
+                      "filterValue": "QUEUED"
+                    },
+                    {
+                      "label": "Running",
+                      "value": "RUNNING",
+                      "filterValue": "RUNNING"
+                    },
+                    {
+                      "label": "Completed",
+                      "value": "COMPLETED",
+                      "filterValue": "COMPLETED"
+                    },
+                    {
+                      "label": "Failed",
+                      "value": "FAILED",
+                      "filterValue": "FAILED"
+                    },
+                    {
+                      "label": "Cancelled",
+                      "value": "CANCELLED",
+                      "filterValue": "CANCELLED"
+                    }
+                  ]
+                }
+              ],
+              "defaultSort": "-createdAt"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.bulk-jobs.detail",
+      "displayName": "Bulk job",
+      "description": "One bulk record job: its fields and counts, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "job",
+            "type": "kn.record-detail",
+            "componentVersion": "1.4.0",
+            "props": {
+              "collection": "bulk-jobs",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.bulk-jobs",
+                "detail": "core.bulk-jobs.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "results",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "bulk-job-results",
+              "title": {
+                "$message": "core.bulkJobs.detail.results"
+              },
+              "routes": {
+                "list": "core.bulk-jobs"
+              },
+              "fixedFilters": [
+                {
+                  "field": "job",
+                  "op": "eq",
+                  "value": {
+                    "$route": "id"
+                  }
+                }
+              ],
+              "columnLayout": [
+                {
+                  "field": "row"
+                },
+                {
+                  "field": "outcome"
+                },
+                {
+                  "field": "action"
+                },
+                {
+                  "field": "recordId"
+                },
+                {
+                  "field": "errors"
+                }
+              ],
+              "filters": [
+                {
+                  "field": "outcome",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Outcome",
+                  "options": [
+                    {
+                      "label": "Any outcome",
+                      "value": "any"
+                    },
+                    {
+                      "label": "Succeeded",
+                      "value": "SUCCEEDED",
+                      "filterValue": "SUCCEEDED"
+                    },
+                    {
+                      "label": "Failed",
+                      "value": "FAILED",
+                      "filterValue": "FAILED"
+                    }
+                  ]
+                }
+              ],
+              "defaultSort": "row"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.bulk-jobs.new",
+      "displayName": "New bulk job",
+      "description": "The bulk job form: operation, collection, match field, CSV delimiter, dry run and the file (kn-dev spec p6/09 C17, C18).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "core.bulkJobs.new.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.3.0",
+            "props": {
+              "collection": "bulk-jobs",
+              "routes": {
+                "list": "core.bulk-jobs",
+                "detail": "core.bulk-jobs.detail"
+              }
+            },
+            "slots": {
+              "sections": [
+                {
+                  "kind": "component",
+                  "id": "job",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "operation",
+                        "type": "kn.record-control",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "operation"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "collection",
+                        "type": "kn.record-control",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "collection"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "matchField",
+                        "type": "kn.record-control",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "matchField"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "delimiter",
+                        "type": "kn.record-control",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "delimiter"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "dryRun",
+                        "type": "kn.record-control",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "dryRun"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "file",
+                        "type": "kn.file-input",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "file",
+                          "accept": [
+                            "text/csv",
+                            "application/json",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                          ],
+                          "maxBytesSetting": "bulk.max-file-bytes"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.modules",
       "displayName": "Modules",
       "description": "The tenant's modules: the installs, the versions it may install and the history of changes.",

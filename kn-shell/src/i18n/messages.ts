@@ -148,6 +148,10 @@ export const shellMessages = {
   'shell.account.email.sent': 'Check your inbox',
   'shell.account.email.failed': 'The verification email was not sent',
   'shell.account.email.unavailable': 'The sign-in service could not be reached. Try again.',
+
+  'shell.fileInput.tooLarge': 'The file exceeds the limit of {limit} bytes.',
+  'shell.fileInput.reading': 'Reading the file…',
+  'shell.fileInput.chosen': 'Chosen: {name}',
 } as const satisfies Messages;
 
 /** Every message the app renders; later sources win on a shared key. */

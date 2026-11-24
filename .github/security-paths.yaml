@@ -429,3 +429,12 @@ paths:
   - path: /kn-core/metadata/system/platform/setting-definitions.json
     spec: p6/10
     reason: "the apis.call.* guards (apis.call.private-hosts opens private addresses) and every core setting's scopes and guards"
+  - path: /kn-core/crates/kn-core/src/bulk_jobs.rs
+    spec: p6/09
+    reason: "bulk record jobs: the create checks, the owner check at every batch and the run identity a job writes as"
+  - path: /kn-core/crates/kn-core/src/bulk_jobs/
+    spec: p6/09
+    reason: "bulk record jobs: the file parsers, the batch runner that writes records as the owner, the results answer"
+  - path: /kn-core/crates/core-api/src/records.rs
+    spec: p6/09
+    reason: "the record entry every write path shares: Origin::Bulk and its admissions (review S6)"

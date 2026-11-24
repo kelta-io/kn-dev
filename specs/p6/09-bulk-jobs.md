@@ -1,6 +1,7 @@
 # P6.09 — Bulk record jobs: `bulk-jobs`, per-row results and the `core.records.bulk` queue kind (security)
 
-> **Status:** ⚪ Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
+> **Status:** 🔵 Building 2026-11-23: the implementation PR waits for Craig's review (§10 lists
+> what the build left out). Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
 > Phase 6 although no tenant due to move uses them (`README.md` → Decisions, Q1 had left them
 > `later`). §5 holds this slice's product questions. **Security slice**: the reviewer bot reviews
 > this spec on its PR, and §9 records the disposition of each finding. Its code PRs write records
@@ -231,7 +232,7 @@ All under the tenant base, JSON:API 1.1 (CLAUDE.md rule 2) except C12's CSV answ
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C15 | **`core.bulk-jobs.retention`**, a retention job type of spec p3/04 (C1, C3, C4): its first step ends orphaned jobs (C11: `QUEUED` or `RUNNING` with no live queue job for longer than twice `bulk.batch-timeout-seconds` becomes `FAILED` `ABANDONED`, its rows deleted; this step runs armed or not, since it deletes nothing a user made); then it deletes final jobs whose `finishedAt` is older than `bulk.retention.max-age-days` (platform, tier, tenant; 1–3650; default 90) with their results, in p3/04 C4's bounded batches (`retention.batch-size` rows per transaction, results counted, at most `retention.max-batches` per run), dry-run while `bulk.retention.dry-run` holds (default `true`; the scopes p3/04 C16 gives the other dry-run settings), with p3/04's output shape. Seeded as an active `scheduled-jobs` row in every tenant (provenance `core`, daily at 03:53 UTC, `parameters: {}`). | yes | Every log has its retention type (p3/04). Today's results are kept forever. |
+| C15 | **`core.bulk-jobs.retention`**, a retention job type of spec p3/04 (C1, C3, C4): its first step ends orphaned jobs (C11: `QUEUED` or `RUNNING` with no live queue job for longer than twice `bulk.batch-timeout-seconds` becomes `FAILED` `ABANDONED`, its rows deleted; this step runs armed or not, since it deletes nothing a user made); then it deletes final jobs whose `finishedAt` is older than `bulk.retention.max-age-days` (platform, tier, tenant; 1–3650; default 90) with their results, in p3/04 C4's bounded batches (`retention.batch-size` rows per transaction, results counted, at most `retention.max-batches` per run), dry-run while `bulk.retention.dry-run` holds (default `true`; the scopes p3/04 C16 gives the other dry-run settings), with p3/04's output shape. Seeded as an active `scheduled-jobs` row in every tenant (provenance `core`, daily at 03:57 UTC (03:53 is taken), `parameters: {}`). | yes | Every log has its retention type (p3/04). Today's results are kept forever. |
 | C16 | **Audit events** in kn-protocol's catalog (`schemas/events/event-types.v1.yaml`, producers `["kn-core"]`), through core's outbox in the transaction of the change: `bulk-job.created` (details `{collection, operation, format, rowsTotal, fileBytes}`), `bulk-job.cancelled`, `bulk-job.finished` (details `{status, errorCode, rowsSucceeded, rowsFailed}`). Actor the owner (`cancelled`: the cancelling user; `finished`: `system`), target `{type: bulk-job, id}`. No event carries a file name, a cell or a match value. | yes | R12, through the one audit pipeline (spec p2/11) instead of a log line. |
 | C17 | **The pages are seeded views** (admin UI is metadata, README → Definition of done): an app-area `ui-routes` row `core.bulk-jobs` (`/{slug}/bulk-jobs`, permission `BULK_RECORD_JOBS`, a menu item under Data), and the views `core.bulk-jobs.list` (the list block over `bulk-jobs`, newest first, live through the realtime socket: one job event per batch, C9), `core.bulk-jobs.detail` (the job's fields and counts, a Cancel action that sends C14's `PATCH` when the job is not final, the results list block filtered by `job` with an outcome filter, refreshed on the job's event, and a Download action that fetches C12's route through the shell's API client with `Accept: text/csv` and saves the answer as a file: a plain link would send neither the token nor that `Accept`) and `core.bulk-jobs.new` (the record form of `bulk-jobs` with `operation`, `collection` (a picker of user collections), `matchField` (a picker of the collection's unique fields, hidden for `insert`), `delimiter` (shown for CSV) and `file` through C18's component). An admin may change any of them in the builder and reset them (spec p2/41). | yes | Today's page is hard-coded React (`UI/pages/BulkJobsPage`). |
 | C18 | **One new shell component, `kn.file-input`** (kn-shell's catalog, `registerComponent` with its descriptor): a form field that reads one chosen file in the browser and sets its bound value to `{name, mediaType, content}` (base64), with descriptor props `accept` (media types) and `maxBytes` (bound to the effective `bulk.max-file-bytes` through the settings binding of spec p2/29, refused before reading with the same message the server's `422` carries). Generic: any form that sends a small file as an attribute may place it. | yes | The form needs a file field, and no catalog component reads a file into a value today. kn-files' component (p6/04 C15) uploads to a store; this one feeds a request body. |
@@ -477,3 +478,52 @@ with its disposition. All are accepted.
 | N11 | Fixed: the route-table snapshot is in §6's internal table. |
 | N12 | Fixed: C6 says create needs read on the collection, and why. |
 | N13 | Fixed by C22: `fileName` is served to the owner only. |
+
+## 10. Build notes (implementer, 2026-11-23)
+
+What the build decided where this spec left a question open or did not fit the code. Each line
+is the rule as built; the clauses above that it changes keep their text for the review history.
+
+- **History column.** `data_record_version.bulk_job_id` and its `BULK` source: the record
+  version table is `data_record_version`, not `record_version` (C19, §7).
+- **JSON streaming.** A JSON file is read row by row through a `serde::de::SeqAccess` visitor
+  over the top-level array, not `StreamDeserializer` (which reads a sequence of top-level values,
+  not an array's elements); each element is parsed as a `Value` and dropped after its row (C5, C8).
+- **`at-least-twice`** is a check of the object form (`{"check": "at-least-twice", "of": …}`) of
+  `x-kn-check`; its test is in `core_settings::seed` (C11, C13).
+- **Text conversion.** `from_text`'s vectors are `core_catalogs::storage::tests` (C8).
+- **Delete.** A delete of a final job removes its results by `ON DELETE CASCADE` in the delete's
+  own transaction (at most `bulk.max-rows` result rows): there is no `purging` state and no
+  batched purge (C14; the test is `authz_it::bulk_jobs::cancel_ends_the_job_and_a_final_job_may_be_deleted`).
+- **Retention.** The sweep counts jobs (`matched`, `deleted`), each delete taking its results by
+  the cascade. The orphan step's count is a log line, not an output member: the output keeps
+  p3/04 C3's shape exactly (C15).
+- **Cron.** The seeded row runs daily at 03:57 UTC; 03:53 was taken (C15).
+- **Results CSV.** Built in memory from the generic list in pages of 1000 (at most
+  `bulk.max-rows` lines), then sent; not streamed (C12).
+- **Parse slot.** The `bulk.max-concurrent-creates` slot is taken before the body is read; the
+  body is read whole (the derived cap bounds it) and `file.content` borrowed from it (C5).
+- **Per-reader attributes.** `fileName`, `columns`, `recordId` and `errors` are computed
+  attributes (core-api `RecordExtension`), not stored fields of the served schema, so realtime
+  events and record history never carry them (C22).
+- **Credential.** The job stores `credential` as `{kind}` only (`pat`, `app`, or `null` for a
+  session): the PAT or app id is not in a normal assertion, so C2's revoked-credential check is
+  not built. It needs the edge to sign the credential's id (open question for Craig).
+- **Routed input-only values.** core-api's record entry keeps an `InputOnly` handed over by a
+  route (`RecordsState::with_input_only`) when the body itself carried none (C5).
+- **Body cap test.** `settings::it::route_body_cap_derives_from_the_file_limit`; the `33/32`
+  margin covers `\/` escaping of arbitrary bytes (base64 holds `/` once in 64), not a file whose
+  base64 is all `/` (C5).
+- **Tests.** The integration tests are `kn_core::authz_it::bulk_jobs` on the served process
+  (its job workers run the batches): `an_insert_runs_every_row_and_records_each_result`,
+  `update_and_delete_find_their_record_by_the_match_field`, `a_dry_run_writes_no_record`,
+  `columns_are_checked_against_what_the_caller_may_write`, `the_create_shape_is_checked`,
+  `results_are_403_without_the_permission_and_404_outside_scope`,
+  `cancel_ends_the_job_and_a_final_job_may_be_deleted`, `the_active_limit_holds`,
+  `the_owner_is_checked_at_every_batch`, `a_reader_who_is_not_the_owner_sees_no_file_name`,
+  `a_dead_queue_job_is_ended_by_retention`. The rest of §6's internal rows (the crash, timeout,
+  busy-retry and pool-of-one cases) are not built in this PR; the black-box suite covers their
+  observable rules at the gate.
+- **Pages.** The seeded pages have no Cancel or Download action yet: the catalog has no generic
+  record `PATCH` action or file-download action (C17). The `kn.file-input` field needs the served
+  schema to list the input-only `file`.

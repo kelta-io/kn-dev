@@ -1,6 +1,6 @@
 /**
- * The descriptors of the shell's own pages (spec p2/09 → kn-shell) and record actions (kn-dev spec
- * p3/12 C2). `scripts/catalog.mjs` merges them with @kn/ui's and @kn/blocks'
+ * The descriptors of the shell's own pages (spec p2/09 → kn-shell), record actions (kn-dev spec
+ * p3/12 C2) and view blocks (kn-dev spec p6/09 C18). `scripts/catalog.mjs` merges them with @kn/ui's and @kn/blocks'
  * catalogs into catalog/components.json; runtime code never imports this directory (S3).
  */
 import type { ComponentDescriptor } from '@kn/sdk';
@@ -16,6 +16,7 @@ import {
   approvalSubmitDescriptor,
 } from './approvals.ts';
 import { changePasswordDescriptor } from './change-password.ts';
+import { fileInputDescriptor } from './file-input.ts';
 import { searchResultsDescriptor } from './search-results.ts';
 import { viewDescriptor } from './view.ts';
 
@@ -30,6 +31,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   approvalRejectDescriptor,
   approvalSubmitDescriptor,
   changePasswordDescriptor,
+  fileInputDescriptor,
   searchResultsDescriptor,
   viewDescriptor,
 ];

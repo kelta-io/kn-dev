@@ -2173,6 +2173,7 @@ async fn a_route_carries_its_own_body_limit(pool: PgPoolOptions, connect: PgConn
     const CAPS: &[super::RouteBodyCap] = &[super::RouteBodyCap {
         path: "/api/admin/widgets/{id}/run",
         setting: CAP,
+        derive: super::same,
     }];
     let f = Fixture::new(pool, connect).await;
     let tenants = core_tenancy::TenantRegistry::new(f.db.clone());
@@ -2204,8 +2205,9 @@ fn a_cap_matches_its_route_only() {
     let caps = [super::RouteBodyCap {
         path: "/api/admin/widgets/{id}/run",
         setting: "cap",
+        derive: super::same,
     }];
-    let key = |path| super::limit_key(&caps, path);
+    let key = |path| super::limit_key(&caps, path).0;
     assert_eq!(key("/alpha/api/admin/widgets/1/run"), "cap");
     for path in [
         "/alpha/api/admin/widgets//run",
@@ -2217,4 +2219,52 @@ fn a_cap_matches_its_route_only() {
     ] {
         assert_eq!(key(path), super::MAX_BODY_BYTES, "{path}");
     }
+}
+
+/// Kn-dev spec p6/09 C5: the create's cap covers the largest file base64-encoded, with every `/`
+/// escaped as `\\/` (arbitrary bytes: base64 holds `/` once in 64), inside its document; the setting's maximum bounds it.
+#[test]
+fn route_body_cap_derives_from_the_file_limit() {
+    use base64::Engine as _;
+    let (key, derive) = super::limit_key(super::ROUTE_BODY_CAPS, "/alpha/api/bulk-jobs");
+    assert_eq!(key, "bulk.max-file-bytes");
+    assert_eq!(key, super::limit_key(super::ROUTE_BODY_CAPS, "/alpha/api/bulk-jobs").0);
+    assert_eq!(
+        super::limit_key(super::ROUTE_BODY_CAPS, "/alpha/api/bulk-jobs/1").0,
+        super::MAX_BODY_BYTES,
+        "a job's own route keeps the default"
+    );
+    for n in [1_u64, 2, 3, 1000, 10_485_760] {
+        // Arbitrary bytes (a fixed LCG): base64 holds `/` at its usual rate, which the 33/32
+        // margin covers twice over.
+        let mut state = 0x2545_f491_u32;
+        let file: Vec<u8> = (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                state.to_be_bytes()[0]
+            })
+            .collect();
+        let content = base64::engine::general_purpose::STANDARD.encode(&file);
+        let escaped = content.replace('/', "\\/");
+        let document = json!({"data": {"type": "bulk-jobs", "attributes": {
+            "operation": "insert", "collection": "contacts",
+            "file": {"name": "people.csv", "mediaType": "text/csv", "content": "X"}}}})
+        .to_string()
+        .replace("\"X\"", &format!("\"{escaped}\""));
+        assert!(
+            u64::try_from(document.len()).unwrap() <= derive(n),
+            "{n}: {} over {}",
+            document.len(),
+            derive(n)
+        );
+    }
+    assert_eq!(
+        derive(u64::MAX),
+        derive(52_428_800),
+        "the schema maximum bounds the cap"
+    );
+    assert!(
+        derive(52_428_800) <= 70 * 1024 * 1024,
+        "the edge route's maxBodyBytes covers it"
+    );
 }

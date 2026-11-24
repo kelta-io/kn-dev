@@ -318,6 +318,25 @@ details! {
     "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
     /// `egress-host.removed`: the host and port no longer approved.
     "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
+    /// `bulk-job.created` (kn-dev spec p6/09 C16): never the file name, a cell or a match value.
+    "bulk-job.created" => BulkJobCreated {
+        collection: String,
+        operation: String,
+        format: String,
+        rows_total: u64,
+        file_bytes: u64,
+        dry_run: bool,
+    }
+    /// `bulk-job.cancelled`: the rows processed before the cancel.
+    "bulk-job.cancelled" => BulkJobCancelled { collection: String, operation: String, rows_processed: u64, dry_run: bool }
+    /// `bulk-job.finished`: `COMPLETED` or `FAILED`; `errorCode` set with `FAILED` only.
+    "bulk-job.finished" => BulkJobFinished {
+        status: String,
+        error_code: Option<String>,
+        rows_succeeded: u64,
+        rows_failed: u64,
+        dry_run: bool,
+    }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.

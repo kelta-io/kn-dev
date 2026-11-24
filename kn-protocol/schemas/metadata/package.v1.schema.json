@@ -5348,6 +5348,88 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Opens the file picker.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "The field's label names the picker; a refused file shows its reason as an alert.",
+            "pattern": "form"
+          },
+          "category": "data",
+          "codeExport": null,
+          "description": "Inside a record form: a file picker for one field. It reads the chosen file in the browser and sets the field to {name, mediaType, content}, content the file's bytes in base64. A file over the limit is refused before it is read.",
+          "displayName": "File input",
+          "events": [],
+          "icon": "file",
+          "key": "kn.file-input",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "accept": {
+                "description": "The media types the picker offers; the server checks the type either way.",
+                "items": {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "title": "Media types",
+                "type": "array",
+                "x-kn-order": 1
+              },
+              "field": {
+                "description": "The field's name in the form's collection: a JSON field that takes {name, mediaType, content}.",
+                "title": "Field",
+                "type": "string",
+                "x-kn-order": 0
+              },
+              "maxBytes": {
+                "description": "The largest file read, in bytes; a larger one is refused before it is read.",
+                "minimum": 1,
+                "title": "Largest file",
+                "type": "integer",
+                "x-kn-bindable": true,
+                "x-kn-order": 2
+              },
+              "maxBytesSetting": {
+                "description": "A client setting whose effective value is the largest file, in bytes; with maxBytes, the smaller wins.",
+                "maxLength": 200,
+                "title": "Largest file setting",
+                "type": "string",
+                "x-kn-order": 3
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The field: its label, the chosen file's name and the error.",
+                "id": "file-input"
+              },
+              {
+                "description": "The file picker.",
+                "id": "file-input-control"
+              },
+              {
+                "description": "Outside a record form, or the field is not on the collection.",
+                "id": "file-input-unknown"
+              }
+            ],
+            "root": "file-input-block"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through each row's field, operator, value and remove button, then Add filter.",
                 "keys": "Tab"
               }
@@ -14228,7 +14310,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -14508,7 +14591,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -14716,7 +14800,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -14936,7 +15021,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -15221,7 +15307,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -16119,7 +16206,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -16335,7 +16423,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -16565,7 +16654,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -16783,7 +16873,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -17127,7 +17218,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -17433,7 +17525,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -18013,6 +18106,176 @@
           "since": "p6/10",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.egress-host.removed"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A bulk record job was created from an uploaded file and queued (kn-dev spec p6/09 C16). The target is the bulk-jobs row; the actor is the owner. Details never carry the file name, a cell or a match value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "fileBytes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "format": {
+                "enum": [
+                  "csv",
+                  "json",
+                  "xlsx"
+                ],
+                "type": "string"
+              },
+              "operation": {
+                "enum": [
+                  "insert",
+                  "update",
+                  "upsert",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              "rowsTotal": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "operation",
+              "format",
+              "rowsTotal",
+              "fileBytes",
+              "dryRun"
+            ],
+            "type": "object"
+          },
+          "displayName": "Bulk job created",
+          "lane": "ordinary",
+          "name": "bulk-job.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.bulk-job.created"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A queued or running bulk record job was cancelled: no further row is written, rows already committed stay (kn-dev spec p6/09 C14, C16). The target is the bulk-jobs row; the actor is the cancelling user.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "operation": {
+                "enum": [
+                  "insert",
+                  "update",
+                  "upsert",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              "rowsProcessed": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "operation",
+              "rowsProcessed",
+              "dryRun"
+            ],
+            "type": "object"
+          },
+          "displayName": "Bulk job cancelled",
+          "lane": "ordinary",
+          "name": "bulk-job.cancelled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.bulk-job.cancelled"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A bulk record job ended COMPLETED or FAILED (kn-dev spec p6/09 C16); `errorCode` is set with FAILED only. The target is the bulk-jobs row; the actor is `system`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "dryRun": {
+                "type": "boolean"
+              },
+              "errorCode": {
+                "description": "Set with FAILED only: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED.",
+                "maxLength": 100,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rowsFailed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rowsSucceeded": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "COMPLETED",
+                  "FAILED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "errorCode",
+              "rowsSucceeded",
+              "rowsFailed",
+              "dryRun"
+            ],
+            "type": "object"
+          },
+          "displayName": "Bulk job finished",
+          "lane": "ordinary",
+          "name": "bulk-job.finished",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.bulk-job.finished"
         },
         {
           "audit": true,
@@ -19991,7 +20254,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -20213,7 +20477,8 @@
                       "tenant-module",
                       "module-action",
                       "attachment",
-                      "egress-host"
+                      "egress-host",
+                      "bulk-job"
                     ]
                   }
                 },
@@ -21786,6 +22051,7 @@
         "apis",
         "approvals",
         "audit",
+        "bulk",
         "bundle",
         "cache",
         "config",
@@ -22587,6 +22853,18 @@
           "sortOrder": 30
         },
         {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Run bulk record jobs: insert, update, upsert or delete many records from a file. Each row is checked as you (kn-dev spec p6/09 C4)",
+          "displayName": "Run Bulk Record Jobs",
+          "name": "BULK_RECORD_JOBS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 40
+        },
+        {
           "category": "Integration & API",
           "dataActions": [],
           "delegationGrantable": false,
@@ -22788,6 +23066,10 @@
         },
         {
           "permissionName": "MANAGE_EGRESS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "BULK_RECORD_JOBS",
           "profileId": "System Administrator"
         },
         {
@@ -23552,6 +23834,55 @@
             "ref": "core.approvals.inbox"
           },
           "title": "Approvals"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "layers",
+          "name": "core.bulk-jobs",
+          "path": "/bulk-jobs",
+          "permissions": [
+            "BULK_RECORD_JOBS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.bulk-jobs.list"
+          },
+          "title": "Bulk jobs"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "name": "core.bulk-jobs.new",
+          "path": "/bulk-jobs/new",
+          "permissions": [
+            "BULK_RECORD_JOBS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.bulk-jobs.new"
+          },
+          "title": "New bulk job"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "name": "core.bulk-jobs.detail",
+          "path": "/bulk-jobs/:id",
+          "permissions": [
+            "BULK_RECORD_JOBS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.bulk-jobs.detail"
+          },
+          "title": "Bulk job"
         },
         {
           "area": "app",
@@ -25609,6 +25940,18 @@
               "route": "core.app.approvals"
             },
             {
+              "children": [
+                {
+                  "icon": "layers",
+                  "key": "bulk-jobs",
+                  "route": "core.bulk-jobs"
+                }
+              ],
+              "icon": "database",
+              "key": "data",
+              "label": "Data"
+            },
+            {
               "key": "collections",
               "source": "collections"
             }
@@ -27263,6 +27606,24 @@
           "key": "core.builder.width.tablet",
           "locale": "en",
           "text": "Tablet"
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.detail.results",
+          "locale": "en",
+          "text": "Results"
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.list.title",
+          "locale": "en",
+          "text": "Bulk jobs"
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.new.title",
+          "locale": "en",
+          "text": "New bulk job"
         },
         {
           "area": "setup",
@@ -39064,6 +39425,350 @@
         },
         {
           "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.bulkJobs.list.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "jobs",
+                "kind": "component",
+                "props": {
+                  "collection": "bulk-jobs",
+                  "columnLayout": [
+                    {
+                      "field": "collection"
+                    },
+                    {
+                      "field": "operation"
+                    },
+                    {
+                      "field": "status"
+                    },
+                    {
+                      "field": "rowsTotal"
+                    },
+                    {
+                      "field": "rowsProcessed"
+                    },
+                    {
+                      "field": "rowsSucceeded"
+                    },
+                    {
+                      "field": "rowsFailed"
+                    },
+                    {
+                      "field": "createdAt"
+                    }
+                  ],
+                  "defaultSort": "-createdAt",
+                  "filters": [
+                    {
+                      "control": "select",
+                      "field": "status",
+                      "label": "Status",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "Any status",
+                          "value": "any"
+                        },
+                        {
+                          "filterValue": "QUEUED",
+                          "label": "Queued",
+                          "value": "QUEUED"
+                        },
+                        {
+                          "filterValue": "RUNNING",
+                          "label": "Running",
+                          "value": "RUNNING"
+                        },
+                        {
+                          "filterValue": "COMPLETED",
+                          "label": "Completed",
+                          "value": "COMPLETED"
+                        },
+                        {
+                          "filterValue": "FAILED",
+                          "label": "Failed",
+                          "value": "FAILED"
+                        },
+                        {
+                          "filterValue": "CANCELLED",
+                          "label": "Cancelled",
+                          "value": "CANCELLED"
+                        }
+                      ]
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.bulk-jobs.detail",
+                    "list": "core.bulk-jobs",
+                    "new": "core.bulk-jobs.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every bulk record job the caller may read, newest first, live as each batch runs (kn-dev spec p6/09 C17).",
+          "displayName": "Bulk jobs",
+          "name": "core.bulk-jobs.list",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.4.0",
+                "events": {},
+                "id": "job",
+                "kind": "component",
+                "props": {
+                  "collection": "bulk-jobs",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.bulk-jobs.detail",
+                    "list": "core.bulk-jobs"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              },
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "results",
+                "kind": "component",
+                "props": {
+                  "collection": "bulk-job-results",
+                  "columnLayout": [
+                    {
+                      "field": "row"
+                    },
+                    {
+                      "field": "outcome"
+                    },
+                    {
+                      "field": "action"
+                    },
+                    {
+                      "field": "recordId"
+                    },
+                    {
+                      "field": "errors"
+                    }
+                  ],
+                  "defaultSort": "row",
+                  "filters": [
+                    {
+                      "control": "select",
+                      "field": "outcome",
+                      "label": "Outcome",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "Any outcome",
+                          "value": "any"
+                        },
+                        {
+                          "filterValue": "SUCCEEDED",
+                          "label": "Succeeded",
+                          "value": "SUCCEEDED"
+                        },
+                        {
+                          "filterValue": "FAILED",
+                          "label": "Failed",
+                          "value": "FAILED"
+                        }
+                      ]
+                    }
+                  ],
+                  "fixedFilters": [
+                    {
+                      "field": "job",
+                      "op": "eq",
+                      "value": {
+                        "$route": "id"
+                      }
+                    }
+                  ],
+                  "routes": {
+                    "list": "core.bulk-jobs"
+                  },
+                  "title": {
+                    "$message": "core.bulkJobs.detail.results"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One bulk record job: its fields and counts, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
+          "displayName": "Bulk job",
+          "name": "core.bulk-jobs.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.bulkJobs.new.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.3.0",
+                "events": {},
+                "id": "form",
+                "kind": "component",
+                "props": {
+                  "collection": "bulk-jobs",
+                  "routes": {
+                    "detail": "core.bulk-jobs.detail",
+                    "list": "core.bulk-jobs"
+                  }
+                },
+                "slots": {
+                  "sections": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "job",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "operation",
+                            "kind": "component",
+                            "props": {
+                              "field": "operation"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "collection",
+                            "kind": "component",
+                            "props": {
+                              "field": "collection"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "matchField",
+                            "kind": "component",
+                            "props": {
+                              "field": "matchField"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "delimiter",
+                            "kind": "component",
+                            "props": {
+                              "field": "delimiter"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "dryRun",
+                            "kind": "component",
+                            "props": {
+                              "field": "dryRun"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "file",
+                            "kind": "component",
+                            "props": {
+                              "accept": [
+                                "text/csv",
+                                "application/json",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                              ],
+                              "field": "file",
+                              "maxBytesSetting": "bulk.max-file-bytes"
+                            },
+                            "slots": {},
+                            "type": "kn.file-input"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ]
+                },
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The bulk job form: operation, collection, match field, CSV delimiter, dry run and the file (kn-dev spec p6/09 C17, C18).",
+          "displayName": "New bulk job",
+          "name": "core.bulk-jobs.new",
+          "published": true
+        },
+        {
+          "active": true,
           "area": "setup",
           "definition": {
             "actions": {},
@@ -40790,6 +41495,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Ends orphaned bulk jobs first (QUEUED or RUNNING with no live queue job for twice bulk.batch-timeout-seconds become FAILED ABANDONED, armed or not), then deletes final bulk jobs that finished longer ago than bulk.retention.max-age-days, with their results. Dry-run counts only (bulk.retention.dry-run).",
+          "displayName": "Bulk job retention",
+          "key": "core.bulk-jobs.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p6/09",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
           "key": "flow.run",
@@ -41135,6 +41891,17 @@
           "jobType": "core.quota-usage.retention",
           "missedRuns": "once",
           "name": "quota-usage-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "57 3 * * *",
+          "description": "Ends orphaned bulk jobs and bounds final bulk jobs and their results (kn-dev spec p6/09 C15).",
+          "jobType": "core.bulk-jobs.retention",
+          "missedRuns": "once",
+          "name": "bulk-jobs-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -46030,6 +46797,293 @@
       "table": "api",
       "writePermission": [
         "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
+      "description": "One bulk record job (kn-dev spec p6/09): one file, one collection, one operation. Created by POST with the file as base64 (C5); every row is written through the record entry as the job's owner (C2, C3); cancelled by PATCH status CANCELLED (C14). The job's own fields are written by the batch runner; fileName and columns are computed per reader (C22).",
+      "displayName": "Bulk jobs",
+      "fields": [
+        {
+          "description": "insert, update, upsert or delete (C1).",
+          "enum": [
+            "insert",
+            "update",
+            "upsert",
+            "delete"
+          ],
+          "name": "operation",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 6,
+            "pattern": "^(insert|update|upsert|delete)$"
+          }
+        },
+        {
+          "description": "The API name of the user collection the job writes (C6).",
+          "name": "collection",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "collection_ref_id",
+          "description": "The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9).",
+          "name": "collectionRef",
+          "reference": {
+            "collection": "collections"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The field that finds a row's record: id or a field unique on its own (C7); absent for insert.",
+          "name": "matchField",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "CSV only: the delimiter, one of `,` (default), `;`, a tab or `|` (C5).",
+          "name": "delimiter",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1,
+            "pattern": "^(,|;|\\t|\\|)$"
+          }
+        },
+        {
+          "description": "csv, json or xlsx, from the file's media type (C5).",
+          "enum": [
+            "csv",
+            "json",
+            "xlsx"
+          ],
+          "name": "format",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 4,
+            "pattern": "^(csv|json|xlsx)$"
+          }
+        },
+        {
+          "description": "The decoded file's size in bytes.",
+          "name": "fileBytes",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "default": false,
+          "description": "A dry run (C21): every row is checked and rolled back; nothing is written.",
+          "name": "dryRun",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C14).",
+          "enum": [
+            "QUEUED",
+            "RUNNING",
+            "COMPLETED",
+            "FAILED",
+            "CANCELLED"
+          ],
+          "name": "status",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 9,
+            "pattern": "^(QUEUED|RUNNING|COMPLETED|FAILED|CANCELLED)$"
+          }
+        },
+        {
+          "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11).",
+          "enum": [
+            "ACTOR_UNAVAILABLE",
+            "CREDENTIAL_REVOKED",
+            "COLLECTION_GONE",
+            "TIMEOUT",
+            "EXHAUSTED",
+            "ABANDONED"
+          ],
+          "name": "errorCode",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 18,
+            "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED)$"
+          }
+        },
+        {
+          "description": "Data rows in the file.",
+          "name": "rowsTotal",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The cursor: every data row up to it has its result.",
+          "name": "rowsProcessed",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Rows whose write succeeded.",
+          "name": "rowsSucceeded",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Rows whose write failed.",
+          "name": "rowsFailed",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "When the first batch started.",
+          "name": "startedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the job became final.",
+          "name": "finishedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the job was cancelled.",
+          "name": "cancelledAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "cancelled_by",
+          "description": "The user who cancelled the job.",
+          "name": "cancelledBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The creating PAT or connected app, {kind, id}; null for a browser session (C2). Never served.",
+          "name": "credential",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "operation",
+        "collection",
+        "matchField",
+        "delimiter",
+        "dryRun"
+      ],
+      "kind": "log",
+      "name": "bulk-jobs",
+      "owner": {
+        "field": "createdBy",
+        "scope": "ALL"
+      },
+      "readPermission": [
+        "BULK_RECORD_JOBS"
+      ],
+      "readThrough": "collectionRef",
+      "table": "bulk_job",
+      "writePermission": [
+        "BULK_RECORD_JOBS"
+      ]
+    },
+    {
+      "description": "One data row's result of a bulk record job (kn-dev spec p6/09): written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader (C22).",
+      "displayName": "Bulk job results",
+      "fields": [
+        {
+          "column": "job_id",
+          "description": "The job.",
+          "name": "job",
+          "reference": {
+            "collection": "bulk-jobs",
+            "inverseName": "results"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "collection_ref_id",
+          "description": "The job's collection: readThrough, as on the job.",
+          "name": "collectionRef",
+          "reference": {
+            "collection": "collections"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "owner_id",
+          "description": "The job's owner: the owner-scope field.",
+          "name": "owner",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The data row, from 1.",
+          "name": "row",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "SUCCEEDED or FAILED.",
+          "enum": [
+            "SUCCEEDED",
+            "FAILED"
+          ],
+          "name": "outcome",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 9,
+            "pattern": "^(SUCCEEDED|FAILED)$"
+          }
+        },
+        {
+          "description": "created, updated or deleted on success; null on failure.",
+          "enum": [
+            "created",
+            "updated",
+            "deleted"
+          ],
+          "name": "action",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 7,
+            "pattern": "^(created|updated|deleted)$"
+          }
+        }
+      ],
+      "kind": "log",
+      "name": "bulk-job-results",
+      "owner": {
+        "field": "owner",
+        "scope": "ALL"
+      },
+      "readOnly": true,
+      "readPermission": [
+        "BULK_RECORD_JOBS"
+      ],
+      "readThrough": "collectionRef",
+      "table": "bulk_job_result",
+      "writePermission": [
+        "BULK_RECORD_JOBS"
       ]
     },
     {
@@ -52334,6 +53388,304 @@
               "integer",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "bulk",
+          "default": 10000,
+          "description": "The most data rows one bulk record job's file may hold; more is 422 BULK_TOO_MANY_ROWS (Kn-dev spec p6/09 C13). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "bulk.max-rows",
+          "label": "Bulk job rows",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "bulk",
+          "default": 200,
+          "description": "The most columns one bulk record job's file may hold (Kn-dev spec p6/09 C13). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "bulk.max-columns",
+          "label": "Bulk job columns",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "bulk",
+          "default": 10485760,
+          "description": "The largest decoded file a bulk record job accepts, in bytes; larger is 422 BULK_FILE_TOO_LARGE. The create route's body cap derives from it (Kn-dev spec p6/09 C13, C5). A tenant may only lower it.",
+          "exposure": "client",
+          "key": "bulk.max-file-bytes",
+          "label": "Bulk job file size",
+          "schema": {
+            "maximum": 52428800,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "bulk",
+          "default": 2,
+          "description": "The most QUEUED or RUNNING bulk record jobs of one tenant (Kn-dev spec p6/09 C13, C6). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "bulk.max-active-jobs",
+          "label": "Active bulk jobs",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "bulk",
+          "default": 2,
+          "description": "The most QUEUED or RUNNING bulk record jobs one user owns (Kn-dev spec p6/09 C13, C6). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "bulk.max-active-jobs-per-user",
+          "label": "Active bulk jobs per user",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "bulk",
+          "default": 100,
+          "description": "The most rows a tenant's bulk record jobs apply per second (Kn-dev spec p6/09 C13, C10). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "bulk.rows-per-second",
+          "label": "Bulk job pace",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "bulk",
+          "default": 200,
+          "description": "The most rows one batch of a bulk record job applies in one transaction (Kn-dev spec p6/09 C13, C9). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "bulk.batch-size",
+          "label": "Bulk job batch size",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 10,
+          "description": "A batch stops taking rows once it has run this long and commits what it applied (Kn-dev spec p6/09 C13, C9).",
+          "exposure": "platform",
+          "key": "bulk.batch-max-seconds",
+          "label": "Bulk batch length",
+          "schema": {
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 60,
+          "description": "A batch past this is cancelled and rolled back; at least twice bulk.batch-max-seconds (Kn-dev spec p6/09 C13, C11).",
+          "exposure": "platform",
+          "key": "bulk.batch-timeout-seconds",
+          "label": "Bulk batch timeout",
+          "schema": {
+            "maximum": 300,
+            "minimum": 5,
+            "type": "integer",
+            "x-kn-check": {
+              "name": "at-least-twice",
+              "sibling": "batch-max-seconds"
+            }
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 5,
+          "description": "How often a batch that failed for a transient reason is tried in all (Kn-dev spec p6/09 C13, C11).",
+          "exposure": "platform",
+          "key": "bulk.batch-retry.max-attempts",
+          "label": "Bulk batch attempts",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 5,
+          "description": "The wait before a batch's second attempt, doubling after each (Kn-dev spec p6/09 C13, C11).",
+          "exposure": "platform",
+          "key": "bulk.batch-retry.backoff-seconds",
+          "label": "Bulk batch backoff",
+          "schema": {
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 15000,
+          "description": "How long a cancel waits for a running batch's job row lock before it answers 503 (Kn-dev spec p6/09 C13, C14).",
+          "exposure": "platform",
+          "key": "bulk.cancel-lock-timeout-ms",
+          "label": "Bulk cancel lock wait",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 2,
+          "description": "The most bulk record job creates one process parses at once; more answers 503 BULK_BUSY (Kn-dev spec p6/09 C13, C5).",
+          "exposure": "platform",
+          "key": "bulk.max-concurrent-creates",
+          "label": "Concurrent bulk creates",
+          "schema": {
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 104857600,
+          "description": "The most bytes an .xlsx file's entries may inflate to, counted while inflating (Kn-dev spec p6/09 C13, C8).",
+          "exposure": "platform",
+          "key": "bulk.xlsx.max-uncompressed-bytes",
+          "label": "Workbook inflated size",
+          "schema": {
+            "maximum": 524288000,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "bulk",
+          "default": 10000,
+          "description": "The most entries an .xlsx file's archive may hold (Kn-dev spec p6/09 C13, C8).",
+          "exposure": "platform",
+          "key": "bulk.xlsx.max-entries",
+          "label": "Workbook entries",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 90,
+          "description": "core.bulk-jobs.retention deletes final bulk record jobs that ended longer ago than this, with their results (kn-dev spec p6/09 C15).",
+          "exposure": "admin",
+          "key": "bulk.retention.max-age-days",
+          "label": "Bulk job retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.bulk-jobs.retention counts what it would delete and deletes nothing (kn-dev spec p6/09 C15).",
+          "exposure": "admin",
+          "key": "bulk.retention.dry-run",
+          "label": "Bulk job retention dry run",
+          "schema": {
+            "type": "boolean"
           }
         }
       ],

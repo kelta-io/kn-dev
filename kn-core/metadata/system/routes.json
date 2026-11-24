@@ -568,6 +568,24 @@
       "maxBodyBytes": 4194304
     },
     {
+      "id": "core.bulk-jobs.create",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/bulk-jobs",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 120000
+      },
+      "maxBodyBytes": 73400320
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,

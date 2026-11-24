@@ -45,6 +45,7 @@ fn write<'a>(change: RecordChange<'a>, withheld: &'a [String]) -> RecordWrite<'a
         owner_scoped: false,
         flow_run: None,
         approval_request: None,
+        bulk_job: None,
     }
 }
 
@@ -452,6 +453,7 @@ fn record_event_names_the_approval_request() {
     let approver = Uuid::now_v7();
     let written = RecordWrite {
         approval_request: Some(request),
+        bulk_job: None,
         ..write(RecordChange::Created { record: &row }, &[])
     };
     let context = EventContext {

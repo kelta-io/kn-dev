@@ -38,6 +38,7 @@ axum = {version = "0.8.9", default-features = false}
 base64 = {version = "0.22"}
 bcrypt = {version = "0.19"}
 bytes = {version = "1"}
+calamine = {version = "0.38", default-features = false}
 cedar-policy = {version = "4.14", default-features = false}
 clap = {version = "4.6", default-features = false}
 core-api = {path = "kn-core/crates/core-api"}
@@ -67,6 +68,7 @@ core-tenancy = {path = "kn-core/crates/core-tenancy"}
 core-vault = {path = "kn-core/crates/core-vault"}
 core-views = {path = "kn-core/crates/core-views"}
 core-wasm = {path = "kn-core/crates/core-wasm"}
+csv = {version = "1.3"}
 fancy-regex = {version = "0.20"}
 form_urlencoded = {version = "1"}
 futures = {version = "0.3"}
@@ -140,6 +142,7 @@ serde = {version = "1", features = ["derive"]}
 serde-saphyr = {version = "2", default-features = false, features = ["deserialize"]}
 serde_json = {version = "1"}
 sha2 = {version = "0.11"}
+stats_alloc = {version = "0.1.10"}
 sqlx = {version = "0.9", default-features = false}
 subtle = {version = "2.6"}
 syn3 = {version = "3", package = "syn", features = ["full", "visit", "visit-mut"]}
@@ -162,6 +165,7 @@ wasmparser = {version = "0.261.0", default-features = false, features = ["std", 
 wit-bindgen = {version = "=0.57.1", default-features = false, features = ["macros", "realloc"]}
 wit-parser = {version = "0.261.0", default-features = false, features = ["std", "decoding"]}
 zeroize = {version = "1.8", features = ["std"]}
+zip = {version = "9", default-features = false, features = ["deflate"]}
 
 [profile.wasm-guest]
 inherits = "release"

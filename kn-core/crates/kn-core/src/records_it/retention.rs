@@ -17,15 +17,17 @@ use super::history_it::{fields, tracked};
 use super::jobs::{RETENTION, drain, job, run_now, runs, seeded, settings, workers};
 use super::*;
 
-/// Every core retention type and its seeded job row (spec p3/04 §1, C2), and kn-identity's, which
-/// the platform package installs in every tenant (kn-dev spec p5/08 C24).
-const SEEDED_ROWS: [(&str, &str); 7] = [
+/// Every core retention type and its seeded job row (spec p3/04 §1, C2; kn-dev spec p6/09 C15's
+/// bulk jobs), and kn-identity's, which the platform package installs in every tenant (kn-dev spec
+/// p5/08 C24).
+const SEEDED_ROWS: [(&str, &str); 8] = [
     ("job-runs-retention", "core.job-runs.retention"),
     ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
     ("audit-retention", "core.audit.retention"),
     ("pats-retention", "core.pats.retention"),
     ("quota-usage-retention", "core.quota-usage.retention"),
+    ("bulk-jobs-retention", "core.bulk-jobs.retention"),
     ("authorization-retention", "kn-identity.authorization.retention"),
 ];
 

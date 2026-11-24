@@ -449,6 +449,30 @@ mod tests {
         ("apis.call.max-deferrals", r#"10"#, "P T", "platform", false),
         ("quota.apis", r#"50"#, "P T N", "admin", true),
         ("quota.egress-hosts", r#"20"#, "P T N", "admin", true),
+        // Kn-dev spec p6/09 C13, C15.
+        ("bulk.max-rows", r#"10000"#, "P T N", "admin", false),
+        ("bulk.max-columns", r#"200"#, "P T N", "admin", false),
+        ("bulk.max-file-bytes", r#"10485760"#, "P T N", "client", false),
+        ("bulk.max-active-jobs", r#"2"#, "P T N", "admin", false),
+        ("bulk.max-active-jobs-per-user", r#"2"#, "P T N", "admin", false),
+        ("bulk.rows-per-second", r#"100"#, "P T N", "admin", false),
+        ("bulk.batch-size", r#"200"#, "P T N", "admin", false),
+        ("bulk.batch-max-seconds", r#"10"#, "P", "platform", false),
+        ("bulk.batch-timeout-seconds", r#"60"#, "P", "platform", false),
+        ("bulk.batch-retry.max-attempts", r#"5"#, "P", "platform", false),
+        ("bulk.batch-retry.backoff-seconds", r#"5"#, "P", "platform", false),
+        ("bulk.cancel-lock-timeout-ms", r#"15000"#, "P", "platform", false),
+        ("bulk.max-concurrent-creates", r#"2"#, "P", "platform", false),
+        (
+            "bulk.xlsx.max-uncompressed-bytes",
+            r#"104857600"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("bulk.xlsx.max-entries", r#"10000"#, "P", "platform", false),
+        ("bulk.retention.max-age-days", r#"90"#, "P T N", "admin", false),
+        ("bulk.retention.dry-run", r#"true"#, "P N", "admin", false),
         // Spec p2/25 → Budget.
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
@@ -870,6 +894,58 @@ mod tests {
     /// open egress.
     /// Kn-dev spec p6/10 C2, C14: the API call limits and the two count quotas are seeded with
     /// their ranges; `apis.call.private-hosts` is a guard (it opens private addresses).
+    /// Kn-dev spec p6/09 C11, C13, C15: the bulk record job limits are seeded with their ranges;
+    /// a tenant or tier value of a scoped limit may only lower the inherited one, and the batch
+    /// timeout is at least twice the batch's longest run.
+    #[test]
+    fn bulk_settings_definitions() {
+        let defs = embedded();
+        for (key, low, high, scoped) in [
+            ("bulk.max-rows", 1, 100_000, true),
+            ("bulk.max-columns", 1, 1000, true),
+            ("bulk.max-file-bytes", 1, 52_428_800, true),
+            ("bulk.max-active-jobs", 1, 20, true),
+            ("bulk.max-active-jobs-per-user", 1, 20, true),
+            ("bulk.rows-per-second", 1, 1000, true),
+            ("bulk.batch-size", 1, 1000, true),
+            ("bulk.batch-max-seconds", 1, 60, false),
+            ("bulk.batch-retry.max-attempts", 1, 20, false),
+            ("bulk.batch-retry.backoff-seconds", 1, 300, false),
+            ("bulk.cancel-lock-timeout-ms", 100, 60_000, false),
+            ("bulk.max-concurrent-creates", 1, 64, false),
+            ("bulk.xlsx.max-uncompressed-bytes", 1_048_576, 524_288_000, false),
+            ("bulk.xlsx.max-entries", 10, 100_000, false),
+            ("bulk.retention.max-age-days", 1, 3650, false),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            // The range is the schema's; `at-most-inherited` also bounds a value by the inherited
+            // one, which `violations` reads from the platform default.
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert_eq!(
+                d.schema.get("x-kn-check") == Some(&json!("at-most-inherited")),
+                scoped,
+                "{key}"
+            );
+            if !scoped && !key.starts_with("bulk.retention") {
+                assert_eq!(sorted(d), [Scope::Platform], "{key}");
+            }
+        }
+        let timeout = find(&defs, "bulk.batch-timeout-seconds").unwrap();
+        assert_eq!(
+            timeout.schema["x-kn-check"],
+            json!({"name": "at-least-twice", "sibling": "batch-max-seconds"})
+        );
+        // The shell's file field reads the effective limit before it reads a file (C18).
+        assert_eq!(find(&defs, "bulk.max-file-bytes").unwrap().exposure, Exposure::Client);
+        assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
+    }
+
     #[test]
     fn api_settings_and_quotas_are_seeded() {
         let defs = embedded();

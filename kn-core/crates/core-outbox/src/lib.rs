@@ -120,6 +120,9 @@ pub struct RecordChanged {
     /// The approval request whose outcome wrote (kn-dev spec p3/11 C10); kept in a slim event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval_request: Option<Uuid>,
+    /// The bulk record job whose row wrote (kn-dev spec p6/09 C19); kept in a slim event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bulk_job: Option<Uuid>,
     /// The module install's service principal the writing user acted through (kn-dev spec p5/01
     /// C17): the envelope's `userId` stays the user; kept in a slim event. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,6 +193,8 @@ pub struct RecordWrite<'a> {
     pub flow_run: Option<Uuid>,
     /// The approval request whose outcome wrote (kn-dev spec p3/11 C10).
     pub approval_request: Option<Uuid>,
+    /// The bulk record job whose row wrote (kn-dev spec p6/09 C19).
+    pub bulk_job: Option<Uuid>,
     /// The service principal the writing user acted through (kn-dev spec p5/01 C17).
     pub via: Option<Uuid>,
 }
@@ -228,6 +233,7 @@ impl RecordWrite<'_> {
             owner_scoped: self.owner_scoped,
             flow_run: self.flow_run,
             approval_request: self.approval_request,
+            bulk_job: self.bulk_job,
             via: self.via,
             payload_omitted: false,
         }

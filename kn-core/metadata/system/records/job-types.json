@@ -395,6 +395,57 @@
       "since": "p3/04"
     },
     {
+      "key": "core.bulk-jobs.retention",
+      "displayName": "Bulk job retention",
+      "description": "Ends orphaned bulk jobs first (QUEUED or RUNNING with no live queue job for twice bulk.batch-timeout-seconds become FAILED ABANDONED, armed or not), then deletes final bulk jobs that finished longer ago than bulk.retention.max-age-days, with their results. Dry-run counts only (bulk.retention.dry-run).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p6/09"
+    },
+    {
       "key": "flow.run",
       "displayName": "Run a flow",
       "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",

@@ -49,6 +49,13 @@ export const RETENTION: readonly RetentionType[] = (
       dryRun: 'identity.grant-retention.dry-run',
       needs: 'p5/08',
     },
+    {
+      // Kn-dev spec p6/09 C15: ends orphaned bulk jobs, then sweeps final ones with their results.
+      type: 'core.bulk-jobs.retention',
+      row: 'bulk-jobs-retention',
+      dryRun: 'bulk.retention.dry-run',
+      needs: 'p6/09',
+    },
   ] satisfies RetentionType[]
 ).filter((entry: RetentionType) => entry.needs === undefined || sliceBuilt(entry.needs));
 

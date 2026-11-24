@@ -6716,6 +6716,7 @@
     Writes gated on MANAGE_DATA bypass per-record Cerbos and write-FLS.
     planned: slice p6/09
     p6/09: core `bulk-jobs` and `bulk-job-results`, queue kind core.records.bulk; each row through the record entry as the job's owner (its C2, C3); BULK_RECORD_JOBS replaces MANAGE_DATA.
+    built: slice p6/09 (kn-core `bulk_jobs`: the create route, the `core.records.bulk` batches as the owner, results JSON:API and CSV, cancel, `core.bulk-jobs.retention`; kn-shell `kn.file-input` and the seeded pages; acceptance/automation/tests/bulk-jobs.spec.ts); green at slice p6/11's gate.
 
 - id: dataops.csv-import
   name: "CSV import into a collection"
@@ -6735,6 +6736,7 @@
   notes: |
     planned: api/ — CSV import creates records and reports row errors
     merged: spec p6/09 does a CSV import as an insert job from a CSV file (README → Cut or merged); drop when p6/09 is built.
+    built: slice p6/09 (an `insert` bulk job from a CSV file; acceptance/automation/tests/bulk-jobs.spec.ts); green at slice p6/11's gate.
 
 - id: dataops.data-export
   name: "Data export (CSV / JSON)"

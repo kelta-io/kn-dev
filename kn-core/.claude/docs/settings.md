@@ -64,7 +64,7 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
   it fails, code `maxBytes`), every failing schema keyword (codes `type`, `nullable`, `enum`,
   `minValue`, `maxValue`, `minLength`, `maxLength`, `pattern`, `format`, …), then the check the
   schema names in `x-kn-check` (`tier-code`, `time-zone`, `log-filter`, `window-of`,
-  `response-header-profiles`).
+  `at-least-twice`, `response-header-profiles`).
 - Tenant writes: the pipeline on `setting-values` in the caller's `TenantTx` (row, version and
   `ConfigChanged` commit together, C9). Its `setting-value-checks` validator runs checks 2, 3
   and 6 for generic CRUD too. Checks 2 and 4 run at stage 1a in core-authz's `setting-access`
@@ -219,3 +219,36 @@ Seeded in `core_settings::seed` (platform, tier and tenant scopes; admin, protec
   `Api.BudgetExceeded`.
 - `apis.max-operations`: the operations one `apis` item may hold.
 - The quotas `quota.apis` (50) and `quota.egress-hosts` (20) count the two config types.
+
+## The `bulk.*` settings (kn-dev spec p6/09 C10, C11, C13, C15)
+
+Seeded in `core_settings::seed` and read by `kn_core::bulk_jobs` at each create and each batch,
+so a change applies to the next create or batch of a running job. Scope `t` is platform, tier and
+tenant (each with `at-most-inherited`: a tenant or tier may only lower the value); `p` is
+platform only.
+
+| Key | Scope | Default | Range | Bounds |
+|---|---|---|---|---|
+| `bulk.max-rows` | t | 10000 | 1–100000 | data rows per file (`422 BULK_TOO_MANY_ROWS`) |
+| `bulk.max-columns` | t | 200 | 1–1000 | columns per file |
+| `bulk.max-file-bytes` | t | 10485760 | 1–52428800 | the decoded file (`422 BULK_FILE_TOO_LARGE`); the create's body cap derives from it |
+| `bulk.max-active-jobs` | t | 2 | 1–20 | `QUEUED` or `RUNNING` jobs per tenant (`409 BULK_JOB_LIMIT`) |
+| `bulk.max-active-jobs-per-user` | t | 2 | 1–20 | the same, per owner |
+| `bulk.rows-per-second` | t | 100 | 1–1000 | a job's average write rate (the next batch's `runAt`) |
+| `bulk.batch-size` | t | 200 | 1–1000 | rows per batch |
+| `bulk.batch-max-seconds` | p | 10 | 1–60 | a batch stops taking rows after this; it bounds how long a batch holds its job's row lock and the authorization fence |
+| `bulk.batch-timeout-seconds` | p | 60 | 5–300 | the queue kind's timeout; `at-least-twice` `batch-max-seconds` |
+| `bulk.batch-retry.max-attempts` | p | 5 | 1–20 | attempts of a transient batch failure |
+| `bulk.batch-retry.backoff-seconds` | p | 5 | 1–300 | the first retry's delay, doubling |
+| `bulk.cancel-lock-timeout-ms` | p | 15000 | 100–60000 | a cancel's wait for the job's row lock (`503 DATABASE_BUSY` past it) |
+| `bulk.max-concurrent-creates` | p | 2 | 1–64 | creates parsing a file at once per process (`503 BULK_BUSY`) |
+| `bulk.xlsx.max-uncompressed-bytes` | p | 104857600 | 1048576–524288000 | bytes inflated from one `.xlsx`, counted, never declared sizes |
+| `bulk.xlsx.max-entries` | p | 10000 | 10–100000 | zip entries of one `.xlsx` |
+| `bulk.retention.max-age-days` | t | 90 | 1–3650 | `core.bulk-jobs.retention`'s window (no `at-most-inherited`) |
+| `bulk.retention.dry-run` | platform, tenant | `true` | | the retention type counts and deletes nothing |
+
+**`at-least-twice`** (new with this slice, `core_settings::value::CHECKS`, kn-protocol
+`definition-schema.v1`): the object form `{"name": "at-least-twice", "sibling": "<last key
+segment>"}` on an integer schema; the value must be at least twice the sibling key's effective
+value in the write's context (`bulk.batch-timeout-seconds` names `batch-max-seconds`), code
+`minValue`. Unlike `window-of` (which may add `atLeast`), it takes exactly `name` and `sibling`.

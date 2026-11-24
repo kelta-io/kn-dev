@@ -56,6 +56,9 @@ pub fn reserved_segments() -> Vec<String> {
     kernel.insert(core_modules::tasks_api::TASKS.to_owned());
     // `/api/tenant-module-dead-letters/{id}` (`DELETE`, kn-dev spec p4/05 C18): the same.
     kernel.insert(core_modules::dead_api::DEAD_LETTERS.to_owned());
+    // `/api/bulk-jobs` (`POST`) and `/api/bulk-jobs/{id}/results` (kn-dev spec p6/09 C5, C12):
+    // that package collection's own routes; its reads and cancel stay the generic record routes.
+    kernel.insert(crate::bulk_jobs::BULK_JOBS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -244,6 +247,8 @@ fn bind_authorization(
     // change enqueues in the write's transaction.
     let builder = core_metadata::oidc_providers::Rules::bind(builder);
     let builder = crate::federation::bind(builder, core_jobs::engine::queue());
+    // Kn-dev spec p6/09: a bulk job's create stamp, cancel and start (C1, C5, C6, C10).
+    let builder = crate::bulk_jobs::bind(builder, settings, core_jobs::engine::queue());
     // Kn-dev spec p5/08: the shape and combinations of `connected-apps`, its `clientId`, then the
     // grants (C13), the app principal's lifecycle (C14) and the prune of a deleted row's grants.
     let builder = core_identity_data::connected_apps::bind(builder);

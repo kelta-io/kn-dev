@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        19,
-        "core's catalog: 18 grantable entries and MANAGE_TENANTS"
+        20,
+        "core's catalog: 19 grantable entries and MANAGE_TENANTS"
     );
 }
 
@@ -513,19 +513,20 @@ fn grant_records_name_grantable_catalog_entries() {
 
 /// Spec p2/41 R6, C7: every catalog entry states `setupGrade`, the seeded catalog marks all but
 /// the three ordinary-member permissions, and no ordinary member's profile holds a setup-grade
-/// one. `MANAGE_APPROVALS` is admin-grade (kn-dev spec p3/11 C17).
+/// one. `MANAGE_APPROVALS` is admin-grade (kn-dev spec p3/11 C17); `BULK_RECORD_JOBS` is not
+/// setup-grade (kn-dev spec p6/09 C4: it admits a job, not a setup screen).
 #[test]
 fn no_ordinary_profile_holds_a_setup_grade_permission() {
     let core = crate::package::core().unwrap();
     let grade = crate::registry::setup_grade_permissions(&core);
     let known = crate::registry::known_permissions(&core);
-    let ordinary: BTreeSet<String> = ["API_ACCESS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS"]
+    let ordinary: BTreeSet<String> = ["API_ACCESS", "BULK_RECORD_JOBS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS"]
         .map(str::to_owned)
         .into();
     assert_eq!(
         grade,
         &known - &ordinary,
-        "every catalog entry but the three is setup-grade"
+        "every catalog entry but the four is setup-grade"
     );
     assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
 
@@ -1081,6 +1082,111 @@ fn approvals_inbox_view_route_and_link() {
             ],
         }})
     );
+}
+
+/// Kn-dev spec p6/09 C17: the bulk jobs pages are seeded views behind `BULK_RECORD_JOBS`: the list,
+/// the job (its results filtered by the route's job) and the form with C18's file input, their app
+/// routes and a link under the default menu's Data group.
+#[test]
+fn bulk_jobs_pages_are_seeded() {
+    let routes = core_records("records/ui-routes.json");
+    for (name, path, view) in [
+        ("core.bulk-jobs", "/bulk-jobs", "core.bulk-jobs.list"),
+        ("core.bulk-jobs.new", "/bulk-jobs/new", "core.bulk-jobs.new"),
+        ("core.bulk-jobs.detail", "/bulk-jobs/:id", "core.bulk-jobs.detail"),
+    ] {
+        let route = routes.iter().find(|r| r["name"] == name).unwrap();
+        assert_eq!(
+            (
+                &route["path"],
+                &route["area"],
+                &route["chrome"],
+                &route["target"],
+                &route["permissions"]
+            ),
+            (
+                &json!(path),
+                &json!("app"),
+                &json!("app"),
+                &json!({"kind": "view", "ref": view}),
+                &json!(["BULK_RECORD_JOBS"])
+            ),
+            "{route}"
+        );
+    }
+
+    let views = core_records("records/ui-views.json");
+    let view = |name: &str| {
+        let view = views.iter().find(|v| v["name"] == name).unwrap();
+        assert_eq!(
+            (&view["area"], &view["active"], &view["published"]),
+            (&json!("app"), &json!(true), &json!(true)),
+            "{view}"
+        );
+        view["definition"]["nodes"].as_array().unwrap().clone()
+    };
+    let list = view("core.bulk-jobs.list");
+    let jobs = list.iter().find(|n| n["type"] == "kn.record-list").unwrap();
+    assert_eq!(jobs["props"]["collection"], json!("bulk-jobs"));
+    assert_eq!(jobs["props"]["defaultSort"], json!("-createdAt"));
+    assert_eq!(
+        jobs["props"]["routes"],
+        json!({"list": "core.bulk-jobs", "detail": "core.bulk-jobs.detail", "new": "core.bulk-jobs.new"})
+    );
+
+    let detail = view("core.bulk-jobs.detail");
+    let job = detail.iter().find(|n| n["type"] == "kn.record-detail").unwrap();
+    assert_eq!(
+        (&job["props"]["collection"], &job["props"]["id"]),
+        (&json!("bulk-jobs"), &json!({"$route": "id"}))
+    );
+    let results = detail.iter().find(|n| n["type"] == "kn.record-list").unwrap();
+    assert_eq!(results["props"]["collection"], json!("bulk-job-results"));
+    assert_eq!(
+        results["props"]["fixedFilters"],
+        json!([{"field": "job", "op": "eq", "value": {"$route": "id"}}])
+    );
+    assert_eq!(results["props"]["defaultSort"], json!("row"));
+
+    let new = view("core.bulk-jobs.new");
+    let form = new.iter().find(|n| n["type"] == "kn.record-form").unwrap();
+    assert_eq!(form["props"]["collection"], json!("bulk-jobs"));
+    let text = form.to_string();
+    for needle in [
+        "\"kn.file-input\"",
+        "\"bulk.max-file-bytes\"",
+        "\"operation\"",
+        "\"collection\"",
+        "\"matchField\"",
+        "\"delimiter\"",
+        "\"dryRun\"",
+    ] {
+        assert!(text.contains(needle), "{needle} in {text}");
+    }
+
+    let menus = core_records("records/ui-menus.json");
+    let default = menus.iter().find(|m| m["name"] == "default").unwrap();
+    let data = default["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["key"] == "data")
+        .unwrap();
+    assert_eq!(data["label"], json!("Data"));
+    assert_eq!(
+        data["children"],
+        json!([{"key": "bulk-jobs", "route": "core.bulk-jobs", "icon": "layers"}])
+    );
+
+    let app: Map<String, Value> =
+        serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
+    for key in [
+        "core.bulkJobs.list.title",
+        "core.bulkJobs.detail.results",
+        "core.bulkJobs.new.title",
+    ] {
+        assert!(app.contains_key(key), "{key}");
+    }
 }
 
 /// Kn-dev spec p3/12 C2, C3: the record route lists the five approval actions, and each is a

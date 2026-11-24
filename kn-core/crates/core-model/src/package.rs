@@ -524,6 +524,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/apis.json"),
     ),
     (
+        "collections/bulk-jobs.json",
+        include_str!("../../../metadata/system/collections/bulk-jobs.json"),
+    ),
+    (
+        "collections/bulk-job-results.json",
+        include_str!("../../../metadata/system/collections/bulk-job-results.json"),
+    ),
+    (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),
     ),

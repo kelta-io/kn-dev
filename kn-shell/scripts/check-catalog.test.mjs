@@ -14,6 +14,8 @@ import {
   registryKeys,
   routeProblems,
   shellActionKeys,
+  shellBlockContracts,
+  shellBlockKeys,
   sources,
 } from './catalog.mjs';
 
@@ -85,6 +87,27 @@ describe('catalog', () => {
     assert.deepEqual(
       entryProblems(entry).filter((p) => p.includes('test id')),
       ["S2: shell.list: test id hit-{a}-{b} is not kn-protocol's shape: at most one {placeholder}, last"],
+    );
+  });
+
+  it("S1: a shell view block needs the view placement, and its contract is the shell's", () => {
+    const catalog = catalogOf(descriptor('kn.shell-block', ['route']), descriptor('kn.placed', ['view']));
+    assert.deepEqual(placementProblems(catalog, [], {}, [], ['kn.shell-block', 'kn.missing']), [
+      "S1: kn.shell-block's descriptor lacks the placement view",
+      'S1: kn.missing has no descriptor',
+      'S1: kn.placed is placed and loaded by key, but neither the registry nor a bundle has it',
+    ]);
+    assert.deepEqual(
+      shellBlockKeys("const SHELL_BLOCKS: X = {\n  'kn.file-input': FileInputBlock,\n  'kn.b-c': B,\n};"),
+      ['kn.file-input', 'kn.b-c'],
+    );
+    assert.deepEqual(
+      shellBlockContracts([
+        descriptor('kn.z', ['view']),
+        descriptor('shell.page', ['route']),
+        descriptor('kn.a', ['view']),
+      ]).map((contract) => contract.key),
+      ['kn.a', 'kn.z'],
     );
   });
 

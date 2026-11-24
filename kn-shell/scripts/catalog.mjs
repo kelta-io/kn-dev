@@ -1,7 +1,7 @@
 // The component catalog of one shell build (kn-dev spec p2/09 → kn-shell: the catalog of one
 // build). It merges `@kn/ui`'s and `@kn/blocks`' generated catalogs with the shell's own
 // descriptors (`src/descriptors/`) and the setup bundle's (`mfe/setup/src/descriptors/`) into
-// `catalog/components.json`: core's `components` record file, every entry sorted by `key`, in
+// `catalog/components.json` (and the view block contracts into each `compiled.json`): core's `components` record file, every entry sorted by `key`, in
 // canonical pretty form (spec p2/08). kn-protocol copies the file and kn-core installs it.
 //
 //   node scripts/catalog.mjs           writes catalog/components.json
@@ -50,6 +50,8 @@ const DESCRIPTOR_KEYS = new Set([
 
 /** The contracts of the setup bundle's blocks: what the runtime checks, without author-only text. */
 export const BLOCK_CONTRACTS_FILE = join(root, 'mfe/setup/src/blocks/compiled.json');
+/** The contracts of the shell's own view blocks (`src/views/shellBlocks.tsx`, kn-dev spec p6/09 C18). */
+export const SHELL_BLOCK_CONTRACTS_FILE = join(root, 'src/views/compiled.json');
 
 // `x-kn-bindable` is a validation keyword: the runtime refuses a binding where it is absent, as
 // the SDK's own compiled contracts keep it.
@@ -94,6 +96,14 @@ export function blockContracts(catalog) {
   return catalog.records
     .filter((entry) => entry.bundle === 'setup' && entry.placements.includes('view'))
     .map(blockContract);
+}
+
+/** The contract of every shell view block, by key: a `src/descriptors` entry a view can place. */
+export function shellBlockContracts(descriptors = SHELL_DESCRIPTORS) {
+  return descriptors
+    .filter((entry) => entry.placements.includes('view'))
+    .map(blockContract)
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 /** Every value with object keys sorted by code point, at every level. */
@@ -229,17 +239,26 @@ export function shellActionKeys(source = readFileSync(join(root, 'src/router/she
   return [...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]);
 }
 
+/** The keys of the shell's own view blocks (`src/views/shellBlocks.tsx`, kn-dev spec p6/09 C18). */
+export function shellBlockKeys(source = readFileSync(join(root, 'src/views/shellBlocks.tsx'), 'utf8')) {
+  const table = source.slice(source.indexOf('SHELL_BLOCKS'));
+  return [...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]);
+}
+
 /**
  * S1: every registry key is a `route` entry; every shell record action and every exposed action is
- * a `record-action` entry; every exposed page a `route` entry; every placed entry without a code
- * export is one of those keys.
+ * a `record-action` entry; every exposed page a `route` entry; every shell view block and exposed
+ * block a `view` entry; every placed entry without a code export is one of those keys.
  */
-export function placementProblems(catalog, registry, exposes, shellActions = []) {
+export function placementProblems(catalog, registry, exposes, shellActions = [], shellBlocks = []) {
   const problems = [];
   const byKey = new Map(catalog.records.map((entry) => [entry.key, entry]));
   const needs = new Map(registry.map((key) => [key, 'route']));
   for (const key of shellActions) {
     needs.set(key, 'record-action');
+  }
+  for (const key of shellBlocks) {
+    needs.set(key, 'view');
   }
   for (const [key, expose] of Object.entries(exposes)) {
     const placement = PLACEMENT_OF_KIND[expose.kind];
@@ -276,7 +295,13 @@ export function checkCatalog({ list = sources(), written = readFileSync(CATALOG_
   const catalog = merge(list, problems);
   for (const entry of catalog.records) problems.push(...entryProblems(entry));
   problems.push(
-    ...placementProblems(catalog, registryKeys(), readJson(join(root, 'mfe/setup/exposes.json')), shellActionKeys()),
+    ...placementProblems(
+      catalog,
+      registryKeys(),
+      readJson(join(root, 'mfe/setup/exposes.json')),
+      shellActionKeys(),
+      shellBlockKeys(),
+    ),
     ...routeProblems(catalog, readJson(join(root, 'test/fixtures/ui-routes.json')).records),
   );
   if (written !== canonicalPretty(catalog)) {
@@ -284,6 +309,9 @@ export function checkCatalog({ list = sources(), written = readFileSync(CATALOG_
   }
   if (readFileSync(BLOCK_CONTRACTS_FILE, 'utf8') !== canonicalPretty(blockContracts(catalog))) {
     problems.push('S2: mfe/setup/src/blocks/compiled.json is stale: run pnpm run catalog');
+  }
+  if (readFileSync(SHELL_BLOCK_CONTRACTS_FILE, 'utf8') !== canonicalPretty(shellBlockContracts())) {
+    problems.push('S2: src/views/compiled.json is stale: run pnpm run catalog');
   }
   return problems;
 }
@@ -298,6 +326,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const catalog = merge(sources());
     writeFileSync(CATALOG_FILE, canonicalPretty(catalog));
     writeFileSync(BLOCK_CONTRACTS_FILE, canonicalPretty(blockContracts(catalog)));
+    writeFileSync(SHELL_BLOCK_CONTRACTS_FILE, canonicalPretty(shellBlockContracts()));
     console.log(`catalog: wrote ${catalog.records.length} entries to catalog/components.json`);
   }
 }

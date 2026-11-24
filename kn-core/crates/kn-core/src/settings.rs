@@ -150,17 +150,17 @@ fn body_limit_with(settings: &Settings, tenants: &TenantRegistry, caps: &'static
         let tenant = tenant_slug(path)
             .and_then(|slug| tenants.by_slug(slug))
             .map(|tenant| tenant.id);
-        let key = limit_key(caps, path);
+        let (key, derive) = limit_key(caps, path);
         let settings = settings.clone();
         async move {
             let fallback = kn_service::body_limit::MAX_BODY_BYTES;
             if let Some(tenant) = tenant {
                 match settings.tenant(tenant).await {
-                    Ok(view) => return view.u64_or(key, fallback),
+                    Ok(view) => return derive(view.u64_or(key, fallback)),
                     Err(e) => tracing::warn!(error = %e, "tenant settings unreadable; the platform body limit applies"),
                 }
             }
-            settings.platform().u64_or(key, fallback)
+            derive(settings.platform().u64_or(key, fallback))
         }
     })
 }
@@ -173,6 +173,32 @@ pub struct RouteBodyCap {
     pub path: &'static str,
     /// The setting that holds the cap.
     pub setting: &'static str,
+    /// The cap from the setting's value: the value itself unless the body carries it encoded
+    /// (kn-dev spec p6/09 C5: a base64 file in a JSON:API document).
+    pub derive: fn(u64) -> u64,
+}
+
+/// A cap that is the setting's value.
+const fn same(value: u64) -> u64 {
+    value
+}
+
+/// `bulk.max-file-bytes`, a bulk job's file limit (kn-dev spec p6/09 C5).
+const BULK_MAX_FILE_BYTES: &str = "bulk.max-file-bytes";
+/// That setting's schema maximum: a larger value is never used.
+const BULK_MAX_FILE_BYTES_MAX: u64 = 52_428_800;
+
+/// A bulk job's body cap from its file limit `n` (kn-dev spec p6/09 C5): base64 grows `n` to
+/// `4 × ceil(n / 3)`, a client that escapes `/` as `\/` adds at most a 32nd, and the rest of the
+/// document has 64 KiB.
+pub(crate) const fn bulk_body_cap(n: u64) -> u64 {
+    let n = if n > BULK_MAX_FILE_BYTES_MAX {
+        BULK_MAX_FILE_BYTES_MAX
+    } else {
+        n
+    };
+    let encoded = 4 * n.div_ceil(3);
+    (encoded * 33).div_ceil(32) + 65_536
 }
 
 /// The routes with their own body limit. A route declares its cap here, in the same PR, and its
@@ -181,19 +207,29 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
     RouteBodyCap {
         path: "/api/admin/config/plans",
         setting: CONFIG_MAX_REQUEST_BYTES,
+        derive: same,
     },
     RouteBodyCap {
         path: "/api/admin/config/applies",
         setting: CONFIG_MAX_REQUEST_BYTES,
+        derive: same,
     },
     RouteBodyCap {
         path: "/api/admin/config/approvals",
         setting: CONFIG_MAX_REQUEST_BYTES,
+        derive: same,
     },
     // Spec p3/14 C7: the receiver also keeps a body under the run state's room.
     RouteBodyCap {
         path: "/hooks/{flow}",
         setting: core_flows::webhooks::MAX_BODY_BYTES,
+        derive: same,
+    },
+    // Kn-dev spec p6/09 C5: the file travels base64 in the create's body.
+    RouteBodyCap {
+        path: "/api/bulk-jobs",
+        setting: BULK_MAX_FILE_BYTES,
+        derive: bulk_body_cap,
     },
 ];
 
@@ -201,11 +237,13 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
 const CONFIG_MAX_REQUEST_BYTES: &str = "config.apply.max-request-bytes";
 
 /// The setting that limits a request to `path`.
-fn limit_key(caps: &[RouteBodyCap], path: &str) -> &'static str {
+fn limit_key(caps: &[RouteBodyCap], path: &str) -> (&'static str, fn(u64) -> u64) {
     let route = path.strip_prefix('/').and_then(|rest| rest.split_once('/'));
     route
         .and_then(|(_, route)| caps.iter().find(|cap| matches_route(cap.path, route)))
-        .map_or(MAX_BODY_BYTES, |cap| cap.setting)
+        .map_or((MAX_BODY_BYTES, same as fn(u64) -> u64), |cap| {
+            (cap.setting, cap.derive)
+        })
 }
 
 /// Whether `route`, without its leading `/`, is a request to `pattern`.

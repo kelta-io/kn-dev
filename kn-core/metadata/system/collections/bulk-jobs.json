@@ -1,0 +1,199 @@
+{
+  "name": "bulk-jobs",
+  "displayName": "Bulk jobs",
+  "description": "One bulk record job (kn-dev spec p6/09): one file, one collection, one operation. Created by POST with the file as base64 (C5); every row is written through the record entry as the job's owner (C2, C3); cancelled by PATCH status CANCELLED (C14). The job's own fields are written by the batch runner; fileName and columns are computed per reader (C22).",
+  "table": "bulk_job",
+  "kind": "log",
+  "immutableFields": [
+    "operation",
+    "collection",
+    "matchField",
+    "delimiter",
+    "dryRun"
+  ],
+  "readPermission": [
+    "BULK_RECORD_JOBS"
+  ],
+  "writePermission": [
+    "BULK_RECORD_JOBS"
+  ],
+  "owner": {
+    "field": "createdBy",
+    "scope": "ALL"
+  },
+  "readThrough": "collectionRef",
+  "fields": [
+    {
+      "name": "operation",
+      "type": "STRING",
+      "enum": [
+        "insert",
+        "update",
+        "upsert",
+        "delete"
+      ],
+      "validation": {
+        "maxLength": 6,
+        "pattern": "^(insert|update|upsert|delete)$"
+      },
+      "required": true,
+      "description": "insert, update, upsert or delete (C1)."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63
+      },
+      "required": true,
+      "description": "The API name of the user collection the job writes (C6)."
+    },
+    {
+      "name": "collectionRef",
+      "type": "LOOKUP",
+      "column": "collection_ref_id",
+      "reference": {
+        "collection": "collections"
+      },
+      "systemMaintained": true,
+      "description": "The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9)."
+    },
+    {
+      "name": "matchField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The field that finds a row's record: id or a field unique on its own (C7); absent for insert."
+    },
+    {
+      "name": "delimiter",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1,
+        "pattern": "^(,|;|\\t|\\|)$"
+      },
+      "description": "CSV only: the delimiter, one of `,` (default), `;`, a tab or `|` (C5)."
+    },
+    {
+      "name": "format",
+      "type": "STRING",
+      "enum": [
+        "csv",
+        "json",
+        "xlsx"
+      ],
+      "validation": {
+        "maxLength": 4,
+        "pattern": "^(csv|json|xlsx)$"
+      },
+      "systemMaintained": true,
+      "description": "csv, json or xlsx, from the file's media type (C5)."
+    },
+    {
+      "name": "fileBytes",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "The decoded file's size in bytes."
+    },
+    {
+      "name": "dryRun",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "A dry run (C21): every row is checked and rolled back; nothing is written."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "COMPLETED",
+        "FAILED",
+        "CANCELLED"
+      ],
+      "validation": {
+        "maxLength": 9,
+        "pattern": "^(QUEUED|RUNNING|COMPLETED|FAILED|CANCELLED)$"
+      },
+      "description": "QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C14)."
+    },
+    {
+      "name": "errorCode",
+      "type": "STRING",
+      "enum": [
+        "ACTOR_UNAVAILABLE",
+        "CREDENTIAL_REVOKED",
+        "COLLECTION_GONE",
+        "TIMEOUT",
+        "EXHAUSTED",
+        "ABANDONED"
+      ],
+      "validation": {
+        "maxLength": 18,
+        "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED)$"
+      },
+      "systemMaintained": true,
+      "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11)."
+    },
+    {
+      "name": "rowsTotal",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "Data rows in the file."
+    },
+    {
+      "name": "rowsProcessed",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "The cursor: every data row up to it has its result."
+    },
+    {
+      "name": "rowsSucceeded",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "Rows whose write succeeded."
+    },
+    {
+      "name": "rowsFailed",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "Rows whose write failed."
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the first batch started."
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the job became final."
+    },
+    {
+      "name": "cancelledAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the job was cancelled."
+    },
+    {
+      "name": "cancelledBy",
+      "type": "LOOKUP",
+      "column": "cancelled_by",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The user who cancelled the job."
+    },
+    {
+      "name": "credential",
+      "type": "JSON",
+      "serverOnly": true,
+      "description": "The creating PAT or connected app, {kind, id}; null for a browser session (C2). Never served.",
+      "systemMaintained": true
+    }
+  ]
+}

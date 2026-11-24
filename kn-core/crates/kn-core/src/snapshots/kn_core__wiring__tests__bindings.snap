@@ -17,6 +17,13 @@ auth-methods normalize auth-method-rules
 auth-methods validator auth-method-rules
 auth-methods validator reference-guard
 auth-methods delete-guard reference-guard
+bulk-job-results access bulk-job-results-read-only
+bulk-jobs pre-lock bulk-job-cancel-lock
+bulk-jobs access bulk-job-writes
+bulk-jobs validator bulk-job-cancel-only
+bulk-jobs pre-store bulk-job-stamp
+bulk-jobs effect bulk-job-start-or-cancel
+bulk-jobs delete-guard bulk-job-final-only
 collections access ddl-lock-first
 collections normalize owner-rules
 collections normalize user-definitions

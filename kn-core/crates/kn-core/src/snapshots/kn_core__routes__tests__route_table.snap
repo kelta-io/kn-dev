@@ -152,6 +152,8 @@ GET /{slug}/api/config-git-pushes
 POST /{slug}/api/config-git-pushes
 POST /{slug}/api/oidc-provider-discoveries
 POST /internal/tenants/{tenantId}/federated-users
+POST /{slug}/api/bulk-jobs
+GET /{slug}/api/bulk-jobs/{id}/results
 GET /{slug}/api/flow-runs
 POST /{slug}/api/flow-runs
 GET /{slug}/api/flow-runs/{id}/steps

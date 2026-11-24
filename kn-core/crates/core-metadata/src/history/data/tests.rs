@@ -80,6 +80,7 @@ fn version(change_type: &str, snapshot: Map<String, Value>, changed: Vec<String>
         apply_id: None,
         flow_run: None,
         approval_request: None,
+        bulk_job: None,
     }
 }
 
