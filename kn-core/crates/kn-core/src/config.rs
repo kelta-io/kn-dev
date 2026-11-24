@@ -42,6 +42,9 @@ pub const VARS: ServiceVars = ServiceVars {
         WASM_THREADS_VAR,
         WASM_COMPILE_THREADS_VAR,
         WASM_MEMORY_MIB_VAR,
+        RENDER_SLOTS_VAR,
+        PREVIEW_SLOTS_VAR,
+        RENDER_MEMORY_MIB_VAR,
     ],
 };
 
@@ -88,6 +91,39 @@ pub const WASM_MEMORY_MIB_VAR: kn_config::VarSpec = kn_config::VarSpec {
     format: "integer 64 to 65536: MiB of memory of all wasm stores running at once",
 };
 
+/// `KN_RENDER_SLOTS` (kn-dev spec p6/12 C21): document generations one process runs at once,
+/// beside the write hooks' pool slots. Fixed when the engine is built (rule 6).
+pub const RENDER_SLOTS: &str = "KN_RENDER_SLOTS";
+/// `KN_PREVIEW_SLOTS`: document previews one process runs at once.
+pub const PREVIEW_SLOTS: &str = "KN_PREVIEW_SLOTS";
+/// `KN_RENDER_MEMORY_MIB`: the memory of all renders running at once in the process.
+pub const RENDER_MEMORY_MIB: &str = "KN_RENDER_MEMORY_MIB";
+
+/// [`RENDER_SLOTS`].
+pub const RENDER_SLOTS_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: RENDER_SLOTS,
+    required: false,
+    secret: false,
+    default: Some("2"),
+    format: "integer 2 to 8: document renders one process runs at once",
+};
+/// [`PREVIEW_SLOTS`].
+pub const PREVIEW_SLOTS_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: PREVIEW_SLOTS,
+    required: false,
+    secret: false,
+    default: Some("2"),
+    format: "integer 2 to 4: document previews one process runs at once",
+};
+/// [`RENDER_MEMORY_MIB`].
+pub const RENDER_MEMORY_MIB_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: RENDER_MEMORY_MIB,
+    required: false,
+    secret: false,
+    default: Some("2048"),
+    format: "integer 512 to 16384: MiB of memory of all document renders running at once",
+};
+
 /// The sandbox's bootstrap values from `lookup` (a variable's value; `None` when unset; blank is
 /// unset): each an integer in its range, else its default. A value out of range refuses to start
 /// (`78`). The problem names the variable and its range, never more.
@@ -112,6 +148,9 @@ pub fn wasm_bootstrap_from(lookup: impl Fn(&str) -> Option<String>) -> Result<co
         compile_threads: usize::try_from(read(&WASM_COMPILE_THREADS_VAR, defaults.compile_threads as u64))
             .unwrap_or(usize::MAX),
         memory_mib: read(&WASM_MEMORY_MIB_VAR, defaults.memory_mib),
+        render_slots: u32::try_from(read(&RENDER_SLOTS_VAR, u64::from(defaults.render_slots))).unwrap_or(u32::MAX),
+        preview_slots: u32::try_from(read(&PREVIEW_SLOTS_VAR, u64::from(defaults.preview_slots))).unwrap_or(u32::MAX),
+        render_memory_mib: read(&RENDER_MEMORY_MIB_VAR, defaults.render_memory_mib),
     };
     if !problems.is_empty() {
         return Err(ConfigErrors(problems));
@@ -577,6 +616,9 @@ mod tests {
                 "KN_WASM_THREADS",
                 "KN_WASM_COMPILE_THREADS",
                 "KN_WASM_MEMORY_MIB",
+                "KN_RENDER_SLOTS",
+                "KN_PREVIEW_SLOTS",
+                "KN_RENDER_MEMORY_MIB",
             ]
         );
         egress_roots_from(None).unwrap();

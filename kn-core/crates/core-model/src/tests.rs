@@ -25,7 +25,8 @@ fn every_collection_is_served_at_api_name() {
         // `credentials` and `credential-tests` (spec p3/05), `flow-signals` (spec p3/08),
         // `tenant-modules` and `tenant-module-applies` (kn-dev spec p4/03), `module-tasks` (kn-dev
         // spec p4/04), `tenant-module-dead-letters` (kn-dev spec p4/05), `egress-hosts` and `apis`
-        // (kn-dev spec p6/10), `bulk-jobs` and `bulk-job-results` (kn-dev spec p6/09).
+        // (kn-dev spec p6/10), `bulk-jobs` and `bulk-job-results` (kn-dev spec p6/09),
+        // `document-templates` and `document-assets` (kn-dev spec p6/12).
         if ![
             "activity-sources",
             "audit-events",
@@ -72,6 +73,8 @@ fn every_collection_is_served_at_api_name() {
             "apis",
             "bulk-jobs",
             "bulk-job-results",
+            "document-templates",
+            "document-assets",
         ]
         .contains(&collection.name())
         {

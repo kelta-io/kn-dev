@@ -99,6 +99,8 @@ function readOnlyClient(client: ApiClient, onInert: ViewPreview['onInert']): Api
     delete: refuse,
     // A module route call may write (spec p4/14 C15): a preview sends none.
     moduleRoute: refuse,
+    // A download is audited and saves a file (kn-dev spec p6/12 C26): a preview sends none.
+    download: refuse,
   };
 }
 

@@ -436,3 +436,46 @@ A `FAILED` job's `errorCode`:
 | `TIMEOUT` | The queue gave up after the last attempt timed out (`bulk.batch-timeout-seconds`, C11) |
 | `EXHAUSTED` | The queue gave up after the last attempt was busy (C11) |
 | `ABANDONED` | A replica lost the lease, or the retention job found no live queue job for twice `bulk.batch-timeout-seconds` (C11, C15) |
+
+## Documents (kn-dev spec p6/12, `crates/kn-core/src/documents.rs`, `docs/documents.md`)
+
+Generate (`POST /{slug}/api/documents`) answers in the spec's step order, the first failure
+answering and nothing written. A generation error's `meta.pointer` points at the template node,
+relative to the item (`/body/0/content/1`), never at a field's name. Every answer is `no-store`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | field code at the member's pointer | A missing or ill-typed body member; an `idempotencyKey` off `^[A-Za-z0-9_.:-]{1,200}$` |
+| 403 | `FORBIDDEN` | Not a user (a service principal, a connected app's machine token), or no `GENERATE_DOCUMENTS` |
+| 404 | `NOT_FOUND` | The record does not exist or the generator cannot read it; a replayed key's document fails C24 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | The generator's key names a document of another template or record |
+| 422 | `DOCUMENT_TEMPLATE_UNAVAILABLE` (`/data/attributes/template`) | No active template of that key for that collection whose permission the generator holds: one answer for all four |
+| 422 | `DOCUMENT_TEMPLATE_STALE` (`meta.pointer`) | A path names a field that no longer exists, became unmergeable or became encrypted |
+| 422 | `DOCUMENT_FIELD_HIDDEN` (`meta.pointer`) | A field used, or a collection on a path, the generator cannot read |
+| 422 | `DOCUMENT_RECORD_HIDDEN` (`meta.pointer`) | A set to-one linkage whose target the generator cannot read |
+| 422 | `DOCUMENT_DATA_TOO_LARGE` (`meta.limit`, `meta.reason` `rows`, `resources`, `records`, `bytes`) | The snapshot is over a `documents.*` read limit |
+| 422 | `DOCUMENT_TOO_LARGE` (`meta.reason` `input`, `pages`, `bytes`, `output`; `meta.limit`) | The render request, the pages, the PDF or the output is over its limit |
+| 422 | `DOCUMENT_RENDER_LIMIT` (`meta.reason` `fuel`, `memory`, `deadline`, `stack`) | The sandbox ended the render |
+| 422 | `DOCUMENT_RENDER_FAILED` (`meta.reason` `layout`, `font`, `image`, `trap`; `meta.pointer` when known) | The renderer failed; no text from it reaches the answer |
+| 422 | `DOCUMENTS_STORAGE_FULL` (`meta.limit`) | The tenant's stored bytes plus this document are over `documents.max-tenant-bytes` |
+| 429 | `DOCUMENT_RATE_LIMITED` (`Retry-After`) | A user, tenant or flow hourly rate is spent |
+| 503 | `DOCUMENT_RENDER_BUSY` (`Retry-After: 1`) | The renderer is not compiled yet, or no render slot or memory within `documents.render.slot-wait-ms`; no rate spent |
+| 504 | `DOCUMENT_GENERATION_TIMEOUT` | The deadline passed before the commit; nothing stored |
+
+The reads (`GET …/documents`, `…/{id}`, `…/file`, `…/pages/{n}`) and `DELETE …/{id}` answer
+`404 NOT_FOUND` for a document that does not exist, belongs to another tenant or fails C24; the
+list answers `400` at a missing `filter[collection]` or `filter[record]` and `404` for a record the
+caller cannot read. `…/file` answers `406 NOT_ACCEPTABLE` to an `Accept` that does not admit
+`application/pdf`. `DELETE` answers `403 FORBIDDEN` without `DELETE_DOCUMENTS` or update of the
+record; `PATCH` answers `403 DOCUMENT_IMMUTABLE`.
+
+`GET /{slug}/api/document-template-options` answers `403 FORBIDDEN` without `GENERATE_DOCUMENTS`
+and `400` at a missing `filter[collection]`; a collection the caller cannot read is an empty list,
+not an error. `POST /{slug}/api/document-previews` answers `403 FORBIDDEN` without
+`CUSTOMIZE_APPLICATION`, `400` for a body with neither or both of `template` and `definition`, a
+`pages` list over `documents.preview.max-pages` or a `dpi` off 48–200, and `400` at
+`/data/attributes/definition/…` when an unsaved definition fails the template save validator. Past
+that it answers Generate's codes for the same step (`422 DOCUMENT_TEMPLATE_UNAVAILABLE` for an
+unknown saved key, the C10 read refusals, the size and render failures), `503
+DOCUMENT_RENDER_BUSY` when a newer preview of the same user replaces it, and `504
+DOCUMENT_GENERATION_TIMEOUT` past the deadline. A preview stores nothing and spends no rate.

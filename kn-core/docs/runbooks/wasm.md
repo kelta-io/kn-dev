@@ -76,3 +76,13 @@ rebuild and compare. QuickJS and javy advisories are tracked with wasmtime's.
 
 `KN_WASM_POOL_SLOTS` (1–1024, 64), `KN_WASM_THREADS` (1–64, 2), `KN_WASM_COMPILE_THREADS` (1–16,
 1), `KN_WASM_MEMORY_MIB` (64–65536, 2048). A value out of range refuses to start (`78`).
+
+Document renders (kn-dev spec p6/12 C21) have their own: `KN_RENDER_SLOTS` (2–8, 2) generations
+and `KN_PREVIEW_SLOTS` (2–4, 2) previews at once, each a pool instance beside the write hooks'
+slots and a thread of the render runtime, and `KN_RENDER_MEMORY_MIB` (512–16384, 2048), the memory
+of all renders at once. A render takes its whole `wasm.render.memory-mib` (default 384) at
+admission: with the defaults, four renders fit. One slot of either kind refuses to start.
+
+The document renderer is checked at startup (its digest, its shape, no import) and compiled once,
+in the background, after ready: about 30 s of one compile thread. Until then a render answers
+`503 DOCUMENT_RENDER_BUSY`; the task is `document renderer warm-up`.

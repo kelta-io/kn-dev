@@ -9,6 +9,8 @@
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
+ * document-assets: dc6b88fd3daa2c1d4561f62fb4969a7deffbca244734458f7d4c37fe75b46da9
+ * document-templates: 70579e8b0389cf66ed0a4d38ee7c781bd06bff31fa1e5f416046ebb6502c54d5
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 6733c01f44284f48ac16c9585c88d43e4d21bf1e558922310d8c7ec98860a2b0
@@ -38,7 +40,7 @@
  * ui-views: 798d9fb4da618f3b27da307a8d1ea6fef1072c631368c35b55334071ed0f1089
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
-import type { AutoNumberDefinition, ComponentDescriptor, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens } from '@kn/sdk';
+import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens } from '@kn/sdk';
 
 export interface ActivitySourcesAttributes {
   /**
@@ -1598,6 +1600,379 @@ export interface CredentialsUpdate {
    * The non-secret part, validated by the type's `propertiesSchema`.
    */
     readonly properties?: NonNullable<JsonValue>;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface DocumentAssetsAttributes {
+  /**
+   * key
+   * The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 127
+   */
+  readonly key: string;
+  /**
+   * label
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly label: string;
+  /**
+   * mediaType
+   * Must agree with the bytes' signature (documentAssetType).
+   */
+  readonly mediaType: "image/png" | "image/jpeg";
+  /**
+   * content
+   * The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list.
+   * @minLength 4
+   * @maxLength 2796204
+   */
+  readonly content: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface DocumentAssetsRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type DocumentAssetsRecord = ResourceObject<"document-assets", DocumentAssetsAttributes, DocumentAssetsRelationships>;
+
+export interface DocumentAssetsCreate {
+  readonly attributes: {
+  /**
+   * key
+   * The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 127
+   */
+    readonly key: string;
+  /**
+   * label
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly label: string;
+  /**
+   * mediaType
+   * Must agree with the bytes' signature (documentAssetType).
+   */
+    readonly mediaType: "image/png" | "image/jpeg";
+  /**
+   * content
+   * The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list.
+   * @minLength 4
+   * @maxLength 2796204
+   */
+    readonly content: string;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface DocumentAssetsUpdate {
+  readonly attributes?: {
+  /**
+   * label
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly label?: string;
+  /**
+   * mediaType
+   * Must agree with the bytes' signature (documentAssetType).
+   */
+    readonly mediaType?: "image/png" | "image/jpeg";
+  /**
+   * content
+   * The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list.
+   * @minLength 4
+   * @maxLength 2796204
+   */
+    readonly content?: string;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface DocumentTemplatesAttributes {
+  /**
+   * key
+   * The natural key; a module's keys carry its <moduleId>. prefix. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 127
+   */
+  readonly key: string;
+  /**
+   * label
+   * Shown in the template picker, and the default file name's first part.
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly label: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+  readonly description: string | null;
+  /**
+   * collection
+   * The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.
+   * @maxLength 63
+   */
+  readonly collection: string;
+  /**
+   * active
+   * Only an active template generates; any template previews.
+   * @default false
+   */
+  readonly active: boolean | null;
+  /**
+   * permission
+   * A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist.
+   * @maxLength 100
+   */
+  readonly permission: string | null;
+  /**
+   * fileName
+   * The document's name: text and fields, no page numbers. Absent: the label and the record's display value.
+   */
+  readonly fileName: NonNullable<JsonValue> | null;
+  /**
+   * locale
+   * Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's.
+   */
+  readonly locale: NonNullable<JsonValue> | null;
+  /**
+   * timeZone
+   * Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's.
+   */
+  readonly timeZone: NonNullable<JsonValue> | null;
+  /**
+   * theme
+   * The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active.
+   * @maxLength 100
+   */
+  readonly theme: string | null;
+  /**
+   * page
+   * Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins.
+   */
+  readonly page: NonNullable<JsonValue> | null;
+  /**
+   * style
+   * Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour.
+   */
+  readonly style: NonNullable<JsonValue> | null;
+  /**
+   * header
+   * Blocks repeated at the top of every page.
+   */
+  readonly header: NonNullable<JsonValue> | null;
+  /**
+   * footer
+   * Blocks repeated at the bottom of every page.
+   */
+  readonly footer: NonNullable<JsonValue> | null;
+  /**
+   * firstPage
+   * Whether page 1 shows the header and the footer. Absent: both.
+   */
+  readonly firstPage: NonNullable<JsonValue> | null;
+  /**
+   * body
+   * The document's blocks: at least one.
+   */
+  readonly body: NonNullable<NonNullable<DocumentTemplate>["body"]>;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface DocumentTemplatesRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type DocumentTemplatesRecord = ResourceObject<"document-templates", DocumentTemplatesAttributes, DocumentTemplatesRelationships>;
+
+export interface DocumentTemplatesCreate {
+  readonly attributes: {
+  /**
+   * key
+   * The natural key; a module's keys carry its <moduleId>. prefix. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 127
+   */
+    readonly key: string;
+  /**
+   * label
+   * Shown in the template picker, and the default file name's first part.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly label: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * collection
+   * The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.
+   * @maxLength 63
+   */
+    readonly collection: string;
+  /**
+   * active
+   * Only an active template generates; any template previews.
+   * @default false
+   */
+    readonly active?: boolean | null;
+  /**
+   * permission
+   * A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist.
+   * @maxLength 100
+   */
+    readonly permission?: string | null;
+  /**
+   * fileName
+   * The document's name: text and fields, no page numbers. Absent: the label and the record's display value.
+   */
+    readonly fileName?: NonNullable<JsonValue> | null;
+  /**
+   * locale
+   * Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's.
+   */
+    readonly locale?: NonNullable<JsonValue> | null;
+  /**
+   * timeZone
+   * Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's.
+   */
+    readonly timeZone?: NonNullable<JsonValue> | null;
+  /**
+   * theme
+   * The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active.
+   * @maxLength 100
+   */
+    readonly theme?: string | null;
+  /**
+   * page
+   * Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins.
+   */
+    readonly page?: NonNullable<JsonValue> | null;
+  /**
+   * style
+   * Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour.
+   */
+    readonly style?: NonNullable<JsonValue> | null;
+  /**
+   * header
+   * Blocks repeated at the top of every page.
+   */
+    readonly header?: NonNullable<JsonValue> | null;
+  /**
+   * footer
+   * Blocks repeated at the bottom of every page.
+   */
+    readonly footer?: NonNullable<JsonValue> | null;
+  /**
+   * firstPage
+   * Whether page 1 shows the header and the footer. Absent: both.
+   */
+    readonly firstPage?: NonNullable<JsonValue> | null;
+  /**
+   * body
+   * The document's blocks: at least one.
+   */
+    readonly body: NonNullable<NonNullable<DocumentTemplate>["body"]>;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface DocumentTemplatesUpdate {
+  readonly attributes?: {
+  /**
+   * label
+   * Shown in the template picker, and the default file name's first part.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly label?: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * collection
+   * The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.
+   * @maxLength 63
+   */
+    readonly collection?: string;
+  /**
+   * active
+   * Only an active template generates; any template previews.
+   * @default false
+   */
+    readonly active?: boolean | null;
+  /**
+   * permission
+   * A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist.
+   * @maxLength 100
+   */
+    readonly permission?: string | null;
+  /**
+   * fileName
+   * The document's name: text and fields, no page numbers. Absent: the label and the record's display value.
+   */
+    readonly fileName?: NonNullable<JsonValue> | null;
+  /**
+   * locale
+   * Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's.
+   */
+    readonly locale?: NonNullable<JsonValue> | null;
+  /**
+   * timeZone
+   * Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's.
+   */
+    readonly timeZone?: NonNullable<JsonValue> | null;
+  /**
+   * theme
+   * The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active.
+   * @maxLength 100
+   */
+    readonly theme?: string | null;
+  /**
+   * page
+   * Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins.
+   */
+    readonly page?: NonNullable<JsonValue> | null;
+  /**
+   * style
+   * Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour.
+   */
+    readonly style?: NonNullable<JsonValue> | null;
+  /**
+   * header
+   * Blocks repeated at the top of every page.
+   */
+    readonly header?: NonNullable<JsonValue> | null;
+  /**
+   * footer
+   * Blocks repeated at the bottom of every page.
+   */
+    readonly footer?: NonNullable<JsonValue> | null;
+  /**
+   * firstPage
+   * Whether page 1 shows the header and the footer. Absent: both.
+   */
+    readonly firstPage?: NonNullable<JsonValue> | null;
+  /**
+   * body
+   * The document's blocks: at least one.
+   */
+    readonly body?: NonNullable<NonNullable<DocumentTemplate>["body"]>;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -6375,6 +6750,8 @@ declare module '@kn/sdk' {
     "connected-apps": { record: ConnectedAppsRecord; create: ConnectedAppsCreate; update: ConnectedAppsUpdate };
     "credential-types": { record: CredentialTypesRecord; create: CredentialTypesCreate; update: CredentialTypesUpdate };
     "credentials": { record: CredentialsRecord; create: CredentialsCreate; update: CredentialsUpdate };
+    "document-assets": { record: DocumentAssetsRecord; create: DocumentAssetsCreate; update: DocumentAssetsUpdate };
+    "document-templates": { record: DocumentTemplatesRecord; create: DocumentTemplatesCreate; update: DocumentTemplatesUpdate };
     "egress-hosts": { record: EgressHostsRecord; create: EgressHostsCreate; update: EgressHostsUpdate };
     "event-types": { record: EventTypesRecord; create: EventTypesCreate; update: EventTypesUpdate };
     "field-types": { record: FieldTypesRecord; create: FieldTypesCreate; update: FieldTypesUpdate };
@@ -6406,4 +6783,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

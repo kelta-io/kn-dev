@@ -34,7 +34,7 @@ groups:
 notGated:
   - { slice: p6/08, why: "kn-campaigns is not built: it waits for a product call (README → Decisions, Q1)" }
   - { slice: p6/09, why: "bulk record jobs are not built yet: spec p6/09 is drafted (Craig, 2026-11-23: build it)" }
-  - { slice: p6/12, why: "documents are not built yet: spec p6/12 is drafted (Craig, 2026-11-24: built in Phase 6, gated when a tenant needs it at its move)" }
+  - { slice: p6/12, why: "documents are built (spec p6/12; acceptance/automation documents.spec.ts runs with KN_SLICES=p6/12), gated when a tenant needs it at its move (Craig, 2026-11-24)" }
 suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
   # dispatch; then the kit against kn-alerting's twin (C6).

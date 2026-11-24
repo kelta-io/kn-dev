@@ -5,10 +5,9 @@
  * Kelta Next only. Black-box through `/api/document-templates`, `/api/document-assets`,
  * `/api/documents` (with `/file` and `/pages/{n}`), `/api/document-previews`,
  * `/api/document-template-options`, the scratch collections' record routes and `/api/flow-runs`.
- * Status (2026-11-23): written with the spec and revised with its review; typechecked and listed,
- * not yet run. Routes, attribute names and error codes are the spec's; the implementer corrects a
- * case in the slice's PR with the spec. `forSlice('p6/12')` skips them until a stack lists the
- * slice (KN_SLICES).
+ * Status (2026-11-24): all 39 cases pass twice in a row on a local test stack (KN_PHASE=6,
+ * KN_SLICES=p6/12). Routes, attribute names and error codes are the spec's. `forSlice('p6/12')`
+ * skips them until a stack lists the slice (KN_SLICES).
  * Environment: support/api.ts and support/documents.ts. The member cases need MEMBER_TOKEN, the
  * cross-tenant case TENANT_B_*, and the byte budget case PLATFORM_BASE_URL with PLATFORM_TOKEN.
  * The limit cases set tenant A's tenant-scope `documents.*` values for their own duration and put
@@ -370,7 +369,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expect(stored.status, show(stored)).toBe(201);
       const asset = resourceOf(stored);
       assets.push(asset.id);
-      const withImage = await template(request, [{ type: 'image', asset: String(asset.attributes.key), width: '20mm' }]);
+      const withImage = await template(request, [{ type: 'image', asset: String(asset.attributes.key), width: { mm: 20 } }]);
       const record = await invoice(request);
       await generated(request, admin, { template: keyOf(withImage), collection: inv().name, record: record.id });
     });

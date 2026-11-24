@@ -276,6 +276,16 @@ done
 say "configured the disposable Mailpit notification sink"
 fi
 
+if ((KN_PHASE >= 6)); then
+# Spec p6/12 §7: generation rates far above a suite's, so a rerun within the hour never meets the
+# defaults.
+for pair in documents.generate.max-per-user-per-hour=10000 documents.generate.max-per-tenant-per-hour=100000 documents.generate.max-flow-per-tenant-per-hour=100000; do
+  printf '%s\n' "${pair#*=}" >"$WORK/documents-rate"
+  write_setting "${pair%%=*}" "$WORK/documents-rate"
+done
+say "raised the platform document generation rates"
+fi
+
 # allow_egress <host:port>: adds the destination to net.egress.allowed-hosts, keeping the entries
 # the value holds; a value that lists it is not written.
 allow_egress() {

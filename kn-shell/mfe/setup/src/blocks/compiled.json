@@ -468,6 +468,28 @@
   },
   {
     "events": [],
+    "key": "kn.document-template-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "listRoute": {
+          "type": "string"
+        },
+        "template": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "template"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.email-test-send",
     "props": {
       "additionalProperties": false,

@@ -531,6 +531,15 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/bulk-job-results.json",
         include_str!("../../../metadata/system/collections/bulk-job-results.json"),
     ),
+    // Kn-dev spec p6/12 C3, C9: the documents config types.
+    (
+        "collections/document-templates.json",
+        include_str!("../../../metadata/system/collections/document-templates.json"),
+    ),
+    (
+        "collections/document-assets.json",
+        include_str!("../../../metadata/system/collections/document-assets.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

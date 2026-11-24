@@ -1,6 +1,30 @@
 [
   {
     "events": [],
+    "key": "kn.documents",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "record": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "collection",
+        "record"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.file-input",
     "props": {
       "additionalProperties": false,

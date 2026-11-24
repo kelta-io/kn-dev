@@ -703,6 +703,115 @@
       ],
       "idempotent": true,
       "since": "p3/11"
+    },
+    {
+      "key": "document.generate",
+      "displayName": "Generate a document",
+      "category": "documents",
+      "description": "Generates one PDF document of a record from an active document template, as the run's identity, with the checks of POST /api/documents (kn-dev spec p6/12 C29). The document commits with the step, so a retried or resumed step never makes a second one. Needs flow access on every collection the template reads.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "template",
+          "record"
+        ],
+        "properties": {
+          "template": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+            "description": "The `document-templates` key. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on the template's collection and every collection its paths cross (`422 FLOW_PARAMETERS_INVALID`), and the template cannot be deleted while a flow names it (`409 IN_USE`). Every run checks them again (`Document.Forbidden`).",
+            "x-kn-ref": {
+              "type": "document-templates",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "record": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`."
+          },
+          "collection": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 63,
+            "description": "The root collection; default: the template's. Another collection than the template's is `Document.TemplateUnavailable`."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "pageCount",
+          "byteSize",
+          "template",
+          "templateVersion"
+        ],
+        "description": "The stored document. No hash: run state is read by every `MANAGE_WORKFLOWS` holder.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The document's id, a UUID."
+          },
+          "name": {
+            "type": "string",
+            "description": "The document's file name, `.pdf` included."
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "template": {
+            "type": "string"
+          },
+          "templateVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "errors": [
+        "Document.TemplateUnavailable",
+        "Document.Forbidden",
+        "Document.NotFound",
+        "Document.FieldHidden",
+        "Document.RecordHidden",
+        "Document.TemplateStale",
+        "Document.DataTooLarge",
+        "Document.TooLarge",
+        "Document.RenderFailed",
+        "Document.RenderLimit",
+        "Document.StorageFull",
+        "Document.RateLimited",
+        "Document.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "retry": [
+        {
+          "errorEquals": [
+            "Document.Busy"
+          ],
+          "maxRetries": 10,
+          "intervalSeconds": 5,
+          "backoffRate": 1.5
+        }
+      ],
+      "idempotent": true,
+      "since": "p6/12"
     }
   ]
 }

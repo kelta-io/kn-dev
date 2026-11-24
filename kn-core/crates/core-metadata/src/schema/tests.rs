@@ -50,6 +50,8 @@ fn phase1_types_snapshot() {
             "connected-apps",
             "credential-types",
             "credentials",
+            "document-assets",
+            "document-templates",
             "egress-hosts",
             "event-types",
             "field-types",

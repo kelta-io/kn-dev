@@ -783,7 +783,7 @@ impl<G: Gate> Call<'_, G> {
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
             Origin::Http => projection.opening(keys.map(AsRef::as_ref), tenant),
-            Origin::Tool(_) | Origin::Bulk(_) => projection.withholding(),
+            Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents => projection.withholding(),
         }
     }
 }
@@ -797,6 +797,10 @@ enum Origin<'a> {
     Tool(&'a ToolCall<'a>),
     /// A bulk record job's row, in a savepoint of its batch's transaction (kn-dev spec p6/09 C3).
     Bulk(&'a BulkCall<'a>),
+    /// A document's snapshot read, in its own read-only transaction (kn-dev spec p6/12 C10): a
+    /// `GET` with the request's include and sparse fieldset branches and labels, no page limits,
+    /// and no sealed value opened.
+    Documents,
 }
 
 /// The collection gate a non-HTTP origin adds before the access stage (kn-dev spec p3/06 C12,
@@ -859,13 +863,15 @@ async fn admit<G: Gate>(
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
-    if matches!(origin, Origin::Tool(_) | Origin::Bulk(_)) && !gate.permission_result(&caller, API_ACCESS)? {
+    if matches!(origin, Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents)
+        && !gate.permission_result(&caller, API_ACCESS)?
+    {
         return Err(ApiError::unauthorized().into());
     }
     let borrow = match origin {
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
         Origin::Bulk(_) => Borrow::Bulk,
-        Origin::Http | Origin::Tool(_) => Borrow::None,
+        Origin::Http | Origin::Tool(_) | Origin::Documents => Borrow::None,
     };
     let admitted = admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await;
     let pair = listing.and_then(|listing| Some((listing, gate.record_scope_of(name)?)));
@@ -1778,7 +1784,7 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
             let related = match call.origin {
                 Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
-                Origin::Tool(_) | Origin::Bulk(_) => std::collections::BTreeMap::new(),
+                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents => std::collections::BTreeMap::new(),
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
@@ -1789,13 +1795,13 @@ async fn perform<G: Gate>(
                     default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
                     max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
                 },
-                Origin::Tool(_) | Origin::Bulk(_) => PageLimits {
+                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents => PageLimits {
                     default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
                     max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
                 },
             };
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
-            if let Origin::Tool(_) | Origin::Bulk(_) = call.origin {
+            if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents = call.origin {
                 // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
                 let ahead = state
                     .engine
@@ -1817,6 +1823,7 @@ async fn perform<G: Gate>(
                 if query.fields.is_none() {
                     computed_into(state, tx, collection, caller, &mut resources).await?;
                 }
+                omit_listed(collection, &mut resources);
                 let document = json!({
                     "data": resources,
                     "meta": {"page": {"number": page.number, "size": page.size}, "hasMore": ahead.more},
@@ -1842,6 +1849,7 @@ async fn perform<G: Gate>(
                 computed_into(state, tx, collection, caller, &mut resources).await?;
             }
             state.gate.label_relationships(tx, collection, &mut resources).await?;
+            omit_listed(collection, &mut resources);
             let mut document =
                 jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, link_params);
             if let Some(included) = included {
@@ -1872,7 +1880,7 @@ async fn perform<G: Gate>(
             {
                 record_metas(call, tx, collection, caller, id, &mut data).await?;
             }
-            if matches!(call.origin, Origin::Http) {
+            if matches!(call.origin, Origin::Http | Origin::Documents) {
                 state
                     .gate
                     .label_relationships(tx, collection, std::slice::from_mut(&mut data))
@@ -1932,6 +1940,7 @@ async fn perform<G: Gate>(
                 .map(|v| jsonapi::version(collection, id, v, &ctx.links))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
+            let data = omit_versions(collection, data);
             let path = ctx.links.path(&[collection.name(), id, "_history"]);
             let document = jsonapi::paged(&path, data, found.total, &page, params);
             return Ok(Done::Read(Answer::of(document)));
@@ -1953,6 +1962,7 @@ async fn perform<G: Gate>(
                 .map(|v| jsonapi::version(collection, &v.record_id.to_string(), v, &ctx.links))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
+            let data = omit_versions(collection, data);
             let path = ctx.links.path(&[collection.name(), "_history"]);
             let document = jsonapi::paged(&path, data, found.total, &page, params);
             return Ok(Done::Read(Answer::of(document)));
@@ -2649,6 +2659,40 @@ pub async fn list<G: Gate>(
     handle(&state, request_id, head, &collection, Op::List).await
 }
 
+/// Drops the collection's `listOmit` attributes from listed resources (kn-dev spec p6/12 C9): a
+/// page of a type's items is never a page of its large values, whatever `fields[…]` asks.
+fn omit_listed(collection: &Collection, resources: &mut [Value]) {
+    if collection.list_omit().is_empty() {
+        return;
+    }
+    for resource in resources {
+        if let Some(attributes) = resource.get_mut("attributes").and_then(Value::as_object_mut) {
+            for name in collection.list_omit() {
+                attributes.remove(name);
+            }
+        }
+    }
+}
+
+/// Drops the collection's `listOmit` values from a `_history` list's snapshots (kn-dev spec
+/// p6/12 C9); a single version's read answers them.
+fn omit_versions(collection: &Collection, mut versions: Vec<Value>) -> Vec<Value> {
+    if collection.list_omit().is_empty() {
+        return versions;
+    }
+    for version in &mut versions {
+        if let Some(snapshot) = version
+            .pointer_mut("/attributes/snapshot")
+            .and_then(Value::as_object_mut)
+        {
+            for name in collection.list_omit() {
+                snapshot.remove(name);
+            }
+        }
+    }
+    versions
+}
+
 /// The query parameters of `head`, decoded, in order, repeats kept.
 pub fn query_params(head: &RequestHead) -> Vec<(String, String)> {
     params(head)
@@ -2970,7 +3014,7 @@ async fn entry_call<G: Gate>(
     if !params.is_empty() {
         target.push('?');
         target.push_str(
-            &form_urlencoded::Serializer::new(String::new())
+            &url::form_urlencoded::Serializer::new(String::new())
                 .extend_pairs(params)
                 .finish(),
         );
@@ -3081,6 +3125,101 @@ pub async fn bulk_call<G: Gate>(
         origin,
     )
     .await
+}
+
+// ---- Documents (kn-dev spec p6/12 C10) ------------------------------------------------------
+
+/// One document's snapshot read at the record entry: the root record by id with the template's
+/// include paths and sparse fieldsets.
+#[derive(Debug)]
+pub struct DocumentsRead<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The root collection.
+    pub collection: &'a str,
+    /// The root record's id.
+    pub id: &'a str,
+    /// `include` and `fields[<type>]` parameters.
+    pub params: Vec<(String, String)>,
+    /// The request's id.
+    pub request: Uuid,
+}
+
+/// **The record entry's part for a document's snapshot** (kn-dev spec p6/12 C10): the `GET` of
+/// `read.id` as `identity` in `tx` (a read-only `TenantTx` the caller opened and closes before
+/// the render), through every stage of a request's `GET` with `include` and sparse fieldsets
+/// (object grants, owner scope, row predicates, field visibility; each include level through
+/// the access stage), labels on to-one relationships, `API_ACCESS` required, and **no field key**:
+/// a sealed value is never opened. Its answer is the JSON:API document.
+///
+/// # Errors
+/// The route's answer: `404` for a record that does not exist or that the caller cannot read.
+pub async fn documents_read<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    read: &DocumentsRead<'_>,
+) -> Result<Value, ApiError> {
+    let op = Op::Get(read.id.to_owned());
+    let mut target = format!("/{}/api/{}/{}", read.slug, read.collection, read.id);
+    if !read.params.is_empty() {
+        target.push('?');
+        target.push_str(
+            &url::form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(&read.params)
+                .finish(),
+        );
+    }
+    let head = RequestHead {
+        method: axum::http::Method::GET,
+        uri: target
+            .parse()
+            .map_err(|_| ApiError::from(EngineError::CollectionNotFound(read.collection.to_owned())))?,
+        headers: axum::http::HeaderMap::new(),
+    };
+    let request_id = RequestId::parse(&read.request.to_string()).unwrap_or_else(RequestId::generate);
+    let ctx = context(request_id, &head, &state.settings);
+    let session = core_metadata::extensions::WriteSession::new();
+    let entry = Call {
+        state,
+        ctx: &ctx,
+        head: &head,
+        identity,
+        view: &ready.view,
+        formula: &ready.formula,
+        name: read.collection,
+        op: &op,
+        params: &read.params,
+        origin: Origin::Documents,
+        session: &session,
+    };
+    let mut fresh = Fresh::Registry;
+    loop {
+        let savepoint = tx.savepoint().await.map_err(db_error)?;
+        let failure = match within(&entry, tx, None, fresh).await {
+            Ok(Entered::Read(answer)) => {
+                tx.release_savepoint(savepoint).await.map_err(db_error)?;
+                return Ok(answer.document);
+            }
+            Ok(Entered::Write(_)) => {
+                tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                return Err(ApiError::internal(&"a document's read wrote"));
+            }
+            Err(failure) => failure,
+        };
+        tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+        match failure {
+            Failure::Api(error) => return Err(error),
+            Failure::Stale if fresh == Fresh::Registry => fresh = Fresh::Database { lock: false },
+            Failure::Stale => {
+                return Err(ApiError::busy(&format!(
+                    "the definition of {} changed twice",
+                    read.collection
+                )));
+            }
+        }
+    }
 }
 
 /// A record as a record tool answers it (kn-dev spec p3/06 C8): the API's resource object without

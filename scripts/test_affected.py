@@ -88,6 +88,21 @@ class AffectedTest(unittest.TestCase):
         self.assertIn("wasm-guests", res.jobs)
         self.assertIn("core-wasm", res.rust)
 
+    def test_the_renderer_runs_its_own_job(self):
+        # The renderer is its own workspace, outside the Cargo graph: only its job runs.
+        for path in ("kn-core/crates/documents-render/src/compile.rs", "kn-core/scripts/build-renderer.sh"):
+            with self.subTest(path=path):
+                res = affected.compute([path])
+                self.assertFalse(res.everything)
+                self.assertEqual(res.jobs, {"guards", "renderer"})
+                self.assertEqual(res.rust, set())
+        # kn-core's vendored copy: the job, and core-documents, which embeds it.
+        res = affected.compute(["kn-core/crates/core-documents/engine/kn-render.wasm"])
+        self.assertIn("renderer", res.jobs)
+        self.assertIn("core-documents", res.rust)
+        # Its WIT.
+        self.assertIn("renderer", affected.compute(["kn-protocol/wit/kn-render/render.wit"]).jobs)
+
     def test_the_clock_provider_runs_its_job_and_image(self):
         res = affected.compute(["clock-provider/kn_rate_clock.c"])
         self.assertEqual(res.jobs, {"guards", "clock"})

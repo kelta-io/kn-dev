@@ -6495,7 +6495,7 @@
   decisionSource: reviewed
   why: "new job (Craig, 2026-11-23): invoices, quotes and letters from a record and its related records. `document-templates` and `document-assets` are core config types (history, plan/apply, packages, MCP and CLI for free); the layout is a block tree with a JSON Schema in kn-protocol, checked at save (spec p6/12 C3-C9)"
   target: { repo: kn-core, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -6512,7 +6512,7 @@
   decisionSource: reviewed
   why: "new job (Craig, 2026-11-23): a WYSIWYG editor for page setup, header and footer, merge fields, related-list tables, images and conditions, with a preview rendered by the same renderer against a sample record; a setup-bundle block on the template's edit view (spec p6/12 C32, C33)"
   target: { repo: kn-shell, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -6528,7 +6528,7 @@
   decisionSource: reviewed
   why: "new job (Craig, 2026-11-23): generation as the caller or a flow run's identity with field security on every field used, immutable documents stored by core with viewer page images, the record page block kn.documents and the flow tool document.generate (spec p6/12 C10-C16, C22-C31)"
   target: { repo: kn-core, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []

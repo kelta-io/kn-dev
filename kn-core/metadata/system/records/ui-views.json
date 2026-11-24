@@ -3752,6 +3752,113 @@
       }
     },
     {
+      "name": "core.document-templates",
+      "displayName": "Document templates",
+      "description": "The PDF templates of this workspace: their collection and whether they generate.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "document-templates",
+              "routes": {
+                "list": "core.document-templates",
+                "detail": "core.document-templates.edit",
+                "new": "core.document-templates.new"
+              },
+              "columnLayout": [
+                {
+                  "field": "label"
+                },
+                {
+                  "field": "key"
+                },
+                {
+                  "field": "collection"
+                },
+                {
+                  "field": "active"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.document-templates.new",
+      "displayName": "New document template",
+      "description": "The template form: key, label and collection; the editor opens after create.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "document-templates",
+              "mode": "new",
+              "listRoute": "core.document-templates",
+              "recordRoute": "core.document-templates.edit",
+              "newRoute": "core.document-templates.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.document-templates.edit",
+      "displayName": "Document template editor",
+      "description": "One document template: its page, regions, blocks, live preview, settings and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.document-template-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "template": {
+                "$route": "id"
+              },
+              "listRoute": "core.document-templates"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.flow-runs",
       "displayName": "Flow runs",
       "description": "The run monitor: every flow run, filtered by status, live or test and flow name; opens the run screen.",

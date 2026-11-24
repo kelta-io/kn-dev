@@ -46,7 +46,9 @@ world renderer {
 
     record request {
         /// The template item, valid against kn-protocol's `document-template.v1` and kn-core's
-        /// save validator.
+        /// save validator, with every colour token replaced by its theme's light `#rrggbb`, the
+        /// theme's `fg` set as `style.color` when the template sets none, and a `fileName` set
+        /// when the template sets none (its label and the record's display value).
         template: json,
         /// The snapshot, shaped by kn-core: `schemas/documents/render-values.v1.schema.json`.
         values: json,
@@ -74,7 +76,7 @@ world renderer {
         png: list<u8>,
     }
 
-    /// The formatted text of one `field` inline, as the renderer placed it (Preview only).
+    /// The formatted text of one inline, as the renderer placed it.
     record placed-value {
         /// The inline's JSON pointer in the template item (`/body/0/content/1`).
         pointer: string,
@@ -96,7 +98,8 @@ world renderer {
         pdf: option<list<u8>>,
         page-count: u32,
         pages: list<page>,
-        /// Empty for a PDF.
+        /// A preview: each `field` inline's text. A PDF: the `fileName` inlines' texts, the
+        /// document's name (C22).
         values: list<placed-value>,
         warnings: list<warning>,
     }

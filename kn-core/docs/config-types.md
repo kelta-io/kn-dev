@@ -281,6 +281,19 @@ reference a config item: `ui.theme.active`'s definition schema carries an `x-kn-
 definition (`x-kn-schema-from`), so the walker finds the reference in a tenant or profile value.
 G1 refuses a value that names no theme, and G2 keeps the theme a value names.
 
+## Document templates and assets (kn-dev spec p6/12)
+
+`document-templates` (table `document_template`) and `document-assets` (`document_asset`) are
+config types keyed by `key`, read with `VIEW_SETUP` and written with `CUSTOMIZE_APPLICATION`,
+`fieldGrants: false`, migration `0110_document_templates.sql`. A template's layout is the block
+tree of kn-protocol's `documents/document-template.v1`; its `collection`, `permission`, `theme`
+and every image block's `asset` are `x-kn-ref` edges (restrict), so G1 refuses a missing asset and
+G2 keeps a used one. The save check is `core_documents::templates::Rules` (`docs/documents.md` →
+Templates and assets); a field a template uses cannot be deleted (the `fields` delete guard
+`document-template-field`, `409 IN_USE`), because a multi-hop path is no single graph edge.
+`document-assets` is `listOmit: ["content"]`: a list and a `_history` list leave the image out,
+a single read answers it (`CollectionSpec.listOmit`, core-api `records`).
+
 ## List views (p2/28)
 
 `list-views` is a config type of `MASTER_DETAIL` rows under a user collection, keyed

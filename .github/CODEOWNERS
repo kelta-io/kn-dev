@@ -119,6 +119,12 @@
 /kn-core/crates/core-modules/src/contributors/wasm.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-wasm/engine/ @cklinker
+# spec p6/12: documents: the vendored renderer and fonts kn-core checks by digest, and the template validator, the snapshot's shape, the reader check and the stored PDFs (kn-dev spec p6/12 C6, C17, C20, C24)
+/kn-core/crates/core-documents/ @cklinker
+# spec p6/12: the document renderer kn-core vendors and runs on every tenant's templates and records: Typst in the sandbox, importing nothing; its digest is committed and CI holds the build to it (kn-dev spec p6/12 C17-C19)
+/kn-core/crates/documents-render/ @cklinker
+# spec p6/12: the renderer's reproducible build: what it does is what the committed digest proves (kn-dev spec p6/12 C17)
+/kn-core/scripts/build-renderer.sh @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-metadata/src/writable_by.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -289,5 +295,11 @@
 /kn-core/crates/kn-core/src/bulk_jobs.rs @cklinker
 # spec p6/09: bulk record jobs: the file parsers, the batch runner that writes records as the owner, the results answer
 /kn-core/crates/kn-core/src/bulk_jobs/ @cklinker
+# spec p6/12: documents: who generates and who reads a stored PDF (C10, C24), the rates and the byte budget, the routes' answers
+/kn-core/crates/kn-core/src/documents.rs @cklinker
+# spec p6/12: documents: the generation steps, the snapshot read as the generator, C24's read decision, the stored PDFs and their audit events
+/kn-core/crates/kn-core/src/documents/ @cklinker
+# spec p6/12: core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)
+/kn-core/metadata/system/routes.json @cklinker
 # spec p6/09: the record entry every write path shares: Origin::Bulk and its admissions (review S6)
 /kn-core/crates/core-api/src/records.rs @cklinker

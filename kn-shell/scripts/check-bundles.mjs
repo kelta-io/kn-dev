@@ -442,6 +442,9 @@ const B12_ALLOWED = 'mfe/setup/src/api.ts';
 /** The one setup file whose links may be `pullRequestHref(…)`: the git page's pull request links (R18). */
 export const R18_PULL_REQUEST_FILE = 'mfe/setup/src/blocks/config/ConfigGit.tsx';
 
+/** The one setup file whose images may be `pngDataUri(…)`: the document preview's pages (R18). */
+export const R18_PNG_FILE = 'mfe/setup/src/blocks/documents/Preview.tsx';
+
 /** `text` without comments, keeping line breaks and string literals (a URL's `//` stays). */
 export function withoutComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\\n])*\1|\/\/[^\n]*/g, (match, quote) =>
@@ -526,11 +529,13 @@ export function checkSetupSource({ exposes, files: sources, messages, known = ne
     // R18: a URL attribute is a literal or the route table's own `navigation.href(…)`, never a bound
     // value. The one named exception is `pullRequestHref(…)` in R18_PULL_REQUEST_FILE (kn-dev spec
     // p3/15 C13, C15): a push's server-derived `pullRequestUrl`, linked only when it is `https` and
-    // ends in that row's own repository and number.
+    // ends in that row's own repository and number. The other is `pngDataUri(…)` in R18_PNG_FILE
+    // (kn-dev spec p6/12 C33): a preview page's image, shown only as a `data:image/png;base64,` URI.
     if (path.endsWith('.tsx')) {
       for (const match of text.matchAll(URL_ATTRIBUTE)) {
         const pullRequest = path === R18_PULL_REQUEST_FILE && /^\s*pullRequestHref\(/.test(match[2]);
-        if (!/^\s*navigation\.href\(/.test(match[2]) && !pullRequest) {
+        const png = path === R18_PNG_FILE && /^\s*pngDataUri\(/.test(match[2]);
+        if (!/^\s*navigation\.href\(/.test(match[2]) && !pullRequest && !png) {
           fail('R18', `${at(match.index)}: ${match[1]}={${match[2].trim()}} may render a bound value as a URL`);
         }
       }

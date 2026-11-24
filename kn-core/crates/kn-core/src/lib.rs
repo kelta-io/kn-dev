@@ -20,6 +20,7 @@ mod concurrency;
 pub mod config;
 pub mod config_git;
 pub mod connected_apps;
+pub mod documents;
 pub mod edge;
 pub mod extensions;
 pub mod federation;
@@ -164,6 +165,7 @@ pub fn service(
             outbound,
             module_lookup: core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup)),
             wasm,
+            warm_renderer: true,
         },
         migrate_command,
     )
@@ -199,6 +201,10 @@ pub(crate) struct Wiring {
     pub(crate) module_lookup: core_modules::call::SharedLookup,
     /// The wasm sandbox's bootstrap values (kn-dev spec p4/11): `KN_WASM_*`.
     pub(crate) wasm: core_wasm::Bootstrap,
+    /// Compile the document renderer in the background once ready (kn-dev spec p6/12, build
+    /// notes B1): `serve` does; a test service, which never renders unless its test asks, does
+    /// not, so the compile pool and the test's CPU are not spent on a 30 s compile.
+    pub(crate) warm_renderer: bool,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -240,6 +246,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         outbound,
         module_lookup,
         wasm,
+        warm_renderer,
     } = wiring;
     // Kn-dev spec p4/14 C2: the issuer base, which the isolated origin may not share.
     let issuer_base: Option<String> = outbound.principal_tokens.as_ref().map(|p| p.issuer_base.clone());
@@ -256,11 +263,17 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let audit_details = audit::DetailsSchemas::load()?;
     let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
     let vault_emitter = emitter.clone();
+    let documents_emitter = emitter.clone();
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
     // Kn-dev spec p4/11: the one sandbox of the process and the module-binding runtime on it.
     // Its code is read from slice 01's store; it reads records through the record entry, bound
     // below once that exists.
     let sandbox = core_wasm::Sandbox::start(&wasm)?;
+    // Kn-dev spec p6/12 C17: the vendored renderer is the pinned one, or the process does not
+    // start; its shape and imports are checked before ready, and it compiles once, in the
+    // background (build notes B1).
+    core_documents::engine::check_renderer()?;
+    let renderers = core_documents::engine::Renderers::new(Arc::clone(&sandbox));
     let module_bindings = extensions::Runtime::new(
         sandbox,
         Arc::new(extensions::code::StoredComponents::new(
@@ -495,12 +508,18 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let module_actions = core_flow_runs::ModuleSlot::new();
     // Kn-dev spec p6/10: the api tools' caller, built below with the vault and kn-egress.
     let api_slot = core_flow_runs::ApiSlot::new();
+    // Kn-dev spec p6/12: the documents routes' state, and the flow tool `document.generate` over it.
+    let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
         record_tools::tools(records.clone())
+            .with_step(
+                record_tools::documents::KEY,
+                record_tools::documents::tool(documents_state.clone()),
+            )
             .with_modules(module_actions.clone())
             .with_apis(api_slot.clone()),
     );
@@ -712,6 +731,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     bulk_jobs::RETENTION_TYPE,
                     bulk_jobs::retention::BulkRetention::new(records.clone()),
                 ),
+                // Kn-dev spec p6/12 C28: old documents and unpruned attempts.
+                (
+                    documents::retention::RETENTION_TYPE,
+                    documents::retention::DocumentsRetention::new(
+                        records.db().clone(),
+                        records.settings().clone(),
+                        documents_emitter.clone(),
+                    ),
+                ),
             ],
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
@@ -840,6 +868,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         connected_apps::AppsState::new(db.clone(), registry.clone(), tenants.clone(), internal_token.clone()),
         federation,
         bulk_jobs_state,
+        documents_state,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -957,6 +986,24 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             }
         }))
         .startup_task(startup::search_database_settings(db.clone()))
+        .startup_task(startup::document_renderer())
+        .background_task(BackgroundTask::restartable(startup::RENDERER_WARM_UP, move |cancel| {
+            let renderers = Arc::clone(&renderers);
+            async move {
+                // A shutdown during the compile ends the task at once: the compile thread is the
+                // sandbox's own and ends with the process, so the drain never waits for it.
+                if warm_renderer {
+                    tokio::select! {
+                        warmed = renderers.warm() => {
+                            warmed.map_err(BoxError::from)?;
+                        }
+                        () = cancel.cancelled() => return Ok(()),
+                    }
+                }
+                cancel.cancelled().await;
+                Ok(())
+            }
+        }))
         .background_task(BackgroundTask::restartable(
             core_jobs::engine::SCHEDULER_LABEL,
             move |cancel| {

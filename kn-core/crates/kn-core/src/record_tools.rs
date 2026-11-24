@@ -40,6 +40,7 @@ use core_api::RecordsState;
 
 use crate::admission::ledger::{self, Spend};
 
+pub mod documents;
 pub mod literals;
 
 /// The five keys, each a `flow-tools` core entry of kn-core's package (C1).
@@ -319,6 +320,18 @@ pub(crate) async fn records_exist(
     Ok((true, answers))
 }
 
+/// The run's identity for the documents tool `document.generate` (kn-dev spec p6/12 C29): its one
+/// caller is [`documents`], so the run-identity scan (spec p3/06 C2) keeps its two paths. `None`:
+/// the tenant answers no requests, or the actor is no user of it.
+pub(crate) fn run_identity_for_documents(
+    records: &RecordsState<RecordGate>,
+    tenant: kn_db::TenantId,
+    actor: Uuid,
+    via: Option<Uuid>,
+) -> Option<Identity> {
+    records.gate().run_identity(tenant, actor, via)
+}
+
 /// The record tools over `records`, keyed for the engine's tool table.
 pub fn tools(records: RecordsState<RecordGate>) -> Tools {
     let shared = Arc::new(records);
@@ -446,7 +459,11 @@ impl Prepared for Ready<'_> {
 /// The tenant's settings view skips the authority on an unlimited budget, as the edge's view
 /// does; the authority reads the policy again under its guards. Exhausted, the next attempt
 /// waits for the budget's retry time; an authority that cannot answer is busy too, as its `503`.
-async fn spend(records: &RecordsState<RecordGate>, tenant: &TenantScope, actor: Uuid) -> Result<(), FlowError> {
+pub(crate) async fn spend(
+    records: &RecordsState<RecordGate>,
+    tenant: &TenantScope,
+    actor: Uuid,
+) -> Result<(), FlowError> {
     let finite = match records.settings().tenant(tenant.id()).await {
         Ok(view) => !matches!(view.get::<Option<u64>>(API_CALLS_PER_DAY), Ok(None)),
         Err(_) => true,

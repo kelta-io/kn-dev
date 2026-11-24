@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        20,
-        "core's catalog: 19 grantable entries and MANAGE_TENANTS"
+        22,
+        "core's catalog: 21 grantable entries and MANAGE_TENANTS"
     );
 }
 
@@ -512,21 +512,29 @@ fn grant_records_name_grantable_catalog_entries() {
 }
 
 /// Spec p2/41 R6, C7: every catalog entry states `setupGrade`, the seeded catalog marks all but
-/// the three ordinary-member permissions, and no ordinary member's profile holds a setup-grade
+/// the ordinary-member permissions, and no ordinary member's profile holds a setup-grade
 /// one. `MANAGE_APPROVALS` is admin-grade (kn-dev spec p3/11 C17); `BULK_RECORD_JOBS` is not
-/// setup-grade (kn-dev spec p6/09 C4: it admits a job, not a setup screen).
+/// setup-grade (kn-dev spec p6/09 C4: it admits a job, not a setup screen), nor are
+/// `GENERATE_DOCUMENTS` and `DELETE_DOCUMENTS` (kn-dev spec p6/12 C34: they act on records).
 #[test]
 fn no_ordinary_profile_holds_a_setup_grade_permission() {
     let core = crate::package::core().unwrap();
     let grade = crate::registry::setup_grade_permissions(&core);
     let known = crate::registry::known_permissions(&core);
-    let ordinary: BTreeSet<String> = ["API_ACCESS", "BULK_RECORD_JOBS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS"]
-        .map(str::to_owned)
-        .into();
+    let ordinary: BTreeSet<String> = [
+        "API_ACCESS",
+        "BULK_RECORD_JOBS",
+        "DELETE_DOCUMENTS",
+        "GENERATE_DOCUMENTS",
+        "MANAGE_LISTVIEWS",
+        "VIEW_CREDENTIALS",
+    ]
+    .map(str::to_owned)
+    .into();
     assert_eq!(
         grade,
         &known - &ordinary,
-        "every catalog entry but the four is setup-grade"
+        "every catalog entry but the six is setup-grade"
     );
     assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
 

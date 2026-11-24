@@ -1,0 +1,77 @@
+# cargo-deny's policy for the document renderer's workspace (kn-dev spec p6/12 C17): the root
+# deny.toml's licences, bans and sources, and the advisories of Typst's own graph, each with why
+# it cannot reach a render. CI's Wasm renderer job checks the workspace with this file. Remove an
+# entry with the Typst release that drops the crate.
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # quick-xml 0.38 (two denial-of-service advisories on hostile XML) through hayagriva's
+    # citationberg, which parses CSL styles and locales for Typst's bibliography. The compiler
+    # never writes `bibliography` or `cite`, the World serves no file but PNG and JPEG assets, and
+    # no value reaches Typst as anything but a string: no XML reaches it. The guest is bounded by
+    # its fuel, memory and deadline either way. Fixed in quick-xml 0.41; hayagriva pins 0.38.
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 via hayagriva's CSL parser; no XML reaches the renderer; fuel-bounded" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 via hayagriva's CSL parser; no XML reaches the renderer; fuel-bounded" },
+    # Unmaintained, no fixed release, all in Typst's graph: Typst's text shaping and font parsing
+    # (rustybuzz, ttf-parser, through krilla and fontdb), its syntax highlighting's data
+    # (syntect's bincode and yaml-rust, through two-face), and a proc macro (paste, build time
+    # only, through biblatex).
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz: Typst's text shaping; unmaintained, no fix" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: Typst's font parsing; unmaintained, no fix" },
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1 via syntect: Typst's syntax highlighting data; unmaintained, no fix" },
+    { id = "RUSTSEC-2024-0320", reason = "yaml-rust via syntect: Typst's syntax highlighting; unmaintained, no fix" },
+    { id = "RUSTSEC-2024-0436", reason = "paste: proc macro via biblatex, build time only" },
+    # unsafe-libyaml through hayagriva's serde_yaml: it reads YAML bibliography files, and the
+    # renderer serves no file but PNG and JPEG assets and never writes `bibliography`.
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via hayagriva's serde_yaml; no YAML reaches the renderer" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# The kn crate is unpublished and unlicensed; only its dependencies are checked.
+private = { ignore = true }
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "rsa", reason = "RUSTSEC-2023-0071, no fixed release; RS256 signs through aws-lc-rs (spike e)" },
+    # Wiring is explicit in main(): nothing registers itself (spec p1/01, C5).
+    { crate = "inventory", reason = "self-registration; wire explicitly in main()" },
+    { crate = "linkme", reason = "self-registration; wire explicitly in main()" },
+    { crate = "ctor", reason = "code before main(); wire explicitly in main()" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[sources.allow-org]
+github = ["kelta-io"]
+
+# lettre's reviewed MIME encoder uses unrestricted BSD Zero Clause permission/warranty terms.
+[[licenses.exceptions]]
+name = "quoted_printable"
+version = "=0.5.2"
+allow = ["0BSD"]

@@ -154,6 +154,15 @@ POST /{slug}/api/oidc-provider-discoveries
 POST /internal/tenants/{tenantId}/federated-users
 POST /{slug}/api/bulk-jobs
 GET /{slug}/api/bulk-jobs/{id}/results
+POST /{slug}/api/documents
+GET /{slug}/api/documents
+GET /{slug}/api/documents/{id}
+DELETE /{slug}/api/documents/{id}
+PATCH /{slug}/api/documents/{id}
+GET /{slug}/api/documents/{id}/file
+GET /{slug}/api/documents/{id}/pages/{n}
+GET /{slug}/api/document-template-options
+POST /{slug}/api/document-previews
 GET /{slug}/api/flow-runs
 POST /{slug}/api/flow-runs
 GET /{slug}/api/flow-runs/{id}/steps

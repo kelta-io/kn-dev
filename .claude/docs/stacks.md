@@ -552,6 +552,12 @@ shared overlay reaches `kn` too). The gate overlays are below (Phase 6 gate over
   (`MINIO_API_CORS_ALLOW_ORIGIN`) admits the two shell origins, `http://localhost:<port>` and
   `http://app.localhost:<port>`. `kn` (all-in-one) and `kn-files` (split) start after
   `minio-init`.
+- **Document generation rates** (spec p6/12 §7): with `KN_PHASE=6`, `acceptance/gate/fixtures.sh`
+  (`put_setting`) and `scripts/stack-origin.sh` (`write_setting`) write the platform values
+  `documents.generate.max-per-user-per-hour` 10000, `…-per-tenant-per-hour` 100000 and
+  `…-flow-per-tenant-per-hour` 100000, so a suite rerun within the hour never meets the defaults;
+  automation's rate case lowers tenant A's value for its own duration. No compose file writes a
+  setting.
 - **Fixtures**: `acceptance/gate/fixtures.sh` with `KN_PHASE=6` (step 11) waits for the store,
   stores the key as the platform credential `kn-files-store` (type `kn-files-s3-access-key`),
   writes `files.store.bucket`, `.region`, `.path-style`, `.credential`, `.public-endpoint`

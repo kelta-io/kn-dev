@@ -1,5 +1,6 @@
 ---
-source: crates/kn-core/src/wiring.rs
+source: kn-core/crates/kn-core/src/wiring.rs
+assertion_line: 595
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
@@ -61,6 +62,8 @@ collections on write name: approval-processes.collection
 collections on write name: approval-processes.name
 collections on write name: collections.name
 collections on write name: collections.systemCollection
+collections on write name: document-templates.collection
+collections on write name: document-templates.key
 collections on write name: ui-menus.items
 collections on write name: ui-menus.name
 collections on write name: ui-slot-assignments.collection
@@ -98,6 +101,8 @@ collections on Delete: collections.displayFieldId
 collections on Delete: collections.name
 collections on Delete: collections.systemCollection
 collections on Delete: collections.uniqueConstraints
+collections on Delete: document-templates.collection
+collections on Delete: document-templates.key
 collections on Delete: fields.collectionId
 collections on Delete: fields.name
 collections on Delete: fields.picklist
@@ -377,12 +382,16 @@ setting-values on Delete: profiles.name
 setting-values on Delete: setting-values.key
 setting-values on Delete: setting-values.profileId
 setting-values on Delete: setting-values.scope
+permissions on write name: document-templates.key
+permissions on write name: document-templates.permission
 permissions on write name: permissions.name
 permissions on write name: profile-system-permissions.permissionName
 permissions on write name: profile-system-permissions.profileId
 permissions on write name: profiles.name
 permissions on write name: ui-views.name
 permissions on write name: ui-views.requiredPermission
+permissions on Delete: document-templates.key
+permissions on Delete: document-templates.permission
 permissions on Delete: permissions.name
 permissions on Delete: profile-system-permissions.permissionName
 permissions on Delete: profile-system-permissions.profileId
@@ -587,9 +596,13 @@ list-views on AnyUpdate: list-views.sort
 list-views on Delete: collections.name
 list-views on Delete: list-views.collectionId
 list-views on Delete: list-views.name
+ui-themes on write name: document-templates.key
+ui-themes on write name: document-templates.theme
 ui-themes on write name: ui-themes.name
 ui-themes on AnyUpdate: ui-themes.logo
 ui-themes on AnyUpdate: ui-themes.tokens
+ui-themes on Delete: document-templates.key
+ui-themes on Delete: document-templates.theme
 ui-themes on Delete: ui-themes.name
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
@@ -996,3 +1009,31 @@ apis on Delete: flows.definition
 apis on Delete: flows.name
 bulk-jobs on AnyUpdate: bulk-jobs.status
 bulk-jobs on Delete: bulk-jobs.status
+document-templates on write body: document-assets.key
+document-templates on write collection: collections.name
+document-templates on write footer: document-assets.key
+document-templates on write header: document-assets.key
+document-templates on write key: document-templates.key
+document-templates on write permission: permissions.name
+document-templates on write theme: ui-themes.name
+document-templates on AnyUpdate: collections.name
+document-templates on AnyUpdate: document-assets.key
+document-templates on AnyUpdate: document-templates.body
+document-templates on AnyUpdate: document-templates.collection
+document-templates on AnyUpdate: document-templates.footer
+document-templates on AnyUpdate: document-templates.header
+document-templates on AnyUpdate: document-templates.permission
+document-templates on AnyUpdate: document-templates.theme
+document-templates on AnyUpdate: permissions.name
+document-templates on AnyUpdate: ui-themes.name
+document-templates on Delete: document-templates.key
+document-assets on write key: document-assets.key
+document-assets on write key: document-templates.body
+document-assets on write key: document-templates.footer
+document-assets on write key: document-templates.header
+document-assets on write key: document-templates.key
+document-assets on Delete: document-assets.key
+document-assets on Delete: document-templates.body
+document-assets on Delete: document-templates.footer
+document-assets on Delete: document-templates.header
+document-assets on Delete: document-templates.key

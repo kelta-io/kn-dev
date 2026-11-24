@@ -114,7 +114,7 @@ fn literal(key: &str) -> &str {
     key.strip_suffix(".$").unwrap_or(key)
 }
 
-fn problem(pointer: String, message: String) -> FieldError {
+pub(super) fn problem(pointer: String, message: String) -> FieldError {
     FieldError {
         field: Some(pointer),
         code: Some(PARAMETERS_INVALID.to_owned()),
@@ -225,9 +225,19 @@ impl ValidatorHook for Literals {
                 return Ok(Vec::new());
             };
             let mut tasks = Vec::new();
+            let mut documents = Vec::new();
             let mut walked = 0_u64;
             core_flows::each_task(definition, &mut |at, tool, state| {
                 walked += 1;
+                // Kn-dev spec p6/12 C29: a literal template's collections need flow access.
+                if tool == super::documents::KEY
+                    && let Some(template) = state
+                        .get("parameters")
+                        .and_then(|p| p.get("template"))
+                        .and_then(Value::as_str)
+                {
+                    documents.push((at.to_owned(), template.to_owned()));
+                }
                 if KEYS.contains(&tool)
                     && let Some(parameters) = state.get("parameters").and_then(Value::as_object)
                     && let Some(collection) = parameters.get("collection").and_then(Value::as_str)
@@ -240,11 +250,14 @@ impl ValidatorHook for Literals {
                     ));
                 }
             });
-            if tasks.is_empty() || walked > self.max_states(tx).await? {
+            if (tasks.is_empty() && documents.is_empty()) || walked > self.max_states(tx).await? {
                 return Ok(Vec::new());
             }
             let mut targets: BTreeMap<String, Option<Target>> = BTreeMap::new();
             let mut found = Vec::new();
+            for (at, template) in documents {
+                found.extend(super::documents::literal_template(&context, tx, &at, &template).await?);
+            }
             for (at, tool, collection, parameters) in tasks {
                 if !targets.contains_key(&collection) {
                     let read = target(&context, tx, &collection).await?;
@@ -278,6 +291,9 @@ impl ValidatorHook for Literals {
                     &["name", "active", "flowAccess"],
                 ));
                 reads.extend(StoredRead::each(trigger, FIELDS, &["collectionId", "name", "active"]));
+                // Kn-dev spec p6/12 C29: reviewed, no read of `document-templates`. The save reads
+                // a literal template as config to find its collections; its refusal names only
+                // the task's pointer and a collection's name, which the reads above already need.
                 reads
             })
             .collect()

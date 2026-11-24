@@ -1,0 +1,105 @@
+{
+  "licence": "OFL.txt",
+  "fonts": [
+    {
+      "file": "NotoSans-Regular.ttf",
+      "family": "noto-sans",
+      "style": "Regular",
+      "sha256": "f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8",
+      "bytes": 431364,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSans-v2.015/NotoSans-v2.015.zip",
+      "sourceSha256": "0c34df072a3fa7efbb7cbf34950e1f971a4447cffe365d3a359e2d4089b958f5",
+      "path": "NotoSans/unhinted/ttf/NotoSans-Regular.ttf"
+    },
+    {
+      "file": "NotoSans-Bold.ttf",
+      "family": "noto-sans",
+      "style": "Bold",
+      "sha256": "87cb2d84472a7d66da659ee47b6cdb9552326e8c128245231f191b6ac72529d9",
+      "bytes": 432376,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSans-v2.015/NotoSans-v2.015.zip",
+      "sourceSha256": "0c34df072a3fa7efbb7cbf34950e1f971a4447cffe365d3a359e2d4089b958f5",
+      "path": "NotoSans/unhinted/ttf/NotoSans-Bold.ttf"
+    },
+    {
+      "file": "NotoSans-Italic.ttf",
+      "family": "noto-sans",
+      "style": "Italic",
+      "sha256": "678288f868807d4d64a6f3b51466871d117d915780381ce9d0ed4b3bcbd06d37",
+      "bytes": 446880,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSans-v2.015/NotoSans-v2.015.zip",
+      "sourceSha256": "0c34df072a3fa7efbb7cbf34950e1f971a4447cffe365d3a359e2d4089b958f5",
+      "path": "NotoSans/unhinted/ttf/NotoSans-Italic.ttf"
+    },
+    {
+      "file": "NotoSans-BoldItalic.ttf",
+      "family": "noto-sans",
+      "style": "BoldItalic",
+      "sha256": "3d367743f371f28671d2764e911a53d7c20ec9b6aa8791d059e7090389fc52a5",
+      "bytes": 441936,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSans-v2.015/NotoSans-v2.015.zip",
+      "sourceSha256": "0c34df072a3fa7efbb7cbf34950e1f971a4447cffe365d3a359e2d4089b958f5",
+      "path": "NotoSans/unhinted/ttf/NotoSans-BoldItalic.ttf"
+    },
+    {
+      "file": "NotoSerif-Regular.ttf",
+      "family": "noto-serif",
+      "style": "Regular",
+      "sha256": "a15cfbbc1539d707115111d672d590a3d70d4f74b4c0a315956da20ae19a14e1",
+      "bytes": 482540,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSerif-v2.015/NotoSerif-v2.015.zip",
+      "sourceSha256": "0e9a43c8a4b94ac76f55069ed1d7385bbcaf6b99527a94deb5619e032b7e76c1",
+      "path": "NotoSerif/unhinted/ttf/NotoSerif-Regular.ttf"
+    },
+    {
+      "file": "NotoSerif-Bold.ttf",
+      "family": "noto-serif",
+      "style": "Bold",
+      "sha256": "24ad531e6b05ddad8c3d89572d2c93eb86a6b74e652ce7ee3c3e171de68e84c3",
+      "bytes": 481892,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSerif-v2.015/NotoSerif-v2.015.zip",
+      "sourceSha256": "0e9a43c8a4b94ac76f55069ed1d7385bbcaf6b99527a94deb5619e032b7e76c1",
+      "path": "NotoSerif/unhinted/ttf/NotoSerif-Bold.ttf"
+    },
+    {
+      "file": "NotoSerif-Italic.ttf",
+      "family": "noto-serif",
+      "style": "Italic",
+      "sha256": "c4b3c971741ecdb40f5a443bce754e8fe91efe761b6ea10c92be7c3597cdadc4",
+      "bytes": 513428,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSerif-v2.015/NotoSerif-v2.015.zip",
+      "sourceSha256": "0e9a43c8a4b94ac76f55069ed1d7385bbcaf6b99527a94deb5619e032b7e76c1",
+      "path": "NotoSerif/unhinted/ttf/NotoSerif-Italic.ttf"
+    },
+    {
+      "file": "NotoSerif-BoldItalic.ttf",
+      "family": "noto-serif",
+      "style": "BoldItalic",
+      "sha256": "1bc4f86502eaa368718f6192bee022ea9a703d5af1c18b7d291212657b63074a",
+      "bytes": 513280,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSerif-v2.015/NotoSerif-v2.015.zip",
+      "sourceSha256": "0e9a43c8a4b94ac76f55069ed1d7385bbcaf6b99527a94deb5619e032b7e76c1",
+      "path": "NotoSerif/unhinted/ttf/NotoSerif-BoldItalic.ttf"
+    },
+    {
+      "file": "NotoSansMono-Regular.ttf",
+      "family": "noto-sans-mono",
+      "style": "Regular",
+      "sha256": "87f8ce0522a6c99b743ee5fc75b4073cfdd575639119672828b7b9944b65b4f4",
+      "bytes": 388660,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSansMono-v2.014/NotoSansMono-v2.014.zip",
+      "sourceSha256": "090cf6c5e03f337a755630ca888b1fef463e64ae7b33ee134e9309c05f978732",
+      "path": "NotoSansMono/unhinted/ttf/NotoSansMono-Regular.ttf"
+    },
+    {
+      "file": "NotoSansMono-Bold.ttf",
+      "family": "noto-sans-mono",
+      "style": "Bold",
+      "sha256": "1100772b2f79c102402a1011df5e2226517d0f40ac553a25fb12fdbad8c11b85",
+      "bytes": 387484,
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSansMono-v2.014/NotoSansMono-v2.014.zip",
+      "sourceSha256": "090cf6c5e03f337a755630ca888b1fef463e64ae7b33ee134e9309c05f978732",
+      "path": "NotoSansMono/unhinted/ttf/NotoSansMono-Bold.ttf"
+    }
+  ]
+}

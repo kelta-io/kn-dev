@@ -1494,6 +1494,57 @@
       "sortOrder": 30
     },
     {
+      "name": "core.document-templates",
+      "path": "/document-templates",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.document-templates"
+      },
+      "title": "Document templates",
+      "description": "PDF layouts of records: page setup, header and footer, fields, tables of related records and images",
+      "icon": "file",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 35
+    },
+    {
+      "name": "core.document-templates.new",
+      "path": "/document-templates/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.document-templates.new"
+      },
+      "title": "New document template",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.document-templates.edit",
+      "path": "/document-templates/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.document-templates.edit"
+      },
+      "title": "Document template",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.themes.new",
       "path": "/themes/new",
       "area": "setup",

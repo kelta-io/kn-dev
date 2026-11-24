@@ -36,6 +36,7 @@ mod engine;
 pub mod js;
 mod limits;
 mod linker;
+pub mod render;
 mod shares;
 mod state;
 mod types;
@@ -46,6 +47,9 @@ pub use check::{Checked, Declared, Kind, Refusal, check};
 pub use compile::{CompileError, Compiled, Digest, sha256};
 pub use engine::{Bootstrap, Epoch, Sandbox, StartError, settings};
 pub use limits::{Limits, Requested, Settings, Share, StaticCaps};
+pub use render::{
+    RenderCall, RenderFailure, RenderKind, RenderLimits, RenderReport, RenderSettings, RenderShare, Renderer,
+};
 pub use shares::{Clock, SystemClock};
 pub use state::{Host, NoReads};
 pub use types::{Caller, CallerKind, Failure, Level, LogLine, Operation, Problem, ReadError, Report, Verdict, Write};

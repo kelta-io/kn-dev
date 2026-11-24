@@ -131,6 +131,10 @@ async function dropNamed(request: APIRequestContext, type: string, attribute: st
   }
 }
 
+/** A 1 by 1 RGBA PNG (kn-dev spec p6/12 C9's sniff reads its IHDR). */
+const PNG_1X1 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 const fieldName = (): string => `f_${Math.random().toString(36).slice(2, 10)}`;
 
 /**
@@ -632,6 +636,36 @@ export const builders: Readonly<Record<string, Builder>> = {
           await dropNamed(request, 'apis', 'name', prefix);
           const dropped = await call(request, 'DELETE', `/api/egress-hosts/${resourceOf(approved).id}`);
           expect(dropped.status, show(dropped)).toBe(204);
+        },
+      };
+    },
+  },
+  // Kn-dev spec p6/12 C9: a 1 by 1 PNG, sniffed at save. `key` is
+  // `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$`.
+  'document-assets': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p612-asset').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ key: `${prefix}-${n++}`, label: 'Acceptance logo', mediaType: 'image/png', content: PNG_1X1 }),
+        cleanup: () => dropNamed(request, 'document-assets', 'key', prefix),
+      };
+    },
+  },
+  // Kn-dev spec p6/12 C5: an inactive template of one text paragraph on a collection of its
+  // own (`collection` is a restricting reference by name, so the templates go first).
+  'document-templates': {
+    async prepare(request) {
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      const prefix = uniqueName('acc-p612-template').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ key: `${prefix}-${n++}`, label: 'Acceptance template', collection, active: false,
+          body: [{ type: 'paragraph', content: [{ type: 'text', text: 'Acceptance' }] }] }),
+        async cleanup() {
+          await dropNamed(request, 'document-templates', 'key', prefix);
+          await dropCollection(request, collectionId);
         },
       };
     },

@@ -67,6 +67,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`apis`](#apis) | `api` | core package | `config` |
 | [`bulk-jobs`](#bulk-jobs) | `bulk_job` | core package | `log` |
 | [`bulk-job-results`](#bulk-job-results) | `bulk_job_result` | core package | `log` |
+| [`document-templates`](#document-templates) | `document_template` | core package | `config` |
+| [`document-assets`](#document-assets) | `document_asset` | core package | `config` |
 
 ## `tenants`
 
@@ -1565,6 +1567,56 @@ Bulk job results · table `bulk_job_result` · core package · kind `log` · ten
 | `row` | `INTEGER` | `row` | system-maintained | The data row, from 1. |
 | `outcome` | `STRING` | `outcome` | system-maintained, one of SUCCEEDED, FAILED, ≤ 9 chars, pattern `^(SUCCEEDED\|FAILED)$` | SUCCEEDED or FAILED. |
 | `action` | `STRING` | `action` | system-maintained, one of created, updated, deleted, ≤ 7 chars, pattern `^(created\|updated\|deleted)$` | created, updated or deleted on success; null on failure. |
+
+## `document-templates`
+
+A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.
+
+Document templates · table `document_template` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
+| `label` | `STRING` | `label` | required, ≤ 100 chars | Shown in the template picker, and the default file name's first part. |
+| `description` | `STRING` | `description` | ≤ 500 chars |  |
+| `collection` | `STRING` | `collection` | required, ≤ 63 chars | The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it. |
+| `active` | `BOOLEAN` | `active` | required, default `false` | Only an active template generates; any template previews. |
+| `permission` | `STRING` | `permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist. |
+| `fileName` | `JSON` | `file_name` |  | The document's name: text and fields, no page numbers. Absent: the label and the record's display value. |
+| `locale` | `JSON` | `locale` |  | Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's. |
+| `timeZone` | `JSON` | `time_zone` |  | Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's. |
+| `theme` | `STRING` | `theme` | ≤ 100 chars | The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active. |
+| `page` | `JSON` | `page` |  | Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins. |
+| `style` | `JSON` | `style` |  | Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour. |
+| `header` | `JSON` | `header` |  | Blocks repeated at the top of every page. |
+| `footer` | `JSON` | `footer` |  | Blocks repeated at the bottom of every page. |
+| `firstPage` | `JSON` | `first_page` |  | Whether page 1 shows the header and the footer. Absent: both. |
+| `body` | `JSON` | `body` | required | The document's blocks: at least one. |
+
+## `document-assets`
+
+A PNG or JPEG image document templates show by key, such as a logo (kn-dev spec p6/12 C9). A save sniffs the bytes and refuses any other format, SVG included, and an image over 4096 by 4096 pixels. A list answers every attribute but content; a single item's read answers it.
+
+Document assets · table `document_asset` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable. |
+| `label` | `STRING` | `label` | required, ≤ 100 chars |  |
+| `mediaType` | `STRING` | `media_type` | required, one of image/png, image/jpeg | Must agree with the bytes' signature (documentAssetType). |
+| `content` | `TEXT` | `content` | required, ≤ 2796204 chars | The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list. |
 
 # Platform resources
 

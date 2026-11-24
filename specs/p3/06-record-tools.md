@@ -289,7 +289,10 @@ procedure 3):
   core-authz, so the five tools are kn-core's `record_tools` module: kn-core wires them into the
   engine's tool table beside its other tools, and calls `core_api::records::tool_ready` /
   `tool_call` with `RecordGate::run_identity`. The scan
-  `core_authz::run_identity::only_the_record_tools_build_it` pins that module.
+  `core_authz::run_identity::only_the_record_tools_build_it` pins that module. Kn-dev spec p6/12
+  C29 adds one caller inside it: `record_tools::run_identity_for_documents`, whose only caller is
+  the documents tool `document.generate` (`record_tools/documents.rs`), so the scan's two paths
+  stay as they are.
 - **Who writes a run's actor** (C2): `core_authz::run_identity::actor_columns_are_written_only_by_the_engine`
   lets three `core-flow-runs` files build a `NewRun`: `engine.rs` (a child run, its parent's
   actor), `job.rs` (a scheduled `flow.run` job's run, the job's `runAs` user, spec p3/03 C14)

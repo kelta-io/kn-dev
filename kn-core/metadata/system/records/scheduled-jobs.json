@@ -88,6 +88,17 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "documents-retention",
+      "description": "Bounds generated documents by age and prunes generation attempts (kn-dev spec p6/12 C28).",
+      "jobType": "core.documents.retention",
+      "parameters": {},
+      "cron": "13 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
     }
   ]
 }

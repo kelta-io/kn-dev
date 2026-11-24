@@ -157,6 +157,14 @@
           "$ref": "#/$defs/Kind",
           "description": "`config`, `data` or `log`."
         },
+        "listOmit": {
+          "description": "Fields a list of the collection and a `_history` list never answer (kn-dev spec p6/12 C9):\na single record's read and a single version's do. Absent: every field is listed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
         "moduleWrite": {
           "anyOf": [
             {
@@ -4677,6 +4685,286 @@
           "testIds": {
             "parts": [],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the header, the palette, the canvas lists and blocks, and the form.",
+                "keys": "Tab"
+              },
+              {
+                "action": "On a palette entry: adds that block. On a block or a list: selects it.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "Nothing needs dragging (WCAG 2.2 SC 2.5.7): blocks move with Move up and Move down buttons. Every control is labelled; problems are announced at their blocks; the page count is in a polite live region.",
+            "pattern": "region"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; saves the changed members with If-Match and shows each refusal at its block.",
+          "displayName": "Document template editor",
+          "events": [],
+          "icon": "file",
+          "key": "kn.document-template-editor",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "listRoute": {
+                "description": "Opened by Back.",
+                "title": "Template list route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "template": {
+                "description": "The template's id.",
+                "title": "Template",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "template"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Saves the changed members with If-Match; disabled without changes.",
+                "id": "document-editor-save"
+              },
+              {
+                "description": "Shown while the draft differs from the saved version.",
+                "id": "document-editor-dirty"
+              },
+              {
+                "description": "Says a newer version was saved, with reload and overwrite.",
+                "id": "document-editor-conflict"
+              },
+              {
+                "description": "Loads the saved version, dropping the draft.",
+                "id": "document-editor-reload"
+              },
+              {
+                "description": "Saves the draft over the newer version.",
+                "id": "document-editor-overwrite"
+              },
+              {
+                "description": "The number of the save's or the preview's problems.",
+                "id": "document-editor-problem-count"
+              },
+              {
+                "description": "The problems at a block, a field or the page.",
+                "id": "document-editor-problem"
+              },
+              {
+                "description": "The block palette.",
+                "id": "document-editor-palette"
+              },
+              {
+                "description": "Adds a block of the type to the chosen list, after the selected block.",
+                "id": "document-editor-add-{type}"
+              },
+              {
+                "description": "The page, with data-page in millimetres.",
+                "id": "document-editor-canvas"
+              },
+              {
+                "description": "A block list (a region, a column, a branch), with data-list; chooses it.",
+                "id": "document-editor-list"
+              },
+              {
+                "description": "A block, with data-pointer and data-problem; selects it.",
+                "id": "document-editor-block"
+              },
+              {
+                "description": "The selected block's form, with data-block.",
+                "id": "document-editor-inspector"
+              },
+              {
+                "description": "The page setup and the file name.",
+                "id": "document-editor-page"
+              },
+              {
+                "description": "The page size.",
+                "id": "document-editor-page-size"
+              },
+              {
+                "description": "An inline list: text, fields, page number and count, time, line break.",
+                "id": "document-editor-inlines"
+              },
+              {
+                "description": "A field inline's path.",
+                "id": "document-editor-field-path"
+              },
+              {
+                "description": "A condition: a comparison, all, any or not.",
+                "id": "document-editor-condition"
+              },
+              {
+                "description": "A table's source, columns, sort, condition, empty text and footer.",
+                "id": "document-editor-table"
+              },
+              {
+                "description": "A table's to-many source.",
+                "id": "document-editor-table-source"
+              },
+              {
+                "description": "An image's asset.",
+                "id": "document-editor-asset"
+              },
+              {
+                "description": "Uploads a PNG or JPEG as a new asset and picks it.",
+                "id": "document-editor-asset-upload"
+              },
+              {
+                "description": "The Settings tab.",
+                "id": "document-editor-settings"
+              },
+              {
+                "description": "The preview pane.",
+                "id": "document-editor-preview"
+              },
+              {
+                "description": "Searches the sample record.",
+                "id": "document-editor-sample-search"
+              },
+              {
+                "description": "The sample record.",
+                "id": "document-editor-sample"
+              },
+              {
+                "description": "The preview's page count.",
+                "id": "document-editor-page-count"
+              },
+              {
+                "description": "The preview's warnings.",
+                "id": "document-editor-warnings"
+              },
+              {
+                "description": "One previewed page image.",
+                "id": "document-editor-preview-page"
+              }
+            ],
+            "root": "document-editor"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves between the documents' buttons.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Opens a document, generates, downloads or deletes.",
+                "keys": "Enter"
+              },
+              {
+                "action": "Closes the viewer or the picker.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Each page image's alternative text names its page number; paging buttons are disabled at either end.",
+            "pattern": "list"
+          },
+          "category": "data",
+          "codeExport": null,
+          "description": "On a record page: the record's generated PDF documents, newest first. It generates one from a template the caller may use, shows its pages, downloads the PDF and deletes it when the caller holds DELETE_DOCUMENTS.",
+          "displayName": "Documents",
+          "events": [],
+          "icon": "file-text",
+          "key": "kn.documents",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The record's collection; bind it to the page's route.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "record": {
+                "description": "The record's id; bind it to the page's route.",
+                "title": "Record",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "collection",
+              "record"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The record's documents.",
+                "id": "documents-list"
+              },
+              {
+                "description": "One document: its name, template, author, date and pages.",
+                "id": "documents-row"
+              },
+              {
+                "description": "The record has no document.",
+                "id": "documents-empty"
+              },
+              {
+                "description": "The documents could not be read.",
+                "id": "documents-error"
+              },
+              {
+                "description": "Generate PDF: shown only when a template may be used.",
+                "id": "documents-generate"
+              },
+              {
+                "description": "The template picker, when several templates may be used.",
+                "id": "documents-picker"
+              },
+              {
+                "description": "The viewer dialog of a document's page images.",
+                "id": "documents-viewer"
+              },
+              {
+                "description": "The page image shown.",
+                "id": "documents-page"
+              },
+              {
+                "description": "Downloads the PDF.",
+                "id": "documents-download"
+              },
+              {
+                "description": "Deletes a document: shown only with DELETE_DOCUMENTS.",
+                "id": "documents-delete"
+              }
+            ],
+            "root": "documents-block"
           },
           "version": "1.0.0"
         },
@@ -14311,7 +14599,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -14592,7 +14881,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -14801,7 +15091,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -15022,7 +15313,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -15308,7 +15600,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -16207,7 +16500,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -16424,7 +16718,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -16655,7 +16950,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -16874,7 +17170,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -17219,7 +17516,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -17526,7 +17824,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -18276,6 +18575,422 @@
           "since": "p6/09",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.bulk-job.finished"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A PDF document of one record was generated from a template and stored (kn-dev spec p6/12 C36, C37). The target is the document; the actor is the generator. Details carry ids and counts only, never a value, the document's name or the file.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "byteSize": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "pageCount": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              },
+              "templateVersion": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "via": {
+                "enum": [
+                  "api",
+                  "flow"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "templateVersion",
+              "collection",
+              "record",
+              "pageCount",
+              "byteSize",
+              "via"
+            ],
+            "type": "object"
+          },
+          "displayName": "Document generated",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "byteSize": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "collection": {
+                    "maxLength": 63,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pageCount": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "record": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "template": {
+                    "maxLength": 127,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "templateVersion": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "via": {
+                    "enum": [
+                      "api",
+                      "flow"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "template",
+                  "templateVersion",
+                  "collection",
+                  "record",
+                  "pageCount",
+                  "byteSize",
+                  "via"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "document.generated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.document.generated",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A generated document's PDF was downloaded (kn-dev spec p6/12 C36). The target is the document; the actor is the reader.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record"
+            ],
+            "type": "object"
+          },
+          "displayName": "Document downloaded",
+          "lane": "ordinary",
+          "name": "document.downloaded",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.document.downloaded"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A reader opened a generated document's page images; written once per reader and document per documents.audit.view-window-seconds (kn-dev spec p6/12 C27, C36). The target is the document; the actor is the reader.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record"
+            ],
+            "type": "object"
+          },
+          "displayName": "Document viewed",
+          "lane": "ordinary",
+          "name": "document.viewed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.document.viewed"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A generated document was deleted: by a caller, with its record or its collection, or by retention (kn-dev spec p6/12 C28, C36). The target is the document; the actor is the deleter, or system for a cascade or retention.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "caller",
+                  "record-deleted",
+                  "collection-deleted",
+                  "retention"
+                ],
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Document deleted",
+          "lane": "ordinary",
+          "name": "document.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.document.deleted"
         },
         {
           "audit": true,
@@ -20255,7 +20970,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -20478,7 +21194,8 @@
                       "module-action",
                       "attachment",
                       "egress-host",
-                      "bulk-job"
+                      "bulk-job",
+                      "document"
                     ]
                   }
                 },
@@ -22057,6 +22774,7 @@
         "config",
         "credentials",
         "db",
+        "documents",
         "events",
         "export",
         "federation",
@@ -22865,6 +23583,30 @@
           "sortOrder": 40
         },
         {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Generate PDF documents of records you can read, from the active document templates (kn-dev spec p6/12 C34)",
+          "displayName": "Generate Documents",
+          "name": "GENERATE_DOCUMENTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 50
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Delete generated documents of records you can edit (kn-dev spec p6/12 C28, C34)",
+          "displayName": "Delete Documents",
+          "name": "DELETE_DOCUMENTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 60
+        },
+        {
           "category": "Integration & API",
           "dataActions": [],
           "delegationGrantable": false,
@@ -23073,6 +23815,14 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "DELETE_DOCUMENTS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "GENERATE_DOCUMENTS",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "MANAGE_GROUPS",
           "profileId": "System Administrator"
         },
@@ -23129,7 +23879,15 @@
           "profileId": "Standard User"
         },
         {
+          "permissionName": "GENERATE_DOCUMENTS",
+          "profileId": "Standard User"
+        },
+        {
           "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Read Only"
+        },
+        {
+          "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Read Only"
         },
         {
@@ -23141,11 +23899,19 @@
           "profileId": "Marketing User"
         },
         {
+          "permissionName": "GENERATE_DOCUMENTS",
+          "profileId": "Marketing User"
+        },
+        {
           "permissionName": "API_ACCESS",
           "profileId": "Contract Manager"
         },
         {
           "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Contract Manager"
         },
         {
@@ -23162,6 +23928,10 @@
         },
         {
           "permissionName": "VIEW_SETUP",
+          "profileId": "Solution Manager"
+        },
+        {
+          "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Solution Manager"
         },
         {
@@ -25227,6 +25997,57 @@
             "ref": "core.themes"
           },
           "title": "Themes"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "PDF layouts of records: page setup, header and footer, fields, tables of related records and images",
+          "enabled": true,
+          "icon": "file",
+          "name": "core.document-templates",
+          "path": "/document-templates",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 35,
+          "target": {
+            "kind": "view",
+            "ref": "core.document-templates"
+          },
+          "title": "Document templates"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.document-templates.new",
+          "path": "/document-templates/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.document-templates.new"
+          },
+          "title": "New document template"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.document-templates.edit",
+          "path": "/document-templates/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.document-templates.edit"
+          },
+          "title": "Document template"
         },
         {
           "area": "setup",
@@ -33573,6 +34394,1014 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.active",
+          "locale": "en",
+          "text": "Active: can generate documents"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.add",
+          "locale": "en",
+          "text": "Add"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.addCondition",
+          "locale": "en",
+          "text": "Add condition"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.align",
+          "locale": "en",
+          "text": "Alignment"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.align.center",
+          "locale": "en",
+          "text": "Centre"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.align.end",
+          "locale": "en",
+          "text": "End"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.align.justify",
+          "locale": "en",
+          "text": "Justify"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.align.start",
+          "locale": "en",
+          "text": "Start"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.asc",
+          "locale": "en",
+          "text": "Ascending"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.asset",
+          "locale": "en",
+          "text": "Image"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.assetType",
+          "locale": "en",
+          "text": "Upload a PNG or JPEG image."
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.back",
+          "locale": "en",
+          "text": "Back"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.columns",
+          "locale": "en",
+          "text": "Columns"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.divider",
+          "locale": "en",
+          "text": "Divider"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.fields",
+          "locale": "en",
+          "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.heading",
+          "locale": "en",
+          "text": "Heading"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.if",
+          "locale": "en",
+          "text": "Condition"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.image",
+          "locale": "en",
+          "text": "Image"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.list",
+          "locale": "en",
+          "text": "List"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.pageBreak",
+          "locale": "en",
+          "text": "Page break"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.paragraph",
+          "locale": "en",
+          "text": "Paragraph"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.richText",
+          "locale": "en",
+          "text": "Rich text"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.spacer",
+          "locale": "en",
+          "text": "Spacer"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.block.table",
+          "locale": "en",
+          "text": "Table"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.cell",
+          "locale": "en",
+          "text": "Cell"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.cells",
+          "locale": "en",
+          "text": "Cells"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.choose",
+          "locale": "en",
+          "text": "Choose…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.color",
+          "locale": "en",
+          "text": "Colour (token or #rrggbb)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.colorExample",
+          "locale": "en",
+          "text": "fg or #1f2937"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.column",
+          "locale": "en",
+          "text": "Column"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.columns",
+          "locale": "en",
+          "text": "Columns"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.condition.all",
+          "locale": "en",
+          "text": "All of"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.condition.any",
+          "locale": "en",
+          "text": "Any of"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.condition.compare",
+          "locale": "en",
+          "text": "Comparison"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.condition.not",
+          "locale": "en",
+          "text": "Not"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.conditionKind",
+          "locale": "en",
+          "text": "Condition"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.conflict",
+          "locale": "en",
+          "text": "Someone saved a newer version of this template."
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.content",
+          "locale": "en",
+          "text": "Content"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.currency",
+          "locale": "en",
+          "text": "Currency"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.customSize",
+          "locale": "en",
+          "text": "Custom size"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.desc",
+          "locale": "en",
+          "text": "Descending"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.design",
+          "locale": "en",
+          "text": "Design"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.direction",
+          "locale": "en",
+          "text": "Direction"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.else",
+          "locale": "en",
+          "text": "Otherwise"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.empty",
+          "locale": "en",
+          "text": "Shown when there are no rows"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.falseText",
+          "locale": "en",
+          "text": "Text for no"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.field",
+          "locale": "en",
+          "text": "Field"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.fileName",
+          "locale": "en",
+          "text": "File name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.firstPage.footer",
+          "locale": "en",
+          "text": "Footer on the first page"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.firstPage.header",
+          "locale": "en",
+          "text": "Header on the first page"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.font",
+          "locale": "en",
+          "text": "Font"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.fontName.noto-sans",
+          "locale": "en",
+          "text": "Noto Sans"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.fontName.noto-sans-mono",
+          "locale": "en",
+          "text": "Noto Sans Mono"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.fontName.noto-serif",
+          "locale": "en",
+          "text": "Noto Serif"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.fontSize",
+          "locale": "en",
+          "text": "Font size (pt)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.footerRows",
+          "locale": "en",
+          "text": "Footer rows"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format",
+          "locale": "en",
+          "text": "Format"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format.boolean",
+          "locale": "en",
+          "text": "Yes or no"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format.currency",
+          "locale": "en",
+          "text": "Currency"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format.date",
+          "locale": "en",
+          "text": "Date"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format.datetime",
+          "locale": "en",
+          "text": "Date and time"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format.decimal",
+          "locale": "en",
+          "text": "Number"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format.percent",
+          "locale": "en",
+          "text": "Percent"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.format.time",
+          "locale": "en",
+          "text": "Time"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.formatDefault",
+          "locale": "en",
+          "text": "Default"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.gap",
+          "locale": "en",
+          "text": "Gap (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.gridColumns",
+          "locale": "en",
+          "text": "Columns"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.hasElse",
+          "locale": "en",
+          "text": "Show other blocks when the condition fails"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.header",
+          "locale": "en",
+          "text": "Header"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.height",
+          "locale": "en",
+          "text": "Height (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.heightMm",
+          "locale": "en",
+          "text": "Height (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.history",
+          "locale": "en",
+          "text": "History"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.inline.field",
+          "locale": "en",
+          "text": "Field"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.inline.generatedAt",
+          "locale": "en",
+          "text": "Generation time"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.inline.lineBreak",
+          "locale": "en",
+          "text": "Line break"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.inline.pageCount",
+          "locale": "en",
+          "text": "Page count"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.inline.pageNumber",
+          "locale": "en",
+          "text": "Page number"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.inline.text",
+          "locale": "en",
+          "text": "Text"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.item",
+          "locale": "en",
+          "text": "Item"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.items",
+          "locale": "en",
+          "text": "Items"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.label",
+          "locale": "en",
+          "text": "Label"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.landscape",
+          "locale": "en",
+          "text": "Landscape"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.length",
+          "locale": "en",
+          "text": "Length"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.length.full",
+          "locale": "en",
+          "text": "Full"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.length.long",
+          "locale": "en",
+          "text": "Long"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.length.medium",
+          "locale": "en",
+          "text": "Medium"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.length.short",
+          "locale": "en",
+          "text": "Short"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.level",
+          "locale": "en",
+          "text": "Level"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.loadError",
+          "locale": "en",
+          "text": "The template could not be loaded."
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.locale",
+          "locale": "en",
+          "text": "Locale"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.margin.bottom",
+          "locale": "en",
+          "text": "Bottom margin (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.margin.left",
+          "locale": "en",
+          "text": "Left margin (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.margin.right",
+          "locale": "en",
+          "text": "Right margin (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.margin.top",
+          "locale": "en",
+          "text": "Top margin (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.mark.bold",
+          "locale": "en",
+          "text": "Bold"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.mark.italic",
+          "locale": "en",
+          "text": "Italic"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.mark.strike",
+          "locale": "en",
+          "text": "Strikethrough"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.mark.underline",
+          "locale": "en",
+          "text": "Underline"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.maxFraction",
+          "locale": "en",
+          "text": "Most decimals"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.minFraction",
+          "locale": "en",
+          "text": "Fewest decimals"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.mm",
+          "locale": "en",
+          "text": "Millimetres"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.moveDown",
+          "locale": "en",
+          "text": "Move down"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.moveUp",
+          "locale": "en",
+          "text": "Move up"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.no",
+          "locale": "en",
+          "text": "No"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.contains",
+          "locale": "en",
+          "text": "contains"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.eq",
+          "locale": "en",
+          "text": "equals"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.gt",
+          "locale": "en",
+          "text": "is greater than"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.gte",
+          "locale": "en",
+          "text": "is at least"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.in",
+          "locale": "en",
+          "text": "is one of"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.isNotNull",
+          "locale": "en",
+          "text": "is not empty"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.isNull",
+          "locale": "en",
+          "text": "is empty"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.lt",
+          "locale": "en",
+          "text": "is less than"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.lte",
+          "locale": "en",
+          "text": "is at most"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.op.ne",
+          "locale": "en",
+          "text": "does not equal"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.operator",
+          "locale": "en",
+          "text": "Operator"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.ordered",
+          "locale": "en",
+          "text": "Numbered"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.orientation",
+          "locale": "en",
+          "text": "Orientation"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.overwrite",
+          "locale": "en",
+          "text": "Save over it"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.page",
+          "locale": "en",
+          "text": "Page"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.pageCount",
+          "locale": "en",
+          "text": {
+            "one": "{count} page",
+            "other": "{count} pages"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.pageImage",
+          "locale": "en",
+          "text": "Page {number}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.pageSetup",
+          "locale": "en",
+          "text": "Page setup"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.palette",
+          "locale": "en",
+          "text": "Blocks"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.percent",
+          "locale": "en",
+          "text": "Percent"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.permission",
+          "locale": "en",
+          "text": "Permission needed to generate"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.pickSample",
+          "locale": "en",
+          "text": "Pick a sample record to preview the template."
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.portrait",
+          "locale": "en",
+          "text": "Portrait"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.preview",
+          "locale": "en",
+          "text": "Preview"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.previewInvalid",
+          "locale": "en",
+          "text": "The template has problems; they are shown at their blocks."
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.problemCount",
+          "locale": "en",
+          "text": {
+            "one": "{count} problem",
+            "other": "{count} problems"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.region.body",
+          "locale": "en",
+          "text": "Body"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.region.footer",
+          "locale": "en",
+          "text": "Footer"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.region.header",
+          "locale": "en",
+          "text": "Header"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.reload",
+          "locale": "en",
+          "text": "Load the saved version"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.remove",
+          "locale": "en",
+          "text": "Remove"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.rows",
+          "locale": "en",
+          "text": "Rows"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.sample",
+          "locale": "en",
+          "text": "Sample record"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.sampleSearch",
+          "locale": "en",
+          "text": "Search records"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.settings",
+          "locale": "en",
+          "text": "Settings"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.size",
+          "locale": "en",
+          "text": "Page size"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.sort",
+          "locale": "en",
+          "text": "Sort"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.source",
+          "locale": "en",
+          "text": "Related records"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.source.field",
+          "locale": "en",
+          "text": "A field of the record"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.source.fixed",
+          "locale": "en",
+          "text": "A fixed value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.source.generator",
+          "locale": "en",
+          "text": "The generator's own"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.source.tenant",
+          "locale": "en",
+          "text": "The workspace's"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.span",
+          "locale": "en",
+          "text": "Columns spanned"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.stripes",
+          "locale": "en",
+          "text": "Striped rows"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.tabs",
+          "locale": "en",
+          "text": "Template editor"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.text",
+          "locale": "en",
+          "text": "Text"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.theme",
+          "locale": "en",
+          "text": "Theme key"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.then",
+          "locale": "en",
+          "text": "Then"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.timeZone",
+          "locale": "en",
+          "text": "Time zone"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.trueText",
+          "locale": "en",
+          "text": "Text for yes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.unsaved",
+          "locale": "en",
+          "text": "Unsaved changes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.uploadAsset",
+          "locale": "en",
+          "text": "Upload an image"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.value",
+          "locale": "en",
+          "text": "Value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.warning.localeFallback",
+          "locale": "en",
+          "text": {
+            "one": "The record's locale or time zone is unknown; the workspace's is used.",
+            "other": "The record's locale or time zone is unknown; the workspace's is used."
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.warning.missingGlyphs",
+          "locale": "en",
+          "text": {
+            "one": "{count} character the font cannot draw was left out.",
+            "other": "{count} characters the font cannot draw were left out."
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.where",
+          "locale": "en",
+          "text": "Only rows that match a condition"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.width",
+          "locale": "en",
+          "text": "Width"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.widthFr",
+          "locale": "en",
+          "text": "Width (share)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.widthUnit",
+          "locale": "en",
+          "text": "Width"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.yes",
+          "locale": "en",
+          "text": "Yes"
+        },
+        {
+          "area": "setup",
           "key": "setup.emailTestSend.noRelay",
           "locale": "en",
           "text": "none yet"
@@ -38894,6 +40723,113 @@
                 "id": "record-list",
                 "kind": "component",
                 "props": {
+                  "collection": "document-templates",
+                  "columnLayout": [
+                    {
+                      "field": "label"
+                    },
+                    {
+                      "field": "key"
+                    },
+                    {
+                      "field": "collection"
+                    },
+                    {
+                      "field": "active"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.document-templates.edit",
+                    "list": "core.document-templates",
+                    "new": "core.document-templates.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The PDF templates of this workspace: their collection and whether they generate.",
+          "displayName": "Document templates",
+          "name": "core.document-templates",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "document-templates",
+                  "listRoute": "core.document-templates",
+                  "mode": "new",
+                  "newRoute": "core.document-templates.new",
+                  "recordRoute": "core.document-templates.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The template form: key, label and collection; the editor opens after create.",
+          "displayName": "New document template",
+          "name": "core.document-templates.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "listRoute": "core.document-templates",
+                  "template": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.document-template-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One document template: its page, regions, blocks, live preview, settings and history.",
+          "displayName": "Document template editor",
+          "name": "core.document-templates.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
                   "collection": "flow-runs",
                   "columnLayout": [
                     {
@@ -41546,6 +43482,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes documents generated longer ago than documents.retention.max-age-days (0 keeps every document), each with its usage and its document.deleted event, and document_attempt rows older than an hour that no generation pruned. Dry-run counts only (documents.retention.dry-run); the attempt rows go even then.",
+          "displayName": "Document retention",
+          "key": "core.documents.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p6/12",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
           "key": "flow.run",
@@ -41902,6 +43889,17 @@
           "jobType": "core.bulk-jobs.retention",
           "missedRuns": "once",
           "name": "bulk-jobs-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "13 4 * * *",
+          "description": "Bounds generated documents by age and prunes generation attempts (kn-dev spec p6/12 C28).",
+          "jobType": "core.documents.retention",
+          "missedRuns": "once",
+          "name": "documents-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -43492,6 +45490,115 @@
             }
           ],
           "since": "p3/11",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "documents",
+          "description": "Generates one PDF document of a record from an active document template, as the run's identity, with the checks of POST /api/documents (kn-dev spec p6/12 C29). The document commits with the step, so a retried or resumed step never makes a second one. Needs flow access on every collection the template reads.",
+          "displayName": "Generate a document",
+          "errors": [
+            "Document.TemplateUnavailable",
+            "Document.Forbidden",
+            "Document.NotFound",
+            "Document.FieldHidden",
+            "Document.RecordHidden",
+            "Document.TemplateStale",
+            "Document.DataTooLarge",
+            "Document.TooLarge",
+            "Document.RenderFailed",
+            "Document.RenderLimit",
+            "Document.StorageFull",
+            "Document.RateLimited",
+            "Document.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The root collection; default: the template's. Another collection than the template's is `Document.TemplateUnavailable`.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string"
+              },
+              "record": {
+                "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "template": {
+                "description": "The `document-templates` key. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on the template's collection and every collection its paths cross (`422 FLOW_PARAMETERS_INVALID`), and the template cannot be deleted while a flow names it (`409 IN_USE`). Every run checks them again (`Document.Forbidden`).",
+                "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "document-templates"
+                }
+              }
+            },
+            "required": [
+              "template",
+              "record"
+            ],
+            "type": "object"
+          },
+          "key": "document.generate",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "The stored document. No hash: run state is read by every `MANAGE_WORKFLOWS` holder.",
+            "properties": {
+              "byteSize": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "id": {
+                "description": "The document's id, a UUID.",
+                "type": "string"
+              },
+              "name": {
+                "description": "The document's file name, `.pdf` included.",
+                "type": "string"
+              },
+              "pageCount": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "template": {
+                "type": "string"
+              },
+              "templateVersion": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "pageCount",
+              "byteSize",
+              "template",
+              "templateVersion"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "retry": [
+            {
+              "backoffRate": 1.5,
+              "errorEquals": [
+                "Document.Busy"
+              ],
+              "intervalSeconds": 5,
+              "maxRetries": 10
+            }
+          ],
+          "since": "p6/12",
           "timeoutSeconds": 30
         }
       ]
@@ -47084,6 +49191,218 @@
       "table": "bulk_job_result",
       "writePermission": [
         "BULK_RECORD_JOBS"
+      ]
+    },
+    {
+      "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
+      "displayField": "label",
+      "displayName": "Document templates",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 127,
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+          }
+        },
+        {
+          "description": "Shown in the template picker, and the default file name's first part.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.",
+          "name": "collection",
+          "reference": {
+            "collection": "collections"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "default": false,
+          "description": "Only an active template generates; any template previews.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist.",
+          "name": "permission",
+          "reference": {
+            "collection": "permissions"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        {
+          "description": "The document's name: text and fields, no page numbers. Absent: the label and the record's display value.",
+          "name": "fileName",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
+          "type": "JSON"
+        },
+        {
+          "description": "Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's.",
+          "name": "locale",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
+          "type": "JSON"
+        },
+        {
+          "description": "Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's.",
+          "name": "timeZone",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone",
+          "type": "JSON"
+        },
+        {
+          "description": "The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active.",
+          "name": "theme",
+          "reference": {
+            "collection": "ui-themes"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins.",
+          "name": "page",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/page",
+          "type": "JSON"
+        },
+        {
+          "description": "Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour.",
+          "name": "style",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/style",
+          "type": "JSON"
+        },
+        {
+          "description": "Blocks repeated at the top of every page.",
+          "name": "header",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
+          "type": "JSON"
+        },
+        {
+          "description": "Blocks repeated at the bottom of every page.",
+          "name": "footer",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
+          "type": "JSON"
+        },
+        {
+          "description": "Whether page 1 shows the header and the footer. Absent: both.",
+          "name": "firstPage",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/firstPage",
+          "type": "JSON"
+        },
+        {
+          "description": "The document's blocks: at least one.",
+          "name": "body",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/properties/body",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "moduleWrite": "user",
+      "name": "document-templates",
+      "naturalKey": [
+        "key"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "document_template",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "description": "A PNG or JPEG image document templates show by key, such as a logo (kn-dev spec p6/12 C9). A save sniffs the bytes and refuses any other format, SVG included, and an image over 4096 by 4096 pixels. A list answers every attribute but content; a single item's read answers it.",
+      "displayField": "label",
+      "displayName": "Document assets",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 127,
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+          }
+        },
+        {
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "Must agree with the bytes' signature (documentAssetType).",
+          "enum": [
+            "image/png",
+            "image/jpeg"
+          ],
+          "name": "mediaType",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list.",
+          "name": "content",
+          "required": true,
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 2796204,
+            "minLength": 4
+          }
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "listOmit": [
+        "content"
+      ],
+      "moduleWrite": "user",
+      "name": "document-assets",
+      "naturalKey": [
+        "key"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "document_asset",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
       ]
     },
     {
@@ -53090,6 +55409,510 @@
             "maximum": 100000,
             "minimum": 0,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "wasm",
+          "default": 80000000000,
+          "description": "P6/12 C21: Fuel one document render may burn (spike C39: a 1000-row, 97-page invoice with 20 page images burns 40.8 G). Past it the render fails 422 DOCUMENT_RENDER_LIMIT fuel.",
+          "exposure": "admin",
+          "key": "wasm.render.fuel",
+          "label": "Render fuel",
+          "schema": {
+            "maximum": 200000000000,
+            "minimum": 1000000000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "wasm",
+          "default": 384,
+          "description": "P6/12 C21: Linear memory of one document render, taken whole from KN_RENDER_MEMORY_MIB at admission (spike C39: 201 MiB for the large invoice). Past it the render fails 422 DOCUMENT_RENDER_LIMIT memory.",
+          "exposure": "admin",
+          "key": "wasm.render.memory-mib",
+          "label": "Render memory (MiB)",
+          "schema": {
+            "maximum": 512,
+            "minimum": 16,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "wasm",
+          "default": 10000,
+          "description": "P6/12 C21: Wall clock of one document render. Past it the render fails 422 DOCUMENT_RENDER_LIMIT deadline.",
+          "exposure": "admin",
+          "key": "wasm.render.deadline-ms",
+          "label": "Render deadline",
+          "schema": {
+            "maximum": 20000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "wasm",
+          "default": 16777216,
+          "description": "P6/12 C21: The bytes of one render's request: values, fonts and assets. Over it the render does not start: 422 DOCUMENT_TOO_LARGE.",
+          "exposure": "admin",
+          "key": "wasm.render.max-input-bytes",
+          "label": "Render input bytes",
+          "schema": {
+            "maximum": 33554432,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "wasm",
+          "default": 33554432,
+          "description": "P6/12 C21: The bytes of one render's output: the PDF and its page images. Over it: 422 DOCUMENT_TOO_LARGE.",
+          "exposure": "admin",
+          "key": "wasm.render.max-output-bytes",
+          "label": "Render output bytes",
+          "schema": {
+            "maximum": 67108864,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 1000,
+          "description": "The most related records one table of a document reads, counted before its where; more is 422 DOCUMENT_DATA_TOO_LARGE (kn-dev spec p6/12 C35). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.max-table-rows",
+          "label": "Document table rows",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 100,
+          "description": "The most pages one document may have; more is 422 DOCUMENT_TOO_LARGE (kn-dev spec p6/12 C35). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.max-pages",
+          "label": "Document pages",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 10485760,
+          "description": "The largest PDF one generation may store, in bytes; larger is 422 DOCUMENT_TOO_LARGE (kn-dev spec p6/12 C35). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.max-pdf-bytes",
+          "label": "Document size",
+          "schema": {
+            "maximum": 52428800,
+            "minimum": 1048576,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 4194304,
+          "description": "The most bytes of record values one generation reads for its render; more is 422 DOCUMENT_DATA_TOO_LARGE (kn-dev spec p6/12 C35).",
+          "exposure": "admin",
+          "key": "documents.max-data-bytes",
+          "label": "Document data size",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 65536,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 5368709120,
+          "description": "The most bytes of documents and page images a tenant stores; more is 422 DOCUMENTS_STORAGE_FULL. A tenant-scope value is the platform admin's (kn-dev spec p6/12 C23).",
+          "exposure": "admin",
+          "key": "documents.max-tenant-bytes",
+          "label": "Document storage",
+          "protected": true,
+          "schema": {
+            "maximum": 1099511627776,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 5000,
+          "description": "The most records one document may read (kn-dev spec p6/12 C35, Generate step 7).",
+          "exposure": "admin",
+          "key": "documents.max-records-used",
+          "label": "Records per document",
+          "schema": {
+            "maximum": 20000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 120,
+          "description": "The most documents one user generates through the API in an hour; more is 429 DOCUMENT_RATE_LIMITED (kn-dev spec p6/12 C35). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.generate.max-per-user-per-hour",
+          "label": "Documents per user per hour",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 2000,
+          "description": "The most documents a tenant's users generate through the API in an hour; more is 429 DOCUMENT_RATE_LIMITED (kn-dev spec p6/12 C35). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.generate.max-per-tenant-per-hour",
+          "label": "Documents per tenant per hour",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 2000,
+          "description": "The most documents a tenant's flow steps generate in an hour (kn-dev spec p6/12 C35). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.generate.max-flow-per-tenant-per-hour",
+          "label": "Flow documents per tenant per hour",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "documents",
+          "default": 25000,
+          "description": "The longest one generation may take from the request's arrival; clamped to service.shutdown.deadline-ms less 2000 ms, never below 5000 ms (kn-dev spec p6/12 C38).",
+          "exposure": "platform",
+          "key": "documents.generate.deadline-ms",
+          "label": "Generation deadline",
+          "schema": {
+            "maximum": 28000,
+            "minimum": 5000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "documents",
+          "default": 4194304,
+          "description": "The largest body of a generation or preview request, in bytes; the routes' body cap derives from it (kn-dev spec p6/12 C38).",
+          "exposure": "platform",
+          "key": "documents.max-request-bytes",
+          "label": "Documents request size",
+          "schema": {
+            "maximum": 8388608,
+            "minimum": 65536,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 20,
+          "description": "How many page images a generation keeps for the in-app viewer (kn-dev spec p6/12 C27). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.viewer.max-pages",
+          "label": "Viewer pages",
+          "schema": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "documents",
+          "default": 96,
+          "description": "The resolution of a document's page images, in dots per inch (kn-dev spec p6/12 C27).",
+          "exposure": "platform",
+          "key": "documents.viewer.dpi",
+          "label": "Viewer resolution",
+          "schema": {
+            "maximum": 200,
+            "minimum": 72,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "documents",
+          "default": 3,
+          "description": "How many page images a template preview answers (kn-dev spec p6/12 C33).",
+          "exposure": "platform",
+          "key": "documents.preview.max-pages",
+          "label": "Preview pages",
+          "schema": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 1,
+          "description": "The most generations of one tenant one process renders at once, clamped by the tenant's share of the render slots (kn-dev spec p6/12 C21).",
+          "exposure": "admin",
+          "key": "documents.render.max-concurrent-per-tenant",
+          "label": "Concurrent generations per tenant",
+          "schema": {
+            "maximum": 16,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 1,
+          "description": "The most previews of one tenant one process renders at once, clamped by the tenant's share of the preview slots (kn-dev spec p6/12 C21).",
+          "exposure": "admin",
+          "key": "documents.preview.max-concurrent-per-tenant",
+          "label": "Concurrent previews per tenant",
+          "schema": {
+            "maximum": 16,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "documents",
+          "default": 1000,
+          "description": "How long a generation or preview waits for a render slot before 503 DOCUMENT_RENDER_BUSY (kn-dev spec p6/12 C21).",
+          "exposure": "platform",
+          "key": "documents.render.slot-wait-ms",
+          "label": "Render slot wait",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 1048576,
+          "description": "The largest decoded image one document asset may hold, in bytes (kn-dev spec p6/12 C9).",
+          "exposure": "admin",
+          "key": "documents.assets.max-bytes",
+          "label": "Document image size",
+          "schema": {
+            "maximum": 2097152,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 2000,
+          "description": "The most nodes (blocks and inlines) one document template may hold (kn-dev spec p6/12 C6).",
+          "exposure": "admin",
+          "key": "documents.templates.max-blocks",
+          "label": "Template size",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 20,
+          "description": "The most distinct assets one document template may show (kn-dev spec p6/12 C6).",
+          "exposure": "admin",
+          "key": "documents.templates.max-assets",
+          "label": "Template images",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "documents",
+          "default": 8388608,
+          "description": "The most decoded bytes the assets one document template shows may total (kn-dev spec p6/12 C6).",
+          "exposure": "admin",
+          "key": "documents.templates.max-asset-bytes",
+          "label": "Template image bytes",
+          "schema": {
+            "maximum": 33554432,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "documents",
+          "default": 3600,
+          "description": "A reader's page reads of one document write document.viewed once per this many seconds (kn-dev spec p6/12 C27).",
+          "exposure": "platform",
+          "key": "documents.audit.view-window-seconds",
+          "label": "Document view audit window",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 0,
+          "description": "core.documents.retention deletes documents generated longer ago than this many days; 0 keeps them. A guard setting (kn-dev spec p6/12 C28).",
+          "exposure": "admin",
+          "guard": true,
+          "key": "documents.retention.max-age-days",
+          "label": "Document retention",
+          "schema": {
+            "maximum": 36500,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.documents.retention counts what it would delete and deletes nothing. A guard setting (kn-dev spec p6/12 C28).",
+          "exposure": "admin",
+          "guard": true,
+          "key": "documents.retention.dry-run",
+          "label": "Document retention dry run",
+          "schema": {
+            "type": "boolean"
           }
         },
         {

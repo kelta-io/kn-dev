@@ -78,6 +78,8 @@ fn built_from_embedded_package_without_db() {
             "apis",
             "bulk-jobs",
             "bulk-job-results",
+            "document-templates",
+            "document-assets",
         ]
     );
     assert_eq!(registry.package().key(), "core");
@@ -320,6 +322,8 @@ fn service_grantable_defaults_and_seeds() {
         [
             "BULK_RECORD_JOBS",
             "CUSTOMIZE_APPLICATION",
+            "DELETE_DOCUMENTS",
+            "GENERATE_DOCUMENTS",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
@@ -358,6 +362,7 @@ fn every_permission_declares_delegation_grantable() {
         refused.iter().map(String::as_str).collect::<Vec<_>>(),
         [
             "BULK_RECORD_JOBS",
+            "DELETE_DOCUMENTS",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",

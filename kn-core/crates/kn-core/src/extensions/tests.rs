@@ -317,6 +317,44 @@ fn tenant_concurrency_is_capped_by_the_pool() {
     assert_eq!(share.concurrency(64), 8);
 }
 
+/// Kn-dev spec p6/12 C21: each `wasm.render.*` key, its range, its default and its scopes are the
+/// seeded definition's, and each schema minimum and maximum is its `core_wasm::caps::RENDER_*`.
+#[test]
+fn render_settings_match_their_caps() {
+    let registry = core_settings::definitions::fallback_registry();
+    for expected in core_documents::settings::DEFINITIONS {
+        let definition = registry
+            .definition(expected.key)
+            .unwrap_or_else(|| panic!("{} is not defined", expected.key));
+        assert_eq!(definition.schema["type"], "integer", "{}", expected.key);
+        assert_eq!(
+            definition.schema["minimum"],
+            json!(expected.minimum),
+            "{}",
+            expected.key
+        );
+        assert_eq!(
+            definition.schema["maximum"],
+            json!(expected.maximum),
+            "{}",
+            expected.key
+        );
+        assert_eq!(definition.default, json!(expected.default), "{}", expected.key);
+        let scopes: Vec<String> = definition
+            .allowed_scopes
+            .iter()
+            .map(|scope| format!("{scope:?}").to_ascii_uppercase())
+            .collect();
+        assert_eq!(scopes, ["PLATFORM", "TIER"], "{}", expected.key);
+        assert!(!definition.protected, "{}", expected.key);
+    }
+    let seeded = registry
+        .definitions()
+        .filter(|definition| definition.key.starts_with("wasm.render."))
+        .count();
+    assert_eq!(seeded, core_documents::settings::DEFINITIONS.len());
+}
+
 /// Limits: each key, its range, its default and its scopes are the seeded definition's, and each
 /// schema maximum is its hard cap in `core_wasm::caps`.
 #[test]
@@ -356,7 +394,7 @@ fn wasm_settings_definitions() {
     }
     let seeded = registry
         .definitions()
-        .filter(|definition| definition.key.starts_with("wasm."))
+        .filter(|definition| definition.key.starts_with("wasm.") && !definition.key.starts_with("wasm.render."))
         .count();
     assert_eq!(
         seeded,

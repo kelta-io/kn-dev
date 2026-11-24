@@ -373,5 +373,10 @@
     "kind": "action",
     "entry": "src/core/actions.ts",
     "export": "deadLetterDiscardAction"
+  },
+  "kn.document-template-editor": {
+    "kind": "block",
+    "entry": "src/blocks/documents/index.ts",
+    "export": "documentTemplateEditorBlock"
   }
 }

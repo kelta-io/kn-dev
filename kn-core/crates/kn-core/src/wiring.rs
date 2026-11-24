@@ -221,6 +221,10 @@ fn bind_authorization(
     let builder = core_identity_data::users::bind(builder);
     let builder = core_authz::profiles::bind(builder);
     let builder = core_metadata::message_templates::Rules::bind(builder);
+    // Kn-dev spec p6/12 C6, C9: the template and asset save checks, and the field delete guard.
+    let builder = core_documents::templates::Rules::bind(builder, settings);
+    // Kn-dev spec p6/12 C28: a record's and a collection's documents go with them.
+    let builder = crate::documents::cascade::bind(builder);
     let builder = core_metadata::definitions::bind(
         builder,
         core_metadata::definitions::Config {
@@ -456,6 +460,47 @@ mod tests {
         }
         assert!(problems.is_empty(), "{problems:#?}");
         assert!(checked > 100, "{checked}");
+    }
+
+    /// Kn-dev spec p6/12 C34: no service principal generates or deletes a document; a delegated
+    /// caller may generate for its user but never delete; neither is a setup grade; members of
+    /// every seeded staff profile but Minimum Access generate, and only System Administrator
+    /// deletes.
+    #[test]
+    fn documents_permissions_are_not_service_grantable() {
+        let core = core_model::package::core().unwrap();
+        let permissions = &core.records_of("permissions").unwrap().records;
+        for (name, delegation) in [("GENERATE_DOCUMENTS", true), ("DELETE_DOCUMENTS", false)] {
+            let row = permissions
+                .iter()
+                .find(|row| row["name"] == serde_json::json!(name))
+                .unwrap_or_else(|| panic!("{name} is not seeded"));
+            assert_eq!(row["serviceGrantable"], serde_json::json!(false), "{name}");
+            assert_eq!(row["delegationGrantable"], serde_json::json!(delegation), "{name}");
+            assert_eq!(row["setupGrade"], serde_json::json!(false), "{name}");
+        }
+        let grants = &core.records_of("profile-system-permissions").unwrap().records;
+        let holders = |name: &str| -> Vec<String> {
+            let mut holders: Vec<String> = grants
+                .iter()
+                .filter(|row| row["permissionName"] == serde_json::json!(name))
+                .map(|row| row["profileId"].as_str().unwrap().to_owned())
+                .collect();
+            holders.sort();
+            holders
+        };
+        assert_eq!(
+            holders("GENERATE_DOCUMENTS"),
+            [
+                "Contract Manager",
+                "Marketing User",
+                "Read Only",
+                "Solution Manager",
+                "Standard User",
+                "System Administrator"
+            ]
+        );
+        assert_eq!(holders("DELETE_DOCUMENTS"), ["System Administrator"]);
     }
 
     /// Kn-dev spec p4/07 C27, C28: kn-notify registers its own version, so core's compiled seed

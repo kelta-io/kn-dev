@@ -180,6 +180,39 @@ are driven by hand (`Epoch::Manual`, `Sandbox::tick`, a manual `Clock`). The one
 - QuickJS burns fuel faster than it fills memory: a JavaScript bomb at the default limits ends
   on `fuel`, not `memory`.
 
+## Renders (`render.rs`, kn-dev spec p6/12 C18, C21)
+
+The second entry point: `Sandbox::render(renderer, RenderCall)`, for first-party render guests of
+the world `kn:render/renderer` (kn-protocol `wit/kn-render/`). The document renderer is the one
+such guest (`crates/documents-render`, vendored in `core-documents`).
+
+- **No import, twice.** `render::check` (wasmparser, no compile) refuses a component that is
+  invalid, past the pool's per-component maxima or imports anything (the component's own
+  `(type (eq …))` imports are type exports, not counted); no static code caps apply to a
+  first-party guest. `Sandbox::compile_renderer` compiles on the compile pool and links through a
+  `Linker<RenderState>` that holds nothing, so `instantiate_pre` fails on any import too.
+- **Its own pool slots, threads and memory.** `Bootstrap` has `render_slots` (`KN_RENDER_SLOTS`,
+  2–8), `preview_slots` (`KN_PREVIEW_SLOTS`, 2–4) and `render_memory_mib`
+  (`KN_RENDER_MEMORY_MIB`, 512–16384, default 2048). The pooling allocator is sized for
+  `total_slots()`; the write `Shares` keep `pool_slots`. Renders run on the runtime
+  `kn-wasm-render` with `render_slots + preview_slots` threads. A render never touches the fuel
+  buckets, the write shares or `KN_WASM_MEMORY_MIB`.
+- **Admission** (`RenderSlots`): a slot of its kind, at most `RenderShare::concurrency` of the
+  kind's slots for one tenant (the setting, at most half rounded up), and its whole
+  `memory_bytes` from the render budget, all at once, within `slot_wait` (at most
+  `caps::RENDER_SLOT_WAIT_MS`); else `RenderFailure::Busy`. The store's limiter caps the guest at
+  the same `memory_bytes`, so a render never fails for memory another render holds.
+- **Abort on drop.** The guest task's `JoinHandle` is aborted when the `render` future drops; the
+  guest yields at every epoch tick, so its slot and memory come back within a tick.
+- **Limits.** `RenderSettings` (`wasm.render.*`, read by `core_documents::settings`) through
+  `RenderLimits::effective`, each clamped by `caps::RENDER_*` (min, max). The request's bytes are
+  checked before admission; the output's after the call. Failures: `Busy`, `InputTooLarge`,
+  `OutputTooLarge`, `Fuel`, `Memory`, `Deadline`, `Stack`, `Trap`, and the guest's closed
+  `Guest(RenderError)`.
+- **Tests** (`src/render/tests.rs`) run the render probe `tests/render-guest` (built for
+  `wasm32-unknown-unknown` by its `build.sh`, vendored as the core module
+  `tests/render-probe.wasm`, made a component in the test with `wit-component`).
+
 ## Bindings (`core_modules::contributors::wasm`, `core_storage::definition`)
 
 - One `module_wasm_binding` row per capability and collection (`*` is a row of its own) of an
@@ -235,6 +268,8 @@ are driven by hand (`Epoch::Manual`, `Sandbox::tick`, a manual `Clock`). The one
 |---|---|
 | `core-wasm` `src/tests.rs`, `tests/`, `check/tests.rs`, `cache/tests.rs` | the sandbox, on the probe guest |
 | `core-wasm` `src/js/tests.rs` | the engine and bundles (the spec's `core_wasm::engine::tests` rows) |
+| `core-wasm` `src/render/tests.rs` | renders on the render probe (kn-dev spec p6/12 C18, C21) |
+| `core-documents` `src/engine.rs` | the vendored renderer: digest, startup check, the compile in kn-core's engine (about a minute in a debug build) |
 | `kn-core` `extensions/tests.rs` | the runtime's unit tests |
 | `kn-core` `authz_it/module_installs/wasm.rs` | the spec's `kn_core::extensions::it` rows: real fetch, install and record writes, on the stub (`crates/core-wasm/wit/vectors/kn-extension-stub.wasm`, `stub.js`) and the probe |
 | `core-modules` `contributors/wasm/tests.rs` | the plan checks |

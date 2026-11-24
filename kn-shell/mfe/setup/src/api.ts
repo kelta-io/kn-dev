@@ -35,6 +35,10 @@ export const FLOW_RUNS = 'flow-runs';
 export const FLOW_RUN_STEPS = 'flow-run-steps';
 export const USERS = 'users';
 export const FLOW_RUN_JOB_TYPE = 'flow.run';
+// Kn-dev spec p6/12: document templates, their image assets and the live preview.
+export const DOCUMENT_TEMPLATES = 'document-templates';
+export const DOCUMENT_ASSETS = 'document-assets';
+export const DOCUMENT_PREVIEWS = 'document-previews';
 // The modules pages' resources (kn-dev spec p4/09; specs p4/01, p4/03, p4/04, p4/05): the two
 // version stores, a tenant's installs, the plan and apply routes, the health check, the dead-letter
 // replay, and the config item list a package's rows are read through.

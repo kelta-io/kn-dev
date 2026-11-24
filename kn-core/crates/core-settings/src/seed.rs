@@ -755,6 +755,73 @@ mod tests {
             "platform",
             false,
         ),
+        // Kn-dev spec p6/12 C21, C39: the five wasm.render.* settings.
+        ("wasm.render.fuel", r#"80000000000"#, "P T", "admin", false),
+        ("wasm.render.memory-mib", r#"384"#, "P T", "admin", false),
+        ("wasm.render.deadline-ms", r#"10000"#, "P T", "admin", false),
+        ("wasm.render.max-input-bytes", r#"16777216"#, "P T", "admin", false),
+        ("wasm.render.max-output-bytes", r#"33554432"#, "P T", "admin", false),
+        // Kn-dev spec p6/12 C23, C27, C28, C35, C38: the documents.* settings.
+        ("documents.max-table-rows", r#"1000"#, "P T N", "admin", false),
+        ("documents.max-pages", r#"100"#, "P T N", "admin", false),
+        ("documents.max-pdf-bytes", r#"10485760"#, "P T N", "admin", false),
+        ("documents.max-data-bytes", r#"4194304"#, "P T", "admin", false),
+        ("documents.max-tenant-bytes", r#"5368709120"#, "P T N", "admin", true),
+        ("documents.max-records-used", r#"5000"#, "P T", "admin", false),
+        (
+            "documents.generate.max-per-user-per-hour",
+            r#"120"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        (
+            "documents.generate.max-per-tenant-per-hour",
+            r#"2000"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        (
+            "documents.generate.max-flow-per-tenant-per-hour",
+            r#"2000"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("documents.generate.deadline-ms", r#"25000"#, "P", "platform", false),
+        ("documents.max-request-bytes", r#"4194304"#, "P", "platform", false),
+        ("documents.viewer.max-pages", r#"20"#, "P T N", "admin", false),
+        ("documents.viewer.dpi", r#"96"#, "P", "platform", false),
+        ("documents.preview.max-pages", r#"3"#, "P", "platform", false),
+        (
+            "documents.render.max-concurrent-per-tenant",
+            r#"1"#,
+            "P T",
+            "admin",
+            false,
+        ),
+        (
+            "documents.preview.max-concurrent-per-tenant",
+            r#"1"#,
+            "P T",
+            "admin",
+            false,
+        ),
+        ("documents.render.slot-wait-ms", r#"1000"#, "P", "platform", false),
+        ("documents.assets.max-bytes", r#"1048576"#, "P T", "admin", false),
+        ("documents.templates.max-blocks", r#"2000"#, "P T", "admin", false),
+        ("documents.templates.max-assets", r#"20"#, "P T", "admin", false),
+        (
+            "documents.templates.max-asset-bytes",
+            r#"8388608"#,
+            "P T",
+            "admin",
+            false,
+        ),
+        ("documents.audit.view-window-seconds", r#"3600"#, "P", "platform", false),
+        ("documents.retention.max-age-days", r#"0"#, "P T N", "admin", false),
+        ("documents.retention.dry-run", r#"true"#, "P N", "admin", false),
         (
             "modules.wasm.max-component-bytes",
             r#"4194304"#,
@@ -945,6 +1012,120 @@ mod tests {
         // The shell's file field reads the effective limit before it reads a file (C18).
         assert_eq!(find(&defs, "bulk.max-file-bytes").unwrap().exposure, Exposure::Client);
         assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
+    }
+
+    /// Kn-dev spec p6/12 C23, C27, C35, C38: the documents limits are seeded with their ranges; a
+    /// tenant value of a member-facing limit may only lower the inherited one, the platform-only
+    /// knobs have platform scope only, and the tenant byte budget is protected (a tenant-scope
+    /// write is the platform admin's) and not `at-most-inherited`.
+    #[test]
+    fn documents_settings_definitions() {
+        let defs = embedded();
+        for (key, low, high, default, scopes, lowers) in [
+            ("documents.max-table-rows", 1_i64, 5000_i64, 1000_i64, "P T N", true),
+            ("documents.max-pages", 1, 1000, 100, "P T N", true),
+            (
+                "documents.max-pdf-bytes",
+                1_048_576,
+                52_428_800,
+                10_485_760,
+                "P T N",
+                true,
+            ),
+            ("documents.max-data-bytes", 65_536, 16_777_216, 4_194_304, "P T", false),
+            (
+                "documents.max-tenant-bytes",
+                1,
+                1_099_511_627_776,
+                5_368_709_120,
+                "P T N",
+                false,
+            ),
+            ("documents.max-records-used", 1, 20_000, 5000, "P T", false),
+            (
+                "documents.generate.max-per-user-per-hour",
+                1,
+                10_000,
+                120,
+                "P T N",
+                true,
+            ),
+            (
+                "documents.generate.max-per-tenant-per-hour",
+                1,
+                100_000,
+                2000,
+                "P T N",
+                true,
+            ),
+            (
+                "documents.generate.max-flow-per-tenant-per-hour",
+                1,
+                100_000,
+                2000,
+                "P T N",
+                true,
+            ),
+            ("documents.generate.deadline-ms", 5000, 28_000, 25_000, "P", false),
+            ("documents.max-request-bytes", 65_536, 8_388_608, 4_194_304, "P", false),
+            ("documents.viewer.max-pages", 0, 100, 20, "P T N", true),
+            ("documents.viewer.dpi", 72, 200, 96, "P", false),
+            ("documents.preview.max-pages", 1, 10, 3, "P", false),
+            ("documents.render.max-concurrent-per-tenant", 1, 16, 1, "P T", false),
+            ("documents.preview.max-concurrent-per-tenant", 1, 16, 1, "P T", false),
+            ("documents.render.slot-wait-ms", 0, 5000, 1000, "P", false),
+            ("documents.assets.max-bytes", 1024, 2_097_152, 1_048_576, "P T", false),
+            ("documents.templates.max-blocks", 10, 10_000, 2000, "P T", false),
+            ("documents.templates.max-assets", 1, 100, 20, "P T", false),
+            (
+                "documents.templates.max-asset-bytes",
+                1_048_576,
+                33_554_432,
+                8_388_608,
+                "P T",
+                false,
+            ),
+            ("documents.audit.view-window-seconds", 60, 86_400, 3600, "P", false),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert_eq!(sorted(d), self::scopes(scopes), "{key} scopes");
+            assert!(violations(d, json!(low)).is_empty(), "{key} {low}");
+            // `at-most-inherited` bounds a value by the inherited one too (the platform default).
+            assert_eq!(d.schema["maximum"], json!(high), "{key} maximum");
+            if !lowers {
+                assert!(violations(d, json!(high)).is_empty(), "{key} {high}");
+            }
+            if low > 0 {
+                assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            }
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert_eq!(
+                d.schema.get("x-kn-check") == Some(&json!("at-most-inherited")),
+                lowers,
+                "{key}"
+            );
+            assert_eq!(d.protected, key == "documents.max-tenant-bytes", "{key} protected");
+            assert!(!d.guard, "{key}");
+        }
+    }
+
+    /// Kn-dev spec p6/12 C28: neither a personal access token nor a delegated token can shorten or
+    /// arm the documents retention sweep; its age is 0 (keep) by default.
+    #[test]
+    fn documents_retention_settings_are_guard_settings() {
+        let defs = embedded();
+        let age = find(&defs, "documents.retention.max-age-days").unwrap();
+        assert!(age.guard);
+        // 0 keeps every document (Build note C1: a unit-named key takes no null).
+        assert_eq!(age.default, json!(0));
+        assert!(violations(age, json!(36_500)).is_empty());
+        assert!(!violations(age, json!(36_501)).is_empty());
+        assert!(!violations(age, json!(-1)).is_empty());
+        let dry = find(&defs, "documents.retention.dry-run").unwrap();
+        assert!(dry.guard);
+        assert_eq!(dry.default, json!(true));
+        assert_eq!(age.category, "retention");
     }
 
     #[test]

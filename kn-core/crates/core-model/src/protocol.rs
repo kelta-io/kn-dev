@@ -21,7 +21,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 37] = [
+const FILES: [(&str, &str); 38] = [
     (
         "metadata/formula.v1.schema.json",
         include_str!("../../../schemas/metadata/formula.v1.schema.json"),
@@ -173,6 +173,11 @@ const FILES: [(&str, &str); 37] = [
     (
         "identity/oidc-provider-provisioning.v1.schema.json",
         include_str!("../../../schemas/identity/oidc-provider-provisioning.v1.schema.json"),
+    ),
+    // Kn-dev spec p6/12 C4: a document template's block tree and page setup.
+    (
+        "documents/document-template.v1.schema.json",
+        include_str!("../../../schemas/documents/document-template.v1.schema.json"),
     ),
 ];
 

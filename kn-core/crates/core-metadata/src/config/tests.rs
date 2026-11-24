@@ -28,6 +28,8 @@ fn phase1_types() {
             "connected-apps",
             "credential-types",
             "credentials",
+            "document-assets",
+            "document-templates",
             "egress-hosts",
             "event-types",
             "field-types",

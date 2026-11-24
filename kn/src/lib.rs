@@ -34,7 +34,8 @@ pub const MIGRATE_COMMAND: &str = "kn migrate";
 pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 
 /// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-core's
-/// (`KN_TLS_EXTRA_CA_FILE`, `KN_NATIVE_MODULE_URLS`, `KN_IDENTITY_INTERNAL_URL`, `KN_WASM_*`),
+/// (`KN_TLS_EXTRA_CA_FILE`, `KN_NATIVE_MODULE_URLS`, `KN_IDENTITY_INTERNAL_URL`, `KN_WASM_*`,
+/// `KN_RENDER_*`, `KN_PREVIEW_SLOTS`),
 /// kn-identity's, kn-notify's and kn-edge's, so `serve`, `migrate`, `outbox` and `streams` all run
 /// with the `kn` container's environment. A name two services declare is one name (kn-config).
 /// `kn serve` still refuses an explicit `KN_NATIVE_MODULE_URLS` (kn-notify is in process, spec

@@ -1,0 +1,256 @@
+# Documents (spec p6/12)
+
+PDFs of records, rendered from `document-templates` by kn's own renderer. This file is the
+renderer's operating record: what it is, how it is built, and the measurements the render limits
+are set from (C39). The slice's later parts (the routes, the flow tool, the shell blocks) add
+their sections as they land.
+
+## Templates and assets (C5, C6, C9)
+
+`document-templates` and `document-assets` are config types (`docs/config-types.md` → Document
+templates and assets). Their save checks live in `core-documents`:
+
+- `templates` (`Rules::bind`): the schema first, then the rules of C6 in order: the root
+  collection (a tenant's own `data` collection, else `documentCollectionNotAllowed`), the size
+  (`documents.templates.max-blocks` nodes, depth 16: `documentTooComplex` with `meta.reason`),
+  each table source, then each path (`documentPathUnknown`, `documentPathNotAllowed`), each
+  `field` inline's type and protection (`documentFieldNotMergeable`, `meta.reason: protected` for
+  an encrypted, server-only or secret field, its companions, and a formula or rollup that reads
+  one), each `format` (`documentFormatInvalid`), each condition (`documentConditionInvalid`), the
+  assets (count and decoded bytes) and the render input bound (`wasm.render.max-input-bytes`,
+  `meta.reason: inputBytes`). A path starts at the record, or at the row inside a table's cells,
+  `sort` and `where`; a to-many hop may only be a table's source. A missing asset is the
+  reference guard's `400 reference`, one error at its pointer. `fields_used` lists every
+  collection and field a template names (C15); the `fields` delete guard
+  `document-template-field` uses it.
+- `assets` (`Rules`): `content` is standard base64, at most `documents.assets.max-bytes` decoded
+  (checked on the encoded length before any decode); the bytes are sniffed (PNG IHDR, JPEG SOF),
+  anything else is `documentAssetType`, SVG included, as is a `mediaType` the bytes disagree
+  with; an image over 4096 pixels wide or tall is `documentAssetTooLarge`.
+
+The settings (`documents.*`, C35) are seeded in `core_settings::seed`; the two permissions
+`GENERATE_DOCUMENTS` and `DELETE_DOCUMENTS` (C34), and the audit events `document.generated`,
+`.downloaded`, `.viewed`, `.deleted` (C36) are in core's package and kn-audit's catalog.
+
+## The renderer
+
+| Part | Where |
+|---|---|
+| Source: Typst 0.15.1, the block-tree compiler, the ICU4X formatter, the `World` | `crates/documents-render/` (its own workspace, [`BUILD.md`](../crates/documents-render/BUILD.md)) |
+| The contract: one export, no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.0.0`) |
+| The build, reproducible | `scripts/build-renderer.sh build` (CI: `Wasm renderer`, two builds, one digest) |
+| The vendored component and its digest | `crates/core-documents/engine/kn-render.wasm`, `.sha256` (CI: `Guards`) |
+| The committed digest the source builds | `crates/documents-render/kn-render.wasm.sha256` |
+| The fonts, each pinned | `crates/core-documents/fonts/`, `fonts.json`, `OFL.txt` |
+
+**No value is ever Typst source** (C19). The compiler writes source from the tree's structure;
+every text the template authored and every value of the record is an entry of `sys.inputs.s`,
+which the source reads by index (`s.at(12)`) and places as text. Conditions, a table's `where` and
+its `sort` are evaluated in Rust on the raw values.
+
+**Nothing to reach** (C18). The component imports nothing, so kn-core instantiates it through an
+empty linker. Inside, the `World` serves the generated main file, `/assets/<key>` of the request
+(PNG or JPEG bytes only), the request's fonts and `today` from the request's `now`; anything else,
+a package import included, is an error. A render is a pure function of its request: the same
+request gives the same bytes and spends the same fuel.
+
+**What kn-core does before the render** (the WIT's `request.template`): it replaces every colour
+token with its theme's light `#rrggbb`, sets the theme's `fg` as `style.color` when the template
+sets none, and sets a `fileName` when the template sets none (its label and the record's display
+value). The renderer answers the `fileName` texts in a PDF's `values`: the document's name.
+
+**Rounding.** A decimal shown with fewer fraction digits than it has is rounded half away from zero
+(`2.5` is `3`, `-2.5` is `-3`). A currency is shown with its CLDR digits.
+
+## Running a render (C18, C21)
+
+- **Before ready**, the startup task `document renderer check` proves the vendored component's
+  digest, its shape against the pool's maxima and that it imports nothing, without compiling it.
+  A digest mismatch refuses the start.
+- **After ready**, the background task `document renderer warm-up` compiles it once (about 30 s,
+  one compile thread). `core_documents::engine::Renderers::ready()` is `None` until then: a
+  render answers `503 DOCUMENT_RENDER_BUSY`.
+- **A render** is `core_wasm::Sandbox::render`: its own pool instances (`KN_RENDER_SLOTS`,
+  `KN_PREVIEW_SLOTS`), its own threads, its whole `wasm.render.memory-mib` from
+  `KN_RENDER_MEMORY_MIB` at admission, at most half of a kind's slots for one tenant, aborted when
+  its future drops. The limits are `wasm.render.*` (`core_documents::settings`), clamped by
+  `core_wasm::caps::RENDER_*`. Runbook: `docs/runbooks/wasm.md` → Bootstrap.
+
+## Generating and reading documents (C10–C16, C22–C28)
+
+Module `crates/kn-core/src/documents.rs` and `documents/` (security path). Routes, all
+`Cache-Control: no-store`, behind the edge rows `core.documents.generate` (`POST /api/documents`,
+`readMs` 30000, `maxBodyBytes` from `documents.max-request-bytes`) and `core.documents`
+(`/api/documents/**`), both `auth: required` with `API_ACCESS`:
+
+| Method | Path | Does |
+|---|---|---|
+| POST | `/{slug}/api/documents` | Generate (`documents/generate.rs`): `201` with `Location`, or `200` with `meta.replayed` for a repeated key |
+| GET | `/{slug}/api/documents?filter[collection]=…&filter[record]=…` | The record's readable documents, newest first, `page[size]` 1–100, `page[after]` |
+| GET | `/{slug}/api/documents/{id}` | One document |
+| GET, HEAD | `/{slug}/api/documents/{id}/file` | The PDF, `attachment`, `nosniff`; audit `document.downloaded` (not on `HEAD`); `406` to an `Accept` without `application/pdf` |
+| GET | `/{slug}/api/documents/{id}/pages/{n}` | One `document-pages` resource (a PNG data URI); `document.viewed` once per reader, document and window |
+| DELETE | `/{slug}/api/documents/{id}` | `DELETE_DOCUMENTS` and update of the record; usage lowered, `document.deleted` |
+| PATCH | `/{slug}/api/documents/{id}` | `403 DOCUMENT_IMMUTABLE`, after the access check |
+
+- **Who.** Only a user (`INTERNAL` or `PORTAL`, or a delegated caller acting for one):
+  `documents::access::user_of`. A service principal is `403`.
+- **Generate** runs spec Generate steps 1–8 under one deadline (`documents::deadline_of`: the
+  smaller of `documents.generate.deadline-ms` and the shutdown deadline less 2 s, at least 5 s),
+  `504 DOCUMENT_GENERATION_TIMEOUT` past it. The snapshot is the record API's `GET`
+  (`core_api::records::documents_read`, origin `Origin::Documents`), shaped by
+  `core_documents::shape::values` and placed by `core_documents::prepare`. The rates
+  (`document_attempt`, two advisory locks, `store::spend`) are spent just before
+  `Sandbox::render` and refunded when it is busy or out of memory. Step 9 (`store_rendered`) runs
+  outside the timeout, its statements bounded by the deadline: the tenant's document lock, the
+  storage check, the rows, the usage and `document.generated` in one `TenantTx`.
+- **Access (C24)** is `documents::access::decide`, for every route: a reader reads a document only
+  when it can read the root record, every field used (`document_field`, by field id; a missing
+  field fails closed) and every record used still present (`document_record`; a deleted one hides
+  nothing from a reader of its collection with no row restriction). Every refusal is `404`.
+- **Storage.** `document` (one row per PDF), `document_content`, `document_page`, `document_field`,
+  `document_record`, `document_view`, `document_attempt`, `document_usage` (migration `0111`,
+  `docs/schema.md`). `documents/store.rs` is the only Rust that names them.
+- **Tests.** DB tests `authz_it::documents` (the test service never compiles the renderer, so a
+  generation past its checks is `503`); the full render is the acceptance suite's.
+
+## Template options, preview, the cascade and retention (C28, C30)
+
+- **Template options** (`documents/preview.rs` `options`, edge row
+  `core.document-template-options`): `GET /{slug}/api/document-template-options?filter[collection]=…`
+  needs `GENERATE_DOCUMENTS` and lists the collection's active templates whose `permission` the
+  caller holds, sorted by label then key, as `document-template-options` resources (`id` = key;
+  `key`, `label`, `description`). A collection the caller cannot read is an empty list.
+- **Preview** (`documents/preview.rs` `preview`, edge row `core.document-previews`, `readMs`
+  30000): `POST /{slug}/api/document-previews` needs `CUSTOMIZE_APPLICATION`. The body names a
+  saved `template` (active or not: the editor's draft) or an unsaved `definition` (checked by the
+  template save validator, errors under `/data/attributes/definition`), a `record`, `pages`
+  (default `[1]`, at most `documents.preview.max-pages`) and `dpi` (48–200, default 96). It runs
+  Generate's steps through the render (`generate::build`, the same snapshot read and checks) with
+  `OutputKind::Preview`, holds a share of the render slots no larger than
+  `documents.preview.max-concurrent-per-tenant`, and answers `201` with `pageCount`, the pages as PNG data
+  URIs, the placed `values` (`pointer`, `text`) and `warnings`. It stores nothing, spends no rate
+  and writes no audit. A newer preview of the same user cancels the older one (`documents::Documents.previews`),
+  which answers `503 DOCUMENT_RENDER_BUSY`.
+- **The cascade (C28)** (`documents/cascade.rs`): two delete guards. `document-record-delete` is
+  bound on every collection (`HooksBuilder::delete_guard_every`, system collections skipped) and
+  deletes the documents whose root is the record; `document-collection-delete` is bound on
+  `collections` and deletes the collection's documents. Both run in the delete's transaction,
+  lower `document_usage` and write `document.deleted` with `reason` `record-deleted` or
+  `collection-deleted`, actor `system`. A document that only used the record (a `document_record`
+  row) stays; C24 hides nothing for it from a reader of the collection with no row restriction.
+- **Retention** (`documents/retention.rs`, job type `core.documents.retention`, seeded schedule
+  `documents-retention` at `13 4 * * *`): each run deletes `document_attempt` rows older than an
+  hour, then, when `documents.retention.max-age-days` is above 0, the documents older than that.
+  With `documents.retention.dry-run` it only counts. Batches of 200, at most 50 per run; each
+  deleted document lowers usage and writes `document.deleted` with `reason: retention`, actor
+  `system`. Output `{dryRun, cutoff, matched, deleted, remaining}`.
+- **Tests.** DB tests `authz_it::documents` (`template_options_list_the_usable_templates`,
+  `a_preview_checks_its_body_and_template`, `a_record_delete_deletes_its_documents`, `a_master_detail_cascade_deletes_its_documents`,
+  `a_collection_delete_deletes_its_documents`, `retention_deletes_old_documents_and_attempts`) and
+  unit tests `documents::preview::tests`; a rendered preview is the acceptance suite's.
+
+## The flow tool `document.generate` (C29)
+
+`record_tools/documents.rs` (security path), a `flow-tools` core row (category `documents`,
+`timeoutSeconds` and `maxTimeoutSeconds` 30, default `retry` on `Document.Busy`: 10 tries, 5 s,
+backoff 1.5). Input `{template, record, collection?}`, output `{id, name, pageCount, byteSize,
+template, templateVersion}`.
+
+- **Identity.** `record_tools::run_identity_for_documents`, the record tools' run identity (spec
+  p3/06 C2). An inactive run-as user, or one without `API_ACCESS`, is `Record.ActorUnavailable`;
+  without `GENERATE_DOCUMENTS` it is `Document.Forbidden`.
+- **Steps.** `prepare` runs Generate steps 2–8 (`generate::template`, `check_reads`, `build`,
+  `render`, shared with the route) under the smaller of the task's deadline and the documents
+  deadline. `call` runs step 9 (`generate::store_in`) in the step's savepoint, and
+  `document.generated` (actor the run's identity, correlation id the run tree's root) commits
+  with the step. A step has no idempotency key: a retried step stores nothing twice.
+- **Rates.** One unit of the tenant's admission (`record_tools::spend`, as the record tools) and
+  the flow tenant rate `documents.generate.max-flow-per-tenant-per-hour` (`Via::Flow`), never the
+  per-user or the requests' tenant rate.
+- **Flow access.** Every run checks `flowAccess` read on the root collection and every collection
+  the template's paths cross (`Document.Forbidden`). A literal `template` is checked at the
+  flow's save by `record-tool-literals` (`422 FLOW_PARAMETERS_INVALID` at
+  `…/parameters/template`).
+- **Errors.** The documents codes by their tool names (`Document.TemplateUnavailable`,
+  `.Forbidden`, `.NotFound`, `.FieldHidden`, `.RecordHidden`, `.TemplateStale`, `.DataTooLarge`,
+  `.TooLarge`, `.RenderFailed`, `.RenderLimit`, `.StorageFull`, `.RateLimited`, `.Busy`), plus
+  `Record.ActorUnavailable` and `States.Timeout`.
+- **Tests.** Unit tests `record_tools::documents::tests`; DB tests
+  `authz_it::documents::{a_flow_generates_as_the_run_identity,
+  document_generate_checks_flow_access_at_run}` and
+  `authz_it::event_triggers::a_document_generated_trigger_needs_manage_users`. A generation that
+  renders is the acceptance suite's.
+
+## In the app: the block `kn.documents` (C30)
+
+No page seeds it: an admin places kn-shell's view block `kn.documents` on a record page (a
+`detail.page` view or a slot) and binds its `collection` and `record` props to the route. It calls
+the routes above as the member: the list, `document-template-options` (only with
+`GENERATE_DOCUMENTS`), `POST /documents` with a fresh `idempotencyKey` per click, `…/pages/{n}` for
+the viewer, `…/file` through `@kn/sdk`'s `download` with `Accept: application/pdf` (a plain link
+would send no token), and `DELETE` (shown only with `DELETE_DOCUMENTS`). The server stays the judge
+of every check; the block only hides what would be refused.
+
+## In setup: the template editor `kn.document-template-editor` (C32, C33)
+
+Core's package seeds three setup routes in the `userInterface` category, each needing
+`CUSTOMIZE_APPLICATION`: `core.document-templates` (`/document-templates`, a `kn.record-list` of
+`document-templates`), `core.document-templates.new` (`kn.config-editor` in mode `new`: key, label
+and collection; the editor opens after create) and `core.document-templates.edit`
+(`/document-templates/:id`, kn-shell's setup block `kn.document-template-editor` with
+`template: {"$route": "id"}`). Assets have no page of their own: the generic config page
+(`/config/document-assets`) lists them, and the editor's image picker uploads one.
+
+The editor reads the template with `GET /api/document-templates/{id}` and saves one `PATCH` of the
+changed members with `If-Match`; the server's save validator (C6) is the only judge, and its `400`
+pointers mark their blocks. The preview pane posts the working copy as `definition` to
+`/document-previews` 600 ms after the last edit, aborting the older request; the field picker reads
+`collection-definitions` as the admin, so a field hidden from them is not offered.
+
+## Spike: the numbers the limits are set from (C39)
+
+Measured on worker-01 (x86-64), 2026-11-24, with the vendored component
+(`88c74aee…`, 38 365 621 bytes, 11.8 MB gzipped) in wasmtime 50.0.3 configured with kn-core's pool
+maxima and an empty linker: `documents-render-host`'s test `the_c39_record`. Fuel is deterministic:
+the same request spends the same fuel on any machine. Wall time is this machine's.
+
+| Render | Pages | Fuel | Peak memory | Wall |
+|---|---|---|---|---|
+| A one-page letter, one viewer page at 72 dpi | 1 | 0.29 G | 18 MiB | 23 ms |
+| An invoice of 1000 one-line rows, no viewer page | 39 | 4.8 G (4.8 M per row) | 81 MiB | 0.75 s |
+| The same, 20 viewer pages at 96 dpi | 39 | 27.7 G (1.14 G per page image) | 96 MiB | 2.3 s |
+| **C39's invoice:** 1000 rows of about five lines over 97 pages, 20 viewer pages at 96 dpi | 97 | **40.8 G** | **201 MiB** | **3.8 s** |
+
+**The component's shape** against kn-core's per-instance maxima (`core_wasm::caps`): one memory
+(170 pages, 10.6 MiB, to start), one table of 11 082 elements (cap 100 000), one core instance
+(cap 32), instance metadata within `CORE_INSTANCE_BYTES`. It fits the pool as it is
+(`the_renderer_fits_the_pool_maxima_and_renders`).
+
+**Compile.** kn-core's wasmtime compiles without parallelism (spec p4/11): **28.7 s** serial on this
+machine (2.7 s with parallel compilation), about 98 MB of compiled code held in memory once per
+process. A compile that long cannot run before the process reports ready without slowing every
+rollout by half a minute, nor on the one-thread compile pool without stalling every module compile
+behind it.
+
+**Size.** 38.4 MB: the Typst crates are about 7 MB of code; Typst's bibliography (hayagriva and its
+CSL data) about 4.4 MB, its syntax highlighting (two-face) 1.9 MB and its hyphenation patterns
+(hypher) 1.2 MB, none of which a document uses but Typst 0.15 cannot leave out; ICU4X's compiled
+data with the currency and percent formatters about 6 MB. `wasm-opt` saves about 10 % and nothing at
+compile time, so the build does not use it.
+
+**What the numbers set** (kn-core's settings land with the sandbox's render entry point and the
+config types; spec p6/12's build notes record each):
+
+| Limit | Provisional | Set | From |
+|---|---|---|---|
+| `wasm.render.fuel` | default 20 G, cap 60 G | **default 80 G, cap 200 G** | C39's invoice at 40.8 G, twice; the cap covers 100 viewer pages (114 G) and the layout |
+| `wasm.render.memory-mib` | default 256 | **default 384** (cap 512, a pool slot) | C39's invoice at 201 MiB, about twice |
+| `wasm.render.deadline-ms` | default 10 000, cap 20 000 | unchanged | 3.8 s here for C39's invoice; 80 G of fuel is about 7.5 s at this machine's rate |
+| `KN_RENDER_MEMORY_MIB` | default 1024 | **default 2048** | two generations and two previews at 384 MiB each |
+| `documents.viewer.max-pages` | default 20 | unchanged | 20 page images are 23 G, more than half of C39's invoice: the viewer is the cost to watch |
+
+**Plugins.** `typst-library` 0.15.1 depends on `wasmi` (Typst's plugin runtime) unconditionally;
+the spec asked for a build without it. It stays, unreachable: a plugin needs a `.wasm` file, and
+the `World` serves none (only sniffed PNG and JPEG assets), and the compiler never writes `plugin`.
+Leaving it out would need a Typst fork.

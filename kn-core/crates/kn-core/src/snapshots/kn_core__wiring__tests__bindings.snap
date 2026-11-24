@@ -1,9 +1,10 @@
 ---
-source: crates/kn-core/src/wiring.rs
+source: kn-core/crates/kn-core/src/wiring.rs
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
 * rules validation-rules
+* delete-guard document-record-delete
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
 apis normalize api-rules
@@ -36,6 +37,7 @@ collections effect user-definitions
 collections delete-guard system-definition-guard
 collections delete-guard reference-guard
 collections delete-guard grants-follow-their-target
+collections delete-guard document-collection-delete
 collections delete-guard user-definitions
 collections delete-guard rollups
 collections delete-guard connected-app-grant-prune
@@ -62,6 +64,12 @@ credentials delete-guard reference-guard
 credentials delete-guard vault-connected
 credentials delete-guard vault-deleted
 credentials delete-guard webhook-secret-in-use
+document-assets validator document-asset
+document-assets validator reference-guard
+document-assets delete-guard reference-guard
+document-templates validator document-template
+document-templates validator reference-guard
+document-templates delete-guard reference-guard
 egress-hosts validator egress-host-rules
 egress-hosts validator reference-guard
 egress-hosts effect egress-host-audit
@@ -95,6 +103,7 @@ fields effect auto-number
 fields delete-guard system-definition-guard
 fields delete-guard reference-guard
 fields delete-guard grants-follow-their-target
+fields delete-guard document-template-field
 fields delete-guard owner-rules
 fields delete-guard user-definitions
 fields delete-guard rollups

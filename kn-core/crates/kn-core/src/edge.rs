@@ -822,7 +822,9 @@ mod tests {
     /// tenant route on `/modules/**` answered with CORS by the edge, and kn-dev spec p4/14's
     /// `core.ui.isolated` (C3) on the isolated host, and kn-dev spec p6/03's
     /// `core.api.admin.sandboxes` (the copy's long read timeout), and kn-dev spec p6/09's
-    /// `core.bulk-jobs.create` (C5: `POST` only, the file's body cap).
+    /// `core.bulk-jobs.create` (C5: `POST` only, the file's body cap), and kn-dev spec p6/12's
+    /// `core.documents.generate`, `core.documents`, `core.document-template-options` and
+    /// `core.document-previews` (C38: the generation's and the preview's read timeouts).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -866,6 +868,10 @@ mod tests {
                 "core.module-actions",
                 "core.module-action-calls",
                 "core.bulk-jobs.create",
+                "core.documents.generate",
+                "core.documents",
+                "core.document-template-options",
+                "core.document-previews",
                 "core.modules.jwks",
                 "core.ui.modules",
                 "core.ui.isolated",
@@ -899,6 +905,14 @@ mod tests {
         assert_eq!(bulk.methods, Some(vec![kn_routes::Method::Post]));
         assert_eq!(bulk.timeouts.read_ms, Some(120_000));
         assert_eq!(bulk.max_body_bytes, Some(73_400_320));
+        // Kn-dev spec p6/12 C38: a generation runs under a deadline below the route's read
+        // timeout; the record's documents and their files are under `core.documents`.
+        let generate = core.iter().find(|r| r.id == "core.documents.generate").unwrap();
+        assert_eq!(generate.path, "/api/documents");
+        assert_eq!(generate.timeouts.read_ms, Some(30_000));
+        assert_eq!(generate.max_body_bytes, Some(8_388_608));
+        let documents = core.iter().find(|r| r.id == "core.documents").unwrap();
+        assert_eq!(documents.path, "/api/documents/**");
         for route in core {
             if route.id == "core.ui.isolated" {
                 // Kn-dev spec p4/14 C3: a tenant version's isolated UI files, only on the isolated

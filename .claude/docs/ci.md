@@ -41,7 +41,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `build` on the affected `--filter`s, the route-literal check, `pnpm audit` on a lock change);
   `Browser` (`test:browser` in the Playwright image); `protocol` (`pnpm --filter kn-protocol run
   check`); `CLI binaries`; `Formula WASM`.
-- **Others:** `Wasm guests`, `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
+- **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
   each when its paths change. `acceptance` also builds the gate runner image
   (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside
   `acceptance/` too (`kn-identity/conformance/**` and the `scripts/` and `schemas/` files it copies).

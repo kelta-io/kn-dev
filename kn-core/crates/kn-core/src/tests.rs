@@ -215,6 +215,8 @@ fn config_types_opened_by_kn_mcps_grants() {
                 "CUSTOMIZE_APPLICATION",
                 expected(&[
                     "collections",
+                    "document-assets",
+                    "document-templates",
                     "field-types",
                     "fields",
                     "global-picklists",

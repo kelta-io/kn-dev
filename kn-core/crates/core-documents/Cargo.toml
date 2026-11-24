@@ -1,0 +1,36 @@
+[package]
+name = "core-documents"
+description = "Documents (spec p6/12): the vendored renderer and fonts, the template validator, the snapshot's shape and the stored PDFs. A security path."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+core-catalogs.workspace = true
+core-formula.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-storage.workspace = true
+core-wasm.workspace = true
+futures.workspace = true
+html5ever.workspace = true
+jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
+jiff-tzdb = "=0.1.9"
+kn-settings.workspace = true
+rust_decimal.workspace = true
+unicode-normalization.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

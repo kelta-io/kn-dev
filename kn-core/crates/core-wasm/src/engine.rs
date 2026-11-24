@@ -26,6 +26,12 @@ pub struct Bootstrap {
     pub compile_threads: usize,
     /// `KN_WASM_MEMORY_MIB`: the memory of all stores running at once.
     pub memory_mib: u64,
+    /// `KN_RENDER_SLOTS` (kn-dev spec p6/12 C21): generations one process runs at once.
+    pub render_slots: u32,
+    /// `KN_PREVIEW_SLOTS`: previews one process runs at once.
+    pub preview_slots: u32,
+    /// `KN_RENDER_MEMORY_MIB`: the memory of all renders running at once.
+    pub render_memory_mib: u64,
 }
 
 impl Default for Bootstrap {
@@ -35,6 +41,9 @@ impl Default for Bootstrap {
             threads: 2,
             compile_threads: 1,
             memory_mib: 2048,
+            render_slots: 2,
+            preview_slots: 2,
+            render_memory_mib: 2048,
         }
     }
 }
@@ -91,7 +100,31 @@ impl Bootstrap {
             self.memory_mib,
             caps::PROCESS_MEMORY_MIB.0,
             caps::PROCESS_MEMORY_MIB.1,
+        )?;
+        range(
+            "KN_RENDER_SLOTS",
+            u64::from(self.render_slots),
+            u64::from(caps::RENDER_SLOTS.0),
+            u64::from(caps::RENDER_SLOTS.1),
+        )?;
+        range(
+            "KN_PREVIEW_SLOTS",
+            u64::from(self.preview_slots),
+            u64::from(caps::PREVIEW_SLOTS.0),
+            u64::from(caps::PREVIEW_SLOTS.1),
+        )?;
+        range(
+            "KN_RENDER_MEMORY_MIB",
+            self.render_memory_mib,
+            caps::RENDER_PROCESS_MEMORY_MIB.0,
+            caps::RENDER_PROCESS_MEMORY_MIB.1,
         )
+    }
+
+    /// The pool's instances: the write hooks' slots and the render and preview slots beside them.
+    #[must_use]
+    pub fn total_slots(&self) -> u32 {
+        self.pool_slots + self.render_slots + self.preview_slots
     }
 }
 
@@ -197,6 +230,11 @@ pub struct Sandbox {
     pub(crate) ticks: Arc<Ticks>,
     guests: Mutex<Option<tokio::runtime::Runtime>>,
     guest_handle: tokio::runtime::Handle,
+    /// The renders' own runtime (kn-dev spec p6/12 C21): `KN_RENDER_SLOTS + KN_PREVIEW_SLOTS`
+    /// threads, apart from the hooks'.
+    renderers: Mutex<Option<tokio::runtime::Runtime>>,
+    render_handle: tokio::runtime::Handle,
+    pub(crate) render_slots: Arc<crate::render::RenderSlots>,
     compilers: Mutex<Option<mpsc::Sender<Job>>>,
     stop: Arc<AtomicBool>,
     /// The JavaScript engine, compiled when the first bundle needs it.
@@ -231,7 +269,7 @@ impl Sandbox {
         let failed = |error: &dyn std::fmt::Display| StartError::Engine(error.to_string());
         // The vendored JavaScript engine is the pinned one, or the process does not start.
         crate::js::check_engine().map_err(|e| failed(&e))?;
-        let engine = Engine::new(&config(bootstrap.pool_slots)).map_err(|e| failed(&e))?;
+        let engine = Engine::new(&config(bootstrap.total_slots())).map_err(|e| failed(&e))?;
         let linker = crate::linker::linker(&engine).map_err(|e| failed(&e))?;
 
         let mut hasher = Sha256::new();
@@ -245,6 +283,12 @@ impl Sandbox {
         let guests = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(bootstrap.threads)
             .thread_name("kn-wasm-guest")
+            .enable_time()
+            .build()
+            .map_err(|e| failed(&e))?;
+        let renderers = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads((bootstrap.render_slots + bootstrap.preview_slots) as usize)
+            .thread_name("kn-wasm-render")
             .enable_time()
             .build()
             .map_err(|e| failed(&e))?;
@@ -291,6 +335,13 @@ impl Sandbox {
             ticks,
             guest_handle: guests.handle().clone(),
             guests: Mutex::new(Some(guests)),
+            render_handle: renderers.handle().clone(),
+            renderers: Mutex::new(Some(renderers)),
+            render_slots: crate::render::RenderSlots::new(
+                bootstrap.render_slots,
+                bootstrap.preview_slots,
+                usize::try_from(bootstrap.render_memory_mib << 20).unwrap_or(usize::MAX),
+            ),
             compilers: Mutex::new(Some(jobs)),
             stop,
             engine,
@@ -309,6 +360,10 @@ impl Sandbox {
 
     pub(crate) fn guests(&self) -> &tokio::runtime::Handle {
         &self.guest_handle
+    }
+
+    pub(crate) fn renderers(&self) -> &tokio::runtime::Handle {
+        &self.render_handle
     }
 
     /// The engine config's fingerprint: part of every compiled-cache key.
@@ -373,6 +428,9 @@ impl Drop for Sandbox {
         // A runtime may not be dropped inside another runtime's worker.
         if let Some(guests) = self.guests.lock().unwrap_or_else(PoisonError::into_inner).take() {
             guests.shutdown_background();
+        }
+        if let Some(renderers) = self.renderers.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            renderers.shutdown_background();
         }
     }
 }
