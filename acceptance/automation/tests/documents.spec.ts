@@ -78,6 +78,7 @@ import {
   text,
   unhideField,
   valueAt,
+  snapshotTenantSetting,
   writeProtectedTenantSetting,
   type Node,
 } from '../support/documents';
@@ -575,23 +576,19 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
     test('the tenant byte budget is 422 and a tenant admin cannot raise it', async ({ request }) => {
       const operator = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
       // A protected tenant-scope value (spec C23, C35); both values are inside its range.
-      const raised = await writeTenantSetting(request, admin, 'documents.max-tenant-bytes', 10 ** 12);
-      // A broken build that accepts the tenant admin's write must not leave the value behind.
-      if (raised.status === 200 || raised.status === 201) await removeTenantSetting(request, admin, 'documents.max-tenant-bytes');
-      expect(raised.status, show(raised)).toBe(403);
-      const record = await invoice(request);
-      const restore = await writeProtectedTenantSetting(request, operator, 'documents.max-tenant-bytes', 1);
+      // Taken before the tenant admin's write, so a broken build that accepts it is undone and an
+      // earlier value is put back, not removed.
+      const restore = await snapshotTenantSetting(request, operator, 'documents.max-tenant-bytes');
       try {
+        const raised = await writeTenantSetting(request, admin, 'documents.max-tenant-bytes', 10 ** 12);
+        expect(raised.status, show(raised)).toBe(403);
+        const record = await invoice(request);
+        await writeProtectedTenantSetting(request, operator, 'documents.max-tenant-bytes', 1);
+        const body = { template: keyOf(base), collection: inv().name, record: record.id };
         await expect
-          .poll(async () => (await generate(request, admin, { template: keyOf(base), collection: inv().name, record: record.id })).status, {
-            timeout: 15_000,
-          })
-          .toBe(422);
-        expectError(
-          await generate(request, admin, { template: keyOf(base), collection: inv().name, record: record.id }),
-          422,
-          'DOCUMENTS_STORAGE_FULL',
-        );
+          .poll(async () => errorsOf(await generate(request, admin, body)).map((error) => error.code), { timeout: 15_000 })
+          .toContain('DOCUMENTS_STORAGE_FULL');
+        expectError(await generate(request, admin, body), 422, 'DOCUMENTS_STORAGE_FULL');
       } finally {
         await restore();
       }

@@ -266,36 +266,74 @@ async function tenantId(request: APIRequestContext): Promise<string> {
   return String(data.id);
 }
 
+/** Tenant A's platform-admin path for tenant-scope setting values (the quota cases use it too). */
+async function tenantSettingValues(request: APIRequestContext): Promise<string> {
+  return `/api/admin/tenants/${encodeURIComponent(await tenantId(request))}/setting-values`;
+}
+
+/** Tenant A's stored tenant-scope row of `key`, read by the platform admin, or `undefined`. */
+async function tenantRow(request: APIRequestContext, operator: Client, key: string): Promise<Resource | undefined> {
+  const path = await tenantSettingValues(request);
+  const listed = await call(request, operator, 'GET', `${path}?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  expect(listed.status, show(listed)).toBe(200);
+  return resourcesOf(listed).find((row) => row.attributes.key === key && row.attributes.scope === 'tenant');
+}
+
+/**
+ * Records tenant A's tenant-scope state of `key` as the platform admin and returns the step that
+ * puts exactly that state back, whatever was written since: the earlier value, or no row. Taken
+ * before a write that a broken build might accept, so the case never leaves its value behind or
+ * removes one that was there before it.
+ */
+export async function snapshotTenantSetting(
+  request: APIRequestContext,
+  operator: Client,
+  key: string,
+): Promise<() => Promise<void>> {
+  const path = await tenantSettingValues(request);
+  const before = await tenantRow(request, operator, key);
+  return async () => {
+    const now = await tenantRow(request, operator, key);
+    if (before === undefined) {
+      if (now !== undefined) await deleted(request, operator, `${path}/${encodeURIComponent(now.id)}`);
+      return;
+    }
+    if (now === undefined) {
+      const made = await create(request, operator, path, 'setting-values', {
+        key,
+        scope: 'tenant',
+        value: before.attributes.value,
+      });
+      expect(made.status, show(made)).toBe(201);
+      return;
+    }
+    const restored = await call(request, operator, 'PATCH', `${path}/${encodeURIComponent(now.id)}`, {
+      data: { type: 'setting-values', id: now.id, attributes: { value: before.attributes.value } },
+    });
+    expect(restored.status, show(restored)).toBe(200);
+  };
+}
+
 /**
  * Writes tenant A's tenant-scope value of a protected setting as the platform admin (through
- * `/api/admin/tenants/{id}/setting-values`, as the quota cases do) and returns the step that puts
- * the earlier state back, asserting its status. The platform value, which every tenant inherits,
- * is never touched.
+ * `/api/admin/tenants/{id}/setting-values`). The platform value, which every tenant inherits, is
+ * never touched; `snapshotTenantSetting` puts the earlier state back.
  */
 export async function writeProtectedTenantSetting(
   request: APIRequestContext,
   operator: Client,
   key: string,
   value: unknown,
-): Promise<() => Promise<void>> {
-  const path = `/api/admin/tenants/${encodeURIComponent(await tenantId(request))}/setting-values`;
-  const listed = await call(request, operator, 'GET', `${path}?filter%5Bkey%5D=${encodeURIComponent(key)}`);
-  expect(listed.status, show(listed)).toBe(200);
-  const before = resourcesOf(listed).find((row) => row.attributes.key === key && row.attributes.scope === 'tenant');
-  if (before === undefined) {
+): Promise<void> {
+  const path = await tenantSettingValues(request);
+  const now = await tenantRow(request, operator, key);
+  if (now === undefined) {
     const made = await create(request, operator, path, 'setting-values', { key, scope: 'tenant', value });
     expect(made.status, show(made)).toBe(201);
-    const id = resourceOf(made).id;
-    return () => deleted(request, operator, `${path}/${encodeURIComponent(id)}`);
+    return;
   }
-  const write = (next: unknown) =>
-    call(request, operator, 'PATCH', `${path}/${encodeURIComponent(before.id)}`, {
-      data: { type: 'setting-values', id: before.id, attributes: { value: next } },
-    });
-  const written = await write(value);
+  const written = await call(request, operator, 'PATCH', `${path}/${encodeURIComponent(now.id)}`, {
+    data: { type: 'setting-values', id: now.id, attributes: { value } },
+  });
   expect(written.status, show(written)).toBe(200);
-  return async () => {
-    const restored = await write(before.attributes.value);
-    expect(restored.status, show(restored)).toBe(200);
-  };
 }
