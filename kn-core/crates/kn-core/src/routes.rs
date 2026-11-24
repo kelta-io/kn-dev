@@ -267,6 +267,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_modules::dead_api::add(routes);
     let routes = core_modules::publish::add(routes);
     let routes = core_modules::ports::add(routes);
+    // Kn-dev spec p6/08 C16: a module consumes its own quota.
+    let routes = core_modules::quotas::add(routes);
     // Kn-dev spec p5/16 C3, C4: direct module action calls.
     let routes = core_modules::direct::add(routes);
     let routes = crate::internal::add(routes);

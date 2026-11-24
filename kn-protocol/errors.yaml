@@ -1187,7 +1187,7 @@ codes:
     title: Unprocessable Content
     detail: "The module manifest is invalid"
     since: p4/01
-    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, kn-dev spec p4/07's `portNamespace` and `portSelf`, and kn-dev spec p5/16's `directNeedsPermission`, `directNeedsOwnPermission` and `directNotAsync`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
+    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, kn-dev spec p4/07's `portNamespace` and `portSelf`, kn-dev spec p5/16's `directNeedsPermission`, `directNeedsOwnPermission` and `directNotAsync`, and kn-dev spec p6/08's `quotasNeedRegistry`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
   - code: UNSUPPORTED_PROTOCOL_VERSION
     status: 422
     title: Unprocessable Content
@@ -1942,6 +1942,9 @@ constraints:
   - code: directNotAsync
     since: p5/16
     description: "A module manifest's action with `direct: true` and `async` (`INVALID_MANIFEST`, kn-dev spec p5/16 C1): a direct call answers in one request. `meta.pointer` is `/actions/<n>/direct`."
+  - code: quotasNeedRegistry
+    since: p6/08
+    description: "A module manifest that declares `quotas` from a source other than the platform operator's registration (`INVALID_MANIFEST`, kn-dev spec p6/08 C16): a tenant admin's fetch or the distribution's seed. A module quota is a platform limit, so only the operator adds one; a distribution module ships its quota definitions as its package's platform content. `meta.pointer` is `/quotas`."
   - code: egressHostNotApproved
     since: p6/10
     description: "An `apis` write whose `baseUrl`'s host and port (443 when it names none) are not an `egress-hosts` item of the tenant (kn-dev spec p6/10 C1, C2). Pointer `/data/attributes/baseUrl`."

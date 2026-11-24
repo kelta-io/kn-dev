@@ -912,6 +912,10 @@ async fn assemble(
             if let Some(delegated) = grants::delegated_consent(&t.manifest, acting, &catalog, &owned) {
                 consent["delegated"] = delegated;
             }
+            // Kn-dev spec p6/08 C16: the platform limits the version meters.
+            if let Some(quotas) = crate::quotas::consent(&module_id, &t.manifest) {
+                consent["quotas"] = quotas;
+            }
             consent
         }
         None => Value::Null,

@@ -1,0 +1,61 @@
+# Module quotas (kn-dev spec p6/08 C16): a module consuming a platform limit its manifest declares.
+# Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next module quota consumptions
+  version: 1.0.0
+  description: |-
+    A module version the platform operator registers may declare `quotas` (`schemas/module/manifest.v2.schema.json`): each entry becomes the platform setting definition `<moduleId>.quota.<key>`, a `period` quota (kn-dev spec p2/06) the operator sets per tier and per tenant, and a tenant's own admin cannot raise (`protected`). The module consumes it with `POST /api/module-quota-consumptions`, as its install's `SERVICE` principal (the principal token as `Authorization: Bearer`). Its usage shows as any quota's `meta.usage` on the settings read (`openapi/core/settings.yaml`).
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/module-quota-consumptions:
+    post:
+      operationId: createModuleQuotaConsumption
+      x-kn-caller: member
+      x-kn-no-location: Nonpersisted answer; the consume adds to the period's usage and has no GET, list or retained representation.
+      summary: A module consumes an amount of one of its quotas.
+      description: |-
+        Route `core.module-quota-consumptions` (kn-dev spec p6/08 C16), as the install's principal. Checks, in order: (1) the caller is the `SERVICE` principal of an `active` install of the tenant, else `403 FORBIDDEN`; (2) the body (`400` at its pointer); (3) the installed version's manifest declares `quota`, else `404 NOT_FOUND`. Then one conditional upsert of the period's usage in the tenant's transaction: within the limit the amount is added and the answer is `201` with `Cache-Control: no-store`; past it nothing is added and the answer is `409 QUOTA_EXCEEDED` with `meta.quota` (the setting key), `meta.limit`, `meta.used` and `meta.kind: "tenant"`. A module that needs part of the amount consumes `meta.limit − meta.used` next.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/module-quota-consumption.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The amount is consumed.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-quota-consumption.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable

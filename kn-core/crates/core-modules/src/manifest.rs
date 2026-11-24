@@ -59,6 +59,9 @@ pub const DIRECT_NEEDS_PERMISSION: &str = "directNeedsPermission";
 pub const DIRECT_NEEDS_OWN_PERMISSION: &str = "directNeedsOwnPermission";
 /// The constraint code of a direct action that declares `async` (kn-dev spec p5/16 C1).
 pub const DIRECT_NOT_ASYNC: &str = "directNotAsync";
+/// The constraint code of `quotas` declared by a source other than the operator's registration
+/// (kn-dev spec p6/08 C16): a module quota is a platform limit.
+pub const QUOTAS_NEED_REGISTRY: &str = "quotasNeedRegistry";
 /// The most operations a provided port has (kn-dev spec p4/07 C1).
 pub const MAX_PORT_OPERATIONS: usize = 50;
 /// The bound of an `http` job's `timeoutMs` (kn-dev spec p4/07 C19).
@@ -694,6 +697,7 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
     permission_problems(document, &mut problems);
     duplicates(document, "wasmComponents", "key", &mut problems);
     duplicates(document, "credentials", "key", &mut problems);
+    duplicates(document, "quotas", "key", &mut problems);
     duplicates(document, "provides", "port", &mut problems);
     duplicates(document, "requires", "port", &mut problems);
     port_problems(document, &mut problems);
@@ -818,6 +822,20 @@ pub fn source_problems(document: &Value, source: Source) -> Vec<Problem> {
                 pointer: "/recordAccess".to_owned(),
             });
         }
+    }
+    // Kn-dev spec p6/08 C16: only the operator's registration adds a platform limit; a
+    // distribution module ships its quota definitions as package platform content.
+    if source != Source::Registered
+        && document
+            .get("quotas")
+            .and_then(Value::as_array)
+            .is_some_and(|quotas| !quotas.is_empty())
+    {
+        problems.push(Problem::invalid(
+            "/quotas",
+            QUOTAS_NEED_REGISTRY,
+            "Only the platform operator's registration declares module quotas",
+        ));
     }
     let id = text(document, "id");
     let id = id.as_deref();

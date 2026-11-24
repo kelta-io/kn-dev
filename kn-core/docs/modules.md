@@ -954,6 +954,39 @@ action still runs from flows. Source: `core_modules::direct` (**security path**)
   being installed or upgraded is checked against them alone, never the old row. `service` stays
   refused. DB tests: `authz_it::module_installs::view_actions`.
 
+## Module quotas (kn-dev spec p6/08 C16)
+
+A module declares a metered platform limit in its manifest's `quotas[]` (at most 10: `key`,
+`period` `day` or `month`, `default` an integer or `null` for no limit, `title`, `description`).
+Only a version the platform operator registers (`POST /{slug}/api/admin/module-versions`) may
+declare one: a tenant admin's fetch or a seeded version is `422 INVALID_MANIFEST` at `/quotas`,
+constraint `quotasNeedRegistry` (`core_modules::manifest`, kn-protocol `module-manifest.mjs`).
+
+- **Derived definitions.** The registration upserts, in its `PlatformTx`, one platform setting
+  definition per entry (`core_modules::quotas::derive`): key `<moduleId>.quota.<key>`, owner
+  `module:<moduleId>`, category `quota`, `quota` `{counter: period, period}`, schema
+  `{"type": ["integer", "null"], "minimum": 0}`, the declared default, scopes platform, tier and
+  tenant, `protected`, `exposure: admin`. Each changed row enqueues a `ConfigChanged` of
+  `setting-definitions`, which `Settings` and `Quotas` apply on every pod (rule 3). A later
+  registration moves the default; a row whose key another owner holds is `409 CONFLICT`
+  (`meta.setting`). The derived definition passes the settings' own checks first
+  (`quotas::problems`), so a key ending in a unit word is refused at `/quotas/<n>/key` before
+  anything is stored. A definition is never deleted: a withdrawn version's stays, unused. The
+  operator sets tier values as for any quota (`.claude/docs/settings.md` → Quotas and tiers).
+- **Consent.** The install plan lists the version's quotas in `consent.quotas`
+  (`key`, `setting`, `period`, `title`, `default`).
+- **Consume.** `POST /{slug}/api/module-quota-consumptions` (edge route
+  `core.module-quota-consumptions`, `maxBodyBytes` 4096), body `{quota, amount}` (amount
+  1–100000). Checks in order: the caller is the `SERVICE` principal (`amr` `service`) of an
+  `active` install (`403`); the body (`400`); the installed version declares the quota (`404
+  NOT_FOUND`, also for another module's key); then `QuotaMeter::consume` in the tenant's
+  `TenantTx`. `201` (`no-store`, not stored) answers `quota`, `amount`, `used`, `limit`,
+  `periodStart`, `periodEnd`. Over the limit: `409 QUOTA_EXCEEDED` with `meta.quota` (the setting
+  key), `meta.limit`, `meta.used`, `meta.kind: tenant`, and the transaction rolls back, so nothing
+  is consumed. Until this process's quota catalog holds the definition: `503
+  SERVICE_UNAVAILABLE`, `Retry-After: 1`. kn-module's `PlatformClient::consume_quota` is the
+  client.
+
 ## Module UI (kn-dev spec p4/08)
 
 A registered (platform registry) version may ship a UI bundle: blocks and record actions the

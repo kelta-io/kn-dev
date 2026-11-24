@@ -66,12 +66,12 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        41,
+        44,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
          spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`, spec p4/13 \
          C19 the three collection-name ones (a leading hyphen, a space, upper case), spec p5/01 C2 \
          `delegated-api-access`, spec p5/14 C5 `user-collections-not-delegated`, spec p5/16 C1, C6 the four \
-         `actions-direct-*` ones"
+         `actions-direct-*` ones, kn-dev spec p6/08 C16 the three quota ones"
     );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
@@ -94,10 +94,10 @@ fn annex_d_fixtures() {
     let valid = expectations("valid");
     assert_eq!(
         valid.len(),
-        13,
+        14,
         "the eight earlier examples, spec p4/13 C19's two hyphenated collection names, spec p5/01 C2's \
-         `with-delegated`, spec p5/14 C5's `with-delegated-user-collections` and spec p5/16's \
-         `actions-direct`"
+         `with-delegated`, spec p5/14 C5's `with-delegated-user-collections`, spec p5/16's \
+         `actions-direct` and kn-dev spec p6/08 C16's `quotas`"
     );
     for (name, want) in &valid {
         let raw = std::fs::read(examples("valid").join(format!("{name}.json"))).unwrap();

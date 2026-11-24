@@ -3296,6 +3296,7 @@ mod messages;
 mod module_calls;
 pub(crate) mod module_installs;
 mod module_principals;
+mod module_quotas;
 mod module_signing;
 mod module_tokens;
 mod module_ui;

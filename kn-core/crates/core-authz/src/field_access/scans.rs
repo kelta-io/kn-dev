@@ -447,6 +447,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // delete of a provider's `user-entitlements` rows at uninstall; nothing is served.
             "core-modules/src/entitlements.rs",
             "core-modules/src/publish.rs",
+            // Kn-dev spec p6/08 C16: the upsert of a registered version's derived quota
+            // definitions and the owner of a key it would take; platform setting definitions,
+            // never a record field.
+            "core-modules/src/quotas.rs",
             "core-modules/src/health.rs",
             "core-modules/src/health_api.rs",
             "core-modules/src/installs/store.rs",

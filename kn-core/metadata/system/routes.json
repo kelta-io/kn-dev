@@ -520,6 +520,21 @@
       "maxBodyBytes": 4259840
     },
     {
+      "id": "core.module-quota-consumptions",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-quota-consumptions",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 4096
+    },
+    {
       "id": "core.module-actions",
       "base": "root",
       "tenant": true,

@@ -2258,6 +2258,20 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/module-quota-consumptions",
+      "operationId": "createModuleQuotaConsumption",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-quota-consumptions.yaml",
+      "noLocation": "Nonpersisted answer; the consume adds to the period's usage and has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/module-task-heartbeats",
       "operationId": "createModuleTaskHeartbeat",
       "caller": "member",

@@ -118,6 +118,9 @@ pub struct ModulesState {
     /// runs, and a bundle is then refused.
     pub(crate) code: Option<Arc<dyn crate::contributors::wasm::BundleCheck>>,
     issuer: Option<String>,
+    /// The `period` quota meter module quotas consume through (kn-dev spec p6/08 C16); `None`
+    /// where no consume route is served.
+    meter: Option<core_settings::quota::QuotaMeter>,
 }
 
 /// What calling a module needs beside the install parts (kn-dev spec p4/04): the signed call
@@ -160,7 +163,20 @@ impl ModulesState {
             invocation: None,
             code: None,
             issuer: None,
+            meter: None,
         }
+    }
+
+    /// The state with the quota meter module quotas consume through (kn-dev spec p6/08 C16).
+    #[must_use]
+    pub fn with_quota_meter(mut self, meter: core_settings::quota::QuotaMeter) -> Self {
+        self.meter = Some(meter);
+        self
+    }
+
+    /// The quota meter, when wired.
+    pub(crate) fn quota_meter(&self) -> Option<&core_settings::quota::QuotaMeter> {
+        self.meter.as_ref()
     }
 
     /// The state with the sandbox's check of a JavaScript bundle (kn-dev spec p4/11).
@@ -1612,6 +1628,11 @@ async fn register(
     drop(slot);
     let fetched = fetched.map_err(|e| fetch_error(&e))?;
     let manifest = &fetched.manifest;
+    // Kn-dev spec p6/08 C16: every quota's derived setting definition passes the definition checks.
+    let problems = crate::quotas::problems(&manifest.id, &manifest.document);
+    if !problems.is_empty() {
+        return Err(fetch_error(&FetchError::Manifest(problems)));
+    }
     let mut tx = state.db().begin_platform(ADMIN_TX).await?;
     platform::serialize(&mut tx).await?;
     // Kn-dev spec p4/13 C8: an id the seed holds or ever held, withdrawn or not, is the platform's.
@@ -1653,6 +1674,25 @@ async fn register(
         by: Some(user),
     };
     platform::insert(&mut tx, state.blobs.as_ref(), &new).await?;
+    // Kn-dev spec p6/08 C16: the quotas' platform setting definitions, in the same transaction,
+    // each with its `ConfigChanged` through the outbox (rule 3).
+    let derived = match crate::quotas::derive(&mut tx, &manifest.id, &manifest.document).await {
+        Ok(derived) => derived,
+        Err(crate::quotas::DeriveError::Owned(key)) => {
+            tx.rollback().await?;
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "CONFLICT",
+                "A quota's setting definition exists and another owner holds it",
+            )
+            .with_meta(core_authz::error::meta(&[("setting", json!(key))])));
+        }
+        Err(crate::quotas::DeriveError::Db(error)) => return Err(internal(&error)),
+    };
+    let mut pending = Vec::with_capacity(derived.len() + 2);
+    for event in derived {
+        pending.push(platform_changed(&state, &mut tx, &request_id, caller.principal.user_id, event).await?);
+    }
     let audited = platform_audit(
         &state,
         &mut tx,
@@ -1674,7 +1714,8 @@ async fn register(
     let stored = platform::get(&mut tx, id, true)
         .await?
         .ok_or_else(|| internal(&"a registered module version is missing"))?;
-    commit_platform(&state, tx, vec![audited, event]).await?;
+    pending.extend([audited, event]);
+    commit_platform(&state, tx, pending).await?;
     Ok(registered(&stored, &links))
 }
 
