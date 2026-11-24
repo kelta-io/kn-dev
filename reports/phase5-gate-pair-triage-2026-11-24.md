@@ -24,12 +24,12 @@ Counts are all-in-one / split.
 
 | # | Cases | Cause | Side | Fix |
 |---|---|---|---|---|
-| A | 449 / 5 | The edge's tenant policy follower closes, and a failed backstop keeps it closed for 600 s (below). all-in-one: api 4, authz system-grants 1, authz-runtime 1, config 93, ui 180, ui-runtime 146, ui-runtime-admin 23, platform lost-event 1. split: authz-runtime 1, ui-runtime-admin recovery 3, platform lost-event 1. | product (kn-edge, kn-nats) | PR A (security), below |
-| B | 20 / 20 | billing "the portal refuses a member with no Stripe customer…" expects the admin to have no Stripe customer yet, but the earlier case "a portal member lists and reads only their own subscription" subscribes the admin, which maps it to a customer. kn-billing then answers `200` and core refuses stripe-mock's host (`502 MODULE_ANSWER_REFUSED`); the 19 serial cases after it skip. This case order has always been wrong: diagnostic 3's G5 (no `KN_BILLING__MEMBER`) stopped the file at its first case. kn-billing v0.3.0 (#806) fixed G5. | test | PR B |
-| C | 2 / 2 | entitlements "a plan's entitlement change reaches its members at the next maintenance run" (+1 serial skip): kn-billing's maintenance step 2 recomputes a member when `row.computedAt < plan.entitlementsChangedAt`, both cut to whole seconds (`records.rs` `seconds`, `jobs/maintenance.rs`). The row was computed at 01:45:06.17 and the plan changed at 01:45:06.42, so both are second 06 and the member is never recomputed, by this run or a later one. Also masked by G5 in diagnostic 3. | product (kn-billing) | kn-billing PR C, then a kn-billing release and pin (orchestrator) |
-| D | 6 / 6 | mcp-config "an access step needs an approval" (+5 serial skips) plans `ownerScope: 'owner'`; `collections.v1` allows `NONE`, `PORTAL`, `ALL`, so the plan is `422 TREE_INVALID`. The case has had this value since #673; diagnostic 3's G7 failure earlier in the file hid it. | test | PR B |
+| A | 449 / 5 | The edge's tenant policy follower closes, and a failed backstop keeps it closed for 600 s (below). all-in-one: api 4, authz system-grants 1, authz-runtime 1, config 93, ui 180, ui-runtime 146, ui-runtime-admin 23, platform lost-event 1. split: authz-runtime 1, ui-runtime-admin recovery 3, platform lost-event 1. | product (kn-edge, kn-nats) | #825 (security), below |
+| B | 20 / 20 | billing "the portal refuses a member with no Stripe customer…" expects the admin to have no Stripe customer yet, but the earlier case "a portal member lists and reads only their own subscription" subscribes the admin, which maps it to a customer. kn-billing then answers `200` and core refuses stripe-mock's host (`502 MODULE_ANSWER_REFUSED`); the 19 serial cases after it skip. This case order has always been wrong: diagnostic 3's G5 (no `KN_BILLING__MEMBER`) stopped the file at its first case. kn-billing v0.3.0 (#806) fixed G5. | test | #822 |
+| C | 2 / 2 | entitlements "a plan's entitlement change reaches its members at the next maintenance run" (+1 serial skip): kn-billing's maintenance step 2 recomputes a member when `row.computedAt < plan.entitlementsChangedAt`, both cut to whole seconds (`records.rs` `seconds`, `jobs/maintenance.rs`). The row was computed at 01:45:06.17 and the plan changed at 01:45:06.42, so both are second 06 and the member is never recomputed, by this run or a later one. Also masked by G5 in diagnostic 3. | product (kn-billing) | kelta-io/kn-billing#12: `computedAt` and `entitlementsChangedAt` in milliseconds; then a release and pin (orchestrator) |
+| D | 6 / 6 | mcp-config "an access step needs an approval" (+5 serial skips) plans `ownerScope: 'owner'`; `collections.v1` allows `NONE`, `PORTAL`, `ALL`, so the plan is `422 TREE_INVALID`. The case has had this value since #673; diagnostic 3's G7 failure earlier in the file hid it. | test | #822 |
 | E | 1 / 0 | auth portal-sign-in "a portal caller renders only portal views": `GET /{slug}/oauth2/authorize` answered `503` after 1026 ms (03:00:46) on a loaded database. A `COMMIT` took 2.16 s and an advisory lock 1.16 s in the same second. Not in diagnostic 3. | undetermined | none: watch in the re-pair |
-| S1 | 0 / 3 | conformance-notify and conformance-p5 (kn-notify, kn-mcp, kn-observability): `compose config failed`. #779 added `kn-alerting-conformance` and `kn-support-conformance` to `compose/modules.yaml` in profile `conformance`, with builds that read the `github_token` secret. The Phase 4/5 gate overlays reset that secret, so `COMPOSE_PROFILES=kit,conformance docker compose config` refuses the project: `service "kn-alerting-conformance" refers to undefined build secret github_token`. Only the native targets run `stack_config`, so the billing and stub targets still pass. | gate stack | PR S1 |
+| S1 | 0 / 3 | conformance-notify and conformance-p5 (kn-notify, kn-mcp, kn-observability): `compose config failed`. #779 added `kn-alerting-conformance` and `kn-support-conformance` to `compose/modules.yaml` in profile `conformance`, with builds that read the `github_token` secret. The Phase 4/5 gate overlays reset that secret, so `COMPOSE_PROFILES=kit,conformance docker compose config` refuses the project: `service "kn-alerting-conformance" refers to undefined build secret github_token`. Only the native targets run `stack_config`, so the billing and stub targets still pass. | gate stack | #824 |
 | S2 | 0 / 3 | ui-runtime builder "a record page starts from the generated view…" and "the builder edits a setup view…", ui-runtime-admin "the builder changes a setup view…": no `builder-canvas`. #781 (record pages) and #782 (setup views) draw these drafts on the live design canvas (`Canvas.tsx`: `Preview` plus `builder-outline`), and `builder-canvas` is only the classic canvas now. | test | not fixed here (below) |
 | S3 | 0 / 2 | platform-modules "the monitoring pages are in the setup hub" (no `Requests` link) and "the relay page is on the setup hub…" (no `setup-item-kn-notify.email-relay`): the setup hub no longer shows these items. #783 and #785 edit setup screens in the builder; not traced yet. | test or product, undetermined | not fixed here |
 | S4 | 0 / 1 | ui a11y "a crowded top bar keeps every link clear…": "Views links another element covers", 57 nav items. It also failed in diagnostic 3's split, so #789 did not fix it; #809 changed the closed Views button. | undetermined | not fixed here |
@@ -81,7 +81,7 @@ Evidence is from the containers' logs in the artifacts
    the first failed answer, so one `503` loses a whole suite (240 `missing`). This only amplifies
    A; with A fixed it would not matter, and a retry would not have survived a 600 s closure.
 
-Fix (PR A, security: `kn-edge/`):
+Fix ([#825](https://github.com/kelta-io/kn-dev/pull/825), security: `kn-edge/`):
 
 - **kn-nats.** A failed backstop retries after `events.subscribe.retry-ms` (5 s), as a failed
   delivery does, instead of after a full period. The hook still closes the follower at once, so
@@ -93,7 +93,7 @@ Fix (PR A, security: `kn-edge/`):
 Risk: authz-runtime's 5 s window after its forced reconnect may still be tight at 2 at a time
 (diagnostic 3's sequential reload took 0.5–1.4 s per tenant there).
 
-Recommended follow-up (a design call, not in PR A): a periodic backstop should not close a
+Recommended follow-up (a design call, not in #825): a periodic backstop should not close a
 tenant whose installed document is at core's head. It could compare each tenant's generation with
 `authz-head` and refetch only the tenants that are behind, keeping a reconnect and a gap
 fail-closed. Spec p2/14 now says a `reloaded` delivery cannot tell its causes apart; the
@@ -104,10 +104,10 @@ subscription can, because it makes the backstop's delivery itself.
 | PR | Group | State on 2026-11-24 |
 |---|---|---|
 | this report | — | auto-merge |
-| PR A | A (security) | waits for Craig's review |
-| PR B | B, D (test) | auto-merge |
-| PR S1 | S1 (gate stack) | auto-merge |
-| kelta-io/kn-billing PR C | C | waits for review in kn-billing; then a release and a pin |
+| [#825](https://github.com/kelta-io/kn-dev/pull/825) | A (security) | open, waits for Craig's review |
+| [#822](https://github.com/kelta-io/kn-dev/pull/822) | B, D (test) | merged |
+| [#824](https://github.com/kelta-io/kn-dev/pull/824) | S1 (gate stack) | open, auto-merge |
+| [kelta-io/kn-billing#12](https://github.com/kelta-io/kn-billing/pull/12) | C | open, auto-merge; then a kn-billing release and a pin (orchestrator) |
 
 ## Not fixed here
 
