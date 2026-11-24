@@ -4,15 +4,17 @@
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
-> compiled by a typesetting engine. The reviewer bot reviews this spec on its PR before Craig does,
-> and §9 will hold its findings and their answers. Its code PRs touch listed paths (kn-core's
-> `core-wasm` and `core-authz`, kn-edge) and add new ones (§7 → Security paths). They wait for
-> Craig's review (CLAUDE.md rule 10). §5 holds three product questions for Craig.
-> **Repos:** kn-core (a new crate `core-documents`, the renderer guest `documents-render`, routes,
-> migration, seeds), kn-protocol (two config types, the template schema, the renderer's WIT, OpenAPI,
-> errors, events), kn-edge (two route entries), kn-shell (two catalog blocks), kn-dev
-> (`acceptance/automation/`, inventory) (monorepo directories) · **Extractor session:** the p6/12
-> extractor session, 2026-11-23 · **Implementer session:** a later session, not this one.
+> compiled by a typesetting engine. The reviewer bot reviewed this spec on kelta-io/kn-dev#827
+> (7 blockers, 15 should-fix, 22 nits); §9 holds every finding and its answer. Its code PRs touch
+> listed paths (kn-core's `core-wasm`, `core-authz`, `core-api/src/records.rs`, `record_tools/`,
+> `permissions.json`, `setting-definitions.json`) and add new ones (§7 → Security paths). They
+> wait for Craig's review (CLAUDE.md rule 10). §5 holds three product questions for Craig.
+> **Repos:** kn-core (a new crate `core-documents`, the renderer guest `documents-render`, a render
+> entry point in `core-wasm`, routes and `routes.json` entries, migration, seeds), kn-protocol (the
+> template schema, the renderer's WIT, OpenAPI, errors, events), kn-shell (two catalog blocks),
+> kn-dev (`acceptance/automation/`, inventory, the `Wasm guests` CI job) (monorepo directories) ·
+> **Extractor session:** the p6/12 extractor session, 2026-11-23 · **Implementer session:** a later
+> session, not this one.
 > **Reference:** `kelta-io/kelta` at `59f778dc9ad44e75049b04952a10b3c9cac960ae`. Trust the code at
 > that SHA over any doc. It shows the jobs, not the shapes: Java compatibility is dropped (Craig,
 > 2026-11-02). Kelta Next read at kn-dev `e799d25f`.
@@ -59,13 +61,14 @@ The slice adds, all in core (C1):
   records through the record entry, so record access and field security apply to every field the
   template uses (C10–C16);
 - the **renderer**: Typst, compiled to a WebAssembly component that imports nothing, vendored and
-  pinned like the JavaScript engine, and run by core's existing sandbox `core-wasm` under fuel,
-  memory and deadline limits (C17–C21);
+  pinned like the JavaScript engine, and run by core's sandbox `core-wasm` through a new render
+  entry point with its own admission, caps and limits, apart from the write hooks' (C17–C21, C39);
 - **issued documents**, immutable, stored in core's own tables with their PDF and viewer page
   images; read access follows the record and every field the template used (C22–C28);
 - the **flow tool** `document.generate` (C29), the record page block **`kn.documents`** (C30) and
   the setup block **`kn.document-template-editor`** with its live preview (C31–C33);
-- permissions, settings, audit events and an event type (C34–C37).
+- permissions, settings, audit events (one of them a flow trigger) and the routes' registry
+  entries (C34–C38).
 
 Black-box cases: `acceptance/automation/tests/documents.spec.ts` with `support/documents.ts`,
 `forSlice('p6/12')`: drafts that typecheck and list. Routes, attribute names and error codes are
@@ -94,8 +97,9 @@ documents a day, each a few pages and tens to hundreds of kilobytes.
 | path | A dot path from the template's root record to a value: `number`, `customer.name`; inside a table, from the row: `product.name` (C5). |
 | generator | The principal a generation runs as: the request's caller, or a flow run's identity (C10, C29). |
 | snapshot | The values the generator read for one generation, held in memory for the render and never stored (C13). |
-| fields used | The `(collection, field)` pairs a template's paths and conditions read; stored on each document (C15, C24). |
-| renderer | The `documents-render` guest: Typst and the template compiler, run in `core-wasm` (C17). |
+| fields used | The ids of every field a template reads, from every source C15 lists; stored on each document (C15, C24). |
+| records used | The `(collection, id)` of every record the snapshot read; stored on each document, never served (C24). |
+| renderer | The `documents-render` guest: Typst, the template compiler and the formatter, run by `core-wasm`'s render entry point (C17). |
 | document | One generated, immutable PDF of one record by one template version (C22). |
 
 ### The template (`document-templates`)
@@ -103,20 +107,20 @@ documents a day, each a few pages and tens to hundreds of kilobytes.
 A core system collection, `kind: config`, `tenancy: tenant`, natural key `key`: a config type, so it
 has generic JSON:API routes, history, revert, export, plan/apply, packages, bundles, MCP config
 tools and CLI commands with no code of its own (spec p2/08). Read needs `VIEW_SETUP`; write needs
-`CUSTOMIZE_APPLICATION`, as `message-templates`. `moduleWrite: user`, so a module
-package may ship templates of its own collections (keys prefixed `<moduleId>.`).
+`CUSTOMIZE_APPLICATION`, as `message-templates`, with `fieldGrants: false` as it has. `moduleWrite:
+user`, so a module package may ship templates of its own collections (keys prefixed `<moduleId>.`).
 
 | Attribute | Type | Rule |
 |---|---|---|
-| `key` | string | Required, `^[a-z][a-z0-9-]{0,62}$`, immutable. The natural key. |
+| `key` | string | Required, `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` (a module's keys carry its `<moduleId>.` prefix), immutable. The natural key. |
 | `label`, `description` | string | `label` required, 1–100; `description` ≤ 500. Shown in the template picker. |
-| `collection` | reference | Required: the root collection's name (a `collections` reference, restrict on delete). |
+| `collection` | reference | Required: the root collection's name (a `collections` reference, restrict on delete), a collection of kind `data` only (`400 documentCollectionNotAllowed`): a PDF of a `users` or `credentials` row is a copy no job needs. |
 | `active` | boolean | Default `false`. Only an active template generates; any template previews. |
 | `permission` | reference or null | A permission the generator must hold besides `GENERATE_DOCUMENTS` (C34), for example a tenant permission `ISSUE_INVOICES`. |
 | `fileName` | inline list | The document's name (C22): text and fields, no page numbers. Default: `label` and the record's display value. |
 | `locale` | object | `{source: tenant \| generator \| field \| fixed, field?: path, value?: locale}`. Default `{source: tenant}` (C14). |
 | `timeZone` | object | `{source: tenant \| generator \| field \| fixed, field?: path, value?: IANA zone}`. Default `{source: tenant}` (C14). |
-| `theme` | reference or null | A `ui-themes` item whose colour tokens the template may name (C9). Default: the tenant's `ui.theme.active`. |
+| `theme` | reference or null | A `ui-themes` item whose colour tokens the template may name (C9); the PDF uses its light map (spec p2/23). Default: the tenant's `ui.theme.active`. |
 | `page` | object | `{size: A3 \| A4 \| A5 \| LETTER \| LEGAL \| {width, height}, orientation: portrait \| landscape, margin: {top, right, bottom, left}}`; lengths in millimetres, a custom size 50–1000, a margin 0–100. Default A4 portrait, 20 mm margins. |
 | `style` | object | `{font: noto-sans \| noto-serif \| noto-sans-mono, size: 6–24 (pt), color, lineHeight: 1.0–2.0}`. Default Noto Sans 10 pt, colour `text`. |
 | `header`, `footer` | block list | Repeated on every page; `firstPage: {header?: bool, footer?: bool}` (default both `true`) turns them off on page 1. |
@@ -169,82 +173,120 @@ only, never the records API (C22).
 | `pageCount`, `byteSize`, `sha256` | integer, integer, string | Of the PDF. |
 | `viewerPages` | integer | How many page images were kept (C27). |
 | `warnings` | array | `[{code, count}]`, for example `missingGlyphs` (C20). Never a value. |
-| `generatedBy` | object | `{type: user, id}`; `actorVia` when a delegated caller acted for the user (spec p5/01). |
+| `generatedBy` | object | `{type: user, id}` (only users generate, C10); `actorVia` when a delegated caller acted for the user (spec p5/01). |
 | `generatedVia` | enum | `api` or `flow` (with `flowRun`, the run's id). |
 | `createdAt` | timestamp | — |
 
-Never served: the snapshot (never stored, C13), the fields used (C24), the idempotency key.
+Never served: the snapshot (never stored, C13), the fields used and the records used (C24), the
+idempotency key.
 
 ### Routes
 
 Core routes in kn-core's one router (rule 7; the route-table snapshot changes), JSON:API 1.1
-(rule 2) except the two binary answers. Every answer is `Cache-Control: no-store`.
+(rule 2) except the two binary answers. Every answer is `Cache-Control: no-store`. Each path has
+its own entry in kn-core's `metadata/system/routes.json` with `auth: required` (C38), so no route
+admits a guest. The caller is a user (`INTERNAL` or `PORTAL`, or a delegated caller acting for one):
+a service principal or a connected app's machine token is `403 FORBIDDEN` on every route (C10).
 
 | Method | Path | Needs | Does |
 |---|---|---|---|
 | POST | `/{slug}/api/documents` | `GENERATE_DOCUMENTS`, the template's permission, read of the record | Generate (→ Generate). `201` with the document and its `Location`. |
-| GET | `/{slug}/api/documents?filter[collection]=…&filter[record]=…` | read of the record | The record's readable documents (C24), newest first, `page[size]` ≤ 100. Both filters are required (`400` at the missing parameter). |
+| GET | `/{slug}/api/documents?filter[collection]=…&filter[record]=…` | read of the record | The record's readable documents (C24), newest first, `page[size]` ≤ 100. Both filters are required (`400` at the missing parameter). A record that does not exist or that the caller cannot read is `404 NOT_FOUND`, one answer for both. C24 filters in the query, before paging, so a page is never short of readable documents. |
 | GET | `/{slug}/api/documents/{id}` | C24 | One document. |
 | GET | `/{slug}/api/documents/{id}/file` | C24 | `200 application/pdf`, `Content-Disposition: attachment` (C26). |
 | GET | `/{slug}/api/documents/{id}/pages/{n}` | C24 | One `document-pages` resource: `number`, `width`, `height` (px), `image` (a `data:image/png;base64,…` URI) (C27). |
-| DELETE | `/{slug}/api/documents/{id}` | `DELETE_DOCUMENTS`, C24, update of the record | `204` (C28). |
-| GET | `/{slug}/api/document-template-options?filter[collection]=…` | `GENERATE_DOCUMENTS` | The active templates of that collection the caller may use: `{key, label, description}` (C30). |
+| DELETE | `/{slug}/api/documents/{id}` | `DELETE_DOCUMENTS`, update of the record, C24 | `204` (C28). |
+| GET | `/{slug}/api/document-template-options?filter[collection]=…` | `GENERATE_DOCUMENTS` | The templates of that collection the caller may use: active ones whose `permission` the caller holds, of a collection the caller may read; each `{key, label, description}` (C30). |
 | POST | `/{slug}/api/document-previews` | `CUSTOMIZE_APPLICATION`, read of the sample record | Preview (→ Preview). `201`, not stored, no `Location`. |
 
-There is no `PATCH` of a document: `405`. Access, for every document route: a document id that
-does not exist, belongs to another tenant, or fails C24 is `404 NOT_FOUND`, and the checks run
-before anything else about the document is used.
+A document cannot change: `PATCH /documents/{id}` is `403 DOCUMENT_IMMUTABLE` (JSON:API 1.1: an
+unsupported update is `403`), after the access check. Access, for every document route: a
+document id that does not exist, belongs to another tenant, or fails C24 is `404 NOT_FOUND`, and
+the checks run before anything else about the document is used.
+
+**Pointers.** A save error points at the offending member, as JSON:API's `source.pointer` does
+(`/data/attributes/body/0/content/1/path`). A generation error's `meta.pointer` and a preview's
+`values[].pointer` point at the template node, relative to the item (`/body/0/content/1`).
 
 ### Generate
 
 `POST /{slug}/api/documents`, `{data: {type: "documents", attributes: {template, collection,
-record, idempotencyKey?}}}`. Checks, in order; the first that fails answers, and nothing is written:
+record, idempotencyKey?}}}`. Checks, in order; the first that fails answers, and nothing is written.
+Steps 4 to 9 run under one deadline, `documents.generate.deadline-ms` (C38); past it the answer is
+`504 DOCUMENT_GENERATION_TIMEOUT`, the render is stopped, and nothing is stored.
 
 1. The body: a missing or ill-typed member is `400` at its pointer; `idempotencyKey` matches
    `^[A-Za-z0-9_.:-]{1,200}$`.
-2. `GENERATE_DOCUMENTS` (`403 FORBIDDEN`).
+2. The caller: a user (else `403 FORBIDDEN`), holding `GENERATE_DOCUMENTS` (`403 FORBIDDEN`). For a
+   delegated caller this and every later check is spec p5/01 C11's two-sided decision: the user's
+   grants and the install's delegated grants.
 3. The template: an active item of that key whose `collection` is the body's, else `422
    DOCUMENT_TEMPLATE_UNAVAILABLE` at `/data/attributes/template` (one answer for unknown, inactive
    and another collection's). Its `permission`, when set, held by the generator, else `403
-   FORBIDDEN`. A path that no longer resolves against the collection metadata (C6) is `422
-   DOCUMENT_TEMPLATE_STALE` with the template pointer.
-4. The idempotency key: a document of this generator with this key answers `200` with that
-   document and `meta.replayed: true` when its template and record are the body's, and `409
-   IDEMPOTENCY_KEY_REUSED` otherwise.
-5. The record and every field used, as the generator (C10, C11): a record that does not exist or
+   FORBIDDEN`. Each path is resolved against the full collection metadata, not the generator's
+   view of it: a field that no longer exists, became unmergeable (C6) or became encrypted is `422
+   DOCUMENT_TEMPLATE_STALE` with the node's pointer.
+4. The record and every field used, as the generator (C10, C11): a record that does not exist or
    that the generator cannot read is `404 NOT_FOUND`; a field used that is hidden from the
    generator, or a collection on a path that the generator cannot read, is `422
-   DOCUMENT_FIELD_HIDDEN` with `meta.pointer`, the template pointer of the first such path (never
-   the field's name).
-6. The snapshot read (C13), in one read-only `TenantTx`: over `documents.max-table-rows` rows in a
-   table, `query.include.max-resources` resources, or `documents.max-data-bytes`, it is `422
-   DOCUMENT_DATA_TOO_LARGE` with `meta.limit` and `meta.reason` (`rows`, `resources`, `bytes`). The
-   transaction is closed before the render.
-7. The render (C17–C21), with no transaction open: a render slot (`503 DOCUMENT_RENDER_BUSY`,
-   `Retry-After: 1`), then the guest. Fuel, memory or the deadline spent is `422
-   DOCUMENT_RENDER_LIMIT` (`meta.reason`: `fuel`, `memory`, `deadline`); a layout error is `422
-   DOCUMENT_RENDER_FAILED` with the guest's error code and the template pointer when it has one; more
-   than `documents.max-pages` pages or more than `documents.max-pdf-bytes` bytes is `422
-   DOCUMENT_TOO_LARGE` (`meta.reason`: `pages`, `bytes`; `meta.limit`).
-8. In one `TenantTx` holding the tenant's document lock (`pg_advisory_xact_lock` class `0x6b6e646f`,
-   `kndo`, and the tenant's key): the tenant's stored bytes plus this document's PDF and pages fit
-   `documents.max-tenant-bytes`, else `422 DOCUMENTS_STORAGE_FULL` with `meta.limit`; then the
-   three rows are inserted, the usage counter is raised, and the audit event and the
-   `document.generated` event are written to the outbox (C36, C37). The document records the
-   template version step 3 read, which is the version that rendered it (C7).
+   DOCUMENT_FIELD_HIDDEN` with `meta.pointer`, the pointer of the first such node (never the
+   field's name).
+5. The idempotency key, after the record checks so a replay is never answered to a caller who lost
+   access: a document of this generator with this key answers `200` with that document and the
+   top-level `meta.replayed: true` when its template and record are the body's and it passes C24
+   for the generator now, `404 NOT_FOUND` when it fails C24, and `409 IDEMPOTENCY_KEY_REUSED` when
+   its template or record differ.
+6. The generator's rate: more than `documents.generate.max-per-user-per-hour` documents by this
+   user in the last hour is `429 DOCUMENT_RATE_LIMITED` with `Retry-After` (C35).
+7. The snapshot read (C13), in one read-only `TenantTx`: more than `documents.max-table-rows` rows
+   read for one table (counted before the table's `where`), `query.include.max-resources`
+   resources, or `documents.max-data-bytes` is `422 DOCUMENT_DATA_TOO_LARGE` with `meta.limit` and
+   `meta.reason` (`rows`, `resources`, `bytes`). A to-one hop whose linkage is set but whose target
+   the generator cannot read (owner scope, a row predicate) is `422 DOCUMENT_RECORD_HIDDEN` with
+   the node's pointer (C11). The transaction is closed before the render.
+8. The render (C17–C21), with no transaction open. The request's size is checked first, before any
+   asset's bytes are loaded: over `wasm.render.max-input-bytes` is `422 DOCUMENT_TOO_LARGE`
+   (`meta.reason: input`). Then admission (C21): a process render slot with its memory and one of
+   the tenant's render slots, within `documents.render.slot-wait-ms`, else `503
+   DOCUMENT_RENDER_BUSY` with `Retry-After: 1`; the same answer when the sandbox refuses memory
+   mid-call. Then the guest. Fuel, memory, the deadline or the stack spent is `422
+   DOCUMENT_RENDER_LIMIT` (`meta.reason`: `fuel`, `memory`, `deadline`, `stack`); a guest error is
+   `422 DOCUMENT_RENDER_FAILED` with `meta.reason` from the WIT's closed error enum (`layout`,
+   `font`, `image`, `trap`) and the node's pointer when it has one; more than `documents.max-pages`
+   pages, more than `documents.max-pdf-bytes` bytes, or an output over
+   `wasm.render.max-output-bytes` is `422 DOCUMENT_TOO_LARGE` (`meta.reason`: `pages`, `bytes`,
+   `output`; `meta.limit`). No text from the guest reaches an answer, a log or a span (C18).
+9. In one `TenantTx` holding the tenant's document lock (`pg_advisory_xact_lock` on
+   `hashtextextended('kn-documents:' || tenant_id::text, 0)`, as core-metadata keys its locks; in a
+   flow the lock is held until the step's transaction ends): the tenant's stored bytes plus this
+   document's PDF and pages fit `documents.max-tenant-bytes`, else `422 DOCUMENTS_STORAGE_FULL` with
+   `meta.limit`; then the three rows are inserted with the fields used and the records used, the
+   usage counter is raised, and the audit event `document.generated` is written to the outbox
+   (C36). The document records the template version step 3 read, which is the version that
+   rendered it (C7).
 
 ### Preview
 
 `POST /{slug}/api/document-previews`, `{data: {type: "document-previews", attributes: {template?,
 definition?, record, pages?, dpi?}}}`: exactly one of `template` (a saved key) or `definition` (an
-unsaved template item, the editor's working copy, checked by the save validator, C6); `record` is a
-record of the template's collection; `pages` is a list of 1-based page numbers (default `[1]`, at
-most `documents.preview.max-pages`); `dpi` is 48–200 (default 96). It runs Generate's steps 5–7 as
-the caller on the saved template (active or not) or the definition, with the same limits, and
-stores nothing. The answer's attributes: `pageCount`, `pages:
-[{number, width, height, image}]`, `values: [{pointer, text}]` (each field inline's formatted text,
-by its template pointer, as the renderer placed it; for the editor's field inspector) and `warnings`.
-An unknown or ill-typed path in `definition` is `400` with C6's codes.
+unsaved template item, the editor's working copy); `record` is a record of the template's
+collection; `pages` is a list of 1-based page numbers (default `[1]`, at most
+`documents.preview.max-pages`); `dpi` is 48–200 (default 96). Checks, in order:
+
+1. The body (`400` at its pointer).
+2. The caller: a user holding `CUSTOMIZE_APPLICATION` (`403 FORBIDDEN`).
+3. The template: a saved key that does not exist is `422 DOCUMENT_TEMPLATE_UNAVAILABLE`, active or
+   not; a `definition` goes through the save validator (C6): `400` with its codes, pointers under
+   `/data/attributes/definition`.
+4. Generate's steps 4 and 7 as the caller, with the same limits and answers.
+5. The render, as Generate's step 8 but through the preview admission (C21): one preview at a time
+   per user, `documents.preview.max-concurrent-per-tenant` slots per tenant apart from the
+   generation slots. A newer preview by the same user stops the older one's render, and a request
+   whose client went away stops its own.
+
+It stores nothing. The answer's attributes: `pageCount`, `pages: [{number, width, height,
+image}]`, `values: [{pointer, text}]` (each field inline's formatted text by its node's pointer, as
+the renderer placed it; for the editor's field inspector) and `warnings`.
 
 ## 2. Behavior to keep
 
@@ -274,32 +316,32 @@ An unknown or ill-typed path in `definition` is `400` with C6's codes.
 | C3 | **`document-templates` is a config type** (kn-core `metadata/system/collections/document-templates.json`, beside `ui-themes.json`), with the attributes of → The template. History, revert, diff, export, plan/apply, bundles, packages, the generated admin editor (spec p2/19), MCP's config tools (spec p5/15) and the CLI's `kelta config document-templates …` (spec p5/20) come from the collection kind. A template is one JSON item file in the tree; it has no sidecar (the block tree is structured JSON, not text). | yes | Git-backed tenants: a template is configuration, reviewed as a pull request and applied per environment like a view (ROADMAP → tenant config as code). Rule 1: every layout choice is data. |
 | C4 | **The layout is a block tree with its JSON Schema in kn-protocol** (`schemas/documents/document-template.v1.schema.json`, closed at every level; Rust and TypeScript types generated from it, rule 9). No template source language: no Typst, no minijinja, no `${…}`. The editor reads and writes the tree; the renderer compiles it. | yes | A WYSIWYG editor needs a structured model it can round-trip without parsing text, and a tree makes every value a typed field reference the validator can check (C6), so templates cannot inject markup (C19). ROADMAP's "Typst source as metadata" would make the editor a code editor, and every template a program. |
 | C5 | **Paths.** A path is dot-separated field names from the root collection. A to-one hop is a `LOOKUP` or `MASTER_DETAIL` field; a to-many hop is a relationship's `inverseName` (spec p2/03's include names). Outside a table every hop is to-one; a `table`'s `source` ends in exactly one to-many hop, and its cells' paths start at the row and are to-one only. Depth is at most `query.include.max-depth` hops, and a template's distinct include paths at most `query.include.max-paths` (spec p2/03), checked at save. | yes | The paths are the record API's include grammar, so the snapshot is one ordinary include read (C13) with its limits. |
-| C6 | **The validator runs at save** (a core-metadata hook, as `message_templates.rs` for mail; spec p2/07): the schema, then each path against the collection metadata the saving admin may read (`400 documentPathUnknown`; a to-many hop outside a table or a cell path that is not to-one, `400 documentPathNotAllowed`), each `field` inline's type (`JSON`, `ARRAY`, `GEOLOCATION`, `ENTITLEMENTS` are not mergeable: `400 documentFieldNotMergeable`), each `format` against the field's type (`400 documentFormatInvalid`), each condition operator against the field's type (`400 documentConditionInvalid`), each `asset` key (`400 reference`), each colour token, the template's size (`documents.templates.max-blocks` nodes, depth 16; `400 documentTooComplex`), and `permission` (`400 reference`). Every error carries the pointer into the item. A template's paths are references in the dependency graph (spec p2/08): deleting or renaming a field a template uses is refused or planned like any reference. A field that later becomes unmergeable or goes missing anyway makes generation answer `422 DOCUMENT_TEMPLATE_STALE` with the pointer. | yes | Today an unknown `${name}` stays in the output (`MFR:9-11`), and spec p2/07 C4 made mail templates strict for the same reason: a document with a silent gap is worse than none. |
+| C6 | **The validator runs at save** (a core-metadata hook, as `message_templates.rs` for mail; spec p2/07), on every source of C15. It checks: the schema; each path against the full collection metadata (`400 documentPathUnknown`; a to-many hop outside a table or a cell path that is not to-one, `400 documentPathNotAllowed`); each `field` inline's type (`JSON`, `ARRAY`, `GEOLOCATION`, `ENTITLEMENTS` are not mergeable: `400 documentFieldNotMergeable`); every `encrypted` field (spec p2/21), and every formula or rollup whose dependency closure reaches one, in any source (`400 documentFieldNotMergeable`, `meta.reason: protected`); each `format` against the field's type (`400 documentFormatInvalid`); each condition operator against the field's type (`400 documentConditionInvalid`); each `asset` key (`400 reference`), at most `documents.templates.max-assets` distinct assets whose decoded bytes total at most `documents.templates.max-asset-bytes`; each colour token; the template's size (`documents.templates.max-blocks` nodes, depth 16); the root collection's kind (C3's table); and `permission` (`400 reference`). A size limit is `400 documentTooComplex` with `meta.reason` (`blocks`, `depth`, `assets`, `assetBytes`). Every error points at the offending member (→ Routes, Pointers). The field picker offers only fields the saving admin may see, but the save checks the full metadata, so two admins with different field visibility save the same template alike. A template's fields are references in the dependency graph (spec p2/08): deleting or renaming a field a template uses is refused or planned like any reference. A field that later goes missing, becomes unmergeable or becomes encrypted anyway makes generation answer `422 DOCUMENT_TEMPLATE_STALE` (Generate step 3). | yes | Today an unknown `${name}` stays in the output (`MFR:9-11`), and spec p2/07 C4 made mail templates strict for the same reason: a document with a silent gap is worse than none. An encrypted value is opened in exactly two places (spec p2/21 R7); a PDF would be a third, durable, plaintext copy. |
 | C7 | **Versions.** A template's config history version at generation is stored on each document (`templateVersion`), with the renderer's version (C17), so an issued document names exactly what made it. Editing a template never changes an issued document: the PDF is stored (C22). | yes | Craig's ask: an issued invoice never changes when its template does. |
 | C8 | **No cache to broadcast.** Each generation reads its template in its own transaction (step 3). Nothing derived from configuration is kept between requests: the compile from tree to Typst runs inside each render (C18). | no | Rule 3 holds trivially: there is no registry or cache of configuration to refresh. The vendored renderer and fonts are code, not configuration. |
-| C9 | **`document-assets` is a config type** for the images templates show: `key` (natural key, as a template's), `label`, `mediaType` (`image/png` or `image/jpeg`), `content` (standard base64, decoded at most `documents.assets.max-bytes`). The validator sniffs the bytes (PNG or JPEG signature, as spec p6/04 C10 sniffs), refuses anything else, SVG included (`400 documentAssetType`), and decodes the header to refuse an image over 8000 × 8000 pixels (`400 documentAssetTooLarge`). Same read and write permissions as templates. **Branding:** an asset is the logo; the template's `theme` gives the colour tokens; the fonts are the vendored set (C20). The theme's own `logo` is a URL for the browser (spec p2/23) and is never fetched by the server. | yes | Craig's ask: logo, colours and fonts. One logo serves every template. Fetching a tenant URL at render time would be an egress path (spec p6/10) for an image; a config item is reviewed and exported with the templates that use it. Base64 in the item because sidecars carry UTF-8 text only (spec p2/20 R5). |
+| C9 | **`document-assets` is a config type** for the images templates show: `key` (natural key, as a template's), `label`, `mediaType` (`image/png` or `image/jpeg`), `content` (standard base64, decoded at most `documents.assets.max-bytes`), `fieldGrants: false`. The validator sniffs the bytes (PNG or JPEG signature, as spec p6/04 C10 sniffs), refuses anything else, SVG included (`400 documentAssetType`), and decodes the header to refuse an image over 4096 × 4096 pixels (`400 documentAssetTooLarge`; 64 MiB decoded as RGBA, a quarter of the default render memory). A list of the type answers every attribute but `content`; a single item's read answers it (a collection flag `listOmit: ["content"]`, new in core-metadata, so a page of assets is never a page of images). Same read and write permissions as templates. **Branding:** an asset is the logo; the template's `theme` gives the colour tokens; the fonts are the vendored set (C20). The theme's own `logo` is a URL for the browser (spec p2/23) and is never fetched by the server. | yes | Craig's ask: logo, colours and fonts. One logo serves every template. Fetching a tenant URL at render time would be an egress path (spec p6/10) for an image; a config item is reviewed and exported with the templates that use it. Base64 in the item because sidecars carry UTF-8 text only (spec p2/20 R5). |
 
 ### Generation
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C10 | **The generator is the caller, checked on every read.** A request's generator is its caller (an `INTERNAL` or `PORTAL` user; a delegated caller is the user it acts for, with `actorVia`, spec p5/01); a flow step's is the run's identity (spec p3 design call 6, p3/06 C2), checked as p3/06 C2 checks it. The snapshot is read through the record entry with a new `Origin::Documents` (as p6/09 C3's `Origin::Bulk`): read-only, every stage of a `GET` with `include` and sparse fieldsets: object grants, owner scope (spec p2/25), row predicates (spec p2/14), field visibility (spec p2/24). No platform reader, no `VIEW_ALL_DATA` lift. | yes | R2, R4. Who sees what is core's rule (README design call 4); a document is a view of a record. |
-| C11 | **A hidden field fails the generation; it never renders blank.** Before the read, the fields used (C15) are checked against the generator's field visibility; a hidden one, or a collection on a path the generator cannot read, is `422 DOCUMENT_FIELD_HIDDEN` (step 5). Related **rows** the generator cannot read (owner scope, row predicates) are not in the snapshot, as they are not in the record page's related list. Totals come from the record's own fields (C12), so the document still says what the record says. | yes | R2. The include read drops what the caller cannot read silently (spec p2/03); for a document, a blank amount or a missing address is a wrong document. |
-| C12 | **Formatting is the renderer's, by locale, from typed values.** Core passes each value typed: text, decimal (as a string, never a float), integer, boolean, date, datetime (UTC), currency (amount and its `<field>_currency_code`, spec p2/05), picklist (its label, spec p2/15), rich text (spec p2/05's sanitized HTML, parsed by core into an allow-listed tree: paragraphs, line breaks, bold, italic, underline, strike, lists, links, headings 1–3; anything else becomes its text). The renderer formats with CLDR data (ICU4X, compiled data in the guest): `format` is `{style: decimal, minFractionDigits, maxFractionDigits, grouping}`, `{style: percent, …}`, `{style: currency, display: symbol \| code \| name, currency?}` (the currency defaults to the field's code), `{style: date \| datetime \| time, length: short \| medium \| long \| full}`, or `{style: boolean, true, false}` (labels required: CLDR has no yes and no). Formula and rollup fields format as their result type. **Totals are fields:** a subtotal, tax or total is a `ROLLUP_SUMMARY` or `FORMULA` field of the record (specs p2/27, p2/16) placed in a table footer or anywhere else; a template does no arithmetic. | yes | Craig's ask: number, currency and date formatting by locale. Money math stays in one place, the record, with `rust_decimal`; a template that summed rows could disagree with the record's own total, and with C11's unreadable rows. |
+| C10 | **The generator is a user, checked on every read.** A request's generator is its caller: an `INTERNAL` or `PORTAL` user, or a delegated caller acting for one, with `actorVia` (spec p5/01); a service principal or a connected app's machine token is refused (`403`). For a delegated caller every check of this slice (the permissions, the template's `permission`, the snapshot read, C11's field check, C24) is spec p5/01 C11's two-sided decision. A flow step's generator is the run's identity (spec p3 design call 6, p3/06 C2), checked as p3/06 C2 checks it. The snapshot is read through the record entry with a new `Origin::Documents` (as p6/09 C3's `Origin::Bulk`): read-only, every stage of a `GET` with `include` and sparse fieldsets (object grants, owner scope (spec p2/25), row predicates (spec p2/14), field visibility (spec p2/24)), and **without field keys**, as `Tool` and `Bulk` read: no encrypted value is ever opened for a document (C6). No platform reader, no `VIEW_ALL_DATA` lift. | yes | R2, R4. Who sees what is core's rule (README design call 4); a document is a view of a record. |
+| C11 | **A hidden value fails the generation; it never renders blank.** Before the read, the fields used (C15) are checked against the generator's field visibility; a hidden one, or a collection on a path the generator cannot read, is `422 DOCUMENT_FIELD_HIDDEN` (step 4). After the read, a to-one hop whose linkage is set but whose target is not in the snapshot (the record API keeps the linkage whatever the target's read scope, spec p2/03 → include step 6) is `422 DOCUMENT_RECORD_HIDDEN` (step 7): it tells the generator nothing the linkage does not show. Only **to-many rows** the generator cannot read (owner scope, row predicates) are left out silently, as the record page's related list leaves them out. Totals come from the record's own fields (C12), so the document still says what the record says. | yes | R2. The include read drops what the caller cannot read silently (spec p2/03); for a document, a blank amount or a missing address is a wrong document. |
+| C12 | **Formatting is the renderer's, by locale, from typed values.** Core passes each value typed: text, decimal (as a string, never a float), integer, boolean, date, datetime (UTC), currency (amount and its `<field>_currency_code`, spec p2/05), picklist (its label, spec p2/15), rich text. **Rich text** is stored unchanged, HTML included (spec p2/05 R5, D10), so core parses it with an inert HTML parser (no scripts, no fetches, no entities beyond HTML's) into an allow-listed tree: paragraphs, line breaks, bold, italic, underline, strike, lists, headings 1–3, and links whose target is `https:` or `mailto:`; any other link keeps only its text, and any other element becomes its text. The parse is bounded by `documents.max-data-bytes`. The renderer formats with CLDR data (ICU4X, compiled data in the guest): `format` is `{style: decimal, minFractionDigits, maxFractionDigits, grouping}`, `{style: percent, …}`, `{style: currency, display: symbol \| code \| name, currency?}` (the currency defaults to the field's code), `{style: date \| datetime \| time, length: short \| medium \| long \| full}`, or `{style: boolean, true, false}`. **Defaults** when a `field` inline has no `format`: `INTEGER`, `LONG` and an integer formula or rollup, `decimal` with no fraction digits; `DOUBLE`, `PERCENT` and a decimal formula or rollup, `decimal` with the fewest fraction digits that show the value, at most 6 (a rollup's `numeric(28,10)` prints `6`, not `6.0000000000`); `CURRENCY`, `currency` with `symbol` and the currency's CLDR digits; `DATE`, `date` `medium`; `DATETIME`, `datetime` `medium`; `PICKLIST` and `MULTI_PICKLIST`, the labels (a list joined by the locale's list format); text types as stored. A `BOOLEAN` needs a `format` with both labels (`400 documentFormatInvalid` otherwise): CLDR has no yes and no. **Totals are fields:** a subtotal, tax or total is a `ROLLUP_SUMMARY` or `FORMULA` field of the record (specs p2/27, p2/16) placed in a table footer or anywhere else; a template does no arithmetic. | yes | Craig's ask: number, currency and date formatting by locale. Money math stays in one place, the record, with `rust_decimal`; a template that summed rows could disagree with the record's own total, and with C11's unreadable rows. |
 | C13 | **One snapshot read, never stored.** Core derives the include paths and sparse fieldsets from the template (C5), reads the record with them in one read-only `TenantTx` (step 6), shapes the values (C12), and passes them to the renderer. The snapshot lives in memory for the request only: no table, log or event holds it, and the answer carries none of it. | no | The PDF is the record of what was issued (C22). A stored copy of the data would be a second, unprotected copy of every value the generator could read. |
 | C14 | **Locale and time zone.** `tenant`: the tenant-scope values of `users.locale.default` and `users.timezone.default`; `generator`: the generator's own `locale` and `timezone`; `field`: a `STRING` or `PICKLIST` field of the root record holding a locale (`^[a-z]{2,3}(_[A-Z]{2})?$`) or an IANA zone; `fixed`: the template's `value`. A value that is empty or not a known locale or zone falls back to the tenant's, and the document's `warnings` say so (`localeFallback`, `timeZoneFallback`). A template's own text is in one language: a tenant with customers in several languages keeps one template per language and picks it (a flow chooses the key). | yes | Craig's ask; the platform's settings and user fields already hold both (spec p2/23). A per-language variant of one template is §4. |
-| C15 | **Fields used are derived from the template**, never from the data: every path's fields, every condition's, every table's sort. They are checked at generation (C11) and stored on the document (C24). | no | One list serves both checks, and a reader's check needs no data. |
-| C16 | **Idempotency and numbering.** `idempotencyKey` is unique per generator and tenant (a partial unique index); a repeat answers the stored document (step 4), and a concurrent repeat that loses the insert answers the winner's. A flow step needs no key: its document commits with the step (C29). A document has **no number of its own**: an invoice number is the invoice record's `AUTO_NUMBER` field (spec p2/27: per tenant, gap-free, assigned at create), placed in the template like any field. | yes | One numbering mechanism. The record is the business object a number identifies; regenerating its PDF after a correction gives a new document with the same number. A number assigned only when an invoice is issued (not when it is drafted) is §4. |
+| C15 | **Fields used are derived from the template**, never from the data, from every source: each `field` inline (body, header, footer and `fileName`), each `richText` path, each condition (`if`, a table's `where`), each table's `sort`, `source` and its cell paths, the `locale` and `timeZone` `field` sources, the child's reference field behind each inverse name (a hidden relationship shows no linkage, spec p2/24 R2), each to-one hop's reference field, and each currency's companion `<field>_currency_code`. They are stored as field ids, not names, so a rename keeps every grant, and they are checked at generation (C11) and at every read (C24). | no | One list serves both checks, and a reader's check needs no data. A name would match no grant after a rename, and p2/24 R1's default is visible. |
+| C16 | **Idempotency and numbering.** `idempotencyKey` is unique per generator and tenant (a partial unique index); a repeat answers the stored document after the record checks and C24 (step 5), and a concurrent repeat that loses the insert answers the winner's. A flow step needs no key: its document commits with the step (C29). A document has **no number of its own**: an invoice number is the invoice record's `AUTO_NUMBER` field (spec p2/27: per tenant, gap-free, assigned at create), placed in the template like any field. | yes | One numbering mechanism. The record is the business object a number identifies; regenerating its PDF after a correction gives a new document with the same number. A number assigned only when an invoice is issued (not when it is drafted) is §4. |
 
 ### Rendering
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C17 | **The renderer is a first-party guest of `core-wasm`.** Source: kn-core `crates/documents-render/` (Rust, target `wasm32-unknown-unknown`, built as a component with the WIT world `kn:render/renderer` in kn-protocol `wit/kn-render/`). It holds Typst (crate versions pinned exactly, `=x.y.z`), the tree-to-Typst compiler and the ICU4X formatter. The built component is **vendored** at `kn-core/crates/core-documents/engine/kn-render.wasm` with `kn-render.wasm.sha256`, exactly as `kn-js-engine` is (spec p4/11 → JavaScript): kn-core checks the digest at startup and refuses to start on a mismatch; CI's `Guards` job checks the vendored file equals the digest the source commits, and the `Wasm guests` job rebuilds it from source twice and compares, so a swapped binary cannot pass review as a binary diff. The renderer's version (`documents-render`'s crate version and the digest) is stored on each document. It is compiled once per process on the compile pool, when the first render needs it. | no | Reuses the one sandbox and its review (ROADMAP: "one sandbox with fuel metering, memory caps"). The same pinned bytes run in every replica and topology, so a document renders the same everywhere. |
-| C18 | **It imports nothing.** The world exports one function, `render(request) -> result<output, error>`, and imports no interface: no WASI, no host function. `core-wasm`'s linker refuses a component that declares any import. The request carries everything: the template (validated JSON), the values (C12), the fonts the template uses (C20), its assets' bytes, the locale, the time zone, `now` (the generation time, which is also the PDF's creation date), and the output wanted (`pdf` with `viewerPages` and `dpi`, or `preview` with page numbers and `dpi`). The output is the PDF bytes and/or PNG page images, the page count, the `values` (preview) and the warnings. Inside, the Typst `World` serves `source` for the one generated main file only, `file` for `/assets/<key>` of the request only, `font` from the request's fonts only, and `today` from `now` in the document's time zone; a package import (`@preview/…` or any other) is an error, never a download. | no | Craig's ask: a World with no file system, network or package downloads, with bundled fonts. With no imports this holds by construction, and the output is a pure function of the request: the same request gives the same bytes. |
-| C19 | **No value enters Typst source.** The compiler writes Typst source from the block tree's structure only. Every text the template authored and every value from the record reaches Typst as an entry of `sys.inputs` (a dictionary of strings, arrays and dictionaries the compiler builds), which the source places as text with `#sys.inputs.at("…")`-style access, never `eval`. A template or a record value such as `#panic()`, `$x$`, `*bold*` or `#import "@preview/…"` renders as those characters. Links are a `link` inline with an `https:` or `mailto:` URL the validator checked, passed as an input too. | yes | Craig's ask: field values inserted as escaped content, never concatenated into markup. Escaping is one bug away from injection; values that are never source cannot be injected. |
+| C17 | **The renderer is a first-party guest of `core-wasm`.** Source: kn-core `crates/documents-render/` (Rust, target `wasm32-unknown-unknown`, built as a component with the WIT world `kn:render/renderer` in kn-protocol `wit/kn-render/`), excluded from the root workspace with a lock file of its own, as `kn-js-engine` is (`Cargo.toml` → `exclude`), because wit-bindgen's exports need `unsafe` and the workspace forbids it. It holds Typst (crate versions pinned exactly, `=x.y.z`), the tree-to-Typst compiler, the ICU4X formatter and the PNG rasterizer. Typst is built without `typst-assets`' embedded fonts and without its plugin path (the `wasmi` feature), so neither is reachable even through a compiler bug; `documents-render/BUILD.md` names the features. The built component is **vendored** at `kn-core/crates/core-documents/engine/kn-render.wasm` with `kn-render.wasm.sha256`, exactly as `kn-js-engine` is (spec p4/11 → JavaScript): kn-core checks the digest at startup and refuses to start on a mismatch; CI's `Guards` job checks the vendored file equals the digest the source commits, and the `Wasm guests` job rebuilds it from source twice and compares, so a swapped binary cannot pass review as a binary diff. The renderer's version (`documents-render`'s crate version and the digest) is stored on each document. kn-core compiles it on the compile pool **at startup**, before it reports ready, so no request waits on the compile. | no | Reuses the one sandbox and its review (ROADMAP: "one sandbox with fuel metering, memory caps"). The same pinned bytes run in every replica and topology, so a document renders the same everywhere. |
+| C18 | **It imports nothing, and core-wasm proves it.** The world exports one function, `render(request) -> result<output, error>`, and imports no interface: no WASI, no host function. This is a **new entry point** beside `Sandbox::run`: today core-wasm has one linker with 23 interfaces (`core-wasm/src/linker.rs`, `wasi:random` among them) and one world, `kn:extension/write`, whose `check()` requires the hook exports; the JS engine is instantiated without `check()`. `Sandbox::render` instantiates first-party render guests through a second, **empty** `Linker`, so `instantiate_pre` fails on any import, and kn-core asserts at startup that the component's type lists zero imports. The `Wasm guests` CI job fails the build when `wasm-tools component wit` shows any import, and `BUILD.md` names how the crates that want a clock or randomness are built without them (getrandom's `custom` backend returning an error, no `std::time` use). The request carries everything: the template (validated JSON), the values (C12), the fonts the template uses (C20), its assets' bytes, the locale, the time zone, `now` (the generation time, which is also the PDF's creation date), and the output wanted (`pdf` with `viewerPages` and `dpi`, or `preview` with page numbers and `dpi`). The output is the PDF bytes and/or PNG page images, the page count, the `values` (preview) and the warnings. An `error` is a closed enum (`layout`, `font`, `image`, `trap`) with an optional node pointer and no free text, so no Typst diagnostic, which can quote input values, leaves the guest. Inside, the Typst `World` serves `source` for the one generated main file only, `file` for `/assets/<key>` of the request only, `font` from the request's fonts only, and `today` from `now` in the document's time zone; a package import (`@preview/…` or any other) is an error, never a download. | no | Craig's ask: a World with no file system, network or package downloads, with bundled fonts. With an empty linker this holds by construction and by a check, not by the build's good behaviour, and the output is a pure function of the request: the same request gives the same bytes. |
+| C19 | **No value enters Typst source.** The compiler writes Typst source from the block tree's structure only. Every text the template authored and every value from the record reaches Typst as an entry of `sys.inputs` (a dictionary of strings, arrays and dictionaries the compiler builds), which the source places as text with `#sys.inputs.at("…")`-style access, never `eval`. A template or a record value such as `#panic()`, `#pagebreak()`, `$x$`, `*bold*` or `#import "@preview/…"` renders as those characters. Before the render, core replaces every C0 and C1 control character of a value other than tab and line feed with U+FFFD (R3). Links are a `link` inline with an `https:` or `mailto:` URL the validator checked, passed as an input too. | yes | Craig's ask: field values inserted as escaped content, never concatenated into markup. Escaping is one bug away from injection; values that are never source cannot be injected. |
 | C20 | **Fonts are vendored and finite.** `kn-core/crates/core-documents/fonts/`: Noto Sans, Noto Serif (regular, bold, italic, bold italic) and Noto Sans Mono (regular, bold), the OFL-1.1 licence beside them, each file pinned by `sha256` in `fonts.json`; included in kn-core's binary (`include_bytes!`) and passed to the renderer per call (only the families the template uses). Text the fonts cannot draw renders as the font's missing glyph and is counted in `warnings` (`missingGlyphs`), never fails (R3). No tenant font upload and no CJK font in this slice (§4). | yes | Craig's ask: bundled fonts. Fonts as inputs keep the vendored guest small, and font updates apart from Typst upgrades. Noto covers Latin, Greek and Cyrillic. |
-| C21 | **Limits are settings, clamped by hard caps.** The renderer is a `core-wasm` capability `render` with p4/11's per-call limits (platform and tier scope; each schema maximum equals its constant in `core_wasm::caps`, a security path): `wasm.render.fuel` (1 000 000 000–300 000 000 000; default 20 000 000 000, about 2 s of guest work at spike c's rate), `wasm.render.memory-mib` (16–1024; default 256), `wasm.render.deadline-ms` (100–30 000; default 10 000), `wasm.render.max-input-bytes` (1 048 576–67 108 864; default 16 777 216: values, fonts and assets), `wasm.render.max-output-bytes` (1 048 576–134 217 728; default 33 554 432). The render counts toward `wasm.max-concurrent-per-tenant`, `wasm.fuel-per-second-per-tenant` and `wasm.max-memory-mib-per-tenant` like any call, and a tenant runs at most `documents.render.max-concurrent-per-tenant` renders at once per process; past either, it waits `documents.render.slot-wait-ms`, then `503 DOCUMENT_RENDER_BUSY`. The page and byte limits (`documents.max-pages`, `documents.max-pdf-bytes`) are checked on the output (step 7). | yes | Craig's ask: compile timeouts and page, size and memory limits as settings (rules 1 and 8). Fuel makes the limit deterministic, the deadline bounds wall clock, and the hard caps mean a seed edit cannot raise them. |
+| C21 | **Renders have their own admission, limits and caps.** A render is not a write hook: it never draws on `wasm.max-concurrent-per-tenant`, the write fuel bucket (`wasm.fuel-per-second-per-tenant`) or `wasm.max-memory-mib-per-tenant`, so documents cannot stall record writes. **Admission:** a process runs at most `KN_RENDER_SLOTS` renders at once (bootstrap, rule 6: default 2, at most a quarter of `KN_WASM_POOL_SLOTS`, else kn-core refuses to start), and a render takes its whole `wasm.render.memory-mib` from a process render budget `KN_RENDER_MEMORY_MIB` (bootstrap, default 1024, separate from `KN_WASM_MEMORY_MIB`) at admission, never mid-call. A tenant runs at most `documents.render.max-concurrent-per-tenant` generations (default 1) and `documents.preview.max-concurrent-per-tenant` previews (default 1) at once per process. Past any of these it waits `documents.render.slot-wait-ms` (0–5000; default 1000), then `503 DOCUMENT_RENDER_BUSY`. **Per-call limits** (platform and tier scope; each schema maximum equals its constant `caps::RENDER_*` in `core_wasm::caps`, a security path, and `Limits` for a render are a `RenderSettings` type clamped by those caps, apart from the write caps): `wasm.render.fuel` (1 000 000 000–60 000 000 000; default 20 000 000 000, about 2 s of guest work at spike c's rate), `wasm.render.memory-mib` (16–512, a pool slot's memory; default 256), `wasm.render.deadline-ms` (100–30 000; default 10 000), `wasm.render.max-input-bytes` (1 048 576–33 554 432; default 16 777 216: values, fonts and assets), `wasm.render.max-output-bytes` (1 048 576–67 108 864; default 33 554 432). A rasterized page is at most 16 megapixels: the renderer lowers a page's dpi to fit (a 1000 mm page at 200 dpi would be 62 megapixels). The host holds at most the request and the output for one render, so one render slot's host memory is bounded by `max-input-bytes` plus twice `max-output-bytes` (the output and its base64 for a preview). The page and byte limits (`documents.max-pages`, `documents.max-pdf-bytes`) are checked on the output (step 8). The defaults are provisional until C39's spike measures them. | yes | Craig's ask: compile timeouts and page, size and memory limits as settings (rules 1 and 8). Every member may generate (C34), so a render must never be able to starve the write hooks of the tenant or of other tenants; fuel makes the limit deterministic, the deadline bounds wall clock, the hard caps mean a seed edit cannot raise them, and a pool slot (512 MiB, `caps::SLOT_MEMORY_BYTES`) is the most memory one instance can have. |
 
 ### Reading, storing and deleting
 
@@ -307,18 +349,18 @@ An unknown or ill-typed path in `definition` is `400` with C6's codes.
 |---|---|---|---|
 | C22 | **An issued document is immutable and stored by core.** At step 8 the PDF goes into `document_content` and the viewer pages into `document_page`, in the transaction that inserts the document, so a document exists exactly when its bytes do. No route or path updates them. Documents are core's rows reached only through C22's routes, not records of a collection and not kn-files attachments. | yes | Craig's ask: an issued invoice never changes. An attachment may be deleted by anyone who may edit its record (spec p6/04 Q1) and moves through `PENDING` and `DELETING`; a document is written once, whole, with its number and template version. Documents are small (tens to hundreds of kilobytes), so Postgres holds them with RLS, backups and the transaction for free. The tables are the seam: moving the bytes to the object store is one adapter when sizes call for it (§4). |
 | C23 | **A byte budget per tenant.** `documents.max-tenant-bytes` (protected: a tenant-scope write needs the platform-admin grant; default 5 368 709 120, 5 GiB) bounds the PDF and page bytes a tenant stores, counted in `document_usage` under step 8's lock and lowered by every delete. | yes | Rule 1; spec p6/04 C4's budget for files. |
-| C24 | **Who may read a document: a reader of its record who could read every field it used.** Every document route (and each row of the list) checks, as the reader: (1) the record's read decision, exactly as a `GET` of the record would get it (C10's stages); (2) the reader's current field visibility for every `(collection, field)` the document's stored fields-used list holds, and read access to each of those collections. A document failing either is `404`, and the list leaves it out. | yes | R2 for the reader, not just the generator: a PDF holds the values the generator saw, so a reader who may not see a salary on the record must not read it in a PDF of the record. The check needs no data, only metadata and one record decision, and it uses the reader's rights today, so taking a field from a profile hides that profile's documents that used it. |
+| C24 | **Who may read a document: a reader of its record who could read everything it shows.** Every document route (and each row of the list, filtered in the query) checks, as the reader: (1) the record's read decision, exactly as a `GET` of the record would get it (C10's stages); (2) the reader's current field visibility for every field id in the document's fields used, and read access to each of their collections; (3) the reader's read scope on every record in the document's records used (owner scope, row predicates), with one `id = ANY($ids) AND <read-scope predicate>` count per collection, as spec p2/03 step 5 builds an include level; the list batches it per page. A document failing any of the three is `404`, and the list leaves it out. A field id that no longer exists fails (2) closed. | yes | R2 for the reader, not just the generator: a PDF holds the values and the related rows the generator saw, so a member who may read an invoice but not its internal-cost lines, or a portal user who may read their order but not another owner's customer, must not read them in a PDF an admin generated. The check needs no data, only metadata and the reader's decisions today, so taking a field or a row from a profile hides that profile's documents that showed it. |
 | C25 | **Generation does not change the record.** It needs read access to the record, not update; a document is not a record write (no history row, no record event). Who may issue a template's documents is the template's `permission` (C34). | yes | Reading a record and printing it are the same right; an issuing permission per template is data (rule 1). |
-| C26 | **The file is an attachment download.** `GET …/file` answers `200`, `Content-Type: application/pdf`, `Content-Length`, `Content-Disposition: attachment; filename="<ASCII fallback>"; filename*=UTF-8''<RFC 5987 encoding of name>` (spec p6/04 → Download's rules), `X-Content-Type-Options: nosniff`, `ETag: "<sha256>"`, and writes the `document.downloaded` audit event before the body. Any `Accept` that excludes `application/pdf` is `406`. There is no inline case. | yes | R5. A JSON:API error body remains for every failure; a file is not a JSON:API document, as spec p6/09 C12's CSV is not. |
-| C27 | **Viewer pages.** At generation the renderer also rasterizes the first `documents.viewer.max-pages` pages (default 20) at `documents.viewer.dpi` (default 96) from the same layout, so a page image shows exactly what the PDF shows. `…/pages/{n}` serves page `n` as a `data:` PNG (the shell's CSP allows `data:` images, kn-edge `kn-edge-core/src/settings.rs`); a page past `viewerPages` is `404`. | yes | Craig's ask: view the document in the app. A PDF opened in the app's origin is a document format with its own scripting; images are inert. Rasterizing a PDF later would need a PDF renderer; rasterizing the layout at generation needs none. |
-| C28 | **Delete.** `DELETE /documents/{id}` needs `DELETE_DOCUMENTS` (C34), C24's read and update access to the record (else `403 FORBIDDEN` when readable). In one `TenantTx` the three rows go, the usage falls and `document.deleted` is written (`reason: caller`). **A record's delete deletes its documents** in the record delete's transaction (a core effect stage of the delete pipeline, reason `record-deleted`), and a collection's delete deletes its collection's documents (reason `collection-deleted`). **Retention** is the type `core.documents.retention` (spec p3/04): it deletes documents older than `documents.retention.max-age-days` (platform, tier, tenant; null or 1–36 500; default null, keep), dry-run while `documents.retention.dry-run` holds (default `true`), in p3/04 C4's bounded batches; seeded as an active daily `scheduled-jobs` row. | yes | A document's access is its record's (C24): one without its record would be readable by no one. A tenant that must keep invoices for years keeps the invoice records (spec p3/04's legal hold and retention cover records). |
+| C26 | **The file is an attachment download.** `GET …/file` answers `200`, `Content-Type: application/pdf`, `Content-Length`, `Content-Disposition: attachment; filename="<ASCII fallback>"; filename*=UTF-8''<RFC 5987 encoding of name>` (spec p6/04 → Download's rules), `X-Content-Type-Options: nosniff` (no `ETag`: a `no-store` answer is never revalidated), and writes the `document.downloaded` audit event before the body. Any `Accept` that excludes `application/pdf` is `406`. There is no inline case. | yes | R5. A JSON:API error body remains for every failure; a file is not a JSON:API document, as spec p6/09 C12's CSV is not. |
+| C27 | **Viewer pages.** At generation the renderer also rasterizes the first `documents.viewer.max-pages` pages (default 20) at `documents.viewer.dpi` (default 96, within C21's pixel bound) from the same layout, so a page image shows exactly what the PDF shows. `…/pages/{n}` serves page `n` as a `data:` PNG (the shell's CSP allows `data:` images, kn-edge `kn-edge-core/src/settings.rs`); a page past `viewerPages` is `404`. A page read writes the audit event `document.viewed`, once per reader and document per `documents.audit.view-window-seconds` (default 3600), so viewing a document is audited as a download is. | yes | Craig's ask: view the document in the app. A PDF opened in the app's origin is a document format with its own scripting; images are inert. Rasterizing a PDF later would need a PDF renderer; rasterizing the layout at generation needs none. |
+| C28 | **Delete.** `DELETE /documents/{id}` needs `DELETE_DOCUMENTS` (C34), update access to the record, and C24's read (else `404`; `403 FORBIDDEN` when readable without the rest). A `DELETE_DOCUMENTS` holder who may update the record may also delete a document that fails C24 only because a field it used no longer exists, so such a document never stays in the budget unreachable. In one `TenantTx` the three rows go, the usage falls and `document.deleted` is written (`reason: caller`). **A record's delete deletes its documents** in the record delete's transaction (a core effect stage of the delete pipeline, master-detail cascades included, reason `record-deleted`), and a collection's delete deletes its collection's documents (reason `collection-deleted`). Nothing else protects an issued document: there is no legal hold on records or documents (spec p3/04 → Not ported), so who may delete an invoice record may remove its PDFs. **Retention** is the type `core.documents.retention` (spec p3/04): it deletes documents older than `documents.retention.max-age-days` (platform, tier, tenant; null or 1–36 500; default null, keep), dry-run while `documents.retention.dry-run` holds (default `true`), in p3/04 C4's bounded batches; seeded as an active daily `scheduled-jobs` row. Both settings are guard settings (spec p2/31 R49), as p3/04 C10 makes the audit sweep's: a PAT or a delegated token cannot shorten or arm the sweep. | yes | A document's access is its record's (C24): one without its record would be readable by no one. A tenant that must keep invoices keeps the invoice records and their delete permission tight; a hold is §4. |
 
 ### Triggers
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C29 | **The flow tool `document.generate`** (a `flow-tools` row of core's package, `kind: core`, beside `record.create`; spec p3 design call 4). Config and input `{template, record, collection?}` (the collection defaults to the template's; a record trigger passes `record.$: "$.record.id"`); output `{id, name, pageCount, byteSize, sha256, template, templateVersion}`. It runs Generate's steps 2–8 as the run's identity (C10), as a step tool (spec p3/06 §10): `prepare` runs steps 2–7 outside the step's transaction under the task's deadline (the snapshot in its own read-only `TenantTx`, closed before the render), and `call` runs step 8 in a savepoint of the step's `TenantTx`, so the document commits with the step or not at all (spec p3/06 C7): a retried or resumed step never makes a second document, and needs no idempotency key. Like the read tools, it needs `flowAccess` `read` or `write` (spec p3/06 C12) on the root collection and on every collection a path of the template crosses: a literal `template` is a flow reference (`x-kn-ref` to `document-templates` by key, `onDelete: restrict`), so its collections are checked at the flow's save (`422 FLOW_PARAMETERS_INVALID`), and a dynamic one is checked when the step runs (`Document.Forbidden`). Errors: `Document.TemplateUnavailable`, `Document.Forbidden`, `Document.NotFound`, `Document.FieldHidden`, `Document.TemplateStale`, `Document.DataTooLarge`, `Document.TooLarge`, `Document.RenderFailed`, `Document.RenderLimit`, `Document.StorageFull` (each catchable), and `Document.Busy` (retried by the row's default `retry`: 3 attempts, 2 s interval, backoff rate 2). `timeoutSeconds` 30, `maxTimeoutSeconds` 60. Many documents (month-end invoices) are a flow whose `map` state calls the tool per record (spec p3/03, `flows.map.max-items`). | yes | Craig's ask; ROADMAP's `GENERATE_DOCUMENT`, named as core tools are. One tool, the same checks as the route. |
-| C30 | **The block `kn.documents`** (kn-shell's catalog, `bundle: app`, `registerComponent` with its descriptor; props `collection` and `record`, bound from the record page): it lists the record's documents (name, template, generated by and when, pages); shows **Generate PDF** when `GET /document-template-options` answers a template (one picks it directly, several open a picker); generates; opens a document in a viewer dialog of its page images with paging and a **Download** button (the shell's API client fetches `…/file` and saves it, as p6/09 C17's Download does: a plain link would send no token); and deletes with a confirm when the caller holds `DELETE_DOCUMENTS`. No page seeds it: an admin places it in the builder on a record page (`detail.page` view or a slot, spec p2/34), as kn-files' attachments block. | yes | Craig's ask: the "Generate PDF" record action, viewing and downloading. A view's `flow` adapter needs `MANAGE_WORKFLOWS` to read the flow (spec p3/12 C13), so a member's click would fail; a block that calls the documents routes needs only the member's own rights. |
+| C29 | **The flow tool `document.generate`** (a `flow-tools` row of core's package, `kind: core`, beside `record.create`; spec p3 design call 4). Config and input `{template, record, collection?}` (the collection defaults to the template's; a record trigger passes `record.$: "$.record.id"`); output `{id, name, pageCount, byteSize, template, templateVersion}` (no hash: run state is read by every `MANAGE_WORKFLOWS` holder, as spec p6/09 C22 dropped a file hash). It runs Generate's steps 2–9 as the run's identity (C10), as a step tool (spec p3/06 §10): `prepare` runs steps 2–8 outside the step's transaction under the task's deadline (the snapshot in its own read-only `TenantTx`, closed before the render), and `call` runs step 9 in a savepoint of the step's `TenantTx`, so the document commits with the step or not at all (spec p3/06 C7): a retried or resumed step never makes a second document, and needs no idempotency key. The tool lives in `kn-core/src/record_tools/documents.rs`, inside the record tools' module (a security path), so `core_authz::run_identity::only_the_record_tools_build_it` still holds (spec p3/06 C2). Like the read tools, it needs `flowAccess` `read` or `write` (spec p3/06 C12) on the root collection and on every collection a path of the template crosses: a literal `template` is a flow reference (`x-kn-ref` to `document-templates` by key, `onDelete: restrict`), so its collections are checked at the flow's save (`422 FLOW_PARAMETERS_INVALID`), and a dynamic one is checked when the step runs (`Document.Forbidden`). Errors: `Document.TemplateUnavailable`, `Document.Forbidden`, `Document.NotFound`, `Document.FieldHidden`, `Document.RecordHidden`, `Document.TemplateStale`, `Document.DataTooLarge`, `Document.TooLarge`, `Document.RenderFailed`, `Document.RenderLimit`, `Document.StorageFull`, `Document.RateLimited`, `Record.ActorUnavailable` (an inactive run-as user, as the record tools raise it; each catchable), and `Document.Busy` (retried by the row's default `retry`: `[{errorEquals: ["Document.Busy"], maxRetries: 2, intervalSeconds: 2, backoffRate: 2}]`). `timeoutSeconds` 30, `maxTimeoutSeconds` 60. Many documents (month-end invoices) are a flow whose `map` state calls the tool per record (spec p3/03, `flows.map.max-items`). | yes | Craig's ask; ROADMAP's `GENERATE_DOCUMENT`, named as core tools are. One tool, the same checks as the route. |
+| C30 | **The block `kn.documents`** (kn-shell's catalog, `bundle: app`, `registerComponent` with its descriptor; props `collection` and `record`, bound from the record page): it lists the record's documents (name, template, generated by and when, pages); shows **Generate PDF** when `GET /document-template-options` answers a template (one picks it directly, several open a picker); generates with an idempotency key made per click (a retried request after a lost answer returns the same document); opens a document in a viewer dialog of its page images with paging and a **Download** button (the shell's API client fetches `…/file` and saves it, as p6/09 C17's Download does: a plain link would send no token); and deletes with a confirm when the caller holds `DELETE_DOCUMENTS`. No page seeds it: an admin places it in the builder on a record page (`detail.page` view or a slot, spec p2/34), as kn-files' attachments block. | yes | Craig's ask: the "Generate PDF" record action, viewing and downloading. A view's `flow` adapter needs `MANAGE_WORKFLOWS` to read the flow (spec p3/12 C13), so a member's click would fail; a block that calls the documents routes needs only the member's own rights. |
 | C31 | **API, MCP and CLI.** Templates and assets are config types, so MCP's config tools (list, get, plan, apply, export) and the CLI's `kelta config document-templates|document-assets …` serve them for free. The documents routes are in kn-protocol's OpenAPI (C7), so the CLI's `kelta api` and the generated TypeScript client reach them. An agent generates a document through `run_flow` of a flow that uses `document.generate` (spec p5/16 C12). A dedicated MCP tool is §4. | yes | What the generated tooling gives for free, as asked. MCP's record tools serve collections; documents are not records (C22). |
 
 ### The editor
@@ -326,17 +368,18 @@ An unknown or ill-typed path in `definition` is `400` with C6's codes.
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
 | C32 | **The setup block `kn.document-template-editor`** (kn-shell's catalog and kn-core's `metadata/system/records/components.json`, byte for byte, `bundle: setup`, `authorPermission: CUSTOMIZE_APPLICATION`, as the flow designer's blocks, spec p3/13 C2), placed by core's package on the seeded edit view of `document-templates` (spec p2/41: the admin pages are views); the list and the plain attributes stay the generated admin editor's. Non-admin browsers never load its code (setup bundle). It edits one template item and saves it with the config type's `PATCH` (`If-Match` on its version). Panels: **page setup** (size, orientation, margins, font, size, colour), **header / body / footer** regions on a page-sized canvas with the margins drawn, a **block palette** (C4's blocks), a **rich-text** editor (the catalog's Lexical, already in `@kn/blocks`, with custom nodes for field, page number and condition; the tree is the stored format, never Lexical's JSON), a **field picker** (the root collection's fields, to-one paths through lookups, to-many relationships for a table's source; from collection metadata the admin reads, so a field hidden from them is not offered), a **table editor** (source, columns from the related collection's fields, sort, filter, footer rows from root fields), a **condition builder** (the list views' filter builder, spec p2/28, with `any` and `not` added), an **image picker** of `document-assets` with an upload that creates an asset (`kn.file-input`, spec p6/09 C18), and **history** (the config type's versions and revert). | yes | Craig's ask: page setup, header and footer, page numbers, rich text, merge fields from the collection and related collections, tables bound to related lists, images, conditional sections. Admin UI is metadata: the page is a view, the editor a block of the catalog. |
-| C33 | **Live preview against a sample record.** The editor's preview pane picks a sample record of the template's collection (the record search of spec p2/32) and, 600 ms after the last edit, posts the working copy to `/document-previews` (→ Preview); it shows the page images, the save validator's errors at their blocks, the warnings, and each field's formatted text when the pointer hovers it. The canvas shows the layout's structure; the preview shows the exact pages, from the same renderer, fonts and limits as the PDF, so what the preview shows is what generation prints. | yes | Craig's ask: a live preview. Rendering in the browser would need a second Typst build, the fonts shipped to every editor and a second formatter, and could drift from the PDF. |
+| C33 | **Live preview against a sample record.** The editor's preview pane picks a sample record of the template's collection (the record search of spec p2/32) and, 600 ms after the last edit, posts the working copy to `/document-previews` (→ Preview), one at a time: a newer preview stops the older one; it shows the page images, the save validator's errors at their blocks, the warnings, and each field's formatted text when the pointer hovers it. The canvas shows the layout's structure; the preview shows the exact pages, from the same renderer, fonts and limits as the PDF, so what the preview shows is what generation prints. | yes | Craig's ask: a live preview. Rendering in the browser would need a second Typst build, the fonts shipped to every editor and a second formatter, and could drift from the PDF. |
 
 ### Permissions, settings and events
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C34 | **Two permissions** in core's catalog (`setupGrade`, spec p4/01 C18; `delegationGrantable`, spec p5/01): `GENERATE_DOCUMENTS` ("Generate PDF documents of records you can read"), category `Data & Reporting`, `setupGrade: false`, `delegationGrantable: true`, granted by core's package to every seeded `INTERNAL` profile; `DELETE_DOCUMENTS` ("Delete generated documents of records you can edit"), `setupGrade: false`, `delegationGrantable: false`, granted to `System Administrator` only. Neither widens access: C24 and the record's checks always apply. Templates and assets: read `VIEW_SETUP`, write `CUSTOMIZE_APPLICATION`; preview `CUSTOMIZE_APPLICATION`. | yes | Members generate from what they can read; deleting an issued document is an admin act an agent cannot take for a user. Reusing `CUSTOMIZE_APPLICATION` keeps document templates with mail templates. |
-| C35 | **Settings** (`metadata/system/platform/setting-definitions.json`, namespace `documents`; `P T t` is platform, tier and tenant, marked `at-most-inherited` so a tenant may only lower the inherited value): `documents.max-table-rows` (P T t; 1–5000; default 1000), `documents.max-pages` (P T t; 1–1000; default 100), `documents.max-pdf-bytes` (P T t; 1 048 576–52 428 800; default 10 485 760), `documents.max-data-bytes` (P T; 65 536–16 777 216; default 4 194 304), `documents.max-tenant-bytes` (C23), `documents.viewer.max-pages` (P T t; 0–100; default 20), `documents.viewer.dpi` (P; 72–200; default 96), `documents.preview.max-pages` (P; 1–10; default 3), `documents.render.max-concurrent-per-tenant` (P T; 1–16; default 2), `documents.render.slot-wait-ms` (P; 0–30 000; default 2000), `documents.assets.max-bytes` (P T; 1024–2 097 152; default 1 048 576), `documents.templates.max-blocks` (P T; 10–10 000; default 2000), `documents.retention.max-age-days` and `documents.retention.dry-run` (C28); and C21's `wasm.render.*`. Each is read from the settings snapshot the request or step already holds; changes apply through `ConfigChanged` (rule 3). | yes | Rules 1 and 8. |
-| C36 | **Audit events** in kn-protocol's catalog (`schemas/events/event-types.v1.yaml`, producers `["kn-core"]`), through core's outbox in the transaction of the change: `document.generated` (details `{template, templateVersion, collection, pageCount, byteSize, via}`), `document.downloaded` (`{template, collection}`), `document.deleted` (`{template, collection, reason}`). Actor: the generator, reader or deleter (`system` for a cascade or retention); target `{type: document, id}` and the record. No event carries a value, a name or the file. | yes | A downloaded invoice is a disclosure worth an audit line, as kn-files audits its links (spec p6/04 → Events). |
-| C37 | **The event type `document.generated`** (an `event-types` row of core's package, triggerable, spec p3/09), payload `{document: {id, name, template, templateVersion, pageCount}, record: {collection, id}, generatedBy}`, published through the outbox with step 8, so a tenant flow can react to a generated document (notify someone, update the record's status). Delivery checks the subscriber's read of the record as event triggers do. | yes | The seam for mailing a document once notify can attach one (§4, Q3), with no change here. |
-| C38 | **Two edge routes** (kn-edge `routes.json`, explicit entries for `POST` only, so the generic `/api` routes are not shadowed, rule 7): `POST /{slug}/api/documents` and `POST /{slug}/api/document-previews`, each `timeoutMs` 45 000 (above `wasm.render.deadline-ms`'s maximum plus the reads) and `maxBodyBytes` 4 194 304 (a preview carries a working copy with no asset bytes). | no | The generic route's timeout is shorter than a render may take. |
+| C34 | **Two permissions** in core's catalog (`setupGrade`, spec p4/01 C18; `delegationGrantable`, spec p5/01; `serviceGrantable`, spec p4/02): `GENERATE_DOCUMENTS` ("Generate PDF documents of records you can read"), category `Data & Reporting`, `setupGrade: false`, `delegationGrantable: true`, `serviceGrantable: false`, granted by core's package to every seeded `INTERNAL` profile; `DELETE_DOCUMENTS` ("Delete generated documents of records you can edit"), `setupGrade: false`, `delegationGrantable: false`, `serviceGrantable: false`, granted to `System Administrator` only. Neither widens access: C24 and the record's checks always apply. Templates and assets: read `VIEW_SETUP`, write `CUSTOMIZE_APPLICATION`; preview `CUSTOMIZE_APPLICATION`. | yes | Members generate from what they can read; deleting an issued document is an admin act an agent cannot take for a user; no service principal generates (C10). Reusing `CUSTOMIZE_APPLICATION` keeps document templates with mail templates. |
+| C35 | **Settings** (`metadata/system/platform/setting-definitions.json`, namespace `documents` added to core's `settingNamespaces` in `metadata/system/package.json`; `P T t` is platform, tier and tenant, the tenant scope marked `at-most-inherited` so a tenant may only lower the inherited value): `documents.max-table-rows` (P T t; 1–5000; default 1000), `documents.max-pages` (P T t; 1–1000; default 100), `documents.max-pdf-bytes` (P T t; 1 048 576–52 428 800; default 10 485 760), `documents.max-data-bytes` (P T; 65 536–16 777 216; default 4 194 304), `documents.max-tenant-bytes` (C23; P T, protected: a tenant-scope write needs the platform-admin grant; 1–1 099 511 627 776; default 5 368 709 120), `documents.generate.max-per-user-per-hour` (P T t; 1–10 000; default 120), `documents.generate.deadline-ms` (P; 5000–55 000; default 40 000, C38), `documents.viewer.max-pages` (P T t; 0–100; default 20), `documents.viewer.dpi` (P; 72–200; default 96), `documents.preview.max-pages` (P; 1–10; default 3), `documents.render.max-concurrent-per-tenant` and `documents.preview.max-concurrent-per-tenant` (P T; 1–16; default 1), `documents.render.slot-wait-ms` (P; 0–5000; default 1000), `documents.assets.max-bytes` (P T; 1024–2 097 152; default 1 048 576), `documents.templates.max-blocks` (P T; 10–10 000; default 2000), `documents.templates.max-assets` (P T; 1–100; default 20), `documents.templates.max-asset-bytes` (P T; 1 048 576–33 554 432; default 8 388 608), `documents.audit.view-window-seconds` (P; 60–86 400; default 3600), `documents.retention.max-age-days` and `documents.retention.dry-run` (C28, guard settings); and C21's `wasm.render.*`. Each is read from the settings snapshot the request or step already holds; changes apply through `ConfigChanged` (rule 3). | yes | Rules 1 and 8. The per-user rate bounds what one member's script can fill the tenant's budget with. |
+| C36 | **Audit events** in kn-protocol's catalog (`schemas/events/event-types.v1.yaml`, producers `["kn-core"]`, payload `audit-event.v1`), through core's outbox in the transaction of the change: `document.generated`, `document.downloaded`, `document.viewed` (C27) and `document.deleted`. Each has `target: {type: document, id, name: null}` (`document` added to `audit-event.v1`'s target enum) and `details` of ids and counts only: `{template, templateVersion, collection, record, pageCount, byteSize, via}` for `generated`, `{template, collection, record}` for `downloaded` and `viewed`, plus `reason` for `deleted`. Actor: the generator, reader or deleter (`system` for a cascade or retention). No event carries a value, the document's name or the file. | yes | A downloaded invoice is a disclosure worth an audit line, as kn-files audits its links (spec p6/04 → Events). The name is built from record values (`fileName`), so it never leaves the documents routes. |
+| C37 | **`document.generated` is triggerable** (`triggerable: true` on its catalog entry, spec p3/09), with `readPermission: GENERATE_DOCUMENTS`: a flow's author must hold it (spec p3/09 C2, C3), and the run gets the audit payload above, ids and counts only, as `$.input`. A flow that needs more reads the document or the record as its run identity, through C24. | yes | The seam for mailing a document once notify can attach one (§4, Q3), and for updating a record's status after its PDF exists, with no value in run state. |
+| C38 | **Registry entries for every documents route** (kn-core `metadata/system/routes.json`, rule 7: edge routes come from the registry), each `auth: required` with `permission: API_ACCESS`, so no route admits a guest (the generic `core.api` row is `auth: guest`): `core.documents` (`/api/documents/**`), `core.document-template-options` and `core.document-previews`. The two `POST`s get `timeouts.readMs` 60 000 and `maxBodyBytes` 4 194 304, with the matching `ROUTE_BODY_CAPS` entries in `kn-core/src/settings.rs` in the same PR (a preview carries a working copy with no asset bytes). Core bounds a generation by `documents.generate.deadline-ms` (default 40 000, at most 55 000: under the route's timeout), within which every wait, the render's deadline and the reads' statement timeouts are clamped, so the edge never answers `504` for a generation core later stores. | no | Rule 7. The generic route's timeout (`edge.upstream.response-timeout-ms`, 120 000 ms) is longer than any generation needs; a total deadline below a route timeout keeps the client's view and the stored state the same. |
+| C39 | **A spike sets the defaults before the build.** The implementer first builds the renderer and renders, in `core-wasm` under C21's defaults, an invoice of 1000 table rows over 100 pages with 20 viewer pages, and a one-page letter. It records the component's size, its compile time at startup, its initial memory, fuel per table row and per rasterized page, and wall time, in `kn-core/docs/documents.md`. The defaults of C21, C27 and C35 are then set from it in the same PR, each with the margin the record shows. | no | Spec p4/11 set its limits from spike c; a Typst, ICU4X and rasterizer component is likely several times the JS engine's 1.4 MB, so its numbers cannot be guessed. |
 
 ## 4. Not ported
 
@@ -355,6 +398,8 @@ An unknown or ill-typed path in `definition` is `400` with C6's codes.
 | A dedicated MCP tool `generate_document` | `run_flow` serves agents now (C31). One kn-mcp tool over the route when an agent needs it. | — |
 | Bulk generation as a job | A flow's `map` (C29) covers month-end runs up to `flows.map.max-items`. | — |
 | Moving document bytes to the object store | Postgres holds documents of this size (C22); the tables are the seam. | — |
+| A legal hold on issued documents or their records | Nothing holds records today (spec p3/04 → Not ported); a document follows its record (C28). The seam: a hold flag the record delete and C28's delete check. | spec p3/04 |
+| Encrypted fields in documents | A PDF would be a durable plaintext copy of a value spec p2/21 opens in two places only (C6). | spec p2/21 R7 |
 
 ## 5. Open questions
 
@@ -390,68 +435,84 @@ Shortened `D ›` for `P6.12 documents ›`.
 | C3, C7 | `D › templates › a template is a config item with versions` |
 | C6 | `D › templates › an unknown path is refused at save at its pointer` |
 | C5, C6 | `D › templates › a to-many path outside a table is refused` |
+| C6 | `D › templates › an encrypted field cannot be merged` |
 | C6 | `D › templates › an asset that does not exist is refused` |
 | C9 | `D › templates › an asset must be PNG or JPEG by its bytes` |
 | C34 | `D › templates › a member cannot write a template` |
-| C30, C34 | `D › templates › template options list only active templates the caller may use` |
-| R1, C10, C22 | `D › generate › generating from a record stores a PDF document` |
+| C30, C34 | `D › templates › template options list only templates the caller may use` |
+| R1, R6, C10, C22 | `D › generate › generating from a record stores a PDF document` |
 | R5, C26 | `D › generate › the file downloads as a PDF attachment with the document's name` |
 | C22 | `D › generate › the record's documents list newest first and need both filters` |
 | C16 | `D › generate › an idempotency key repeats the same document, and another use of it is 409` |
-| R4, C10 | `D › generate › a record the caller cannot read is 404, and anonymous is 401` |
+| R4, C10, C38 | `D › generate › a record the caller cannot read is 404, and anonymous is 401` |
 | C3 | `D › generate › an inactive template or another collection's is 422` |
 | C34 | `D › generate › a template's permission the caller lacks is 403` |
 | R2, C11 | `D › generate › a field hidden from the generator is 422 and nothing is stored` |
 | R7, C35 | `D › generate › more table rows than the setting is 422 DOCUMENT_DATA_TOO_LARGE` |
 | C21, C35 | `D › generate › more pages than the setting is 422 DOCUMENT_TOO_LARGE` |
 | C23 | `D › generate › the tenant byte budget is 422 and a tenant admin cannot raise it` |
-| C19, R3 | `D › generate › values that look like markup render as text` |
+| C35 | `D › generate › a user's generations per hour are limited` |
+| C19, R3 | `D › generate › values that look like markup render as text` (a `#pagebreak()` in a value leaves the page count unchanged) |
+| C25 | `D › generate › generating writes no record history` |
 | C33 | `D › preview › a preview renders an unsaved definition and stores nothing` |
 | C12, C14 | `D › preview › values are formatted for the template's locale` |
 | C14 | `D › preview › a datetime is shown in the template's time zone` |
 | C12 | `D › preview › totals come from the record's rollup field` |
+| R6, C5 | `D › preview › a related record's field is merged` |
 | C34 | `D › preview › a member cannot preview` |
 | C6, C33 | `D › preview › an unknown path in a definition is 400 at its pointer` |
 | R2, C24 | `D › read › a reader who cannot see a field the document used gets 404 and an unlisted document` |
+| C24 | `D › read › a reader who cannot read the related records gets 404` |
 | — | `D › read › another tenant's document is 404` |
 | C27 | `D › read › a viewer page is a PNG image, and a page past the kept ones is 404` |
-| C22 | `D › read › a document cannot be changed` (`PATCH` is `405`) |
-| C28, C34 | `D › delete › delete needs DELETE_DOCUMENTS` |
+| C22 | `D › read › a document cannot be changed` (`PATCH` is `403 DOCUMENT_IMMUTABLE`) |
+| C28, C34 | `D › delete › delete needs DELETE_DOCUMENTS` (the member may edit the record) |
 | C28 | `D › delete › deleting the record deletes its documents` |
 | C29 | `D › flows › a flow step generates the document as the run's identity` |
 | C29, C11 | `D › flows › a hidden field raises Document.FieldHidden in the run` |
+| C29 | `D › flows › a template whose collection flows may not read is refused at save` |
 
 ### Internal (unit and integration tests)
 
 | Rule | Test | Where |
 |---|---|---|
-| C1 | the route-table snapshot of kn-core; `kn_core::documents::tests::routes_are_core_only` | kn-core |
+| R1 | `documents_render::tests::table_header_repeats_on_every_page` | kn-core (guest, native test target) |
+| R3, C19 | `core_documents::shape::tests::control_characters_become_replacement_characters` | kn-core |
+| C1, C38 | the route-table snapshot of kn-core; `kn_core::wiring::tests::documents_routes_are_required_with_their_timeout_and_cap` (`routes.json` entries and `ROUTE_BODY_CAPS` agree) | kn-core |
+| C2, C17 | `core_documents::engine::tests::a_vendored_renderer_with_another_digest_refuses_to_start`, `::the_renderer_compiles_at_startup`; CI `Guards` and `Wasm guests` (rebuild twice, compare) | kn-core, CI |
 | C4 | `kn-protocol` schema vectors `schemas/documents/examples/{valid,invalid}/`; generated types compile in Rust and TypeScript | kn-protocol |
-| C5, C6 | `core_documents::validate::tests::*` (each code and pointer; depth and size; graph references) | kn-core |
-| C6 | `kn_core::metadata_it::document_templates::deleting_a_used_field_is_refused` | kn-core integration |
+| C5, C6 | `core_documents::validate::tests::*` (each code and pointer; depth, size, asset count and bytes; a non-data root collection; graph references) | kn-core |
+| C6 | `core_documents::validate::tests::encrypted_fields_and_their_formulas_are_not_mergeable`; `kn_core::metadata_it::document_templates::deleting_a_used_field_is_refused`; `kn_core::documents::it::a_field_made_encrypted_is_template_stale` | kn-core |
 | C8 | `core_documents::tests::no_state_between_generations` (a template edit between two generations is seen by the second, on another replica's handle too) | kn-core |
-| C10 | `kn_core::authz_it::documents::the_snapshot_is_the_get_decision` (owner scope, a row predicate, a hidden field, a delegated caller, beside the record route's own answer) | kn-core integration |
-| C10, C29 | `kn_core::authz_it::documents::a_flow_generates_as_the_run_identity` (an inactive run-as user is refused) | kn-core integration |
-| C11, C15 | `core_documents::fields::tests::fields_used_cover_paths_conditions_and_sorts` | kn-core |
-| C12 | `documents_render::format::tests::*` (CLDR vectors: `en_US`, `nl_NL`, `de_DE`, `fr_FR`, `ja_JP` decimals, currencies with 0, 2 and 3 minor digits, dates, datetimes across a DST change, percent, booleans) | kn-core (guest, native test target) |
-| C12 | `core_documents::shape::tests::rich_text_keeps_only_the_allow_list` | kn-core |
+| C9 | `core_documents::validate::tests::{png_and_jpeg_are_accepted, svg_is_refused, the_pixel_cap}`; `kn_core::metadata_it::document_assets::a_list_leaves_out_content` | kn-core |
+| C10 | `kn_core::authz_it::documents::the_snapshot_is_the_get_decision` (owner scope, a row predicate, a hidden field, a delegated token whose install lacks the field grant, beside the record route's own answer); `::a_service_principal_is_refused`; `::encrypted_values_are_never_opened` | kn-core integration |
+| C10, C29 | `kn_core::authz_it::documents::a_flow_generates_as_the_run_identity` (an inactive run-as user raises `Record.ActorUnavailable`); `core_authz::run_identity::only_the_record_tools_build_it` still passes | kn-core integration |
+| C11 | `kn_core::authz_it::documents::a_hidden_to_one_target_is_record_hidden`, `::unreadable_to_many_rows_are_left_out` | kn-core integration |
+| C12 | `documents_render::format::tests::*` (CLDR vectors: `en_US`, `nl_NL`, `de_DE`, `fr_FR`, `ja_JP` decimals, currencies with 0, 2 and 3 minor digits, dates, datetimes across a DST change, percent, booleans, each type's default format) | kn-core (guest, native test target) |
+| C12 | `core_documents::shape::tests::rich_text_keeps_only_the_allow_list`, `::rich_text_links_keep_only_https_and_mailto` (`javascript:`, `file:`, `smb:`, `data:` keep their text only) | kn-core |
 | C13 | `kn_core::documents::it::no_snapshot_is_stored_or_logged` (tables, outbox, logs, spans) | kn-core integration |
-| C16 | `kn_core::documents::it::a_concurrent_repeat_answers_the_winner` | kn-core integration |
-| C17 | `core_documents::engine::tests::a_vendored_renderer_with_another_digest_refuses_to_start`; CI `Guards` and `Wasm guests` (rebuild twice, compare) | kn-core, CI |
-| C18 | `core_wasm::tests::a_renderer_with_any_import_is_refused`; `documents_render::world::tests::{no_file_outside_assets, a_package_import_is_an_error, today_is_the_request_now}`; `::same_request_same_bytes` | kn-core |
+| C14 | `kn_core::documents::it::{generator_and_field_locale_sources, a_bad_locale_or_zone_falls_back_with_a_warning}` | kn-core integration |
+| C15 | `core_documents::fields::tests::fields_used_cover_every_source` (each source of C15); `kn_core::authz_it::documents::a_renamed_field_stays_hidden` | kn-core |
+| C16 | `kn_core::documents::it::a_concurrent_repeat_answers_the_winner`; `kn_core::authz_it::documents::a_replay_is_checked_as_a_read` | kn-core integration |
+| C18 | `core_wasm::render::tests::{a_render_guest_with_any_import_fails_to_instantiate, the_renderer_lists_no_imports}`; `documents_render::world::tests::{no_file_outside_assets, a_package_import_is_an_error, today_is_the_request_now}`; `::same_request_same_bytes`; `::errors_carry_no_text`; CI `Wasm guests` fails on any import | kn-core, CI |
 | C19 | `documents_render::compile::tests::no_input_text_reaches_source` (property test: arbitrary text and values; the generated source contains none of them) and `::markup_in_values_renders_as_text` | kn-core |
 | C20 | `core_documents::fonts::tests::every_font_matches_its_digest`; `documents_render::tests::missing_glyphs_are_counted` | kn-core |
-| C21 | `core_wasm::caps::tests::render_settings_match_their_caps`; `kn_core::documents::it::{fuel, memory, deadline}_is_render_limit` (a template that lays out a huge table under low limits) | kn-core |
-| C21 | `kn_core::documents::it::a_tenant_over_its_slots_gets_busy` | kn-core integration |
-| C22, C23 | `kn_core::documents::it::bytes_and_row_commit_together` (a failure at step 8 leaves nothing); `::usage_rises_and_falls` | kn-core integration |
-| C24 | `kn_core::authz_it::documents::a_reader_needs_every_field_used` (a profile change hides the documents at once); `::missing_and_unreadable_answer_the_same` | kn-core integration |
-| C28 | `kn_core::documents::it::a_collection_delete_deletes_its_documents`; `core_documents::retention::tests::*` (dry run, batches) | kn-core integration |
-| C29 | `core_flows::tools::tests::document_generate_row_is_valid`; `kn_core::documents::it::a_retried_step_makes_one_document` | kn-core |
-| C30 | kn-shell unit tests `documents.test.tsx`: `generate_shows_only_with_options`, `download_fetches_with_the_client`, `delete_shows_only_with_the_permission` | kn-shell |
-| C32, C33 | kn-shell unit tests `document-template-editor.test.tsx`: `round_trips_every_block`, `offers_only_readable_fields`, `previews_after_600_ms`, `shows_errors_at_their_blocks` | kn-shell |
-| C36 | `kn_core::documents::it::each_change_writes_its_audit_event_without_values` | kn-core integration |
-| C37 | `kn_core::documents::it::generated_is_published_through_the_outbox` | kn-core integration |
-| C38 | `kn_edge_core::routes::tests::documents_posts_have_their_timeout_and_cap` | kn-edge |
+| C21 | `core_wasm::caps::tests::render_settings_match_their_caps`; `core_wasm::render::tests::{renders_never_draw_on_the_write_shares, admission_takes_the_whole_memory, a_mid_call_refusal_is_busy}`; `kn_core::documents::it::{fuel, memory, deadline, stack}_is_render_limit`; `::every_render_outcome_has_its_code`; `::input_size_is_checked_before_assets_load`; `::a_tenant_over_its_slots_gets_busy`; `::a_large_page_is_rasterized_within_the_pixel_bound` | kn-core |
+| C22, C23 | `kn_core::documents::it::bytes_and_row_commit_together` (a failure at step 9 leaves nothing); `::usage_rises_and_falls` | kn-core integration |
+| C24 | `kn_core::authz_it::documents::{a_reader_needs_every_field_used, a_reader_needs_every_record_used, a_missing_field_fails_closed, missing_and_unreadable_answer_the_same}`; `::the_list_filters_before_paging` | kn-core integration |
+| C25 | `kn_core::documents::it::generation_writes_no_record_event` | kn-core integration |
+| C27 | `kn_core::documents::it::page_reads_are_audited_once_per_window` | kn-core integration |
+| C28 | `kn_core::documents::it::{a_record_delete_deletes_its_documents, a_master_detail_cascade_deletes_its_documents, a_collection_delete_deletes_its_documents}` (rows gone, usage lowered, `document.deleted` with its reason); `::a_document_with_a_missing_field_can_be_deleted`; `core_documents::retention::tests::*` (dry run, batches); `core_settings::tests::documents_retention_settings_are_guard_settings` | kn-core |
+| C29 | `core_flows::tools::tests::document_generate_row_is_valid`; `kn_core::documents::it::a_retried_step_makes_one_document`; `kn_core::flows_it::document_generate_checks_flow_access_at_run` | kn-core |
+| C30 | kn-shell unit tests `documents.test.tsx`: `generate_shows_only_with_options`, `generate_sends_one_key_per_click`, `download_fetches_with_the_client`, `delete_shows_only_with_the_permission` | kn-shell |
+| C31 | `acceptance/metadata-contract` `config-types.spec.ts › the types are the config-kind tenant system collections` lists both types | acceptance |
+| C32, C33 | kn-shell unit tests `document-template-editor.test.tsx`: `round_trips_every_block`, `offers_only_readable_fields`, `previews_after_600_ms`, `a_newer_preview_replaces_the_older`, `shows_errors_at_their_blocks` | kn-shell |
+| C33 | `kn_core::documents::it::a_newer_preview_stops_the_older` | kn-core integration |
+| C34 | `kn_core::wiring::tests::documents_permissions_are_not_service_grantable` | kn-core |
+| C35 | `kn_core::documents::it::tenant_values_are_at_most_inherited`; `::a_user_over_the_hourly_rate_is_limited` | kn-core integration |
+| C36, C37 | `kn_core::documents::it::each_change_writes_its_audit_event_with_ids_and_counts_only`; `::generated_triggers_a_flow_with_no_value_in_its_input` | kn-core integration |
+| C38 | `kn_core::documents::it::a_generation_past_its_deadline_stores_nothing` | kn-core integration |
+| C39 | the spike's record in `kn-core/docs/documents.md`, reviewed with the build PR | kn-core |
 | rule 4 | `kn_core::documents::it::rows_are_tenant_scoped` (RLS: another tenant's `TenantTx` sees none) | kn-core integration |
 | rule 5 | `kn_core::documents::it::no_value_or_file_in_any_log_or_span` | kn-core integration |
 
@@ -459,10 +520,21 @@ Every rule from §2 and every change from §3 has a test above.
 
 ## 7. Contracts touched
 
-- kn-core `metadata/system/collections/document-templates.json`, `document-assets.json` (new), and
-  core's package records:
-  `permissions` (C34), `profile-system-permissions`, `flow-tools` (C29), `event-types` (C37),
-  `job-types` and `scheduled-jobs` (C28's retention), `components` (C30, C32), the seeded edit view.
+- kn-core `metadata/system/collections/document-templates.json`, `document-assets.json` (new, both
+  `fieldGrants: false`; `document-assets` with `listOmit: ["content"]`, a new collection flag in
+  core-metadata), and core's package records: `permissions` (C34), `profile-system-permissions`,
+  `flow-tools` (C29), `job-types` and `scheduled-jobs` (C28's retention), `components` (C30, C32),
+  the seeded edit view; `event-types` (C36, C37: four `document.*` entries, `document.generated`
+  triggerable) and the generated `kn-protocol/schemas/events/event-types.v1.yaml`;
+  `package.json`'s `settingNamespaces` gains `documents`.
+- kn-core `metadata/system/routes.json`: C38's three entries; `kn-core/src/settings.rs`: the
+  matching `ROUTE_BODY_CAPS` entries.
+- kn-core `crates/core-wasm`: the render entry point `Sandbox::render`, its empty linker, the
+  render admission (`KN_RENDER_SLOTS`, `KN_RENDER_MEMORY_MIB` in the bootstrap config), the
+  `RenderSettings` limits and the `caps::RENDER_*` constants (C18, C21).
+- Root `Cargo.toml`: `exclude` gains `kn-core/crates/documents-render` (C17); `.github/workflows/ci.yml`:
+  the `Wasm guests` job builds the renderer twice and fails on any import, and `Guards` checks its
+  vendored digest (C17, C18).
 - `kn-protocol/schemas/documents/document-template.v1.schema.json` (new, C4) with
   `examples/{valid,invalid}/`.
 - `kn-protocol/schemas/config/types/document-templates.v1.schema.json` and
@@ -470,20 +542,21 @@ Every rule from §2 and every change from §3 has a test above.
   `header`, `body` and `footer` reference C4's schema).
 - `kn-protocol/schemas/flows/tools/document.generate.v1.schema.json`: the tool's input and output
   (C29), as the record tools' (spec p3/06 §7).
-- `kn-protocol/wit/kn-render/` (new): the world `kn:render/renderer`, its request, output and error
-  records (C18).
+- `kn-protocol/wit/kn-render/` (new): the world `kn:render/renderer`, its request, output and
+  closed error records (C18).
 - `kn-protocol/openapi/core/documents.yaml` (new): the routes, the `documents`, `document-pages`,
   `document-template-options` and `document-previews` resources, every error code.
 - `kn-protocol/errors.yaml`: `DOCUMENT_TEMPLATE_UNAVAILABLE`, `DOCUMENT_TEMPLATE_STALE`,
-  `DOCUMENT_FIELD_HIDDEN`, `DOCUMENT_DATA_TOO_LARGE`,
+  `DOCUMENT_FIELD_HIDDEN`, `DOCUMENT_RECORD_HIDDEN`, `DOCUMENT_DATA_TOO_LARGE`,
   `DOCUMENT_TOO_LARGE`, `DOCUMENT_RENDER_FAILED`, `DOCUMENT_RENDER_LIMIT`, `DOCUMENT_RENDER_BUSY`
-  (`503`), `DOCUMENTS_STORAGE_FULL`, `IDEMPOTENCY_KEY_REUSED`; field codes `documentPathUnknown`,
-  `documentPathNotAllowed`, `documentFieldNotMergeable`, `documentFormatInvalid`,
-  `documentConditionInvalid`, `documentTooComplex`, `documentAssetType`, `documentAssetTooLarge`.
-- `kn-protocol/schemas/events/event-types.v1.yaml`: the three `document.*` audit entries (C36).
+  (`503`), `DOCUMENT_GENERATION_TIMEOUT` (`504`), `DOCUMENT_RATE_LIMITED` (`429`),
+  `DOCUMENT_IMMUTABLE` (`403`), `DOCUMENTS_STORAGE_FULL`, `IDEMPOTENCY_KEY_REUSED`; field codes
+  `documentPathUnknown`, `documentPathNotAllowed`, `documentFieldNotMergeable`,
+  `documentFormatInvalid`, `documentConditionInvalid`, `documentTooComplex`,
+  `documentCollectionNotAllowed`, `documentAssetType`, `documentAssetTooLarge`.
+- `kn-protocol/schemas/events/audit-event.v1.schema.json`: the target enum gains `document`.
 - kn-core `metadata/system/platform/setting-definitions.json`: C35's `documents.*` and C21's
   `wasm.render.*`.
-- kn-edge `routes.json`: C38's two entries.
 - kn-shell `catalog/components.json`: `kn.documents` and `kn.document-template-editor`.
 
 ### Security paths
@@ -505,15 +578,21 @@ New entries in `.github/security-paths.yaml`, added by the PR that adds the file
     reason: "the documents routes' handlers and the record-delete cascade (kn-dev spec p6/12 C22-C28)."
 ```
 
-`kn-core/crates/core-wasm/` (C17, C18, C21), `kn-core/crates/core-authz/` (C10, C24) and `kn-edge/`
-(C38) are already listed.
+`kn-core/crates/core-wasm/` and `core-wasm/engine/` (C17, C18, C21), `kn-core/crates/core-authz/`
+(C10, C24), `kn-core/crates/core-api/src/records.rs` (`Origin::Documents`, C10),
+`kn-core/crates/kn-core/src/record_tools/` (the flow tool, C29),
+`kn-core/metadata/system/records/permissions.json` and `profile-system-permissions.json` (C34) and
+`kn-core/metadata/system/platform/setting-definitions.json` (C35) are already listed. The
+`documents-render/` entry covers its `BUILD.md` and build script.
 
 ## 8. Docs to update
 
 - `kn-core/CLAUDE.md` and a new `kn-core/docs/documents.md`: the crates, the tables, the renderer
   and its rebuild (`documents-render/BUILD.md`, as `kn-js-engine`'s), the fonts and their licence.
 - `kn-core/docs/config-types.md`: the two config types.
-- `.claude/docs/ci.md`: the `Wasm guests` job and the `Guards` step gain the renderer.
+- `.claude/docs/ci.md`: the `Wasm guests` job (the renderer's two builds and its import check) and
+  the `Guards` step (its vendored digest).
+- `kn-core/.claude/docs/wasm.md`: the render entry point, its admission and its caps beside the write hooks'.
 - `kn-shell/CLAUDE.md`: the two blocks.
 - `acceptance/automation/README.md`: the case file and its inventory rows.
 - `inventory/features.yaml`: `documents.pdf-rendering` reworded and `change`; `documents.templates`,
@@ -522,3 +601,55 @@ New entries in `.github/security-paths.yaml`, added by the PR that adds the file
 - `ROADMAP.md`: the document templates row, the module table's `kn-documents` row, the PDFBox row
   and the library picks say documents are core, a block tree compiled to Typst in the wasm sandbox.
 - `specs/p6/README.md`: slice 12's rows; this status line.
+
+## 9. Review dispositions
+
+The reviewer bot reviewed commit `958dde698` on kelta-io/kn-dev#827 (its comment there). Every
+finding is accepted except N12; the answers are in the rows named.
+
+| Finding | Disposition |
+|---|---|
+| B1 renderer needs core-wasm features that do not exist | Accepted. C18: a new entry point `Sandbox::render` with an empty linker, a zero-import assertion at startup and in CI, `BUILD.md` on clock and randomness; C21: `RenderSettings`, `caps::RENDER_*`, memory at most 512 MiB; §7. |
+| B2 renders draw on the write hooks' shares | Accepted. C21: renders never use the write shares; process render slots and a render memory budget as bootstrap values, memory taken whole at admission, per-tenant render and preview slots, a mid-call refusal answers `503`; host memory per slot stated. |
+| B3 the reader check ignores row access on related records | Accepted. C24 (3): records used are stored and checked per collection in the reader's read scope; Terms; §6 black-box and internal tests. |
+| B4 encrypted fields | Accepted. C6 refuses encrypted fields and formulas or rollups over them; C10 reads without field keys; Generate step 3 answers `DOCUMENT_TEMPLATE_STALE`; §4; §6. |
+| B5 `document.generated` leaks values and its delivery check does not exist | Accepted. C36: one catalog entry per name, `audit-event.v1` payload with ids and counts only, target `document`; C37: triggerable with `readPermission: GENERATE_DOCUMENTS`, no payload of its own. |
+| B6 the routes name the wrong file | Accepted. C38: kn-core `routes.json` entries with `timeouts.readMs` and `auth: required`, `ROUTE_BODY_CAPS`, a total generation deadline under the route timeout; C30 sends a key per click; kn-edge dropped from the repos and README row 12. |
+| B7 rich text is raw HTML | Accepted. C12: an inert parser into the allow-listed tree, links `https:` and `mailto:` only, bounded; §6. |
+| S1 a replay skips the checks | Accepted. Generate step 5 runs after the record checks and applies C24 to a hit. |
+| S2 fields used under-specified and stored by name | Accepted. C15 lists every source and stores field ids; C24 fails a missing field closed; C28 lets such a document be deleted. |
+| S3 a hidden to-one target renders blank | Accepted. C11 and step 7: `422 DOCUMENT_RECORD_HIDDEN`; to-many rows only are left out silently. |
+| S4 guests, service principals, connected apps | Accepted. Routes and C38: `auth: required`; C10: users only; C34: `serviceGrantable: false`. |
+| S5 delegated callers two-sided | Accepted. C10 and step 2. |
+| S6 nothing limits one user | Accepted. Step 6 and C35: `documents.generate.max-per-user-per-hour`; Preview and C21: preview slots apart from generation, one preview per user, a newer one stops the older, a gone client stops its own. |
+| S7 render outcomes without an answer | Accepted. Step 8 maps every outcome with a closed `meta.reason`; C18: a closed WIT error with no text; C6: asset count and bytes bounded; input size checked before assets load. |
+| S8 defaults without a measurement | Accepted. C39: a spike first; C17: compiled at startup. |
+| S9 `PATCH` must be `403` | Accepted. Routes: `403 DOCUMENT_IMMUTABLE`; the case changed. |
+| S10 the legal-hold claim is false; retention settings unguarded | Accepted. C28 drops the claim and makes both settings guard settings; §4 lists a hold. |
+| S11 page images unaudited | Accepted. C27 and C36: `document.viewed`, once per reader and document per window. |
+| S12 the flow tool and the run identity scan | Accepted. C29: the tool lives in `record_tools/documents.rs`; `Record.ActorUnavailable` in its errors. |
+| S13 the case file's cleanup leaks | Accepted. The cases delete in dependency order (config items with `If-Match`, the rollup field, then child before parent) and assert each status. |
+| S14 cases that pass broken or fail correct | Accepted. Delete case on a collection the member may edit; markup case asserts the page count; `/file` asked with `Accept: application/pdf`; options case grants reads first and the spec defines "may use"; C12 defines default formats; the flow case polls first; `documents.max-tenant-bytes` has a range; record-delete internal tests added. |
+| S15 §6 does not cover every rule | Accepted. C19 handles control characters; the cases gain a lookup `customer.name`; §6 adds tests for R1, R3, R6, C2, C9, C14, C25, C29's flow access, C31 and C35. |
+| N1 `fieldGrants: false` | Accepted (→ The template, C9). |
+| N2 key pattern and module prefix | Accepted (→ The template). |
+| N3 pointer forms | Accepted (→ Routes, Pointers). |
+| N4 the lock key and its lifetime | Accepted (step 9). |
+| N5 `meta.replayed` | Accepted: top-level `meta` (step 5). |
+| N6 retrier form | Accepted (C29). |
+| N7 `ETag` on `no-store` | Accepted: dropped (C26). |
+| N8 asset pixel cap | Accepted: 4096 × 4096 (C9). |
+| N9 pixels per rasterized page | Accepted: 16 megapixels (C21). |
+| N10 asset lists carry content | Accepted: `listOmit` (C9, §7). |
+| N11 theme mode | Accepted: the light map (→ The template). |
+| N12 `documents.pdf-rendering` keeps `status: complete` | Not changed: `status` is today's Kelta's state from its `status.md` (inventory README), and today's report PDF export is complete; `planned: slice p6/12` records the plan. |
+| N13 `settingNamespaces` | Accepted (C35, §7). |
+| N14 workspace and `unsafe` | Accepted (C17, §7, Security paths). |
+| N15 no embedded fonts, no plugin path | Accepted (C17). |
+| N16 the list's answers and paging | Accepted (→ Routes). |
+| N17 Preview's check order | Accepted (→ Preview). |
+| N18 the stale check's metadata | Accepted (step 3). |
+| N19 rows counted before `where` | Accepted (step 7). |
+| N20 `sha256` in run state | Accepted: dropped from the tool's output (C29). |
+| N21 slot wait against the share's clamp | Accepted: renders have their own admission, and `documents.render.slot-wait-ms` is at most 5000 (C21, C35). |
+| N22 root collection kind | Accepted: data collections only (→ The template, C6). |

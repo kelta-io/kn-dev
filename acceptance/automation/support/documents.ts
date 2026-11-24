@@ -1,7 +1,7 @@
 /**
  * Support for the P6.12 documents cases (kn-dev specs/p6/12-documents.md §6): template and asset
  * config items, the block tree's builders, generation, previews, the binary downloads, hidden
- * fields and platform settings.
+ * fields, platform settings and cleanup in dependency order.
  *
  * Kelta Next only. Every path is under the tenant's API base (`API_BASE_URL` names the slug).
  */
@@ -231,8 +231,29 @@ export async function hideField(request: APIRequestContext, profile: string, scr
   return resourceOf(hidden).id;
 }
 
+/** Removes a grant `hideField` made; asserts 204. */
 export async function unhideField(request: APIRequestContext, grantId: string): Promise<void> {
-  await call(request, admin, 'DELETE', `/api/profile-field-permissions/${grantId}`);
+  await deleted(request, admin, `/api/profile-field-permissions/${grantId}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cleanup: every delete asserts its status, so a cleanup that leaks fails the run (spec §6)
+// ---------------------------------------------------------------------------------------------
+
+/** DELETE `path` as `client`; asserts 204. */
+export async function deleted(request: APIRequestContext, client: Client, path: string): Promise<void> {
+  const result = await call(request, client, 'DELETE', path);
+  expect(result.status, `DELETE ${path}: ${show(result)}`).toBe(204);
+}
+
+/** Drops a scratch collection with its records and documents (spec C28); asserts 204. */
+export async function drop(request: APIRequestContext, scratch: Scratch | null): Promise<void> {
+  if (scratch !== null) await deleted(request, admin, `/api/collections/${scratch.id}?confirmDestructive=true`);
+}
+
+/** Deletes one field of a scratch collection (a rollup before its child collection); asserts 204. */
+export async function dropField(request: APIRequestContext, scratch: Scratch, name: string): Promise<void> {
+  await deleted(request, admin, `/api/fields/${await fieldId(request, scratch, name)}?confirmDestructive=true`);
 }
 
 async function storedPlatformValue(request: APIRequestContext, client: Client, key: string): Promise<string | null> {

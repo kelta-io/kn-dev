@@ -101,7 +101,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `support/api.ts` | environment, clients, JSON:API calls, scratch collections (with field attributes) | — |
 | `support/approvals.ts` | approval processes, records, member grants, submits, decisions and recalls (specs p3/11, p3/12) | — |
 | `support/browser.ts` | the UI environment, setup route URLs, the admin's sign-in through the shell, `test` whose context captures authentication secrets | — |
-| `support/documents.ts` | document templates and assets, the block tree's builders, generation, previews, the PDF and page downloads, hidden fields, platform settings (spec p6/12) | — |
+| `support/documents.ts` | document templates and assets, the block tree's builders, generation, previews, the PDF and page downloads, hidden fields, platform settings, asserting cleanup in dependency order (spec p6/12) | — |
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
 | `support/git.ts` | the git tenant, the GitHub stand-in's admin API, the connection, pushes, the export as a save commits it | — |
 | `support/mail.ts` | message templates, the email log, Mailpit, the one-step email flow | — |
