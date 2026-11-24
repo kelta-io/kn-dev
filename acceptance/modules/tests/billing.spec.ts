@@ -387,6 +387,28 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     expectError(edited, 400, "WRITABLE_BY_IMMUTABLE");
   });
 
+  // The first case that subscribes the admin: every case after it leaves the admin a Stripe
+  // customer, so this one, which needs the admin without one, runs before them.
+  test("the portal refuses a member with no Stripe customer, then answers a portal URL once the checkout completed", async ({
+    request,
+  }) => {
+    installed();
+    refused(await portal(request, admin), 404, "BILLING_NO_CUSTOMER");
+    const plan = await createPlan(request, admin);
+    const ids = await subscribe(request, plan);
+    // The stack's Stripe is stripe-mock, whose portal session URL is on a `*.stripe.me` host,
+    // never `billing.stripe.com`. So once the member has a customer the module answers `200`
+    // with that URL, and core's host check (spec C19) refuses it: the route declares only
+    // PORTAL_HOST. That proves the customer was found and that core checks the host. The `200`
+    // with a `billing.stripe.com` URL is proven in kn-billing's own tests, against a scripted
+    // Stripe.
+    const answer = await portal(request, admin);
+    refused(answer, 502, "MODULE_ANSWER_REFUSED");
+    expect(errorMetaOf(answer).route).toBe("portal-sessions");
+    expect(answer.body.toString("utf8")).not.toContain("stripe.me");
+    await cancel(request, plan, ids);
+  });
+
   test("a portal member lists and reads only their own subscription", async ({
     request,
   }) => {
@@ -512,28 +534,8 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
   });
 
   // ------------------------------------------------------------------------------------------
-  // The portal before any customer, checkout (spec C6, C7, C19)
+  // Checkout (spec C6, C7, C19)
   // ------------------------------------------------------------------------------------------
-
-  test("the portal refuses a member with no Stripe customer, then answers a portal URL once the checkout completed", async ({
-    request,
-  }) => {
-    installed();
-    refused(await portal(request, admin), 404, "BILLING_NO_CUSTOMER");
-    const plan = await createPlan(request, admin);
-    const ids = await subscribe(request, plan);
-    // The stack's Stripe is stripe-mock, whose portal session URL is on a `*.stripe.me` host,
-    // never `billing.stripe.com`. So once the member has a customer the module answers `200`
-    // with that URL, and core's host check (spec C19) refuses it: the route declares only
-    // PORTAL_HOST. That proves the customer was found and that core checks the host. The `200`
-    // with a `billing.stripe.com` URL is proven in kn-billing's own tests, against a scripted
-    // Stripe.
-    const answer = await portal(request, admin);
-    refused(answer, 502, "MODULE_ANSWER_REFUSED");
-    expect(errorMetaOf(answer).route).toBe("portal-sessions");
-    expect(answer.body.toString("utf8")).not.toContain("stripe.me");
-    await cancel(request, plan, ids);
-  });
 
   test("checkout for a subscription plan answers a Stripe checkout URL", async ({
     request,
