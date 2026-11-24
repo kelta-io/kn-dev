@@ -94,10 +94,10 @@ fn annex_d_fixtures() {
     let valid = expectations("valid");
     assert_eq!(
         valid.len(),
-        13,
+        14,
         "the eight earlier examples, spec p4/13 C19's two hyphenated collection names, spec p5/01 C2's \
-         `with-delegated`, spec p5/14 C5's `with-delegated-user-collections` and spec p5/16's \
-         `actions-direct`"
+         `with-delegated`, spec p5/14 C5's `with-delegated-user-collections`, spec p5/16's \
+         `actions-direct` and kn-dev spec p6/08 C16's `quotas`"
     );
     for (name, want) in &valid {
         let raw = std::fs::read(examples("valid").join(format!("{name}.json"))).unwrap();
