@@ -972,8 +972,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         .background_task(BackgroundTask::restartable(startup::RENDERER_WARM_UP, move |cancel| {
             let renderers = Arc::clone(&renderers);
             async move {
+                // A shutdown during the compile ends the task at once: the compile thread is the
+                // sandbox's own and ends with the process, so the drain never waits for it.
                 if warm_renderer {
-                    renderers.warm().await.map_err(BoxError::from)?;
+                    tokio::select! {
+                        warmed = renderers.warm() => {
+                            warmed.map_err(BoxError::from)?;
+                        }
+                        () = cancel.cancelled() => return Ok(()),
+                    }
                 }
                 cancel.cancelled().await;
                 Ok(())
