@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3), the record page block `kn.documents` (§10, D1) and the template editor `kn.document-template-editor` (§10, D2) are built; the acceptance suite follows. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** 🟢 Built, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3), the record page block `kn.documents` (§10, D1) and the template editor `kn.document-template-editor` (§10, D2) are built, and the 39 cases of `acceptance/automation/tests/documents.spec.ts` pass on a local test stack (§10, E); not gated until a tenant needs it at its move. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -1037,3 +1037,22 @@ changes; the rule's text above is changed in the PR that implements the note.
   on a Settings tab; History is the config type's versions (`ConfigHistory`), a revert reloading
   the editor.
 
+
+### E: the acceptance run (`acceptance/automation/tests/documents.spec.ts`)
+
+The 39 cases ran on a local test stack (`KN_PHASE=6`, `KN_SLICES=p6/12`) built from the stack's
+tip and passed twice in a row. The run found two defects, fixed in the PRs that brought them:
+
+- **C2: a stored template rendered nothing.** The renderer's template refuses any member
+  `document-template.v1` does not list, and a stored item also carries its id, its audit fields and
+  `null` members, so every generate answered `422 DOCUMENT_RENDER_FAILED` `layout` while a preview
+  of a working copy passed. `prepare::render_template` keeps only the schema's members that are not
+  `null` (`prepare::tests::a_stored_item_renders_only_its_template_members`).
+- **C2b: a preview answer had no `id`.** JSON:API 1.1 needs one on every resource object a server
+  answers. The answer's `id` is a fresh UUIDv7, as a view validation's is; the contract says so.
+
+One case was corrected to the contract: an image's `width` is `{mm}` or `{percent}`, not
+`"20mm"`. The stacks seed high platform values of the three generation rates
+(`acceptance/gate/fixtures.sh`, `scripts/stack-origin.sh`), so a rerun within the hour never meets
+the defaults. A render right after kn starts answers `503 DOCUMENT_RENDER_BUSY` until the
+renderer's background warm-up has compiled it (C21); a run waits for that first.

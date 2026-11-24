@@ -564,6 +564,13 @@ put_setting notify.from.address '"notifications@example.com"'
 put_setting identity.audit.coalesce-seconds 10
 put_setting edge.audit.coalesce-seconds 10
 fi
+if ((KN_PHASE >= 6)); then
+  # Spec p6/12 §7: generation rates far above a suite's, so a rerun within the hour never meets
+  # the defaults; the rate case lowers tenant A's value for its own duration.
+  put_setting documents.generate.max-per-user-per-hour 10000
+  put_setting documents.generate.max-per-tenant-per-hour 100000
+  put_setting documents.generate.max-flow-per-tenant-per-hour 100000
+fi
 if ((KN_PHASE >= 3)); then
   allow_egress_host "$GITHUB_STAND_IN_HOST"
 fi
