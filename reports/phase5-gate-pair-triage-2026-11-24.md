@@ -30,11 +30,11 @@ Counts are all-in-one / split.
 | D | 6 / 6 | mcp-config "an access step needs an approval" (+5 serial skips) plans `ownerScope: 'owner'`; `collections.v1` allows `NONE`, `PORTAL`, `ALL`, so the plan is `422 TREE_INVALID`. The case has had this value since #673; diagnostic 3's G7 failure earlier in the file hid it. | test | #822 |
 | E | 1 / 0 | auth portal-sign-in "a portal caller renders only portal views": `GET /{slug}/oauth2/authorize` answered `503` after 1026 ms (03:00:46) on a loaded database. A `COMMIT` took 2.16 s and an advisory lock 1.16 s in the same second. Not in diagnostic 3. | undetermined | none: watch in the re-pair |
 | S1 | 0 / 3 | conformance-notify and conformance-p5 (kn-notify, kn-mcp, kn-observability): `compose config failed`. #779 added `kn-alerting-conformance` and `kn-support-conformance` to `compose/modules.yaml` in profile `conformance`, with builds that read the `github_token` secret. The Phase 4/5 gate overlays reset that secret, so `COMPOSE_PROFILES=kit,conformance docker compose config` refuses the project: `service "kn-alerting-conformance" refers to undefined build secret github_token`. Only the native targets run `stack_config`, so the billing and stub targets still pass. | gate stack | #824 |
-| S2 | 0 / 3 | ui-runtime builder "a record page starts from the generated view…" and "the builder edits a setup view…", ui-runtime-admin "the builder changes a setup view…": no `builder-canvas`. #781 (record pages) and #782 (setup views) draw these drafts on the live design canvas (`Canvas.tsx`: `Preview` plus `builder-outline`), and `builder-canvas` is only the classic canvas now. | test | not fixed here (below) |
-| S3 | 0 / 2 | platform-modules "the monitoring pages are in the setup hub" (no `Requests` link) and "the relay page is on the setup hub…" (no `setup-item-kn-notify.email-relay`): the setup hub no longer shows these items. #783 and #785 edit setup screens in the builder; not traced yet. | test or product, undetermined | not fixed here |
-| S4 | 0 / 1 | ui a11y "a crowded top bar keeps every link clear…": "Views links another element covers", 57 nav items. It also failed in diagnostic 3's split, so #789 did not fix it; #809 changed the closed Views button. | undetermined | not fixed here |
-| S5 | 0 / 1 | ui generated-admin-workflows "a stale save is refused…": timed out (60 s). | undetermined | none |
-| S6 | 0 / 1 | auth password-recovery "a reset unlocks a locked-out user": the reset form answered `400`. Not in diagnostic 3 or all-in-one. | undetermined | none |
+| S2 | 0 / 3 | ui-runtime builder "a record page starts from the generated view…" and "the builder edits a setup view…", ui-runtime-admin "the builder changes a setup view…": no `builder-canvas`. #781 (record pages) and #782 (setup views) draw these drafts on the live design surface (`useLiveDesign`: `Preview` plus `builder-outline`), whose Outline and Palette are toolbar tools hidden until opened; `builder-canvas` is only the classic canvas now. #781 updated its unit test, not the acceptance cases or spec p2/35. | test; product decision | [#829](https://github.com/kelta-io/kn-dev/pull/829): the cases open the Outline or Palette tool, spec p2/35 R4. [#832](https://github.com/kelta-io/kn-dev/pull/832) (Craig: "Yes, open Outline"): the Outline opens by default while the stage cannot draw |
+| S3 | 0 / 2 | platform-modules "the monitoring pages are in the setup hub" (no `Requests` link) and "the relay page is on the setup hub…" (no `setup-item-kn-notify.email-relay`). Not #783 or #785: at 01:48:43 ui-runtime-admin's "safe mode recovers a broken admin view" set `core.setup` to `{"broken":true}` by SQL, the split edge was closed until about 01:51:49 (A), its reset and every `resetAdminUi` answered `503`, and `core.setup` stayed broken for the rest of the run. A broken `core.setup` drops the hub's `kn.setup-directory` but keeps the sidebar: cases that match sidebar route titles passed, `Requests` (the directory entry's name with its description) and `setup-item-*` did not. | test (after A) | [#833](https://github.com/kelta-io/kn-dev/pull/833): `breakViewBySql` puts the kept definition back in the case's `finally` while the row is still broken; #825 removes the 503 window |
+| S4 | 0 / 1 | ui a11y "a crowded top bar keeps every link clear…": "Views links another element covers". The Views panel scrolls (`max-h-[60vh]`, about 13 rows at 1280x720) and the gate tenant holds about 70 collections; the case hit-tested links below the fold without scrolling them into view, and the 55 reported ids are exactly the end of the list. Nothing overlaps the panel (a `z-50` portal over the `z-20` header). Diagnostic 3 failed earlier in the case (the pre-popover locator #789 fixed). | test | [#828](https://github.com/kelta-io/kn-dev/pull/828): `scrollIntoView` before each link's check |
+| S5 | 0 / 1 | ui generated-admin-workflows "a stale save is refused…": timed out (60 s). The save, its `409` and the conflict dialog passed; on `/setup-audit` no filtered read left the browser. #783 seeded the audit filters and labelled the type filter "Configuration type" (`kn-core/metadata/system/records/ui-views.json`), so `getByLabel(/^type$/i)` matched nothing. Deterministic on main. | test | [#830](https://github.com/kelta-io/kn-dev/pull/830): the label matches either name |
+| S6 | 0 / 1 | auth password-recovery "a reset unlocks a locked-out user": the `400` is the first-password claim (`claimPassword`), not the reset. kn-identity ran the policy and history-hash calls, then `claim-link.redeem-failed`: the second check in `delivery/redeem.rs` applies the personal-data rule with the user's email and name, which refuses any 3+ character segment of them; test users are `acc-…` "Acceptance User", and `newPassword()`'s random tail holds `acc` or `user` about once in 1,500 (293 redeems this run). About 70% sure: the refusal reason is only in the audit event. | test | [#831](https://github.com/kelta-io/kn-dev/pull/831): `newPassword()` draws again on `/acc\|user/i` |
 
 Totals: all-in-one 449 + 20 + 2 + 6 + 1 = 478; split 5 + 20 + 2 + 6 + 3 + 3 + 2 + 1 + 1 + 1 = 44.
 
@@ -103,19 +103,28 @@ subscription can, because it makes the backstop's delivery itself.
 
 | PR | Group | State on 2026-11-24 |
 |---|---|---|
-| this report | — | auto-merge |
+| [#826](https://github.com/kelta-io/kn-dev/pull/826), this update | — | merged; this update auto-merge |
 | [#825](https://github.com/kelta-io/kn-dev/pull/825) | A (security) | open, waits for Craig's review |
 | [#822](https://github.com/kelta-io/kn-dev/pull/822) | B, D (test) | merged |
-| [#824](https://github.com/kelta-io/kn-dev/pull/824) | S1 (gate stack) | open, auto-merge |
-| [kelta-io/kn-billing#12](https://github.com/kelta-io/kn-billing/pull/12) | C | open, auto-merge; then a kn-billing release and a pin (orchestrator) |
+| [#824](https://github.com/kelta-io/kn-dev/pull/824) | S1 (gate stack) | merged |
+| [kelta-io/kn-billing#12](https://github.com/kelta-io/kn-billing/pull/12) | C | merged; then a kn-billing release and a pin (orchestrator) |
+| [#828](https://github.com/kelta-io/kn-dev/pull/828) | S4 (test) | merged |
+| [#829](https://github.com/kelta-io/kn-dev/pull/829) | S2 (test, spec p2/35) | merged |
+| [#830](https://github.com/kelta-io/kn-dev/pull/830) | S5 (test) | merged |
+| [#831](https://github.com/kelta-io/kn-dev/pull/831) | S6 (test) | merged |
+| [#832](https://github.com/kelta-io/kn-dev/pull/832) | S2 (kn-shell: the Outline opens while the stage cannot draw) | merged |
+| [#833](https://github.com/kelta-io/kn-dev/pull/833) | S3 (test) | open, auto-merge |
 
 ## Not fixed here
 
-- S2: the builder cases need the live design canvas's test ids (`builder-outline`, the design
-  and preview toggles, the insert palette) in `acceptance/ui-runtime` builder and admin-as-views.
-  This needs a run of the browser suites.
-- S3, S4: trace the setup hub items and the Views popover against #783, #785 and #809.
-- S5, S6, E: single occurrences; watch them in the re-pair.
+- E: a single `503` from the issuer under database load; watch it in the re-pair.
+- The split edge's closed window (A) was the first failure behind S3 and ui-runtime-admin's
+  recovery cases; #825 is its fix.
+- Product questions raised by the S-group traces, for Craig (none blocks a fix):
+  - S4: a Views panel of about 70 entries is a flat list in `60vh` (about 13 rows visible at
+    720 px). Add a filter box or sections? The command palette already finds a view by name.
+  - S5: the seeded audit filters carry English labels ("Configuration type", "Changed at") that
+    bypass the `core.audit.*` translations. Drop `label` from the seed?
 
 ## Compared with diagnostic 3
 
