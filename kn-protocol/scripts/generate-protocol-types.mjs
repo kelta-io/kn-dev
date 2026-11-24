@@ -76,6 +76,7 @@ const TYPES = [
   ['UiMessageCatalog', 'schemas/ui/ui-message-catalog.v1.schema.json', ''],
   ['UiSafeEntry', 'schemas/ui/ui-safe-entry.v1.schema.json', ''],
   ['ViewDefinition', 'schemas/ui/view.v1.schema.json', ''],
+  ['DocumentTemplate', 'schemas/documents/document-template.v1.schema.json', ''],
   ['ViewRenderDocument', 'schemas/ui/view-render.v1.schema.json', ''],
   ['ViewRenderMeta', 'schemas/ui/view-render.v1.schema.json', '/$defs/meta'],
   ['ViewEffectiveLimits', 'schemas/ui/view-render.v1.schema.json', '/$defs/effectiveLimits'],

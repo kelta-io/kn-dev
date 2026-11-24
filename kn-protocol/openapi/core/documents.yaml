@@ -1,0 +1,717 @@
+# Documents: PDFs generated from records by templates (kn-dev spec p6/12 → Routes, Generate,
+# Preview, C22-C28). Documents are `schemas/jsonapi/document.schema.json`; codes are in
+# `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next documents
+  version: 1.0.0
+  description: |-
+    A document is one generated, immutable PDF of one record by one `document-templates` item (kn-dev spec p6/12). Templates and their images (`document-assets`) are config types served by the generic config routes (`openapi/core/config.yaml`); this file holds the routes of generated documents, the template options of a record page, and the editor's preview.
+
+    Only users generate and read documents: an `INTERNAL` or `PORTAL` user, or a delegated caller acting for one, for whom every check is the two-sided decision of kn-dev spec p5/01 C11. A service principal or a connected app's machine token is `403 FORBIDDEN` on every route. Every answer is `Cache-Control: no-store`. A `HEAD` is answered as its `GET` with no body and writes no audit event.
+
+    **Who reads a document** (C24), on every route and in the list's query: a reader of its record (the record's `GET` decision) who can see every field the template used, read each of their collections, and read every related record the document shows. A document that fails any of these, does not exist, or is another tenant's is `404 NOT_FOUND`, and the list leaves it out. Documents are never served by the records API.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/documents:
+    post:
+      operationId: generateDocument
+      x-kn-caller: member
+      summary: Generates a PDF of a record by a template (`GENERATE_DOCUMENTS`).
+      description: |-
+        Checks, in order; the first that fails answers and nothing is written (→ Generate): the body (`400` at its pointer); the caller, a user holding `GENERATE_DOCUMENTS` (`403 FORBIDDEN`); the template, active, of the body's collection, its `permission` held (`422 DOCUMENT_TEMPLATE_UNAVAILABLE` at `/data/attributes/template`, one answer for all four), every path valid against the current metadata (`422 DOCUMENT_TEMPLATE_STALE`); the record, readable (`404 NOT_FOUND`), and every field used visible (`422 DOCUMENT_FIELD_HIDDEN`, `meta.pointer`); the idempotency key (a replay answers `200` with `meta.replayed: true`, `409 IDEMPOTENCY_KEY_REUSED` for another template or record); the snapshot read (`422 DOCUMENT_DATA_TOO_LARGE`, `422 DOCUMENT_RECORD_HIDDEN`); the render's size, slot and hourly rate (`422 DOCUMENT_TOO_LARGE`, `503 DOCUMENT_RENDER_BUSY`, `429 DOCUMENT_RATE_LIMITED`); the render (`422 DOCUMENT_RENDER_LIMIT`, `DOCUMENT_RENDER_FAILED`, `DOCUMENT_TOO_LARGE`); the tenant's byte budget (`422 DOCUMENTS_STORAGE_FULL`).
+
+        The whole request runs under one deadline, the smaller of `documents.generate.deadline-ms` and `service.shutdown.deadline-ms` less 2000 ms, never below 5000 ms; past it, before the commit, `504 DOCUMENT_GENERATION_TIMEOUT` and nothing is stored. A client that loses the answer retries with the same `idempotencyKey`, or finds the document in the record's list.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/generate'
+      responses:
+        '200':
+          description: A replay of an idempotency key (`meta.replayed` true); the stored document.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/documentDocument'
+        '201':
+          description: The document, stored.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/documentDocument'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '413':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        '504':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+    get:
+      operationId: listDocuments
+      x-kn-caller: member
+      summary: A record's documents the caller may read, newest first.
+      description: |-
+        Both filters are required (`400` at the missing parameter). A record that does not exist or that the caller cannot read is `404 NOT_FOUND`, one answer for both. Every check of C24 is a predicate of the list query, before paging, so a page is never short of readable documents. Ordered by `createdAt` descending, then `id` descending.
+      parameters:
+      - name: filter[collection]
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z][a-z0-9_-]*$
+      - name: filter[record]
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - name: page[size]
+        in: query
+        required: false
+        description: Default 20, clamped to 1 – 100.
+        schema:
+          type: string
+          default: '20'
+      responses:
+        '200':
+          description: A page of documents.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/document'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/documents/{id}:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    get:
+      operationId: getDocument
+      x-kn-caller: member
+      summary: One document (C24).
+      responses:
+        '200':
+          description: The document.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/documentDocument'
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+    patch:
+      operationId: updateDocument
+      x-kn-caller: member
+      summary: Always refused; an issued document never changes (C22).
+      description: '`403 DOCUMENT_IMMUTABLE` once the document is readable (C24); `404 NOT_FOUND` before that.'
+      requestBody:
+        required: false
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+      responses:
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+    delete:
+      operationId: deleteDocument
+      x-kn-caller: member
+      summary: Deletes a document (`DELETE_DOCUMENTS` and update of its record, C28).
+      description: |-
+        `404 NOT_FOUND` when the caller cannot read it (C24); `403 FORBIDDEN` when readable without `DELETE_DOCUMENTS` or without update access to the record. A holder of both may also delete a document that fails C24 only because a field or a record it used no longer exists. The document's rows go, the tenant's usage falls and `document.deleted` is audited.
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+  /api/documents/{id}/file:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    get:
+      operationId: downloadDocument
+      x-kn-jsonapi: false
+      x-kn-standard: ISO 32000 PDF (media type application/pdf) as an RFC 6266 attachment; failures are JSON:API error documents
+      x-kn-caller: member
+      summary: The PDF, as an attachment download (C26).
+      description: |-
+        `200` with the PDF (a file, not an API document, CLAUDE.md rule 2), after C24's check, writing the `document.downloaded` audit event before the body. An `Accept` that excludes `application/pdf` is `406 NOT_ACCEPTABLE`. Every failure is a JSON:API error document.
+      x-kn-file-representations:
+      - mediaType: application/pdf
+        standard: ISO 32000
+        description: The stored PDF, byte for byte; `Content-Length` its size.
+        headers:
+          Content-Disposition: attachment; filename="<ASCII fallback>"; filename*=UTF-8''<RFC 5987 encoding of the name>
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      responses:
+        '200':
+          description: The PDF.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/documents/{id}/pages/{n}:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    - name: n
+      in: path
+      required: true
+      description: The 1-based page number; past `viewerPages` is `404 NOT_FOUND`.
+      schema:
+        type: integer
+        minimum: 1
+    get:
+      operationId: getDocumentPage
+      x-kn-caller: member
+      summary: One viewer page image of a document (C27).
+      description: A page read writes the `document.viewed` audit event once per reader and document per `documents.audit.view-window-seconds`.
+      responses:
+        '200':
+          description: The page.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/documentPage'
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/document-template-options:
+    get:
+      operationId: listDocumentTemplateOptions
+      x-kn-caller: member
+      summary: The templates of a collection the caller may generate with (`GENERATE_DOCUMENTS`, C30).
+      description: Active templates of `filter[collection]` whose `permission`, when set, the caller holds, of a collection the caller may read; ordered by `label`, then `key`. `filter[collection]` is required (`400` at the parameter). Not paged.
+      parameters:
+      - name: filter[collection]
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z][a-z0-9_-]*$
+      responses:
+        '200':
+          description: The options.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/templateOption'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/document-previews:
+    post:
+      operationId: previewDocument
+      x-kn-caller: admin
+      x-kn-no-location: A preview is not stored, so there is nothing to locate.
+      summary: Renders pages of a saved or unsaved template against a sample record (`CUSTOMIZE_APPLICATION`); stores nothing.
+      description: |-
+        Exactly one of `template` and `definition`. Checks: the body (`400`); the caller, a user holding `CUSTOMIZE_APPLICATION` (`403 FORBIDDEN`); the template (an unknown saved key, active or not, is `422 DOCUMENT_TEMPLATE_UNAVAILABLE`; a `definition` goes through the save validator, `400` with pointers under `/data/attributes/definition`); then Generate's record, field and snapshot checks and its render limits, as the caller. Previews have their own render slots: one at a time per user (a newer preview aborts the older one's render) and `documents.preview.max-concurrent-per-tenant` per tenant (`503 DOCUMENT_RENDER_BUSY`). `201` with the pages, no `Location`: nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/previewRequest'
+      responses:
+        '201':
+          description: The rendered pages.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/preview'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '413':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        '504':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    generate:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - attributes
+          properties:
+            type:
+              const: documents
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+              - template
+              - collection
+              - record
+              properties:
+                template:
+                  type: string
+                  pattern: ^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$
+                  description: A `document-templates` key.
+                collection:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_-]*$
+                  maxLength: 63
+                record:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                idempotencyKey:
+                  type: string
+                  pattern: ^[A-Za-z0-9_.:-]{1,200}$
+                  description: Unique per generator and tenant (C16); never served.
+    document:
+      type: object
+      required:
+      - type
+      - id
+      - attributes
+      properties:
+        type:
+          const: documents
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          additionalProperties: false
+          properties:
+            name:
+              type: string
+              minLength: 5
+              maxLength: 204
+              description: The template's `fileName`, cleaned (NFC, no path, control or bidi characters), with `.pdf` appended.
+            template:
+              type: string
+            templateVersion:
+              type: integer
+              minimum: 1
+            collection:
+              type: string
+            record:
+              type: string
+            locale:
+              type: string
+            timeZone:
+              type: string
+            pageCount:
+              type: integer
+              minimum: 1
+            byteSize:
+              type: integer
+              minimum: 1
+            sha256:
+              type: string
+              pattern: ^[0-9a-f]{64}$
+            viewerPages:
+              type: integer
+              minimum: 0
+            renderer:
+              type: object
+              additionalProperties: false
+              required:
+              - version
+              - sha256
+              - tzdata
+              description: What rendered the document (C7, C17).
+              properties:
+                version:
+                  type: string
+                  description: '`documents-render`''s crate version.'
+                sha256:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                  description: The vendored renderer component's digest.
+                tzdata:
+                  type: string
+                  description: The IANA release of the time-zone data that converted the document's date-times (`2025b`).
+            warnings:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - count
+                properties:
+                  code:
+                    enum:
+                    - missingGlyphs
+                    - localeFallback
+                    - timeZoneFallback
+                  count:
+                    type: integer
+                    minimum: 1
+            generatedBy:
+              type: object
+              additionalProperties: false
+              required:
+              - type
+              - id
+              properties:
+                type:
+                  const: user
+                id:
+                  type: string
+                  format: uuid
+                actorVia:
+                  type: object
+                  description: The delegated caller that acted for the user (kn-dev spec p5/01).
+            generatedVia:
+              enum:
+              - api
+              - flow
+            flowRun:
+              type:
+              - string
+              - 'null'
+              description: The flow run's id when `generatedVia` is `flow`.
+            createdAt:
+              type: string
+              format: date-time
+        links:
+          type: object
+    documentDocument:
+      allOf:
+      - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+      - type: object
+        properties:
+          data:
+            $ref: '#/components/schemas/document'
+          meta:
+            type: object
+            properties:
+              replayed:
+                type: boolean
+                description: '`true` on a replay of an idempotency key.'
+    documentPage:
+      type: object
+      required:
+      - type
+      - id
+      - attributes
+      properties:
+        type:
+          const: document-pages
+        id:
+          type: string
+          description: '`<document id>:<n>`.'
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+          - number
+          - width
+          - height
+          - image
+          properties:
+            number:
+              type: integer
+              minimum: 1
+            width:
+              type: integer
+              minimum: 1
+              description: Pixels.
+            height:
+              type: integer
+              minimum: 1
+              description: Pixels.
+            image:
+              type: string
+              pattern: ^data:image/png;base64,
+              description: The page as a `data:` PNG URI; images are inert where a PDF would script.
+    templateOption:
+      type: object
+      required:
+      - type
+      - id
+      - attributes
+      properties:
+        type:
+          const: document-template-options
+        id:
+          type: string
+          description: The template's key.
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+          - key
+          - label
+          properties:
+            key:
+              type: string
+            label:
+              type: string
+            description:
+              type:
+              - string
+              - 'null'
+    previewRequest:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - attributes
+          properties:
+            type:
+              const: document-previews
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+              - record
+              oneOf:
+              - required:
+                - template
+              - required:
+                - definition
+              properties:
+                template:
+                  type: string
+                  pattern: ^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$
+                definition:
+                  $ref: ../../schemas/documents/document-template.v1.schema.json
+                  description: An unsaved template item, the editor's working copy; checked by the save validator.
+                record:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: A record of the template's collection.
+                pages:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  uniqueItems: true
+                  items:
+                    type: integer
+                    minimum: 1
+                  description: 1-based page numbers, at most `documents.preview.max-pages`; default `[1]`.
+                dpi:
+                  type: integer
+                  minimum: 48
+                  maximum: 200
+                  default: 96
+    preview:
+      type: object
+      required:
+      - type
+      - attributes
+      properties:
+        type:
+          const: document-previews
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+          - pageCount
+          - pages
+          - values
+          - warnings
+          properties:
+            pageCount:
+              type: integer
+              minimum: 1
+            pages:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                - number
+                - width
+                - height
+                - image
+                properties:
+                  number:
+                    type: integer
+                  width:
+                    type: integer
+                  height:
+                    type: integer
+                  image:
+                    type: string
+                    pattern: ^data:image/png;base64,
+            values:
+              type: array
+              description: Each field inline's formatted text by its node's pointer, as the renderer placed it (the editor's field inspector).
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                - pointer
+                - text
+                properties:
+                  pointer:
+                    type: string
+                  text:
+                    type: string
+            warnings:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - count
+                properties:
+                  code:
+                    enum:
+                    - missingGlyphs
+                    - localeFallback
+                    - timeZoneFallback
+                  count:
+                    type: integer
+                    minimum: 1

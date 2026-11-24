@@ -1730,6 +1730,92 @@ codes:
     detail: "Too many bulk job files are being read; retry shortly"
     since: p6/09
     description: "A bulk job create while `bulk.max-concurrent-creates` creates already parse a file in this process (kn-dev spec p6/09 C5), checked before the body is read. `Retry-After: 2`. Nothing is written."
+  - code: DOCUMENT_TEMPLATE_UNAVAILABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The template is not available"
+    source: pointer
+    since: p6/12
+    description: "A generation (`POST /api/documents`) whose template is unknown, inactive, of another collection, or gated by a `permission` the generator lacks: one answer for all four, so a gated template cannot be told from a missing one; a preview of an unknown saved key (kn-dev spec p6/12 → Generate step 3, Preview step 3). Pointer `/data/attributes/template`. Nothing is written."
+  - code: DOCUMENT_TEMPLATE_STALE
+    status: 422
+    title: Unprocessable Content
+    detail: "The template uses a field that is gone, unmergeable or encrypted"
+    since: p6/12
+    description: "A generation or preview whose template names a field that no longer exists, became unmergeable or became encrypted since the template was saved, checked against the full collection metadata (kn-dev spec p6/12 → Generate step 3, C6). `meta.pointer` is the template node's JSON pointer. Nothing is written."
+  - code: DOCUMENT_FIELD_HIDDEN
+    status: 422
+    title: Unprocessable Content
+    detail: "The template uses a field the generator cannot see"
+    since: p6/12
+    description: "A generation or preview whose fields used include one hidden from the generator, or a collection on a path the generator cannot read (kn-dev spec p6/12 C11, Generate step 4). `meta.pointer` is the first such template node's pointer; the field is never named. Nothing is written; a value is never rendered blank."
+  - code: DOCUMENT_RECORD_HIDDEN
+    status: 422
+    title: Unprocessable Content
+    detail: "The template reaches a related record the generator cannot read"
+    since: p6/12
+    description: "A generation or preview where a to-one hop's linkage is set but its target is not readable by the generator (owner scope, a row predicate) (kn-dev spec p6/12 C11, Generate step 7). `meta.pointer` is the template node's pointer. Nothing is written."
+  - code: DOCUMENT_DATA_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The record's data is too large for a document"
+    since: p6/12
+    description: "A generation or preview whose snapshot read passes a limit (kn-dev spec p6/12 Generate step 7): `meta.reason` `rows` (`documents.max-table-rows` for one table, counted before its `where`), `resources` (`query.include.max-resources`), `records` (`documents.max-records-used`) or `bytes` (`documents.max-data-bytes`), the first in that order; `meta.limit`. Nothing is written."
+  - code: DOCUMENT_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The document is too large"
+    since: p6/12
+    description: "A render's request or output passes a limit (kn-dev spec p6/12 Generate step 8, C21): `meta.reason` `input` (`wasm.render.max-input-bytes`, checked before any asset is loaded), `pages` (`documents.max-pages`), `bytes` (`documents.max-pdf-bytes`) or `output` (`wasm.render.max-output-bytes`); `meta.limit`. Nothing is written."
+  - code: DOCUMENT_RENDER_FAILED
+    status: 422
+    title: Unprocessable Content
+    detail: "The document could not be rendered"
+    since: p6/12
+    description: "The renderer answered an error (kn-dev spec p6/12 Generate step 8, C18): `meta.reason` is the WIT's closed error kind (`layout`, `font`, `image`, `trap`), `meta.pointer` the template node when it has one. No text from the renderer reaches the answer, a log or a span. Nothing is written."
+  - code: DOCUMENT_RENDER_LIMIT
+    status: 422
+    title: Unprocessable Content
+    detail: "The document needs more than a render may use"
+    since: p6/12
+    description: "A render that spent its fuel (`wasm.render.fuel`), memory (`wasm.render.memory-mib`), deadline (`wasm.render.deadline-ms`) or stack (kn-dev spec p6/12 Generate step 8, C21): `meta.reason` `fuel`, `memory`, `deadline` or `stack`. Nothing is written."
+  - code: DOCUMENT_RENDER_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "Every document render slot is busy; retry shortly"
+    since: p6/12
+    description: "No render slot (the process's, or the tenant's share of it) or render memory was free within `documents.render.slot-wait-ms`, or the sandbox refused memory mid-call (kn-dev spec p6/12 C21). `Retry-After: 1`. Nothing is written and no rate is spent."
+  - code: DOCUMENT_GENERATION_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "The document was not generated in time"
+    since: p6/12
+    description: "A generation whose deadline (the smaller of `documents.generate.deadline-ms` and `service.shutdown.deadline-ms` less 2000 ms, at least 5000 ms) passed before its transaction sent `COMMIT` (kn-dev spec p6/12 → Generate, C38). The render is aborted and nothing is stored; core never answers this for a stored document."
+  - code: DOCUMENT_RATE_LIMITED
+    status: 429
+    title: Too Many Requests
+    detail: "Too many documents were generated in the last hour"
+    since: p6/12
+    description: "A generation past the user's (`documents.generate.max-per-user-per-hour`) or the tenant's (`documents.generate.max-per-tenant-per-hour`) hourly bound (kn-dev spec p6/12 Generate step 8, C35). `Retry-After` is the seconds until enough counted generations leave the hour; `meta.scope` `user` or `tenant`, `meta.limit`. Nothing is written."
+  - code: DOCUMENT_IMMUTABLE
+    status: 403
+    title: Forbidden
+    detail: "A generated document cannot be changed"
+    since: p6/12
+    description: "A `PATCH /api/documents/{id}` of a document the caller may read (kn-dev spec p6/12 C22): an issued document never changes. A document the caller cannot read is `404 NOT_FOUND` first."
+  - code: DOCUMENTS_STORAGE_FULL
+    status: 422
+    title: Unprocessable Content
+    detail: "The tenant's document storage is full"
+    since: p6/12
+    description: "A generation whose PDF and page images would take the tenant's stored document bytes past `documents.max-tenant-bytes`, checked under the tenant's document lock (kn-dev spec p6/12 C23, Generate step 9). `meta.limit`. Nothing is written."
+  - code: IDEMPOTENCY_KEY_REUSED
+    status: 409
+    title: Conflict
+    detail: "The idempotency key was used for another request"
+    source: pointer
+    since: p6/12
+    description: "A generation whose `idempotencyKey` this generator already used for a document of another template or record (kn-dev spec p6/12 C16, Generate step 5). Pointer `/data/attributes/idempotencyKey`. Nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -2046,6 +2132,33 @@ constraints:
   - code: bulkDelimiterNotAllowed
     since: p6/09
     description: "A bulk job `delimiter` with a file that is not CSV (kn-dev spec p6/09 → The job). Pointer `/data/attributes/delimiter`."
+  - code: documentPathUnknown
+    since: p6/12
+    description: "A template path that names no field or relationship of its collection, checked against the full metadata (kn-dev spec p6/12 C6). Pointer at the path."
+  - code: documentPathNotAllowed
+    since: p6/12
+    description: "A template path of the wrong shape: a to-many hop outside a table, a table `source` that does not end in exactly one to-many hop, a cell path that is not to-one, or a path deeper than `query.include.max-depth` or past `query.include.max-paths` (kn-dev spec p6/12 C5, C6)."
+  - code: documentFieldNotMergeable
+    since: p6/12
+    description: "A template field of a type that is not mergeable (`JSON`, `ARRAY`, `GEOLOCATION`, `ENTITLEMENTS`), or with `meta.reason` `protected` an encrypted field or a formula or rollup whose dependencies reach one, in any source of the fields used (kn-dev spec p6/12 C6)."
+  - code: documentFormatInvalid
+    since: p6/12
+    description: "A `format` that does not fit the field's type, or a `BOOLEAN` field without a `boolean` format naming both labels (kn-dev spec p6/12 C6, C12)."
+  - code: documentConditionInvalid
+    since: p6/12
+    description: "A condition operator that does not apply to its path's field type, or a value of the wrong kind for it (kn-dev spec p6/12 C6)."
+  - code: documentTooComplex
+    since: p6/12
+    description: "A template past a size limit (kn-dev spec p6/12 C6): `meta.reason` `blocks` (`documents.templates.max-blocks` nodes), `depth` (16), `assets` (`documents.templates.max-assets`), `assetBytes` (`documents.templates.max-asset-bytes`) or `inputBytes` (the template, its assets, its fonts and `documents.max-data-bytes` exceed `wasm.render.max-input-bytes`); `meta.limit`."
+  - code: documentCollectionNotAllowed
+    since: p6/12
+    description: "A document template whose `collection` is not of kind `data` (kn-dev spec p6/12 → The template). Pointer `/data/attributes/collection`."
+  - code: documentAssetType
+    since: p6/12
+    description: "A `document-assets` item whose bytes are not a PNG or JPEG by their signature, SVG included, or whose `mediaType` disagrees with them (kn-dev spec p6/12 C9). Pointer `/data/attributes/content`."
+  - code: documentAssetTooLarge
+    since: p6/12
+    description: "A `document-assets` image wider or taller than 4096 pixels, or larger than `documents.assets.max-bytes` decoded (kn-dev spec p6/12 C9). Pointer `/data/attributes/content`; `meta.limit`."
 meta:
   - key: scope
     since: p6/09
