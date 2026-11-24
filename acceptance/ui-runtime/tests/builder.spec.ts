@@ -42,6 +42,11 @@ const save = async (page: Page) => {
   expect((await write).ok()).toBe(true);
   await expect(page.getByTestId('builder-save')).toBeDisabled();
 };
+// Setup views and record pages open on the live design surface (kn-shell #781, #782): the outline
+// and the palette are tools the author opens, and the inspector shows for a selection. Every other
+// view keeps the classic canvas.
+const tool = (page: Page, name: 'Outline' | 'Palette') =>
+  page.getByRole('button', { name, exact: true, expanded: false }).click();
 const stored = async (request: Parameters<typeof api>[0], id: string): Promise<Json> => attributes((await api(request, 'GET', `/api/ui-views/${id}`)).body);
 
 test.describe('P2.35 view builder', forSlice('p2/35'), () => {
@@ -166,7 +171,8 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await signIn(page);
     await page.goto(shellPath(`/collections/${collectionId}`));
     await page.getByRole('link', { name: 'Record page' }).click();
-    await expect(page.getByTestId('builder-canvas')).toContainText('Subject');
+    await tool(page, 'Outline');
+    await expect(page.getByTestId('builder-outline')).toContainText('Subject');
     await page.getByTestId('builder-publish').click();
     await page.getByRole('button', { name: 'Assign' }).click();
     // The shell holds several live regions (boot, route, builder announcers); match the toast's.
@@ -218,7 +224,8 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
       const row = (found.body.data as { id: string }[])[0];
       const before = attributes({ data: row }).definition;
       await page.goto(editor(name));
-      await expect(page.getByTestId('builder-canvas')).toBeVisible();
+      await tool(page, 'Palette');
+      await expect(page.getByTestId('builder-palette')).toBeVisible();
       try {
         await addFromPalette(page, 'Section');
         await save(page);

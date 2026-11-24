@@ -239,7 +239,9 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
     test('the builder changes a setup view and the screen follows', async ({ page }) => {
       await signIn(page);
       await page.goto(adminPath('/views/core.setup/edit'));
-      await expect(page.getByTestId('builder-canvas')).toBeVisible();
+      // A setup view opens on the live design surface (kn-shell #782): its nodes are in the outline.
+      await page.getByRole('button', { name: 'Outline', exact: true, expanded: false }).click();
+      await expect(page.getByTestId('builder-outline')).toBeVisible();
       const title = name();
       await page.getByTestId('builder-node-heading').click();
       await page.getByTestId('builder-inspector').getByRole('textbox', { name: /^Title/ }).first().fill(title);
