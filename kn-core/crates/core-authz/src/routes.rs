@@ -8,7 +8,7 @@
 //! (`Tx::security_fence`), so the rows read here are every committed row and two colliding writes
 //! leave one winner (R10, R21).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use core_api::ui_manifest;
@@ -29,7 +29,6 @@ use serde_json::{Map, Value, json};
 use crate::slots::by_key;
 use crate::views::UI_VIEWS;
 
-const COMPONENTS: &str = "components";
 const PERMISSIONS: &str = "permissions";
 /// A tenant's own rows; the rest of the namespace belongs to packages (R18).
 const TENANT_PREFIX: &str = "tenant.";
@@ -448,8 +447,8 @@ impl ValidatorHook for RouteRules {
             if !context.actor.is_api_caller() {
                 return Ok(Vec::new());
             }
-            let Ok(target) = serde_json::from_value::<Target>(after.get("target").cloned().unwrap_or(Value::Null))
-            else {
+            let target_value = after.get("target").unwrap_or(&Value::Null);
+            let Ok(target) = serde_json::from_value::<Target>(target_value.clone()) else {
                 return Ok(vec![error("target", TARGET_INVALID, "Not a route target")]);
             };
             let id = after.get("id");
@@ -458,8 +457,7 @@ impl ValidatorHook for RouteRules {
             if let Some(refusal) = disable_refusal(before, after, &others) {
                 return Err(refusal);
             }
-            let components = rows(&context, tx, COMPONENTS).await?;
-            let by_name: BTreeMap<&str, &Record> = components.iter().map(|row| (text(row, "key"), row)).collect();
+            let components = crate::author::referenced_components(tx, target_value, None).await?;
             let permissions = rows(&context, tx, PERMISSIONS).await?;
             let view = match target.kind {
                 TargetKind::View => by_key(&context, tx, UI_VIEWS, "name", &target.reference).await?,
@@ -472,7 +470,7 @@ impl ValidatorHook for RouteRules {
             let facts = Facts {
                 recorded,
                 others: &others,
-                component: by_name.get(target.reference.as_str()).copied(),
+                component: components.iter().find(|row| text(row, "key") == target.reference),
                 view: view.as_ref(),
                 setup_keys: &ui_manifest::setup_keys(&components),
                 permissions: &permissions.iter().map(|row| text(row, "name")).collect(),
