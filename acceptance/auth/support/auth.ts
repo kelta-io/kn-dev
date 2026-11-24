@@ -72,7 +72,13 @@ export function randomToken(bytes = 16): string {
 
 /** A password that passes spec p1/09a's default rules and has every character class. */
 export function newPassword(): string {
-  const value = `Kq7!${randomToken(18)}`;
+  // The personal-data rule refuses a password holding any 3+ character segment of the email's
+  // local part or the display name; `createUser` makes `acc-…@example.com` "Acceptance User", so a
+  // random tail with `acc` or `user` was refused (gate pair 45286621949, about 1 run in 5).
+  let value: string;
+  do {
+    value = `Kq7!${randomToken(18)}`;
+  } while (/acc|user/i.test(value));
   registerRunSecret(value);
   return value;
 }
