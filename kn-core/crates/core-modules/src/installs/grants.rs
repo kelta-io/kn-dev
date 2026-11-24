@@ -958,6 +958,7 @@ mod tests {
             refused,
             vec![
                 "BULK_RECORD_JOBS",
+                "DELETE_DOCUMENTS",
                 "MANAGE_CONNECTED_APPS",
                 "MANAGE_CREDENTIALS",
                 "MANAGE_DELEGATED_ADMINS",

@@ -932,8 +932,8 @@
             },
             "lineHeight": {
               "description": "A multiple of the font size.",
-              "maximum": 2.0,
-              "minimum": 1.0,
+              "maximum": 2,
+              "minimum": 1,
               "type": "number"
             },
             "size": {
