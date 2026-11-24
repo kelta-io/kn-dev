@@ -648,10 +648,15 @@ components:
       type: object
       required:
       - type
+      - id
       - attributes
       properties:
         type:
           const: document-previews
+        id:
+          type: string
+          format: uuid
+          description: A fresh UUIDv7 per answer; nothing is stored under it.
         attributes:
           type: object
           additionalProperties: false

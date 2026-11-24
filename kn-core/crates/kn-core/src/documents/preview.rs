@@ -486,6 +486,8 @@ async fn render(
     Ok(json!({
         "data": {
             "type": DOCUMENT_PREVIEWS,
+            // JSON:API needs an id on every resource a server answers; nothing is stored under it.
+            "id": Uuid::now_v7(),
             "attributes": {
                 "pageCount": output.page_count,
                 "pages": images,

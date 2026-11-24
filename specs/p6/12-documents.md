@@ -323,7 +323,7 @@ collection; `pages` is a list of 1-based page numbers (default `[1]`, at most
    the older one's render, and a request whose client went away drops, and so aborts, its own
    (C21).
 
-It stores nothing. The answer's attributes: `pageCount`, `pages: [{number, width, height,
+It stores nothing: the answer's `id` is a fresh UUIDv7, which JSON:API needs and nothing keeps. The answer's attributes: `pageCount`, `pages: [{number, width, height,
 image}]`, `values: [{pointer, text}]` (each field inline's formatted text by its node's pointer, as
 the renderer placed it; for the editor's field inspector) and `warnings`.
 
