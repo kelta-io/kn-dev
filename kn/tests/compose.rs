@@ -2138,6 +2138,12 @@ fn the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_co
         }
         assert_eq!(required_image(&gate, gate_name, KIT.0), KIT.1, "{gate_name}: the kit");
         expected[KIT.0] = serde_json::json!({ "image": gate["services"][KIT.0]["image"], "build": null });
+        // Spec p6/11 C6: the Phase 6 twins stay in their profile and only lose their builds, whose
+        // secrets this overlay resets, so `config` with the `conformance` profile (conformance.sh
+        // `stack_config`) accepts the project (gate pair 45286621949, split conformance-notify).
+        for (service, _) in PHASE_SIX_TWINS {
+            expected[service] = serde_json::json!({ "build": null });
+        }
         // The split overlay also runs kn-notify's conformance replica (C6), checked below.
         let mut services_here = gate["services"].clone();
         if edge == "kn-edge" {

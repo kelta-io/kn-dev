@@ -360,7 +360,11 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   jobs at the SDK tag every service builds with, which `distribution.py check` enforces), reset
   their builds and the build secrets, publish no port, and clear the profiles of all but the kit,
   so `up` starts them. The installed modules start once the edge is healthy; on split they use the
-  split origin's issuer and `kn-edge`. `kn/tests/compose.rs ›
+  split origin's issuer and `kn-edge`. The Phase 6 twins (`kn-alerting-conformance`,
+  `kn-support-conformance`) only lose their builds there and keep their profile: with the build
+  secrets reset, a build that still names them makes `COMPOSE_PROFILES=kit,conformance docker
+  compose config` (`conformance.sh` `stack_config`) refuse the project (gate pair 45286621949).
+  `kn/tests/compose.rs ›
   the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_content` pins both.
 - **kn-notify's conformance replica** (spec p4/15 C6; `compose.split.p4.gate.yaml` only, since
   the all-in-one stack's core keeps its internal API on `kn`'s loopback): `kn-notify-conformance`
