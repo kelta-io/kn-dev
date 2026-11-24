@@ -91,6 +91,8 @@ export interface BuilderState {
   /** Set after a publish, until the next edit (R19). */
   readonly published: boolean;
   readonly previewing: boolean;
+  /** The live design stage draws nothing (a route sample or a record missing): the outline opens. */
+  readonly stageBlank: boolean;
   readonly panel: Panel;
   /** The upgrade under review (R18): nothing changes until the author applies it. */
   readonly upgrade: ViewUpgradePreview | null;
@@ -180,6 +182,7 @@ export class BuilderStore {
     conflict: false,
     published: false,
     previewing: false,
+    stageBlank: false,
     panel: null,
     upgrade: null,
     announcement: '',
@@ -412,6 +415,12 @@ export class BuilderStore {
 
   setPreviewing(previewing: boolean): void {
     this.set({ previewing });
+  }
+
+  setStageBlank(stageBlank: boolean): void {
+    if (this.value.stageBlank !== stageBlank) {
+      this.set({ stageBlank });
+    }
   }
 
   copyText(key: string, state: BuilderState = this.value): string | undefined {
