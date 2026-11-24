@@ -34562,6 +34562,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.colorExample",
+          "locale": "en",
+          "text": "fg or #1f2937"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.column",
           "locale": "en",
           "text": "Column"

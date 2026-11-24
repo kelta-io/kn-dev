@@ -214,7 +214,7 @@ export function PageSetup({
         <Labeled label={t('setup.documents.color')}>
           <Input
             value={typeof style.color === 'string' ? style.color : ''}
-            placeholder="fg"
+            placeholder={t('setup.documents.colorExample')}
             onChange={(event) => update(['style', 'color'], event.target.value === '' ? undefined : event.target.value)}
           />
         </Labeled>

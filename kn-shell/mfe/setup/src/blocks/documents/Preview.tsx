@@ -47,6 +47,13 @@ export function problemsOfError(error: unknown): readonly Problem[] {
 
 const SEARCH_MIN = 2;
 
+const PNG_DATA_URI = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** A page image as the renderer sent it: a PNG data URI, else nothing (never another URL). */
+export function pngDataUri(value: string): string | undefined {
+  return PNG_DATA_URI.test(value) ? value : undefined;
+}
+
 export function Preview({
   definition,
   collection,
@@ -159,17 +166,17 @@ export function Preview({
           )}
           <div className={`flex flex-col gap-2 ${busy ? 'opacity-60' : ''}`}>
             {answer.pages.map((page) =>
-              page.image.startsWith('data:image/png;base64,') ? (
+              pngDataUri(page.image) === undefined ? null : (
                 <img
                   key={page.number}
-                  src={page.image}
+                  src={pngDataUri(page.image)}
                   width={page.width}
                   height={page.height}
                   alt={t('setup.documents.pageImage', { number: page.number })}
                   className="h-auto w-full border border-border"
                   data-testid="document-editor-preview-page"
                 />
-              ) : null,
+              ),
             )}
           </div>
         </>

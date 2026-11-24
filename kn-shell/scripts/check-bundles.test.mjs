@@ -13,6 +13,7 @@ import {
   checkSetupSource,
   descriptorSentinels,
   packageOfModule,
+  R18_PNG_FILE,
   R18_PULL_REQUEST_FILE,
   scripts,
   seededNames,
@@ -404,6 +405,18 @@ describe('setup source checks (kn-dev spec p2/41)', () => {
       checks({
         files: [{ ...block('<a href={push.attributes.pullRequestUrl}>x</a>'), path: R18_PULL_REQUEST_FILE }],
       }).filter((check) => check === 'R18'),
+      ['R18'],
+    );
+  });
+
+  it("R18: pngDataUri(…) is an image only in the document preview's file", () => {
+    const image = '<img alt="" src={pngDataUri(page.image)} />';
+    assert.deepEqual(checks({ files: [{ ...block(image), path: R18_PNG_FILE }] }), []);
+    assert.deepEqual(checks({ files: [block(image)] }), ['R18']);
+    assert.deepEqual(
+      checks({ files: [{ ...block('<img alt="" src={page.image} />'), path: R18_PNG_FILE }] }).filter(
+        (check) => check === 'R18',
+      ),
       ['R18'],
     );
   });

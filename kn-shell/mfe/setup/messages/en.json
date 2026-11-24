@@ -1209,6 +1209,7 @@
   "setup.documents.cells": "Cells",
   "setup.documents.choose": "Choose…",
   "setup.documents.color": "Colour (token or #rrggbb)",
+  "setup.documents.colorExample": "fg or #1f2937",
   "setup.documents.column": "Column",
   "setup.documents.columns": "Columns",
   "setup.documents.condition.all": "All of",

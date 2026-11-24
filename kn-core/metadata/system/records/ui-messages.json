@@ -1235,6 +1235,7 @@
     {"key":"setup.documents.cells","locale":"en","area":"setup","text":"Cells"},
     {"key":"setup.documents.choose","locale":"en","area":"setup","text":"Choose…"},
     {"key":"setup.documents.color","locale":"en","area":"setup","text":"Colour (token or #rrggbb)"},
+    {"key":"setup.documents.colorExample","locale":"en","area":"setup","text":"fg or #1f2937"},
     {"key":"setup.documents.column","locale":"en","area":"setup","text":"Column"},
     {"key":"setup.documents.columns","locale":"en","area":"setup","text":"Columns"},
     {"key":"setup.documents.condition.all","locale":"en","area":"setup","text":"All of"},
