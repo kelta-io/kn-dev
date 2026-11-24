@@ -214,7 +214,13 @@ users never bypass read-only, protected-record or other metadata guards.
   watermark another replica's event raised): that tenant stays closed and is retried alone, and the
   backstop succeeds; only a lost transport or a newer recovery fails it (kn-edge
   `tenant_policies::tests::a_tenant_behind_its_watermark_during_the_backstop_closes_only_itself_until_retried`;
-  gate p2-b10's split run lost every tenant for one 600 s tick). Test map: Edge
+  gate p2-b10's split run lost every tenant for one 600 s tick). A failed backstop still closes
+  the follower at once, and is retried after `events.subscribe.retry-ms` (5 s), as a failed
+  delivery is, not after a whole period (2026-11-24, gate pair 45286621949: a backstop that timed
+  out on a loaded core left a replica closed for 600 s; kn-nats
+  `config::tests::a_failed_backstop_retries_after_the_subscribe_retry_not_a_period`). A full
+  reload fetches two tenants at once (kn-edge `LOAD_CONCURRENCY`): eight at once saturated that
+  core. Test map: Edge
   `pipeline::tests::route_policy_event_leaves_tenant_snapshots_and_caches_open`,
   `::route_policy_event_waits_and_decides_on_the_new_set_never_the_old`,
   `::route_policy_event_failed_fetch_closes_every_tenant_until_reloaded` (fetch, refused, older),

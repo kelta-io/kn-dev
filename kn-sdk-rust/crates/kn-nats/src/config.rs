@@ -696,7 +696,8 @@ impl ConfigSubscription {
     /// Also hands every handler a `reloaded` delivery every `period` (the setting
     /// `cache.backstop-ttl-seconds`, spec p1/04 C11), so an event that was lost without a
     /// reconnect leaves a cache stale for at most that long. The period is read before each
-    /// wait.
+    /// wait. A failed reload closes the follower (`with_invalidation`) and is retried after the
+    /// broadcast's `subscribe_retry`, not after a whole period.
     #[must_use]
     pub fn with_backstop(self, period: impl Into<Live<Duration>>) -> Self {
         Self {
@@ -716,6 +717,7 @@ impl ConfigSubscription {
         } = self;
         let dispatcher = &dispatcher;
         let resynchronized = resynchronized.as_ref();
+        let retry = broadcast.retry();
         let deliveries = broadcast.run_stamped(cancel.clone(), |delivery, held| async move {
             match ConfigDispatcher::from_broadcast(delivery, held) {
                 Some(delivery) => dispatch_resynchronized(dispatcher, delivery, resynchronized).await,
@@ -726,22 +728,46 @@ impl ConfigSubscription {
             let Some(period) = backstop else {
                 return;
             };
-            loop {
-                tokio::select! {
-                    () = tokio::time::sleep(period.get().max(MIN_BACKSTOP)) => {}
-                    () = cancel.cancelled() => return,
-                }
-                if let Err(error) =
-                    dispatch_resynchronized(dispatcher, ConfigDelivery::reloaded(), resynchronized).await
-                {
-                    if let Some(callback) = &invalidation {
-                        callback();
-                    }
-                    tracing::warn!(%error, "config backstop reload failed; the next one retries");
-                }
-            }
+            run_backstop(&period, &retry, &cancel, invalidation.as_ref(), || {
+                dispatch_resynchronized(dispatcher, ConfigDelivery::reloaded(), resynchronized)
+            })
+            .await;
         };
         tokio::join!(deliveries, backstop);
+    }
+}
+
+/// Hands `reload` a turn every `period`. A failed reload runs `invalidation` (the follower
+/// closes, spec p2/14) and is retried after `retry` (`events.subscribe.retry-ms`), as a failed
+/// delivery is, rather than after a whole period: a follower closed by one failed backstop
+/// would otherwise stay closed for `cache.backstop-ttl-seconds` (gate pair 45286621949).
+async fn run_backstop<F, Fut>(
+    period: &Live<Duration>,
+    retry: &Live<Duration>,
+    cancel: &CancellationToken,
+    invalidation: Option<&std::sync::Arc<dyn Fn() + Send + Sync>>,
+    mut reload: F,
+) where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = std::result::Result<(), HandlerError>>,
+{
+    let mut failed = false;
+    loop {
+        let wait = if failed { retry.get() } else { period.get() };
+        tokio::select! {
+            () = tokio::time::sleep(wait.max(MIN_BACKSTOP)) => {}
+            () = cancel.cancelled() => return,
+        }
+        match reload().await {
+            Ok(()) => failed = false,
+            Err(error) => {
+                if let Some(callback) = invalidation {
+                    callback();
+                }
+                failed = true;
+                tracing::warn!(%error, "config backstop reload failed; it retries");
+            }
+        }
     }
 }
 
@@ -1203,5 +1229,47 @@ mod tests {
             assert_eq!(duplicate_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
             assert_eq!(*registry.get(), 1);
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_backstop_retries_after_the_subscribe_retry_not_a_period() {
+        let period = Live::fixed(Duration::from_secs(600));
+        let retry = Live::fixed(Duration::from_secs(5));
+        let cancel = CancellationToken::new();
+        let invalidated = Arc::new(AtomicUsize::new(0));
+        let invalidation: Arc<dyn Fn() + Send + Sync> = {
+            let invalidated = invalidated.clone();
+            Arc::new(move || {
+                invalidated.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        let start = tokio::time::Instant::now();
+        let calls = Mutex::new(Vec::new());
+        run_backstop(&period, &retry, &cancel, Some(&invalidation), || {
+            let mut calls = calls.lock().unwrap();
+            calls.push(start.elapsed());
+            let attempt = calls.len();
+            if attempt == 3 {
+                cancel.cancel();
+            }
+            async move {
+                if attempt == 1 {
+                    Err::<(), HandlerError>("core timed out".into())
+                } else {
+                    Ok(())
+                }
+            }
+        })
+        .await;
+        // The first reload fails at one period, retries 5 s later, then waits a full period.
+        assert_eq!(
+            *calls.lock().unwrap(),
+            [
+                Duration::from_secs(600),
+                Duration::from_secs(605),
+                Duration::from_secs(1205)
+            ]
+        );
+        assert_eq!(invalidated.load(Ordering::SeqCst), 1);
     }
 }
