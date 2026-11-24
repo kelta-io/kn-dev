@@ -42,6 +42,14 @@ services:
     image: ${KN_BILLING_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
     build: !reset null
     profiles: !reset []
+  # The Phase 6 tenant modules' twins (spec p6/11 C6) stay in their profile, unbuilt: only the
+  # Phase 6 gate overlays run them, by digest. Their builds read the secrets this file resets, so
+  # `COMPOSE_PROFILES=kit,conformance docker compose config` (acceptance/modules/conformance.sh
+  # `stack_config`) refuses the project while they keep them.
+  kn-alerting-conformance:
+    build: !reset null
+  kn-support-conformance:
+    build: !reset null
   # The kit stays in its profile: conformance.sh runs it, one `compose run` per target.
   kn-conformance:
     image: ${KN_CONFORMANCE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
