@@ -34,8 +34,10 @@ const RETRY_FIRST: Duration = Duration::from_millis(250);
 const RETRY_LAST: Duration = Duration::from_secs(4);
 /// Tenants a full reload fetches at once. One after another, a replica that reconnects to NATS
 /// stays closed for the sum of every tenant's fetch (seconds with a dozen tenants on a loaded
-/// core); a bound keeps the burst on core small.
-const LOAD_CONCURRENCY: usize = 8;
+/// core); a bound keeps the burst on core small. Eight at once saturated a loaded all-in-one
+/// core (gate pair 45286621949: every in-process call to core timed out in the same seconds),
+/// so two.
+const LOAD_CONCURRENCY: usize = 2;
 /// Every compiler input followed by the edge, with tenant lifecycle changes.
 pub const INPUT_NAMES: [&str; 11] = [
     AUTHZ_GENERATIONS,
@@ -641,7 +643,7 @@ impl TenantPolicies {
     ///
     /// A tenant whose reload fails while this recovery still owns the follower stays closed and
     /// is retried alone, and the remaining tenants still load: the backstop calls this, and a
-    /// failed backstop closes the whole follower until its next tick (600 s by default). One
+    /// failed backstop closes the whole follower until its retry (`events.subscribe.retry-ms`). One
     /// tenant's transient answer, such as a replica that has not yet reached a watermark another
     /// replica's event raised, must not close every tenant for that long.
     ///
@@ -1471,9 +1473,10 @@ mod tests {
         let started = tokio::time::Instant::now();
         policies.load_all().await.unwrap();
         let took = started.elapsed();
-        assert!(took < Duration::from_secs(4), "20 one-second fetches took {took:?}");
+        assert!(took < Duration::from_secs(11), "20 one-second fetches took {took:?}");
         assert_eq!(core.tenant_policy_calls(), tenants.len());
         assert!(core.tenant_policy_peak() > 1, "the fetches overlap");
+        assert!(took >= Duration::from_secs(10), "at most two at once: {took:?}");
         assert!(
             core.tenant_policy_peak() <= LOAD_CONCURRENCY,
             "at most {LOAD_CONCURRENCY} at once"

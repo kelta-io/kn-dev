@@ -130,6 +130,12 @@ impl std::fmt::Debug for Broadcast {
 }
 
 impl Broadcast {
+    /// The live `subscribe_retry` (`events.subscribe.retry-ms`): how long a failed delivery
+    /// waits before its reload, which a failed config backstop waits too.
+    pub(crate) fn retry(&self) -> Live<Duration> {
+        self.settings.map(|settings| settings.subscribe_retry)
+    }
+
     /// Subscribes to `filters` on `decl`'s stream, starting after its last message. Retries
     /// every `settings.subscribe_retry` until the stream exists (R18); returns an error only
     /// when `cancel` fires first. Subscribe before loading the state the handler updates:
