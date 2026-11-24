@@ -42,6 +42,9 @@ jobs:
     name: Platform release
     runs-on: kelta-small
     timeout-minutes: 30
+    # The platform.version PR is opened as the kelta-release App: GitHub refuses PRs from
+    # GITHUB_TOKEN here, and a PR opened with it would start no CI. The key is only in `release`.
+    environment: release
     permissions:
       contents: write
       packages: write
@@ -151,13 +154,20 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "platform/v$VERSION" -m "Kelta Next platform v$VERSION: images of kn-dev $PLATFORM" "$COMMIT"
           git push origin "refs/tags/platform/v$VERSION"
+      - name: Release App token
+        id: app-token
+        timeout-minutes: 2
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.KN_RELEASE_APP_ID }}
+          private-key: ${{ secrets.KN_RELEASE_APP_KEY }}
       - name: Open the PR that writes platform.version
         timeout-minutes: 10
         env:
           VERSION: ${{ steps.plan.outputs.version }}
           PLATFORM: ${{ steps.plan.outputs.platform }}
           GITHUB_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           branch="chore/platform-v$VERSION"

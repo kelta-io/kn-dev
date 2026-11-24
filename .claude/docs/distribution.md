@@ -129,6 +129,13 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   platform tag yet. It tags `platform/v<YYYY>.<M>.<n>` (CalVer: the n-th platform of the month),
   adds `:platform-v<version>` to every pinned image by digest, and opens the PR that writes
   `platform.version` (`distribution.py pin --version`). The `phase-N` tags stay as they are.
+- **The release PRs are opened as the GitHub App `kelta-release`** (Craig, 2026-11-23). GitHub
+  refuses a PR from `GITHUB_TOKEN` in kn-dev ("not permitted to create or approve pull
+  requests"), and a PR it opened would start no CI. The App has contents and pull-requests write
+  on kn-dev only. Its id is the variable `KN_RELEASE_APP_ID`, its key the secret
+  `KN_RELEASE_APP_KEY`, both in the `release` environment, which only `main` may deploy. Only
+  `release.yml` and `sdk-release.yml` use it. It is not `kelta-agents`, whose key stays on
+  worker-01 (spec ops/monorepo Q1).
 - **Module SDK:** `sdk-release.yml` (`workflow_dispatch` on `main`, inputs `sdk` (`rust` or `web`)
   and `version`). Dispatch it twice with the same inputs:
   1. while main's SDK is at another version, it opens the PR that bumps it
