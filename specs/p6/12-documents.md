@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2) and template options, preview, the cascade and retention (§10, C2b) are built; the flow tool and the shell blocks follow. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) and the flow tool (§10, C3) are built; the shell blocks follow. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -951,3 +951,29 @@ changes; the rule's text above is changed in the PR that implements the note.
   the `503` of the uncompiled test renderer), the record, master-detail and collection cascades and a retention run; unit tests
   `documents::preview::tests` cover the body, its bounds, the cancellation and the options filter.
   A rendered preview is the acceptance suite's (PR E).
+
+### C3: the flow tool (`kn-core` `record_tools/documents.rs`)
+
+- **Generate is shared, not copied.** `generate.rs` splits into `template`, `check_reads`,
+  `build` (steps 7–8 to the render), `render` (the rates, the render and the row, given a
+  `Generation`: the generator, `Via`, the flow run) and `store_in` (step 9's rows in a caller's
+  transaction). The route and the tool call the same functions; `Snapshot` takes the slug and the
+  correlation id instead of the request head, so the tool reads with the run tree's root as its
+  correlation id.
+- **Flow access is checked against the metadata model** the template's plan was made from: the
+  plan's root, every fieldset's collection and every collection a node reads. A collection whose
+  `flowAccess` is `none` refuses the run whatever saved the flow, so a literal and a dynamic
+  `template.$` are refused alike at run time; only a literal is also refused at save.
+- **The save check declares no read of `document-templates`.** A declared read would make every
+  flow author need read on templates; the check reads the template as config and its refusal
+  names only the task's pointer and a collection's name.
+- **The output's `id` has no `format`.** A seeded row's schema is validated by the served
+  JSON Schema subset, which has no `uuid` format; kn-protocol's `document.generate.v1` says
+  "a UUID" in prose.
+- **`Document.Busy` is retried after 1 s at the earliest** (`retry_after`), and the row's retry
+  waits 5 s × 1.5ⁿ; the tenant admission's exhausted budget is `Document.Busy` too, with the
+  budget's retry time.
+- **Tests.** The test service never compiles the renderer, so the DB tests stop at
+  `Document.Busy`: past every check, nothing stored. A rendered flow document and the map runs
+  (`a_map_over_more_than_the_hourly_rate_runs`, `a_map_at_default_concurrency_completes`) are
+  the acceptance suite's (PR E).

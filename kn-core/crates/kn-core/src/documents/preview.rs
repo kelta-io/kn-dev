@@ -403,9 +403,9 @@ async fn render(
     } = generate::build(
         state,
         Snapshot {
-            head,
+            slug: &generate::slug_of(head),
             identity,
-            request_id,
+            request: generate::request_of(request_id),
             limits,
             view,
             deadline,

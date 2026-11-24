@@ -150,6 +150,38 @@ Module `crates/kn-core/src/documents.rs` and `documents/` (security path). Route
   `a_collection_delete_deletes_its_documents`, `retention_deletes_old_documents_and_attempts`) and
   unit tests `documents::preview::tests`; a rendered preview is the acceptance suite's.
 
+## The flow tool `document.generate` (C29)
+
+`record_tools/documents.rs` (security path), a `flow-tools` core row (category `documents`,
+`timeoutSeconds` and `maxTimeoutSeconds` 30, default `retry` on `Document.Busy`: 10 tries, 5 s,
+backoff 1.5). Input `{template, record, collection?}`, output `{id, name, pageCount, byteSize,
+template, templateVersion}`.
+
+- **Identity.** `record_tools::run_identity_for_documents`, the record tools' run identity (spec
+  p3/06 C2). An inactive run-as user, or one without `API_ACCESS`, is `Record.ActorUnavailable`;
+  without `GENERATE_DOCUMENTS` it is `Document.Forbidden`.
+- **Steps.** `prepare` runs Generate steps 2–8 (`generate::template`, `check_reads`, `build`,
+  `render`, shared with the route) under the smaller of the task's deadline and the documents
+  deadline. `call` runs step 9 (`generate::store_in`) in the step's savepoint, and
+  `document.generated` (actor the run's identity, correlation id the run tree's root) commits
+  with the step. A step has no idempotency key: a retried step stores nothing twice.
+- **Rates.** One unit of the tenant's admission (`record_tools::spend`, as the record tools) and
+  the flow tenant rate `documents.generate.max-flow-per-tenant-per-hour` (`Via::Flow`), never the
+  per-user or the requests' tenant rate.
+- **Flow access.** Every run checks `flowAccess` read on the root collection and every collection
+  the template's paths cross (`Document.Forbidden`). A literal `template` is checked at the
+  flow's save by `record-tool-literals` (`422 FLOW_PARAMETERS_INVALID` at
+  `…/parameters/template`).
+- **Errors.** The documents codes by their tool names (`Document.TemplateUnavailable`,
+  `.Forbidden`, `.NotFound`, `.FieldHidden`, `.RecordHidden`, `.TemplateStale`, `.DataTooLarge`,
+  `.TooLarge`, `.RenderFailed`, `.RenderLimit`, `.StorageFull`, `.RateLimited`, `.Busy`), plus
+  `Record.ActorUnavailable` and `States.Timeout`.
+- **Tests.** Unit tests `record_tools::documents::tests`; DB tests
+  `authz_it::documents::{a_flow_generates_as_the_run_identity,
+  document_generate_checks_flow_access_at_run}` and
+  `authz_it::event_triggers::a_document_generated_trigger_needs_manage_users`. A generation that
+  renders is the acceptance suite's.
+
 ## Spike: the numbers the limits are set from (C39)
 
 Measured on worker-01 (x86-64), 2026-11-24, with the vendored component

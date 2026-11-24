@@ -376,6 +376,12 @@ impl ApiError {
         self
     }
 
+    /// The exact `Retry-After` seconds [`Self::with_retry_after`] set, if any.
+    #[must_use]
+    pub fn retry_after_seconds(&self) -> Option<u32> {
+        self.retry_after_exact
+    }
+
     /// `503 TENANT_CONCURRENCY_LIMIT` (spec p2/06 R12); its caller sets `Retry-After: 1`.
     pub fn tenant_concurrency() -> Self {
         Self::of(

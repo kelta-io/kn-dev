@@ -508,12 +508,18 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let module_actions = core_flow_runs::ModuleSlot::new();
     // Kn-dev spec p6/10: the api tools' caller, built below with the vault and kn-egress.
     let api_slot = core_flow_runs::ApiSlot::new();
+    // Kn-dev spec p6/12: the documents routes' state, and the flow tool `document.generate` over it.
+    let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
         record_tools::tools(records.clone())
+            .with_step(
+                record_tools::documents::KEY,
+                record_tools::documents::tool(documents_state.clone()),
+            )
             .with_modules(module_actions.clone())
             .with_apis(api_slot.clone()),
     );
@@ -802,7 +808,6 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let observed_routes = module_route_proxy.clone();
     let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
     let bulk_jobs_state = bulk_jobs::BulkJobs::new(records.clone());
-    let documents_state = documents::Documents::new(records.clone(), documents_emitter, Arc::clone(&renderers));
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),

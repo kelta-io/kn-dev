@@ -52,7 +52,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "format": "uuid"
+          "description": "The document's id, a UUID."
         },
         "name": {
           "type": "string",

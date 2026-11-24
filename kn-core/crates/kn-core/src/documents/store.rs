@@ -200,8 +200,7 @@ pub(crate) async fn page(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Via {
     Api,
-    /// The flow tool `document.generate` (C29) lands with the slice's next PR.
-    #[allow(dead_code)]
+    /// The flow tool `document.generate` (C29).
     Flow,
 }
 

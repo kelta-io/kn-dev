@@ -722,3 +722,170 @@ async fn a_master_detail_cascade_deletes_its_documents(pool: PgPoolOptions, conn
     assert_eq!(events[0]["reason"], "record-deleted");
     assert_eq!(events[0]["collection"], "invoice_lines");
 }
+
+/// A manual flow of one `document.generate` task on `invoices`, with no retry: its id.
+async fn document_flow(h: &Harness, name: &str, parameters: Value) -> String {
+    let definition = json!({"startAt": "Generate", "states": {"Generate": {"type": "task",
+        "tool": "document.generate", "parameters": parameters, "retry": [], "resultPath": "$.document", "end": true}}});
+    let body = json!({"name": name, "displayName": name, "trigger": {"type": "manual", "config": {}},
+        "definition": definition, "active": true});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", body).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().to_owned()
+}
+
+/// Runs `flow` as `user` with `input` to its end: the run's attributes.
+async fn run_flow(h: &Harness, flow: &str, user: Uuid, input: Value) -> Value {
+    let body = json!({"data": {"type": "flow-runs", "attributes": {"input": input},
+        "relationships": {"flow": {"data": {"type": "flows", "id": flow}}}}});
+    start_run(h, user, body).await
+}
+
+/// Starts a run from `body` as `user` and waits for its end: the run's attributes, `id` included.
+async fn start_run(h: &Harness, user: Uuid, body: Value) -> Value {
+    let (status, body) = h
+        .call(Method::POST, &api_path(&h.b, "flow-runs"), &h.b, Some(user), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    let path = api_path(&h.b, &format!("flow-runs/{id}"));
+    for _ in 0..300 {
+        let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let attributes = &body["data"]["attributes"];
+        if ["SUCCEEDED", "FAILED", "CANCELLED"].contains(&attributes["status"].as_str().unwrap_or_default()) {
+            let mut ended = attributes.clone();
+            ended["id"] = json!(id);
+            return ended;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the run {id} did not end");
+}
+
+fn error_name(run: &Value) -> &str {
+    run["error"]["name"].as_str().unwrap_or_default()
+}
+
+/// C10, C29: the tool generates as the run's identity: without `GENERATE_DOCUMENTS` it is
+/// `Document.Forbidden`; with it the run gets past every check to the renderer, which the test
+/// service never compiles (`Document.Busy`); an inactive run-as user is `Record.ActorUnavailable`.
+#[sqlx::test(migrations = false)]
+async fn a_flow_generates_as_the_run_identity(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    template(&h, "invoice", true).await;
+    let flow = document_flow(
+        &h,
+        "make-invoice",
+        json!({"template": "invoice", "record.$": "$.input.record"}),
+    )
+    .await;
+    let admin = h.b.admin;
+    let (status, body) = h.post(&h.b, admin, "profiles", json!({"name": "Runner"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = body["data"]["id"].as_str().unwrap().to_owned();
+    for permission in ["API_ACCESS", "MANAGE_WORKFLOWS"] {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(&h.b, admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    for collection in ["invoices", "users"] {
+        let object =
+            json!({"profileId": profile, "collectionId": h.collection_id(&h.b, collection).await, "canRead": true});
+        let (status, body) = h.post(&h.b, admin, "profile-object-permissions", object).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let user = h.user(&h.b, "runner@tenant-b.example.com", "Runner").await;
+    super::record_tools::converged(&h, user, |access| {
+        access["objectPermissions"]["invoices"]["canRead"] == true
+    })
+    .await;
+
+    let run = run_flow(&h, &flow, user, json!({"record": record})).await;
+    assert_eq!(error_name(&run), crate::record_tools::documents::FORBIDDEN, "{run}");
+
+    let grant = json!({"profileId": profile, "permissionName": "GENERATE_DOCUMENTS"});
+    let (status, body) = h.post(&h.b, admin, "profile-system-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    super::record_tools::converged(&h, user, |access| {
+        access["systemPermissions"]["GENERATE_DOCUMENTS"] == true
+    })
+    .await;
+    let busy = run_flow(&h, &flow, user, json!({"record": record})).await;
+    assert_eq!(error_name(&busy), crate::record_tools::documents::BUSY, "{busy}");
+    let run = run_flow(&h, &flow, user, json!({"record": Uuid::now_v7()})).await;
+    assert_eq!(error_name(&run), crate::record_tools::documents::NOT_FOUND, "{run}");
+    assert_eq!(
+        h.count("SELECT count(*) FROM document WHERE tenant_id = $1", &h.b)
+            .await,
+        0
+    );
+
+    h.write_user(&h.b, &PLATFORM, Some(user), json!({"status": "INACTIVE"}))
+        .await
+        .unwrap();
+    // A retry keeps the run's actor.
+    let retry = json!({"data": {"type": "flow-runs", "attributes": {"mode": "full"},
+        "relationships": {"retryOf": {"data": {"type": "flow-runs", "id": busy["id"]}}}}});
+    let run = start_run(&h, admin, retry).await;
+    assert_eq!(error_name(&run), crate::record_tools::ACTOR_UNAVAILABLE, "{run}");
+}
+
+/// C29: every run checks flow access on the template's collections, whatever saved the flow; a
+/// literal template whose collection flows may not read is refused at the flow's save.
+#[sqlx::test(migrations = false)]
+async fn document_generate_checks_flow_access_at_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    template(&h, "invoice", true).await;
+    let literal = document_flow(
+        &h,
+        "literal",
+        json!({"template": "invoice", "record.$": "$.input.record"}),
+    )
+    .await;
+    let dynamic = document_flow(
+        &h,
+        "dynamic",
+        json!({"template.$": "$.input.template", "record.$": "$.input.record"}),
+    )
+    .await;
+    let invoices = h.collection_id(&h.b, "invoices").await;
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "collections",
+            &invoices.to_string(),
+            json!({"flowAccess": "none"}),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    for flow in [&literal, &dynamic] {
+        let mut refused = Value::Null;
+        for _ in 0..50 {
+            refused = run_flow(&h, flow, h.b.admin, json!({"record": record, "template": "invoice"})).await;
+            if error_name(&refused) == crate::record_tools::documents::FORBIDDEN {
+                break;
+            }
+        }
+        assert_eq!(
+            error_name(&refused),
+            crate::record_tools::documents::FORBIDDEN,
+            "{refused}"
+        );
+    }
+
+    let definition = json!({"startAt": "Generate", "states": {"Generate": {"type": "task",
+        "tool": "document.generate", "parameters": {"template": "invoice", "record.$": "$.input.record"}, "end": true}}});
+    let body = json!({"name": "refused", "displayName": "refused", "trigger": {"type": "manual", "config": {}},
+        "definition": definition, "active": true});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["errors"][0]["code"], "FLOW_PARAMETERS_INVALID", "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"], "/data/attributes/definition/states/Generate/parameters/template",
+        "{body}"
+    );
+}

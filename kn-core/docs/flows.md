@@ -276,7 +276,8 @@ flight, with the same step id (a tool's idempotency key).
 A flow reads and writes records only through the record entry the API uses, as the run's actor.
 The five tools are `record.create`, `.update`, `.delete`, `.query` and `.aggregate`: kn-core's
 `record_tools`, `flow-tools` rows of kind `core` (category `records`), step tools of the engine
-of spec p3/03.
+of spec p3/03. The documents tool `document.generate` (kn-dev spec p6/12 C29,
+`record_tools/documents.rs`, `docs/documents.md`) is a step tool of the same module.
 
 - **The run identity** (C2): `RecordGate::run_identity(tenant, actor)` is the one constructor of a
   run's record identity: the actor in a routable tenant, never a platform admin, a guest or

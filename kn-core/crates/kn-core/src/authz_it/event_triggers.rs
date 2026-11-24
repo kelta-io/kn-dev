@@ -384,3 +384,29 @@ async fn retries_and_children_keep_the_depth(pool: PgPoolOptions, connect: PgCon
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["attributes"]["chainDepth"], json!(1), "{body}");
 }
+
+/// Kn-dev spec p6/12 C37: `document.generated` is triggerable with `readPermission: MANAGE_USERS`,
+/// so a flow author without it cannot trigger on it.
+#[sqlx::test(migrations = false)]
+async fn a_document_generated_trigger_needs_manage_users(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let author = flow_author(&h).await;
+    let attributes = event_flow(
+        "on-documents",
+        "document.generated",
+        Some("author@tenant-a.example.com"),
+        false,
+    );
+    let (status, body) = h.post(&h.a, author, "flows", attributes.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "eventNotPermitted", "{body}");
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "flows",
+            event_flow("on-documents", "document.generated", None, false),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}

@@ -112,8 +112,8 @@ enum Prepared {
 }
 
 /// A rendered document before step 9.
-struct Rendered {
-    row: Row,
+pub(crate) struct Rendered {
+    pub(crate) row: Row,
     pdf: Vec<u8>,
     pages: Vec<(i32, i32, i32, Vec<u8>)>,
     fields: Vec<FieldUsed>,
@@ -690,18 +690,12 @@ async fn prepare(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     drop(tx);
-    let Built {
-        request,
-        shaped,
-        place,
-        mut render_limits,
-        renderer,
-    } = build(
+    let built = build(
         state,
         Snapshot {
-            head,
+            slug: &slug_of(head),
             identity,
-            request_id,
+            request: request_of(request_id),
             limits,
             view,
             deadline,
@@ -719,7 +713,91 @@ async fn prepare(
         }),
     )
     .await?;
-    let scope = records.gate().scope(identity);
+    let rendered = render(
+        state,
+        Generation {
+            scope: records.gate().scope(identity),
+            user,
+            actor_via: via,
+            via: Via::Api,
+            flow_run: None,
+            limits,
+            deadline,
+            template: &template,
+            template_key: &body.template,
+            plan: &plan,
+            model: &model,
+            collection: &body.collection,
+            record: body.record,
+            key: body.idempotency_key,
+        },
+        built,
+    )
+    .await?;
+    Ok((Prepared::Rendered(Box::new(rendered)), actor))
+}
+
+/// The tenant's slug: the request path's first segment.
+pub(crate) fn slug_of(head: &RequestHead) -> String {
+    head.uri
+        .path()
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The request's id as the snapshot read's correlation id.
+pub(crate) fn request_of(request_id: &RequestId) -> Uuid {
+    request_id.as_str().parse().unwrap_or_else(|_| Uuid::now_v7())
+}
+
+/// Who generates what, for [`render`]: the request's generator or a flow run's identity.
+pub(crate) struct Generation<'a> {
+    pub(crate) scope: kn_db::TenantScope,
+    pub(crate) user: Uuid,
+    pub(crate) actor_via: Option<Uuid>,
+    pub(crate) via: Via,
+    pub(crate) flow_run: Option<Uuid>,
+    pub(crate) limits: &'a DocumentSettings,
+    pub(crate) deadline: Instant,
+    pub(crate) template: &'a Template,
+    pub(crate) template_key: &'a str,
+    pub(crate) plan: &'a ReadPlan,
+    pub(crate) model: &'a Model,
+    pub(crate) collection: &'a str,
+    pub(crate) record: Uuid,
+    pub(crate) key: Option<String>,
+}
+
+/// Step 8 past the build: the rates (C35), the render, its page and byte checks, and the row
+/// step 9 stores.
+pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built: Built) -> Result<Rendered, ApiError> {
+    let Generation {
+        scope,
+        user,
+        actor_via: via,
+        via: generated_via,
+        flow_run,
+        limits,
+        deadline,
+        template,
+        template_key,
+        plan,
+        model,
+        collection,
+        record,
+        key,
+    } = generation;
+    let Built {
+        request,
+        shaped,
+        place,
+        mut render_limits,
+        renderer,
+    } = built;
+    let records = &state.records;
     // The rates (C35), spent once admission is in sight; a busy render takes its spend back.
     let attempt = {
         let mut tx = records
@@ -733,7 +811,7 @@ async fn prepare(
         let spent = store::spend(
             &mut tx,
             user,
-            Via::Api,
+            generated_via,
             Rates {
                 per_user: i64::try_from(limits.per_user_per_hour).unwrap_or(i64::MAX),
                 per_tenant: i64::try_from(limits.per_tenant_per_hour).unwrap_or(i64::MAX),
@@ -851,10 +929,10 @@ async fn prepare(
     let row = Row {
         id: Uuid::now_v7(),
         name,
-        template: body.template.clone(),
+        template: template_key.to_owned(),
         template_version: template.version,
-        collection: body.collection.clone(),
-        record: body.record,
+        collection: collection.to_owned(),
+        record,
         locale: place.locale,
         time_zone: place.zone_name,
         page_count: i32::try_from(output.page_count).unwrap_or(i32::MAX),
@@ -864,29 +942,28 @@ async fn prepare(
         warnings: Value::Array(warnings),
         generated_by: user,
         actor_via: via,
-        generated_via: Via::Api.as_str().to_owned(),
-        flow_run: None,
+        generated_via: generated_via.as_str().to_owned(),
+        flow_run,
         stored_bytes,
         created_micros: jiff::Timestamp::now().as_microsecond(),
     };
-    Ok((
-        Prepared::Rendered(Box::new(Rendered {
-            row,
-            pdf,
-            pages,
-            fields,
-            records: records_used,
-            key: body.idempotency_key,
-        })),
-        actor,
-    ))
+    Ok(Rendered {
+        row,
+        pdf,
+        pages,
+        fields,
+        records: records_used,
+        key,
+    })
 }
 
 /// What a render reads: the request's parts and the template, plan and model step 3 made.
 pub(crate) struct Snapshot<'a> {
-    pub(crate) head: &'a RequestHead,
+    /// The tenant's slug, for the snapshot read's links.
+    pub(crate) slug: &'a str,
     pub(crate) identity: &'a Identity,
-    pub(crate) request_id: &'a RequestId,
+    /// The read's correlation id: the request's, or the run's root.
+    pub(crate) request: Uuid,
     pub(crate) limits: &'a DocumentSettings,
     pub(crate) view: &'a View,
     pub(crate) deadline: Instant,
@@ -915,8 +992,6 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
     let identity = snap.identity;
     let limits = snap.limits;
     let deadline = snap.deadline;
-    let head = snap.head;
-    let request_id = snap.request_id;
     let scope = records.gate().scope(identity);
     // Step 7: the snapshot, in its own read-only transaction bounded by the time left.
     let ready = core_api::records::tool_ready(records, identity).await?;
@@ -929,20 +1004,12 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
     tx.bound_statements(Some(bound))
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    let slug = head
-        .uri
-        .path()
-        .trim_start_matches('/')
-        .split('/')
-        .next()
-        .unwrap_or_default()
-        .to_owned();
     let read = core_api::records::DocumentsRead {
-        slug: &slug,
+        slug: snap.slug,
         collection: snap.collection,
         id: &snap.record.to_string(),
         params: read_params(snap.plan),
-        request: request_id.as_str().parse().unwrap_or_else(|_| Uuid::now_v7()),
+        request: snap.request,
     };
     let snapshot = core_api::records::documents_read(records, identity, &ready, &mut tx, &read)
         .await
@@ -1078,31 +1145,8 @@ async fn store_rendered(
     tx.bound_statements(Some(deadline))
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    store::lock_tenant(&mut tx).await.map_err(internal)?;
-    let used = store::usage(&mut tx).await.map_err(internal)?;
-    let max = i64::try_from(limits.max_tenant_bytes).unwrap_or(i64::MAX);
-    if used.saturating_add(rendered.row.stored_bytes) > max {
-        return Err(unprocessable(
-            codes::STORAGE_FULL,
-            "the tenant's document storage is full",
-            None,
-            meta(&[("limit", json!(limits.max_tenant_bytes))]),
-        ));
-    }
-    let inserted = store::insert(
-        &mut tx,
-        &store::NewDocument {
-            row: &rendered.row,
-            idempotency_key: rendered.key.as_deref(),
-            pdf: &rendered.pdf,
-            pages: &rendered.pages,
-            fields: &rendered.fields,
-            records: &rendered.records,
-        },
-    )
-    .await
-    .map_err(internal)?;
-    if !inserted {
+    let stored = store_in(&mut tx, &rendered, limits).await?;
+    if !stored {
         let key = rendered.key.as_deref().unwrap_or_default();
         let winner = store::by_key(&mut tx, rendered.row.generated_by, key)
             .await
@@ -1111,9 +1155,6 @@ async fn store_rendered(
         drop(tx);
         return Ok((winner, true));
     }
-    store::add_usage(&mut tx, rendered.row.stored_bytes)
-        .await
-        .map_err(internal)?;
     let pending = super::read::audit(
         state,
         &mut tx,
@@ -1133,6 +1174,46 @@ async fn store_rendered(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     Ok((rendered.row, false))
+}
+
+/// Step 9's rows in `tx`, under the tenant's document lock: the budget check, the rows and the
+/// usage. `false`: a concurrent repeat of the key won (C16), and nothing was written.
+pub(crate) async fn store_in(
+    tx: &mut kn_db::TenantTx<'_>,
+    rendered: &Rendered,
+    limits: &DocumentSettings,
+) -> Result<bool, ApiError> {
+    let internal = |e: sqlx::Error| ApiError::internal(&e);
+    store::lock_tenant(tx).await.map_err(internal)?;
+    let used = store::usage(tx).await.map_err(internal)?;
+    let max = i64::try_from(limits.max_tenant_bytes).unwrap_or(i64::MAX);
+    if used.saturating_add(rendered.row.stored_bytes) > max {
+        return Err(unprocessable(
+            codes::STORAGE_FULL,
+            "the tenant's document storage is full",
+            None,
+            meta(&[("limit", json!(limits.max_tenant_bytes))]),
+        ));
+    }
+    let inserted = store::insert(
+        tx,
+        &store::NewDocument {
+            row: &rendered.row,
+            idempotency_key: rendered.key.as_deref(),
+            pdf: &rendered.pdf,
+            pages: &rendered.pages,
+            fields: &rendered.fields,
+            records: &rendered.records,
+        },
+    )
+    .await
+    .map_err(internal)?;
+    if inserted {
+        store::add_usage(tx, rendered.row.stored_bytes)
+            .await
+            .map_err(internal)?;
+    }
+    Ok(inserted)
 }
 
 #[cfg(test)]
