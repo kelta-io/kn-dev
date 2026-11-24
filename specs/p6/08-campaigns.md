@@ -1,11 +1,12 @@
 # P6.08 — kn-campaigns: mass email to the records a filter selects (security)
 
-> **Status:** ⚪ Draft, 2026-11-23, waiting for Craig's review. Craig un-parked slices 08 and 09 on
+> **Status:** ⚪ Draft, 2026-11-23. Craig un-parked slices 08 and 09 on
 > 2026-11-23 ("do 8 and 9", `README.md` → Status), so campaigns are built although no tenant due to
 > move sends one. **Security slice:** the module holds `VIEW_ALL_DATA` and mails what it reads
 > (C1, C4), and the slice adds module quotas to kn-core's module host (C16) and a status read to
-> kn-notify's port (C14). The reviewer bot reviews this spec on its PR before Craig does. §5 holds
-> three product questions, each with a recommendation; the spec is written to the recommendations.
+> kn-notify's port (C14). The reviewer bot reviews this spec on its PR before Craig does. He decided
+> §5's three questions on 2026-11-23 ("Yes, as recommended"): the operator's daily quota (C16),
+> `KN_CAMPAIGNS__SEND` for the System Administrator only (C5), and kn-notify's `statuses` (C14).
 > **Security paths:** kn-core's module host (C16: the manifest's `quotas[]`, the derived quota
 > definitions, the consume route), kn-sdk-rust's `kn-module` (C16's client) and kn-notify (C14,
 > listed whole). In kn-campaigns, its own
@@ -191,27 +192,15 @@ filter mailing the whole collection (C11); over-cap recipients skipped and the c
 `List-Unsubscribe` on campaign mail (C13); "sent" meaning queued (C14); case-sensitive address
 dedupe (C11); `total_recipients` counting duplicates (C11); unsorted paging (C11).
 
-## 5. Open questions
+## 5. Questions (decided)
 
-Product calls for Craig, each with a recommendation. The spec is written to the recommendations.
+Craig, 2026-11-23: "Yes, as recommended".
 
-- **Q1. The daily cap: the operator's limit per tier, or the tenant's own setting?** Today it is a
-  tier quota (FREE 500, PROFESSIONAL 50,000, ENTERPRISE 500,000). A platform quota needs C16: module
-  quotas in kn-core's module host, a security PR. The alternative is an install setting the tenant's
-  admin sets, with no kn-core change; then only kn-notify's hourly module cap
-  (`notify.modules.max-sends-per-hour`, operator-set, default 1000) limits a tenant.
-  *Recommendation:* the operator's quota (C16), default 50,000 a day, tier values as today. It is the
-  module-quota seam spec p2/06 already promised, and any later module with a metered limit reuses it.
-- **Q2. Who may send?** The module must read whatever collection the admin picks, so it holds
-  `VIEW_ALL_DATA` (C1), and a sender can mail any record's fields to any address, a test send
-  included. *Recommendation:* one permission, `KN_CAMPAIGNS__SEND`, granted by the package to the
-  System Administrator only (not to the built-in Marketing User, as today), documented as all-data
-  grade (C5). The alternative, checking that the sender may read the chosen collection, needs a
-  delegated read core does not have for jobs that run later (spec p5/01 tokens live minutes).
-- **Q3. Delivery results: read them back from kn-notify?** *Recommendation:* yes, through a
-  `statuses` operation that answers only the module's own messages (C14), so a send's page shows
-  sent and failed, not only "accepted". It changes kn-notify, a security path. Without it, a
-  recipient stays `queued`, and SMTP failures are visible only in the email log.
+| # | Question | Decision |
+|---|---|---|
+| Q1 | **The daily cap: the operator's limit per tier, or the tenant's own setting?** Today it is a tier quota (FREE 500, PROFESSIONAL 50,000, ENTERPRISE 500,000). The alternative was an install setting the tenant's admin sets, with no kn-core change; then only kn-notify's hourly module cap (`notify.modules.max-sends-per-hour`, operator-set, default 1000) would limit a tenant. | **The operator's quota** (decided): module quotas in kn-core's module host (C16), `kn-campaigns.quota.emails-per-day` default 50,000 a day, tier values as today. It is the module-quota seam spec p2/06 already promised, and any later module with a metered limit reuses it. A daily cap the tenant's admin could raise is no cap. |
+| Q2 | **Who may send?** The module must read whatever collection the admin picks, so it holds `VIEW_ALL_DATA` (C1), and a sender can mail any record's fields to any address, a test send included. | **`KN_CAMPAIGNS__SEND`, System Administrator only** (decided): one permission, granted by the package to the System Administrator profile only (not to the built-in Marketing User, as today), documented as all-data grade (C5). The alternative, checking that the sender may read the chosen collection, needs a delegated read core does not have for jobs that run later (spec p5/01 tokens live minutes). |
+| Q3 | **Delivery results: read them back from kn-notify?** It changes kn-notify, a security path. Without it, a recipient stays `queued`, and SMTP failures are visible only in the email log. | **Yes** (decided): `kn-notify.send` v3's `statuses` operation, which answers only the calling module's own messages (C14), so a send's page shows sent and failed, not only "accepted". |
 
 ### Hand-offs
 
