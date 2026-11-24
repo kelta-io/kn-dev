@@ -10749,6 +10749,63 @@
                 "title": "Category",
                 "type": "string",
                 "x-kn-order": 0
+              },
+              "columnLayout": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "enum": [
+                        "setting",
+                        "effective",
+                        "source",
+                        "override",
+                        "actions"
+                      ],
+                      "type": "string"
+                    },
+                    "label": {
+                      "title": "Label",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "title": "Column layout",
+                "type": "array"
+              },
+              "filters": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "enum": [
+                        "search",
+                        "category",
+                        "source"
+                      ],
+                      "type": "string"
+                    },
+                    "label": {
+                      "title": "Label",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
+                },
+                "title": "Filters",
+                "type": "array"
+              },
+              "title": {
+                "title": "Page title",
+                "type": "string"
               }
             },
             "type": "object"
@@ -10758,7 +10815,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -32477,6 +32534,12 @@
         },
         {
           "area": "setup",
+          "key": "core.settings.search",
+          "locale": "en",
+          "text": "Search settings"
+        },
+        {
+          "area": "setup",
           "key": "core.settings.setting",
           "locale": "en",
           "text": "Setting"
@@ -35353,11 +35416,40 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "settings",
                 "kind": "component",
-                "props": {},
+                "props": {
+                  "columnLayout": [
+                    {
+                      "field": "setting"
+                    },
+                    {
+                      "field": "effective"
+                    },
+                    {
+                      "field": "source"
+                    },
+                    {
+                      "field": "override"
+                    },
+                    {
+                      "field": "actions"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "field": "search"
+                    },
+                    {
+                      "field": "category"
+                    },
+                    {
+                      "field": "source"
+                    }
+                  ]
+                },
                 "slots": {},
                 "type": "kn.settings"
               }
@@ -35378,12 +35470,38 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "settings",
                 "kind": "component",
                 "props": {
-                  "category": "password-policy"
+                  "category": "password-policy",
+                  "columnLayout": [
+                    {
+                      "field": "setting"
+                    },
+                    {
+                      "field": "effective"
+                    },
+                    {
+                      "field": "source"
+                    },
+                    {
+                      "field": "override"
+                    },
+                    {
+                      "field": "actions"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "field": "search"
+                    },
+                    {
+                      "field": "source"
+                    }
+                  ],
+                  "title": "Password policy"
                 },
                 "slots": {},
                 "type": "kn.settings"

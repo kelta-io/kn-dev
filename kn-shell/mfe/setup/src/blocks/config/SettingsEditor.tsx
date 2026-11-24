@@ -21,9 +21,10 @@ import {
   useT,
 } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useId, useState } from 'react';
 import { sourceScope, tenantWritable } from './model.ts';
 import { readSettings, removeOverride, type Setting, type StoredValue, saveOverride } from './settings.ts';
+import { settingColumns, type settingFilters } from './settingsLayout.ts';
 
 const shown = (value: unknown): string => (value === null ? 'null' : JSON.stringify(value));
 
@@ -94,26 +95,95 @@ function Editor({
   );
 }
 
+interface LayoutItem<T extends string> {
+  readonly field: T;
+  readonly label?: string;
+}
+
 export function SettingsEditor({ props }: ViewComponentProps): ReactNode {
   const t = useT();
   const api = useApi();
   const client = useQueryClient();
   const category = typeof props.category === 'string' && props.category !== '' ? props.category : null;
+  const columns =
+    (props.columnLayout as LayoutItem<(typeof settingColumns)[number]>[] | undefined) ??
+    settingColumns.map((field) => ({ field, label: undefined }));
+  const filters = (props.filters as LayoutItem<(typeof settingFilters)[number]>[] | undefined) ?? [];
+  const filterId = useId();
+  const [criteria, setCriteria] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const read = useQuery({ queryKey: ['admin-settings'], queryFn: ({ signal }) => readSettings(api, signal) });
   const refresh = async () => {
     setEditing(null);
     await client.invalidateQueries({ queryKey: ['admin-settings'] });
   };
-  const rows =
+  const scoped =
     read.data?.settings.filter(
       (setting) =>
         setting.attributes.definition?.quota === undefined &&
         (category === null || setting.attributes.definition?.category === category),
     ) ?? [];
+  const filterValue = (setting: Setting, field: 'source' | 'category') =>
+    field === 'source' ? sourceScope(setting.attributes.source) : (setting.attributes.definition?.category ?? '');
+  const rows = scoped.filter((setting) =>
+    filters.every(({ field }) => {
+      const criterion = criteria[field]?.trim();
+      if (!criterion) return true;
+      if (field !== 'search') return filterValue(setting, field) === criterion;
+      return [
+        setting.attributes.key,
+        setting.attributes.definition?.label,
+        setting.attributes.definition?.description,
+      ].some((text) => text?.toLocaleLowerCase().includes(criterion.toLocaleLowerCase()));
+    }),
+  );
+  const labels = {
+    setting: t('core.settings.setting'),
+    effective: t('core.settings.effective'),
+    source: t('core.settings.source'),
+    override: t('core.settings.override'),
+    actions: t('core.settings.actions'),
+    search: t('core.settings.search'),
+    category: t('core.components.category'),
+  };
   return (
     <Page testId="settings-editor">
-      <PageHeader title={t('core.settings.title')} description={t('core.settings.description')} />
+      <PageHeader
+        title={String(props.title || t('core.settings.title'))}
+        description={t('core.settings.description')}
+      />
+      <div className="flex flex-wrap gap-3">
+        {filters.map(({ field, label }) => (
+          <label htmlFor={`${filterId}-${field}`} key={field} className="grid gap-1 text-sm">
+            {label || labels[field]}
+            {field === 'search' ? (
+              <input
+                id={`${filterId}-${field}`}
+                type="search"
+                className="rounded border border-border bg-surface px-2 py-1"
+                value={criteria[field] ?? ''}
+                onChange={(event) => setCriteria({ ...criteria, [field]: event.target.value })}
+              />
+            ) : (
+              <select
+                id={`${filterId}-${field}`}
+                className="rounded border border-border bg-surface px-2 py-1"
+                value={criteria[field] ?? ''}
+                onChange={(event) => setCriteria({ ...criteria, [field]: event.target.value })}
+              >
+                <option value="">{t('shell.setup.all')}</option>
+                {[...new Set(scoped.map((setting) => filterValue(setting, field)).filter(Boolean))]
+                  .sort()
+                  .map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+              </select>
+            )}
+          </label>
+        ))}
+      </div>
       {read.isPending ? <Skeleton /> : null}
       {read.isError ? (
         <ErrorMessage title={t('core.settings.error')} onRetry={() => void read.refetch()} testId="error-message" />
@@ -125,11 +195,11 @@ export function SettingsEditor({ props }: ViewComponentProps): ReactNode {
         <Table>
           <thead>
             <TableRow>
-              <TableHeaderCell>{t('core.settings.setting')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.settings.effective')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.settings.source')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.settings.override')}</TableHeaderCell>
-              <TableHeaderCell>{t('core.settings.actions')}</TableHeaderCell>
+              {columns.map(({ field, label }) => (
+                <TableHeaderCell key={field} testId={`header-${field}`}>
+                  {label || labels[field]}
+                </TableHeaderCell>
+              ))}
             </TableRow>
           </thead>
           <tbody>
@@ -139,52 +209,78 @@ export function SettingsEditor({ props }: ViewComponentProps): ReactNode {
               const override = read.data?.overrides.get(key);
               const writable = tenantWritable(definition);
               return (
-                <TableRow key={key} data-testid="setting-row" data-key={key}>
-                  <TableCell>
-                    <div className="font-medium">{definition?.label ?? key}</div>
-                    <div className="text-xs text-muted-fg">{key}</div>
-                    {definition?.description === undefined ? null : (
-                      <div className="text-xs">{definition.description}</div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {editing === key ? (
-                      <Editor setting={setting} override={override} onDone={() => void refresh()} />
-                    ) : (
-                      <code className="text-xs">{shown(setting.attributes.value)}</code>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge testId="setting-effective-source">{sourceScope(setting.attributes.source)}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {override === undefined ? (
-                      <span className="text-xs text-muted-fg">{t('core.settings.inherited')}</span>
-                    ) : (
-                      <code className="text-xs" data-testid="setting-override">
-                        {shown(override.attributes.value)}
-                      </code>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {writable && editing !== key ? (
-                      <div className="flex gap-1">
-                        <Button size="sm" variant="secondary" onClick={() => setEditing(key)}>
-                          {t('core.settings.edit')}
-                        </Button>
-                        {override === undefined ? null : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => void removeOverride(api, override).then(refresh)}
-                          >
-                            {t('core.settings.reset')}
-                          </Button>
-                        )}
-                      </div>
-                    ) : null}
-                  </TableCell>
-                </TableRow>
+                <Fragment key={key}>
+                  <TableRow data-testid="setting-row" data-key={key}>
+                    {columns.map(({ field }) => {
+                      switch (field) {
+                        case 'setting':
+                          return (
+                            <TableCell key={field}>
+                              <div className="font-medium">{definition?.label ?? key}</div>
+                              <div className="text-xs text-muted-fg">{key}</div>
+                              {definition?.description === undefined ? null : (
+                                <div className="text-xs">{definition.description}</div>
+                              )}
+                            </TableCell>
+                          );
+                        case 'effective':
+                          return (
+                            <TableCell key={field}>
+                              <code className="text-xs">{shown(setting.attributes.value)}</code>
+                            </TableCell>
+                          );
+                        case 'source':
+                          return (
+                            <TableCell key={field}>
+                              <Badge testId="setting-effective-source">{sourceScope(setting.attributes.source)}</Badge>
+                            </TableCell>
+                          );
+                        case 'override':
+                          return (
+                            <TableCell key={field}>
+                              {override === undefined ? (
+                                <span className="text-xs text-muted-fg">{t('core.settings.inherited')}</span>
+                              ) : (
+                                <code className="text-xs" data-testid="setting-override">
+                                  {shown(override.attributes.value)}
+                                </code>
+                              )}
+                            </TableCell>
+                          );
+                        case 'actions':
+                          return (
+                            <TableCell key={field}>
+                              {writable && editing !== key ? (
+                                <div className="flex gap-1">
+                                  <Button size="sm" variant="secondary" onClick={() => setEditing(key)}>
+                                    {t('core.settings.edit')}
+                                  </Button>
+                                  {override === undefined ? null : (
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      onClick={() => void removeOverride(api, override).then(refresh)}
+                                    >
+                                      {t('core.settings.reset')}
+                                    </Button>
+                                  )}
+                                </div>
+                              ) : null}
+                            </TableCell>
+                          );
+                        default:
+                          return null;
+                      }
+                    })}
+                  </TableRow>
+                  {editing === key && writable && (
+                    <TableRow>
+                      <TableCell colSpan={columns.length}>
+                        <Editor setting={setting} override={override} onDone={() => void refresh()} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>

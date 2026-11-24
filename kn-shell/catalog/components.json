@@ -9473,6 +9473,63 @@
             "title": "Category",
             "type": "string",
             "x-kn-order": 0
+          },
+          "columnLayout": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "enum": [
+                    "setting",
+                    "effective",
+                    "source",
+                    "override",
+                    "actions"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "title": "Label",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "title": "Column layout",
+            "type": "array"
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "enum": [
+                    "search",
+                    "category",
+                    "source"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "title": "Label",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "title": "Filters",
+            "type": "array"
+          },
+          "title": {
+            "title": "Page title",
+            "type": "string"
           }
         },
         "type": "object"
@@ -9482,7 +9539,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

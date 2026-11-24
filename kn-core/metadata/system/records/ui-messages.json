@@ -1091,6 +1091,7 @@
     {"key":"core.settings.reset","locale":"en","area":"setup","text":"Use inherited"},
     {"key":"core.settings.save","locale":"en","area":"setup","text":"Save"},
     {"key":"core.settings.saveError","locale":"en","area":"setup","text":"The setting was not saved. Your value is kept."},
+    {"key":"core.settings.search","locale":"en","area":"setup","text":"Search settings"},
     {"key":"core.settings.setting","locale":"en","area":"setup","text":"Setting"},
     {"key":"core.settings.source","locale":"en","area":"setup","text":"From"},
     {"key":"core.settings.title","locale":"en","area":"setup","text":"Settings"},

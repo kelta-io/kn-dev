@@ -656,8 +656,37 @@
             "kind": "component",
             "id": "settings",
             "type": "kn.settings",
-            "componentVersion": "1.0.0",
-            "props": {},
+            "componentVersion": "1.1.0",
+            "props": {
+              "columnLayout": [
+                {
+                  "field": "setting"
+                },
+                {
+                  "field": "effective"
+                },
+                {
+                  "field": "source"
+                },
+                {
+                  "field": "override"
+                },
+                {
+                  "field": "actions"
+                }
+              ],
+              "filters": [
+                {
+                  "field": "search"
+                },
+                {
+                  "field": "category"
+                },
+                {
+                  "field": "source"
+                }
+              ]
+            },
             "slots": {},
             "events": {}
           }
@@ -681,9 +710,35 @@
             "kind": "component",
             "id": "settings",
             "type": "kn.settings",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
-              "category": "password-policy"
+              "category": "password-policy",
+              "columnLayout": [
+                {
+                  "field": "setting"
+                },
+                {
+                  "field": "effective"
+                },
+                {
+                  "field": "source"
+                },
+                {
+                  "field": "override"
+                },
+                {
+                  "field": "actions"
+                }
+              ],
+              "filters": [
+                {
+                  "field": "search"
+                },
+                {
+                  "field": "source"
+                }
+              ],
+              "title": "Password policy"
             },
             "slots": {},
             "events": {}

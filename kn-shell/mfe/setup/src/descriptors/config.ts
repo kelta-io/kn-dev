@@ -1,5 +1,6 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 import { COMPONENTS } from '../api.ts';
+import { settingColumns, settingFilters } from '../blocks/config/settingsLayout.ts';
 
 const COMMON: Pick<
   ComponentDescriptor,
@@ -190,16 +191,36 @@ export const configDictionaryDescriptor: ComponentDescriptor = {
   a11y: TABLE_A11Y,
 };
 
+function layoutItems(
+  title: string,
+  fields: readonly string[],
+): ComponentDescriptor['propsSchema']['properties'][string] {
+  return {
+    type: 'array',
+    title,
+    items: {
+      type: 'object',
+      properties: { field: { type: 'string', enum: [...fields] }, label: { type: 'string', title: 'Label' } },
+      required: ['field'],
+      additionalProperties: false,
+    },
+  };
+}
+
 /** `kn.settings`: settings by their definitions (spec p2/19 R9). */
 export const settingsDescriptor: ComponentDescriptor = {
   ...COMMON,
   key: 'kn.settings',
+  version: '1.1.0',
   icon: 'sliders',
   displayName: 'Settings',
   description: "Each setting's effective value and source, and this tenant's override, edited by its schema.",
   propsSchema: {
     type: 'object',
     properties: {
+      title: { type: 'string', title: 'Page title' },
+      columnLayout: { ...layoutItems('Column layout', settingColumns), minItems: 1 },
+      filters: layoutItems('Filters', settingFilters),
       category: {
         type: 'string',
         title: 'Category',
