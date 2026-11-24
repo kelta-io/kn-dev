@@ -101,6 +101,9 @@ jobs:
     if: needs.plan.outputs.step == 'bump'
     runs-on: kelta-small
     timeout-minutes: 10
+    # The PR is opened as the kelta-release App: GitHub refuses PRs from GITHUB_TOKEN here, and a
+    # PR opened with it would start no CI. The App's key is only in the `release` environment.
+    environment: release
     permissions:
       contents: write
       pull-requests: write
@@ -111,12 +114,19 @@ jobs:
         timeout-minutes: 3
         with:
           python-version: "3.12"
+      - name: Release App token
+        id: app-token
+        timeout-minutes: 2
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.KN_RELEASE_APP_ID }}
+          private-key: ${{ secrets.KN_RELEASE_APP_KEY }}
       - name: Bump and open the PR
         timeout-minutes: 5
         env:
           SDK: ${{ inputs.sdk }}
           VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           branch="chore/sdk-$SDK-v$VERSION"
