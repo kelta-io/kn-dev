@@ -213,7 +213,8 @@
           "type": "object",
           "required": [
             "type",
-            "value"
+            "value",
+            "codes"
           ],
           "additionalProperties": false,
           "properties": {
@@ -226,6 +227,13 @@
                 "type": "string"
               },
               "description": "The labels: one for `PICKLIST`, any number for `MULTI_PICKLIST`, joined by the locale's list format."
+            },
+            "codes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The stored values, in the labels' order: what a condition compares (C12: on the raw value, never the formatted one)."
             }
           }
         },

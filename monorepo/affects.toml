@@ -82,6 +82,12 @@ jobs = ["clock"]
 glob = ["kn-sdk-rust/crates/kn-js-engine/**", "kn-sdk-rust/scripts/build-wasm-guests.sh", "kn-core/crates/core-wasm/engine/**"]
 jobs = ["wasm-guests"]
 
+# The document renderer (spec p6/12 C17): a workspace of its own, outside the Cargo graph, and
+# kn-core vendors its build. Its WIT and the fonts its tests use are inputs too.
+[[path]]
+glob = ["kn-core/crates/documents-render/**", "kn-core/scripts/build-renderer.sh", "kn-core/crates/core-documents/engine/**", "kn-core/crates/core-documents/fonts/**", "kn-protocol/wit/kn-render/**"]
+jobs = ["renderer"]
+
 # Data the Rust crates embed from outside their crate directory.
 [[path]]
 glob = ["kn-core/metadata/**", "kn-core/schemas/**", "kn-core/tests/**"]

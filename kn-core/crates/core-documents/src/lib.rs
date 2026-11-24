@@ -1,0 +1,15 @@
+//! Documents (kn-dev spec p6/12): PDFs of records, rendered from `document-templates` by the
+//! sandboxed renderer `documents-render`.
+//!
+//! - [`engine`]: the vendored renderer component, checked by its digest at startup (C17).
+//! - [`fonts`]: the vendored fonts, each pinned by its digest (C20).
+
+pub mod engine;
+pub mod fonts;
+
+/// A lower-case hex `sha256`.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}

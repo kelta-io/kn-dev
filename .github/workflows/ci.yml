@@ -71,6 +71,7 @@ jobs:
       stand_in: ${{ steps.affected.outputs.job_stand_in }}
       clock: ${{ steps.affected.outputs.job_clock }}
       wasm_guests: ${{ steps.affected.outputs.job_wasm_guests }}
+      renderer: ${{ steps.affected.outputs.job_renderer }}
       images_matrix: ${{ steps.affected.outputs.images_matrix }}
       images: ${{ steps.affected.outputs.images }}
       images_kept: ${{ steps.affected.outputs.images_kept }}
@@ -221,6 +222,20 @@ jobs:
             fi
           done
           exit $bad
+      - name: kn-core's vendored renderer is the source's build (spec p6/12 C17)
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          # The Wasm renderer job proves kn-core/crates/documents-render builds to its committed
+          # digest; the vendored copy must be that build.
+          built=$(tr -d '[:space:]' < kn-core/crates/documents-render/kn-render.wasm.sha256)
+          dir=kn-core/crates/core-documents/engine
+          pinned=$(tr -d '[:space:]' < "$dir/kn-render.wasm.sha256")
+          actual=$(sha256sum "$dir/kn-render.wasm" | cut -c1-64)
+          if [ "$actual" != "$pinned" ] || [ "$actual" != "$built" ]; then
+            echo "::error::$dir/kn-render.wasm is $actual, pinned $pinned; the source builds $built (kn-core/crates/documents-render/BUILD.md)."
+            exit 1
+          fi
       - name: Symlink rule (D6)
         timeout-minutes: 2
         run: python3 scripts/symlinks.py --check
@@ -746,6 +761,70 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  renderer:
+    name: Wasm renderer
+    needs: changes
+    # The document renderer kn-core vendors (spec p6/12 C17): Typst in a component that imports
+    # nothing, its own workspace outside the Cargo graph. Built twice, in two directories; both
+    # builds must give the committed sha256 (kn-core/crates/documents-render/BUILD.md).
+    if: needs.changes.outputs.renderer == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      # No sccache: the guest's bytes are the point.
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-deny
+      - name: Format (the renderer's workspace)
+        timeout-minutes: 5
+        run: cargo fmt --all --check --manifest-path kn-core/crates/documents-render/Cargo.toml
+      - name: Build the renderer
+        timeout-minutes: 25
+        run: kn-core/scripts/build-renderer.sh build --out "$RUNNER_TEMP/first"
+      - name: Build it again, in another directory
+        timeout-minutes: 25
+        env:
+          KN_RENDER_WORK: ${{ runner.temp }}/second-work
+          # The build tool runs on this machine and is no part of the guest: it is not built twice.
+          KN_RENDER_HOST_TARGET: ${{ github.workspace }}/target/renderer-build/host
+        run: kn-core/scripts/build-renderer.sh build --out "$RUNNER_TEMP/second"
+      - name: Two builds, one digest, the committed renderer
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          first="$(cat "$RUNNER_TEMP/first/kn-render.wasm.sha256")"
+          second="$(cat "$RUNNER_TEMP/second/kn-render.wasm.sha256")"
+          echo "kn-render $first"
+          if [ "$first" != "$second" ]; then
+            echo "::error::kn-render.wasm is not reproducible: $first, then $second."
+            exit 1
+          fi
+          committed="$(cat kn-core/crates/documents-render/kn-render.wasm.sha256)"
+          if [ "$committed" != "$first" ]; then
+            echo "::error::kn-render.wasm is $first, and kn-core/crates/documents-render/kn-render.wasm.sha256 says $committed. Run kn-core/scripts/build-renderer.sh vendor and commit the new digest and the vendored copy with the change that moved it (kn-core/crates/documents-render/BUILD.md)."
+            exit 1
+          fi
+      - name: Clippy
+        timeout-minutes: 20
+        run: kn-core/scripts/build-renderer.sh clippy
+      - name: Tests
+        timeout-minutes: 20
+        run: kn-core/scripts/build-renderer.sh test --out "$RUNNER_TEMP/first"
+      - name: cargo-deny
+        timeout-minutes: 5
+        run: cargo deny --manifest-path kn-core/crates/documents-render/Cargo.toml --workspace --config kn-core/crates/documents-render/deny.toml check
+      - name: Keep the renderer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: renderer
+          path: ${{ runner.temp }}/first/
+          if-no-files-found: error
+          retention-days: 14
+
   formula-wasm:
     name: Formula WASM
     needs: changes
@@ -1109,6 +1188,7 @@ jobs:
       - protocol
       - browser
       - wasm-guests
+      - renderer
       - formula-wasm
       - cli-binaries
       - stand-in

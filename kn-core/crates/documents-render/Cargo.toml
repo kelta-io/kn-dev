@@ -1,0 +1,72 @@
+# kn's document renderer (kn-dev spec p6/12 C17-C20): a guest of the wasm sandbox that implements
+# the world `kn:render/renderer` on Typst. A security path: kn-core vendors and runs the built
+# component. It is its own workspace, with its own lock file, as kn-js-engine is: wit-bindgen's
+# exports need `unsafe`, which the root workspace forbids. `host/` is the build tool (the
+# component encoder and the zero-import check) and the tests that run the built component.
+# BUILD.md pins every build input.
+[package]
+name = "documents-render"
+description = "kn's document renderer: the world kn:render/renderer on Typst, as a WebAssembly component (kn-dev spec p6/12)."
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/kelta-io/kn-dev"
+publish = false
+
+[lib]
+# The component's core module, and a library for the native test target.
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# Exact versions: each is an input of the renderer's digest (BUILD.md).
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-render = "=0.15.1"
+icu = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
+fixed_decimal = { version = "=0.7.3", default-features = false }
+icu_experimental = { version = "=0.7.0", default-features = false, features = ["compiled_data"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
+
+[dev-dependencies]
+proptest = { version = "1.7", default-features = false, features = ["std"] }
+
+[workspace]
+members = [".", "host"]
+resolver = "3"
+
+# A guest: `unsafe` is needed for wit-bindgen's output only, so it is `deny`, allowed on that one
+# module with a reason. The sandbox contains a guest's memory safety.
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+
+# The native tests lay out real documents: unoptimized Typst is too slow for them.
+[profile.test]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 2

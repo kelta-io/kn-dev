@@ -1,0 +1,25 @@
+# The renderer's build tool and its tests: it makes the renderer's core module a component (no
+# adapter: the module imports nothing) and refuses one that lists any import; its tests run the
+# built component in wasmtime through an empty linker, configured like kn-core's sandbox. It runs
+# on the build machine, never in a guest.
+[package]
+name = "documents-render-host"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+wasmparser = "0.261"
+wit-component = "0.261"
+
+[dev-dependencies]
+serde_json = "=1.0.154"
+# kn-core's wasmtime. The tests compile with parallel compilation, which kn-core leaves out
+# (spec p4/11): only how fast the test compiles depends on it, not what runs.
+wasmtime = { version = "=50.0.3", default-features = false, features = ["anyhow", "component-model", "cranelift", "parallel-compilation", "pooling-allocator", "runtime", "std"] }

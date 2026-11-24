@@ -8,7 +8,7 @@
       "total": { "type": "currency", "value": "1234.50", "currency": "EUR" },
       "discount": null,
       "approved": { "type": "boolean", "value": true },
-      "status": { "type": "picklist", "value": ["Paid"] },
+      "status": { "type": "picklist", "value": ["Paid"], "codes": ["paid"] },
       "notes": {
         "type": "richText",
         "value": [

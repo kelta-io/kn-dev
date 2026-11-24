@@ -3,6 +3,7 @@
 kn-cli/src/commands/mcp/mcp-clients.json
 kn-core/crates/core-modules/module-surface.json
 kn-core/crates/core-wasm/wit
+kn-core/crates/documents-render/wit
 kn-core/metadata/system/records/components.json
 kn-core/metadata/ui-messages.en.json
 kn-core/modules
@@ -12,9 +13,9 @@ kn-edge/crates/kn-edge-core/package
 kn-files/crates/kn-files/module
 kn-identity/crates/kn-identity-admin/tests/fixtures/modules/kn-notify
 kn-identity/crates/kn-identity/package
-kn-notify/crates/kn-notify/module
 kn-mcp/crates/kn-mcp/module
 kn-mcp/crates/kn-mcp/schemas
+kn-notify/crates/kn-notify/module
 kn-observability/crates/kn-observability/module
 kn-protocol/packages/core/records/components.json
 kn-sdk-rust/crates/kn-audit/catalog/event-types.v1.yaml
@@ -36,8 +37,8 @@ kn-sdk-web/packages/sdk/src/schemas/component.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/config-type-schema.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/core
 kn-sdk-web/packages/sdk/src/schemas/type-names.json
-kn-sdk-web/packages/sdk/src/schemas/ui-bridge.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/ui-bridge-vectors.json
+kn-sdk-web/packages/sdk/src/schemas/ui-bridge.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/ui-message-catalog.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/ui-theme-tokens.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/view-corpus.v1.json

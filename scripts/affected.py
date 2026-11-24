@@ -31,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
-JOBS = ("guards", "protocol", "acceptance", "tooling", "stand-in", "clock", "wasm-guests")
+JOBS = ("guards", "protocol", "acceptance", "tooling", "stand-in", "clock", "wasm-guests", "renderer")
 
 
 # --- globs ----------------------------------------------------------------------------------

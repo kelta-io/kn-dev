@@ -1,0 +1,83 @@
+# Documents (spec p6/12)
+
+PDFs of records, rendered from `document-templates` by kn's own renderer. This file is the
+renderer's operating record: what it is, how it is built, and the measurements the render limits
+are set from (C39). The slice's later parts (the config types, the routes, the flow tool, the
+shell blocks) add their sections as they land.
+
+## The renderer
+
+| Part | Where |
+|---|---|
+| Source: Typst 0.15.1, the block-tree compiler, the ICU4X formatter, the `World` | `crates/documents-render/` (its own workspace, [`BUILD.md`](../crates/documents-render/BUILD.md)) |
+| The contract: one export, no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.0.0`) |
+| The build, reproducible | `scripts/build-renderer.sh build` (CI: `Wasm renderer`, two builds, one digest) |
+| The vendored component and its digest | `crates/core-documents/engine/kn-render.wasm`, `.sha256` (CI: `Guards`) |
+| The committed digest the source builds | `crates/documents-render/kn-render.wasm.sha256` |
+| The fonts, each pinned | `crates/core-documents/fonts/`, `fonts.json`, `OFL.txt` |
+
+**No value is ever Typst source** (C19). The compiler writes source from the tree's structure;
+every text the template authored and every value of the record is an entry of `sys.inputs.s`,
+which the source reads by index (`s.at(12)`) and places as text. Conditions, a table's `where` and
+its `sort` are evaluated in Rust on the raw values.
+
+**Nothing to reach** (C18). The component imports nothing, so kn-core instantiates it through an
+empty linker. Inside, the `World` serves the generated main file, `/assets/<key>` of the request
+(PNG or JPEG bytes only), the request's fonts and `today` from the request's `now`; anything else,
+a package import included, is an error. A render is a pure function of its request: the same
+request gives the same bytes and spends the same fuel.
+
+**What kn-core does before the render** (the WIT's `request.template`): it replaces every colour
+token with its theme's light `#rrggbb`, sets the theme's `fg` as `style.color` when the template
+sets none, and sets a `fileName` when the template sets none (its label and the record's display
+value). The renderer answers the `fileName` texts in a PDF's `values`: the document's name.
+
+**Rounding.** A decimal shown with fewer fraction digits than it has is rounded half away from zero
+(`2.5` is `3`, `-2.5` is `-3`). A currency is shown with its CLDR digits.
+
+## Spike: the numbers the limits are set from (C39)
+
+Measured on worker-01 (x86-64), 2026-11-24, with the vendored component
+(`88c74aee…`, 38 365 621 bytes, 11.8 MB gzipped) in wasmtime 50.0.3 configured with kn-core's pool
+maxima and an empty linker: `documents-render-host`'s test `the_c39_record`. Fuel is deterministic:
+the same request spends the same fuel on any machine. Wall time is this machine's.
+
+| Render | Pages | Fuel | Peak memory | Wall |
+|---|---|---|---|---|
+| A one-page letter, one viewer page at 72 dpi | 1 | 0.29 G | 18 MiB | 23 ms |
+| An invoice of 1000 one-line rows, no viewer page | 39 | 4.8 G (4.8 M per row) | 81 MiB | 0.75 s |
+| The same, 20 viewer pages at 96 dpi | 39 | 27.7 G (1.14 G per page image) | 96 MiB | 2.3 s |
+| **C39's invoice:** 1000 rows of about five lines over 97 pages, 20 viewer pages at 96 dpi | 97 | **40.8 G** | **201 MiB** | **3.8 s** |
+
+**The component's shape** against kn-core's per-instance maxima (`core_wasm::caps`): one memory
+(170 pages, 10.6 MiB, to start), one table of 11 082 elements (cap 100 000), one core instance
+(cap 32), instance metadata within `CORE_INSTANCE_BYTES`. It fits the pool as it is
+(`the_renderer_fits_the_pool_maxima_and_renders`).
+
+**Compile.** kn-core's wasmtime compiles without parallelism (spec p4/11): **28.7 s** serial on this
+machine (2.7 s with parallel compilation), about 98 MB of compiled code held in memory once per
+process. A compile that long cannot run before the process reports ready without slowing every
+rollout by half a minute, nor on the one-thread compile pool without stalling every module compile
+behind it.
+
+**Size.** 38.4 MB: the Typst crates are about 7 MB of code; Typst's bibliography (hayagriva and its
+CSL data) about 4.4 MB, its syntax highlighting (two-face) 1.9 MB and its hyphenation patterns
+(hypher) 1.2 MB, none of which a document uses but Typst 0.15 cannot leave out; ICU4X's compiled
+data with the currency and percent formatters about 6 MB. `wasm-opt` saves about 10 % and nothing at
+compile time, so the build does not use it.
+
+**What the numbers set** (kn-core's settings land with the sandbox's render entry point and the
+config types; spec p6/12's build notes record each):
+
+| Limit | Provisional | Set | From |
+|---|---|---|---|
+| `wasm.render.fuel` | default 20 G, cap 60 G | **default 80 G, cap 200 G** | C39's invoice at 40.8 G, twice; the cap covers 100 viewer pages (114 G) and the layout |
+| `wasm.render.memory-mib` | default 256 | **default 384** (cap 512, a pool slot) | C39's invoice at 201 MiB, about twice |
+| `wasm.render.deadline-ms` | default 10 000, cap 20 000 | unchanged | 3.8 s here for C39's invoice; 80 G of fuel is about 7.5 s at this machine's rate |
+| `KN_RENDER_MEMORY_MIB` | default 1024 | **default 2048** | two generations and two previews at 384 MiB each |
+| `documents.viewer.max-pages` | default 20 | unchanged | 20 page images are 23 G, more than half of C39's invoice: the viewer is the cost to watch |
+
+**Plugins.** `typst-library` 0.15.1 depends on `wasmi` (Typst's plugin runtime) unconditionally;
+the spec asked for a build without it. It stays, unreachable: a plugin needs a `.wasm` file, and
+the `World` serves none (only sniffed PNG and JPEG assets), and the compiler never writes `plugin`.
+Leaving it out would need a Typst fork.
