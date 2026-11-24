@@ -1,0 +1,136 @@
+// The field picker's choices (kn-dev spec p6/12 C32): a collection's fields the admin may read,
+// to-one paths one hop through a reference, and the to-many relationships a table reads. They come
+// from the collection metadata the admin reads (`GET /api/collection-definitions/{name}` and their
+// `fieldPermissions`), so a field hidden from them is not offered. The server checks every path at
+// save (C6) whatever the picker offered.
+import type { CollectionSchema, CollectionSchemaField, PrincipalPermissions } from '@kn/sdk';
+import { collectionSchemaQuery, useApi } from '@kn/sdk/react';
+import { usePermissions } from '@kn/shell-api';
+import { NativeSelect, useT } from '@kn/ui';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { Labeled } from './labels.tsx';
+
+export interface PathOption {
+  readonly path: string;
+  readonly label: string;
+}
+
+function readable(schema: CollectionSchema, permissions: PrincipalPermissions): CollectionSchemaField[] {
+  const hidden = permissions.fieldPermissions[schema.name] ?? {};
+  return schema.fields.filter((field) => hidden[field.name] !== 'HIDDEN' && field.writeOnly !== true);
+}
+
+const labelOf = (field: CollectionSchemaField): string => field.displayName ?? field.name;
+
+/** The value paths of `collection`: its readable fields, then one hop through each reference. */
+export function valuePaths(
+  root: CollectionSchema,
+  targets: ReadonlyMap<string, CollectionSchema>,
+  permissions: PrincipalPermissions,
+): PathOption[] {
+  const options: PathOption[] = [];
+  for (const field of readable(root, permissions)) {
+    options.push({ path: field.name, label: labelOf(field) });
+    const target = field.reference === undefined ? undefined : targets.get(field.reference.target);
+    if (target === undefined) continue;
+    for (const child of readable(target, permissions)) {
+      if (child.reference !== undefined) continue;
+      options.push({ path: `${field.name}.${child.name}`, label: `${labelOf(field)} › ${labelOf(child)}` });
+    }
+  }
+  return options;
+}
+
+/** The to-many relationships of `root` a table may read: each related list's inverse name. */
+export function manyPaths(root: CollectionSchema, children: ReadonlyMap<string, CollectionSchema>): PathOption[] {
+  const options: PathOption[] = [];
+  for (const list of root.relatedLists ?? []) {
+    const child = children.get(list.collection);
+    const name = child?.fields.find((field) => field.name === list.field)?.reference?.relationshipName;
+    if (typeof name === 'string' && name !== '') {
+      options.push({ path: name, label: list.displayName ?? child?.displayName ?? list.collection });
+    }
+  }
+  return options;
+}
+
+/** The child collection a to-many path of `root` names, if any. */
+export function childOf(
+  root: CollectionSchema | undefined,
+  children: ReadonlyMap<string, CollectionSchema>,
+  path: string,
+): string | undefined {
+  for (const list of root?.relatedLists ?? []) {
+    const child = children.get(list.collection);
+    if (child?.fields.find((field) => field.name === list.field)?.reference?.relationshipName === path) {
+      return list.collection;
+    }
+  }
+  return undefined;
+}
+
+function useSchemas(names: readonly string[]): ReadonlyMap<string, CollectionSchema> {
+  const client = useApi();
+  const unique = [...new Set(names)].sort();
+  const answers = useQueries({ queries: unique.map((name) => collectionSchemaQuery(client, name)) });
+  const map = new Map<string, CollectionSchema>();
+  unique.forEach((name, index) => {
+    const data = answers[index]?.data;
+    if (data !== undefined) map.set(name, data);
+  });
+  return map;
+}
+
+/** A collection's schema, its value paths and its to-many paths. */
+export function useCollectionPaths(collection: string) {
+  const client = useApi();
+  const permissions = usePermissions();
+  const root = useQuery({ ...collectionSchemaQuery(client, collection), enabled: collection !== '' });
+  const schema = root.data;
+  const targets = useSchemas(
+    schema === undefined
+      ? []
+      : readable(schema, permissions).flatMap((field) =>
+          field.reference === undefined ? [] : [field.reference.target],
+        ),
+  );
+  const children = useSchemas((schema?.relatedLists ?? []).map((list) => list.collection));
+  return {
+    schema,
+    values: schema === undefined ? [] : valuePaths(schema, targets, permissions),
+    many: schema === undefined ? [] : manyPaths(schema, children),
+    childOf: (path: string) => childOf(schema, children, path),
+  };
+}
+
+/** A select of `options`; a stored path the list lacks stays shown, so a load never loses it. */
+export function PathSelect({
+  label,
+  value,
+  options,
+  onChange,
+  testId,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly PathOption[];
+  readonly onChange: (path: string) => void;
+  readonly testId?: string;
+}): ReactNode {
+  const t = useT();
+  const known = options.some((option) => option.path === value);
+  return (
+    <Labeled label={label}>
+      <NativeSelect value={value} onChange={(event) => onChange(event.target.value)} testId={testId}>
+        <option value="">{t('setup.documents.choose')}</option>
+        {known || value === '' ? null : <option value={value}>{value}</option>}
+        {options.map((option) => (
+          <option key={option.path} value={option.path}>
+            {option.label}
+          </option>
+        ))}
+      </NativeSelect>
+    </Labeled>
+  );
+}

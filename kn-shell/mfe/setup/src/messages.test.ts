@@ -4,6 +4,15 @@ import { createTranslate } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../../src/i18n/messages.ts';
 import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
+import {
+  BLOCK_TYPES,
+  FONTS,
+  FORMAT_STYLES,
+  INLINE_TYPES,
+  MARKS,
+  OPERATORS,
+  REGIONS,
+} from './blocks/documents/model.ts';
 import { STATE_TYPES } from './blocks/flows/document.ts';
 import { STEP_LOGGING } from './blocks/flows/model.ts';
 import { SANDBOX_CODES, codeSegment as sandboxCodeSegment } from './blocks/sandboxes/sandboxes.ts';
@@ -49,6 +58,21 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.flows.stepLogging.': STEP_LOGGING,
   'core.mfaRule.': REQUIRED,
   'core.mfaRule.amr.': ACCEPT_AMR,
+  'setup.documents.': ['locale', 'timeZone'],
+  'setup.documents.align.': ['start', 'center', 'end', 'justify'],
+  'setup.documents.block.': BLOCK_TYPES,
+  'setup.documents.condition.': ['compare', 'all', 'any', 'not'],
+  'setup.documents.firstPage.': ['header', 'footer'],
+  'setup.documents.fontName.': FONTS,
+  'setup.documents.format.': FORMAT_STYLES,
+  'setup.documents.inline.': INLINE_TYPES,
+  'setup.documents.length.': ['short', 'medium', 'long', 'full'],
+  'setup.documents.margin.': ['top', 'right', 'bottom', 'left'],
+  'setup.documents.mark.': MARKS,
+  'setup.documents.op.': OPERATORS,
+  'setup.documents.region.': REGIONS,
+  'setup.documents.source.': ['tenant', 'generator', 'field', 'fixed'],
+  'setup.documents.warning.': ['missingGlyphs', 'localeFallback'],
   'setup.sandboxes.code.': SANDBOX_CODES.map(sandboxCodeSegment),
 };
 

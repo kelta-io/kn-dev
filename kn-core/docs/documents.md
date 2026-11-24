@@ -192,6 +192,22 @@ the viewer, `…/file` through `@kn/sdk`'s `download` with `Accept: application/
 would send no token), and `DELETE` (shown only with `DELETE_DOCUMENTS`). The server stays the judge
 of every check; the block only hides what would be refused.
 
+## In setup: the template editor `kn.document-template-editor` (C32, C33)
+
+Core's package seeds three setup routes in the `userInterface` category, each needing
+`CUSTOMIZE_APPLICATION`: `core.document-templates` (`/document-templates`, a `kn.record-list` of
+`document-templates`), `core.document-templates.new` (`kn.config-editor` in mode `new`: key, label
+and collection; the editor opens after create) and `core.document-templates.edit`
+(`/document-templates/:id`, kn-shell's setup block `kn.document-template-editor` with
+`template: {"$route": "id"}`). Assets have no page of their own: the generic config page
+(`/config/document-assets`) lists them, and the editor's image picker uploads one.
+
+The editor reads the template with `GET /api/document-templates/{id}` and saves one `PATCH` of the
+changed members with `If-Match`; the server's save validator (C6) is the only judge, and its `400`
+pointers mark their blocks. The preview pane posts the working copy as `definition` to
+`/document-previews` 600 ms after the last edit, aborting the older request; the field picker reads
+`collection-definitions` as the admin, so a field hidden from them is not offered.
+
 ## Spike: the numbers the limits are set from (C39)
 
 Measured on worker-01 (x86-64), 2026-11-24, with the vendored component

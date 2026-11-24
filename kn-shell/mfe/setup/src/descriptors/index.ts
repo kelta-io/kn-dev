@@ -30,6 +30,7 @@ import {
 import { configGitDescriptor } from './config-git.ts';
 import { connectedAppsGrantsDescriptor, connectedAppsSecretsDescriptor } from './connected-apps.ts';
 import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
+import { documentTemplateEditorDescriptor } from './documents.ts';
 import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
 import {
   deadLetterDiscardDescriptor,
@@ -142,6 +143,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   flowDesignerDescriptor,
   flowRunDescriptor,
   jobRunsDescriptor,
+  // Spec p6/12: the document template editor.
+  documentTemplateEditorDescriptor,
   // Spec p4/09: the modules pages.
   moduleVersionsDescriptor,
   modulePlanDescriptor,

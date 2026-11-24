@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3) and the record page block `kn.documents` (§10, D1) are built; the template editor follows. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3), the record page block `kn.documents` (§10, D1) and the template editor `kn.document-template-editor` (§10, D2) are built; the acceptance suite follows. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -999,3 +999,41 @@ changes; the rule's text above is changed in the PR that implements the note.
   `data:image/png;base64,` URI; a document with no viewer pages says to download it.
 - **Authors** are read as `GET /api/users?filter[id][in]=…&fields[users]=email`; a caller who may
   not read users sees no author, never an error.
+
+### D2: the template editor `kn.document-template-editor` (`kn-shell` `mfe/setup/src/blocks/documents/`)
+
+- **Its own entry.** `blocks/documents/index.ts` is the block's entry in the setup bundle's
+  `exposes.json`, so the editor's code loads in its own chunk on the edit route only. Its pure rules
+  are `model.ts` (the stored tree edited by path, pointers, the changed members a save sends);
+  `fields.tsx` is the field picker, `editors.tsx` the inline and condition editors, `Inspector.tsx`
+  the page setup and each block's form, `Canvas.tsx` the page and the palette, `Preview.tsx` the
+  live preview.
+- **Inline runs, not Lexical.** C32 named the catalog's Lexical with custom nodes. The stored inline
+  list (text with marks, field, page number, page count, generation time, line break) is already a
+  run list, and every inline needs a form of its own (a field's path and format, a time's format), so
+  the editor edits that list directly: one row per inline with its controls and a button per inline
+  type. Nothing converts to or from Lexical's JSON, so a load and a save cannot drift; the canvas
+  summarises each block's text and fields, and the preview shows the exact pages.
+- **Its own condition builder.** The list views' filter builder (spec p2/28) writes the record API's
+  filter, not C4's condition. The editor's builder writes C4's tree directly: a comparison (path,
+  operator, value; `in` takes a comma list; numbers and booleans are typed as such), or `all`, `any`
+  and `not` over conditions, nested.
+- **The image upload creates an asset.** `kn.file-input` (spec p6/09 C18) is a record-form control.
+  An asset is a config item with its bytes as base64 (C9), so the picker reads a PNG or JPEG in the
+  browser and posts a `document-assets` item (key from the file name, `mediaType`, `content`); the
+  server sniffs and caps it as every asset write.
+- **The table editor** lists the root's to-many relationships (each related list's child field's
+  `reference.relationshipName`) as sources; a cell's, a sort's and the row condition's paths come
+  from that child collection's schema, header, empty text and footer cells from the root's.
+- **Field visibility.** The picker reads `collection-definitions` and drops every field
+  `fieldPermissions` marks `HIDDEN` and every write-only one, one hop through each reference.
+- **Preview.** A sample record is picked from the record search (`/api/_search`), filtered to the
+  template's collection. 600 ms after the last edit (the draft or the record) the working copy goes
+  to `POST /api/document-previews` as `definition`; the next edit aborts the request in flight, and
+  an answer that arrives after its abort is dropped. A `400`'s pointers (under
+  `/data/attributes/definition`) mark their blocks as a save's do; the field values come back by
+  pointer and show beside each field inline.
+- **Settings and history.** Label, description, active, permission, theme, locale and time zone sit
+  on a Settings tab; History is the config type's versions (`ConfigHistory`), a revert reloading
+  the editor.
+

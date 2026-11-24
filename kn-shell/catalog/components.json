@@ -3408,6 +3408,185 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the header, the palette, the canvas lists and blocks, and the form.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a palette entry: adds that block. On a block or a list: selects it.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Nothing needs dragging (WCAG 2.2 SC 2.5.7): blocks move with Move up and Move down buttons. Every control is labelled; problems are announced at their blocks; the page count is in a polite live region.",
+        "pattern": "region"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; saves the changed members with If-Match and shows each refusal at its block.",
+      "displayName": "Document template editor",
+      "events": [],
+      "icon": "file",
+      "key": "kn.document-template-editor",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "listRoute": {
+            "description": "Opened by Back.",
+            "title": "Template list route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "template": {
+            "description": "The template's id.",
+            "title": "Template",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Saves the changed members with If-Match; disabled without changes.",
+            "id": "document-editor-save"
+          },
+          {
+            "description": "Shown while the draft differs from the saved version.",
+            "id": "document-editor-dirty"
+          },
+          {
+            "description": "Says a newer version was saved, with reload and overwrite.",
+            "id": "document-editor-conflict"
+          },
+          {
+            "description": "Loads the saved version, dropping the draft.",
+            "id": "document-editor-reload"
+          },
+          {
+            "description": "Saves the draft over the newer version.",
+            "id": "document-editor-overwrite"
+          },
+          {
+            "description": "The number of the save's or the preview's problems.",
+            "id": "document-editor-problem-count"
+          },
+          {
+            "description": "The problems at a block, a field or the page.",
+            "id": "document-editor-problem"
+          },
+          {
+            "description": "The block palette.",
+            "id": "document-editor-palette"
+          },
+          {
+            "description": "Adds a block of the type to the chosen list, after the selected block.",
+            "id": "document-editor-add-{type}"
+          },
+          {
+            "description": "The page, with data-page in millimetres.",
+            "id": "document-editor-canvas"
+          },
+          {
+            "description": "A block list (a region, a column, a branch), with data-list; chooses it.",
+            "id": "document-editor-list"
+          },
+          {
+            "description": "A block, with data-pointer and data-problem; selects it.",
+            "id": "document-editor-block"
+          },
+          {
+            "description": "The selected block's form, with data-block.",
+            "id": "document-editor-inspector"
+          },
+          {
+            "description": "The page setup and the file name.",
+            "id": "document-editor-page"
+          },
+          {
+            "description": "The page size.",
+            "id": "document-editor-page-size"
+          },
+          {
+            "description": "An inline list: text, fields, page number and count, time, line break.",
+            "id": "document-editor-inlines"
+          },
+          {
+            "description": "A field inline's path.",
+            "id": "document-editor-field-path"
+          },
+          {
+            "description": "A condition: a comparison, all, any or not.",
+            "id": "document-editor-condition"
+          },
+          {
+            "description": "A table's source, columns, sort, condition, empty text and footer.",
+            "id": "document-editor-table"
+          },
+          {
+            "description": "A table's to-many source.",
+            "id": "document-editor-table-source"
+          },
+          {
+            "description": "An image's asset.",
+            "id": "document-editor-asset"
+          },
+          {
+            "description": "Uploads a PNG or JPEG as a new asset and picks it.",
+            "id": "document-editor-asset-upload"
+          },
+          {
+            "description": "The Settings tab.",
+            "id": "document-editor-settings"
+          },
+          {
+            "description": "The preview pane.",
+            "id": "document-editor-preview"
+          },
+          {
+            "description": "Searches the sample record.",
+            "id": "document-editor-sample-search"
+          },
+          {
+            "description": "The sample record.",
+            "id": "document-editor-sample"
+          },
+          {
+            "description": "The preview's page count.",
+            "id": "document-editor-page-count"
+          },
+          {
+            "description": "The preview's warnings.",
+            "id": "document-editor-warnings"
+          },
+          {
+            "description": "One previewed page image.",
+            "id": "document-editor-preview-page"
+          }
+        ],
+        "root": "document-editor"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves between the documents' buttons.",
             "keys": "Tab"
           },

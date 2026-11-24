@@ -117,6 +117,10 @@ export interface ApiRequest {
   readonly body: unknown;
   /** The request's `Accept`. */
   readonly accept: string | null;
+  /** The request's `If-Match`. */
+  readonly ifMatch: string | null;
+  /** The request's abort signal, when it has one. */
+  readonly signal: AbortSignal | null;
 }
 
 export type ApiHandler = (request: ApiRequest) => Response | Promise<Response>;
@@ -318,6 +322,8 @@ export function fakeApi(
       query: url.searchParams,
       body: text === '' ? undefined : JSON.parse(text),
       accept: new Headers(init.headers).get('Accept'),
+      ifMatch: new Headers(init.headers).get('If-Match'),
+      signal: init.signal ?? null,
     };
     requests.push(request);
     const handler =
@@ -352,6 +358,7 @@ export interface ShellOptions {
   readonly slotAssignments?: readonly UiSlotRow[];
   readonly system?: Readonly<Record<string, boolean>>;
   readonly objectPermissions?: PrincipalPermissions['objectPermissions'];
+  readonly fieldPermissions?: PrincipalPermissions['fieldPermissions'];
   readonly settings?: Readonly<Record<string, unknown>>;
   /** The caller's stored own values (`/api/me/setting-values`), by key. */
   readonly ownValues?: Readonly<Record<string, unknown>>;
@@ -440,7 +447,7 @@ export function testShell(options: ShellOptions = {}) {
     permissions: {
       systemPermissions: { ...(options.system ?? ALL_SEED_PERMISSIONS) },
       objectPermissions: options.objectPermissions ?? {},
-      fieldPermissions: {},
+      fieldPermissions: options.fieldPermissions ?? {},
     },
     settings: options.settings ?? {},
     routes: createRouteTable(options.rows ?? SEED_ROUTES),
