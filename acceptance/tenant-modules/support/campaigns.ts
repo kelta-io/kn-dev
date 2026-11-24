@@ -11,7 +11,7 @@
  * The packaged schedule `kn-campaigns-run` is paused for the run; a case starts job runs itself.
  *
  * Environment, beyond ./api.ts:
- *   KN_CAMPAIGNS_URL  kn-campaigns' own address (`http://localhost:${KN_DEV_CAMPAIGNS_PORT:-8095}`),
+ *   KN_CAMPAIGNS_URL  kn-campaigns' own address (`http://localhost:${KN_DEV_CAMPAIGNS_PORT:-8096}`),
  *                     the upstream of the fixture's `/kn-campaigns` proxy. Every case skips without it.
  */
 import { randomBytes } from 'node:crypto';
