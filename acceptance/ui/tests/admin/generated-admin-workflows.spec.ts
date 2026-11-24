@@ -47,7 +47,8 @@ test.describe('P2.19 generated administration workflows', forSlice('p2/19'), () 
 
       await page.goto(tenantPath('/setup-audit'));
       const audit = page.getByTestId('config-audit');
-      await audit.getByLabel(/^type$/i).selectOption(TYPE);
+      // The seeded setup-audit view labels its type filter "Configuration type" (#783).
+      await audit.getByLabel(/^(configuration )?type$/i).selectOption(TYPE);
       await audit.getByLabel(/^item id$/i).fill(id);
       await audit.getByLabel(/^per page$/i).selectOption('1');
       const filtered = page.waitForResponse((r) => isAudit(r.url()) && new URL(r.url()).searchParams.get('filter[recordUUID][eq]') === id);
