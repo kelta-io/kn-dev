@@ -12,7 +12,7 @@ to slices too, and each of those slices waits for Q1.
 **Status (2026-11-23):** ⚪ Slice list approved by Craig (2026-11-19). Q2–Q4 are decided as
 recommended, and Q1 is decided (→ Decisions). Phase 6 builds 01–07 and 10. On 2026-11-23 Craig
 un-parked 08 and 09 ("do 8 and 9"): both are built although no tenant due to move uses them yet.
-Specs 01–07 and 09–11 are written; 08 is written, and Craig decided its §5 as recommended (2026-11-23). Legend of the Spec
+Specs 01–07 and 09–11 are written; 08 is written, and Craig decided its §5 as recommended (2026-11-23). Slice 12 (documents) was added on 2026-11-23 at Craig's request; its spec is drafted and waits for his review, and its Q1 asks whether it is built in Phase 6. Legend of the Spec
 column: ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 **Scope.** Today's tenant-module jobs, each with the simplest design that does the job:
@@ -29,6 +29,8 @@ column: ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merge
   from a file, as a job with per-row results.
 - **External data** (waits for Q1). An admin imports an OpenAPI spec, and flows call its
   operations with a vault credential.
+- **Documents** (spec 12, Q1 there). An admin designs an invoice, quote or letter template in a
+  WYSIWYG editor with a live preview; a user or a flow generates the PDF of a record, kept with it.
 - **SCIM** waits for a tenant that uses it (Q2).
 
 Not planned: `kn-telehealth` (Craig, 2026-11-19: "lets skip telehealth") and `kn-analytics`
@@ -103,13 +105,15 @@ the mapping only.
 | 09 | Bulk record jobs (security). A core job type `records.bulk`: insert, update, upsert or delete from an uploaded CSV or JSON file. Each row goes through the write pipeline as the caller, so permissions, field security, validation and hooks apply to every row, unlike today's `MANAGE_DATA` bypass. Per-row results are a log collection, downloadable as CSV, and a job can be aborted. The jobs page is a seeded view. | kn-core, kn-protocol, kn-shell, kn-dev | core | `dataops.bulk-jobs` (`port`, Craig 2026-11-23); `dataops.csv-import` merged | — | kn-core's write pipeline (`core-metadata/src/pipeline.rs`), the run identity (core-authz); new: kn-core `bulk_jobs.rs`, `bulk_jobs/` | 🔵 building, [spec](09-bulk-jobs.md) |
 | 10 | API calls and the `api-operation` tool (security). A tenant config type `apis` holds a base URL, an optional vault credential (`api-key`, `basic-auth`, `bearer-token`, bound to the base URL) and hand-written operations; each operation becomes a derived `flow-tools` row `api.<api>.<operation>` of kind `api-operation` (spec p3 design call 4). Core sends it through `kn-egress` to hosts an admin approves in `egress-hosts` (`MANAGE_EGRESS`), https and public addresses only. The call id is the idempotency key, the timeout is enforced, and secrets are redacted from results. The APIs page is a view. OpenAPI import (`api-specs`) stays later (spec Q1). | kn-core, kn-protocol, kn-sdk-rust, kn-dev | core | `external-data.call-api` (`port`, Q1); `external-data.api-specs` stays `later` | — | kn-core vault and flow tools; kn-sdk-rust `kn-egress` | ✅ [spec](10-api-operations.md) |
 | 11 | Module gates: `acceptance/gate/p6.yaml` and the runner wiring. Each built module's black-box suite, its inbound webhook cases and `kn-conformance` against it. The modules and their stand-ins join the gate stacks through Phase 6 overlays: MinIO, and signed SNS and HMAC test senders. | kn-dev | — | — | each module it gates | the test senders' keys and CAs, if any (rule 10, kn-dev's own) | 🟡 built, [spec](11-module-gates.md) |
+| 12 | Documents (security). Business documents (invoices, quotes, letters) as PDFs from a record and its related records. Templates are a core config type `document-templates`: page setup, header and footer, and a block tree (text, merge fields, a table per related list, images from the config type `document-assets`, conditions) with its JSON Schema in kn-protocol, checked at save. Generation reads the record as its caller or a flow run's identity, so record access and field security apply to every field the template uses; a hidden field fails it. A first-party Typst guest renders in core's wasm sandbox, importing nothing, with every value passed as an input, never as source, and formats numbers, money and dates by locale. Issued documents are immutable and stored by core with viewer page images; reading one needs the record and every field it used. The flow tool `document.generate`, the record block `kn.documents` and the setup block `kn.document-template-editor` with a live preview. Mailing a document is Q3 of its spec. | kn-core, kn-protocol, kn-edge, kn-shell, kn-dev | core | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation` (draft) | — | kn-core `core-wasm` (the render caps), `core-authz` (the reader check), kn-edge routes; new: kn-core `core-documents/`, `documents-render/`, `kn-core/src/documents.rs`, `documents/` | ⚪ drafted, [spec](12-documents.md) |
 
-**Security slices:** 03, 04, 05, 08, 09 and 10. Each spec gets the reviewer bot before Craig's
+**Security slices:** 03, 04, 05, 08, 09, 10 and 12. Each spec gets the reviewer bot before Craig's
 review. Each code PR names the security paths it touches and waits for Craig's GitHub review
 (CLAUDE.md rule 10). An out-of-tree module repo keeps its own security paths and CODEOWNERS, as
 kn-billing does (spec p4/12 C30), so a module slice adds its webhook verifiers, credential
 handling and member routes to its own repo's list. Slice 04 adds `kn-files/` to kn-dev's list,
-and slice 03 adds the sandbox provisioning path.
+slice 03 adds the sandbox provisioning path, and slice 12 adds kn-core's documents crates and
+routes.
 
 ### Each module: module repo, core, or data
 
@@ -122,6 +126,7 @@ and slice 03 adds the sandbox provisioning path.
 | kn-dataops | **Core, no module** (09) | A bulk write must run as the caller through the write pipeline. A module would run as its own principal and hold every grant, which is today's bypass. |
 | kn-external-data | **Core, no module** (10) | `api-operation` is a `flow-tools` implementation kind (spec p3 design call 4). A module's egress hosts are fixed in its manifest, but an API's host is tenant data that must go through the tenant's allow-list and vault. |
 | kn-scim | **Not built** (Q2). When built: a distribution module in kn-dev on `kn-module`, a protocol adapter over core's users and groups API | It needs nothing beyond the public API, as kn-mcp does. |
+| kn-documents | **Core, no module** (12) | Generation must read as its caller and as a flow run's identity, with field security on every field; a module acts as its own principal, and a delegated token reaches only route calls (spec p5/01 D5). Templates are configuration, and only core defines config types. The renderer runs in core's wasm sandbox. |
 | kn-files | **v2 platform module** in kn-dev (04) | spec p5 → Not in Phase 5: the `ModuleBlobs` port, a platform module with credential reads and event subscriptions. |
 | kn-telehealth | **Not planned** (Craig, 2026-11-19) | → Rows moved out. |
 
@@ -132,14 +137,14 @@ ships it in kn-dev first, then `sdk-release.yml` releases it, then the module bu
 ## Order and waves
 
 The modules are independent lanes. Each module repo has one writer at a time, so its slices run
-in their number order. The core slices (03, 09, 10) touch different crates and may run side by
+in their number order. The core slices (03, 09, 10, 12) touch different crates and may run side by
 side. Specs may all be written now. Builds start when Q1 says a moving tenant uses the module.
 
 | Wave | Slices | Can start when |
 |---|---|---|
 | 1 | 01, 03 | Q1 answered; these serve rows Craig already decided `port` |
 | 2 | 02 (01) | as soon as 01 is built |
-| any | 04 → 05 → 06 → 07; 08; 09; 10 | Q1 says a moving tenant uses that module |
+| any | 04 → 05 → 06 → 07; 08; 09; 10; 12 | Q1 says a moving tenant uses that module |
 | per module | 11 | the module's last slice is built |
 
 The longest lane is support: 04 → 05 → 06 → 07. Start it first if its tenants move first.
@@ -268,7 +273,7 @@ Each item is one slice when its first tenant needs it. The seam that keeps it ch
 Slice 11 reuses the phase-generalized runner (specs p2/39 to p5/23). Only what Phase 6 adds is
 new. Spec [11](11-module-gates.md) holds the detail: one gate group per job a moving tenant
 needs (`alerting`, `sandboxes`, `files`, `support`, `api-calls`), so the core slices 03, 04 and 10
-get groups of their own rather than joining a module's (its D2), and 08 and 09 wait in
+get groups of their own rather than joining a module's (its D2), and 08, 09 and 12 wait in
 `notGated:` until built:
 
 - **The gate list** `acceptance/gate/p6.yaml`, with `env: { KN_PHASE: "6" }`. It holds one group

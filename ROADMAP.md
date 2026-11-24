@@ -289,7 +289,7 @@ most become cheap once the foundation exists.
 | Tenant-defined flow tools (subflow, API operation, script) | reusable automation building blocks without a module | P3 |
 | Permission simulator + preview-as | "view this page / record / route as profile X" in the builder and the record page (Cedar WASM, instant) | Phase 8 (spec p2 → Decisions, Q5) |
 | Access-change analysis | the profile/sharing edit screen shows what the change grants or revokes before save | P2, as the plan of the profile change; no SMT solver (spec p2 → Cut or merged) |
-| Document templates | Typst templates as metadata, `GENERATE_DOCUMENT` flow tool, "Generate PDF" record action (invoices, letters, visit summaries) | P6 (`kn-documents`) |
+| Document templates | templates as config (a block tree compiled to Typst), a WYSIWYG editor with a live preview, the `document.generate` flow tool, a "Generate PDF" record block (invoices, quotes, letters) | P6 slice 12, core (spec p6/12; its Q1 asks for the phase) |
 | Excel import/export | `.xlsx` beside CSV in list export, bulk import and reports | P6 |
 | Generated data dictionary + ER diagram + per-tenant API docs | living documentation of each tenant's app | P2: the data dictionary over the dependency graph; API docs with `core.query.openapi` (`later`) |
 | Tenant templates | a new tenant (or sandbox) starts from a chosen template: modules, packages, profiles, theme | P2: a template is a bundle |
@@ -365,7 +365,7 @@ one of today's tables.
 | `kn-support` | tenant | 7.0k / 1.8k | mailboxes, inbound ingest (SES/HMAC), sanitizer, SLA sweep, replies, templates, auto-reply policy |
 | `kn-campaigns` | tenant | 1.6k / 0.7k | mass email via `notify.send`, throttle, governor |
 | `kn-analytics` (**not planned**, Craig 2026-11-17) | tenant | ~4.6k / 1.3k | reports (CSV, Excel, Typst PDF), dashboards + data API, end-user analytics viewer, analytics capture; Superset embed as an optional provider |
-| `kn-documents` | tenant | new (PDF writer today) | `document-templates` (Typst as metadata), flow tool `GENERATE_DOCUMENT`, record action "Generate PDF" |
+| `kn-documents` (**core, no module**: spec p6/12) | core | new (PDF writer today) | config types `document-templates` (a block tree compiled to Typst) and `document-assets`, flow tool `document.generate`, record block `kn.documents` ("Generate PDF"), PDFs stored by core |
 | `kn-scim` | tenant | 1.7k | SCIM 2.0 Users/Groups/Discovery |
 | `kn-environments` | tenant | ~2.5k / 2.3k | sandboxes, cloning, four-eyes promotion |
 | `kn-dataops` | tenant | ~2.9k / 0.8k | bulk jobs, CSV import, data export, duplicate detection + merge |
@@ -619,7 +619,7 @@ requires the one check `Quality Gate` and a code owner's review on a security pa
 | GraalVM polyglot JS | **replace with wasmtime + javy** (QuickJS compiled to Wasm) | one sandbox with fuel metering (deterministic timeouts), memory caps and capability-scoped host functions. Shopify Functions runs tenant code this way. The same runtime runs module Wasm components (below) |
 | Spring Cloud Gateway | **Pingora-based `kn-edge`** (Cloudflare's Rust proxy framework) | production-grade pooling, HTTP/1.1 + 2, TLS, WebSocket and SSE proxying, graceful reload; edge logic is Pingora filters and does not hand-roll a proxy on hyper. Traefik stays the cluster ingress and sends the PROXY protocol, so the edge sees real client IPs |
 | Spring Authorization Server | own Rust OP (decided) | borrow designs from **Rauthy** and **Kanidm** (both Rust, OIDC providers, licenses AGPL-compatible); `webauthn-rs` (from Kanidm) for passkeys |
-| PDFBox | **Typst** (Rust typesetting library) | report PDFs today; also a data-driven product feature: `document-templates` (Typst source stored as metadata) + flow tool `GENERATE_DOCUMENT` (invoices, letters, visit summaries) |
+| PDFBox | **Typst** (Rust typesetting library), compiled to a WebAssembly guest that core's wasm sandbox runs | report PDFs today; in Kelta Next a data-driven product feature: `document-templates` (a block tree compiled to Typst, record values passed as inputs, never as source; spec p6/12) + flow tool `document.generate` (invoices, quotes, letters) |
 | JavaMail + jsoup | **Stalwart mail crates** (`mail-builder`, `mail-send` with DKIM signing, `mail-parser`, `mail-auth` for SPF/DKIM/DMARC checks on inbound) + `ammonia` | DKIM signing fixes the From-domain and `Sender` deliverability work-arounds; the support mailbox can verify inbound mail itself. Optional: the **Stalwart** server (Rust) as the open-source MX for inbound, with SES as a provider |
 | Hosted embedding API | **local default** (`fastembed` on ONNX Runtime, or `candle`) in `kn-ai`, hosted models behind the `providers` catalog | semantic search works with no third-party dependency (open-source default) |
 | CNPG PgBouncer pooler | keep; evaluate **PgDog** (Rust pooler with sharding) in Phase 8 | the path to the planned cell-based tenant routing |
@@ -687,7 +687,7 @@ Updated 2026-10-31 from the Phase 0 spike results ([`specs/p0/README.md`](specs/
 | Crypto | `aws-lc-rs` for RS256 signing (constant time, key parsed once; byte-identical to today's Nimbus tokens, spike e §3); `jsonwebtoken` (`aws_lc_rs` backend) for verification; `p256`, `aes-gcm` (ciphertext-compatible with today), `bcrypt` (existing `{bcrypt}` hashes) + `argon2` (spike g). The `rsa` crate is banned in `cargo-deny` (RUSTSEC-2023-0071, no fixed release) |
 | Identity | own serde types for the OP (`openidconnect` and `oauth2` are client libraries, and `openidconnect` 4 pulls in `rsa` unconditionally; spike e §3.4), `totp-rs`, `webauthn-rs`; SAML SP = `samael` 0.0.22 pinned exactly behind a `kn-saml` wrapper, with 4 fixes upstreamed or forked (spike f §4.1). xmlsec rules out a static musl image for identity: choose `distroless/cc` + the xmlsec `.so` set, Alpine (built, 12.3 MB), or a pure-Rust XML-DSig crate after it passes the same harness (spike f §5). Federation RP library still open |
 | Flows, scripts, Wasm | `serde_json_path` (RFC 9535), `croner`, `wasmtime` (component model) + javy 9.1 (QuickJS: no `Intl`, always UTC; divergences listed in spike c §5); `rquickjs` is the viable fallback (spike c §8) |
-| Templates, documents | `minijinja` (sandboxed; today's merge-field syntax as a compat layer), `typst` |
+| Templates, documents | `minijinja` (sandboxed; today's merge-field syntax as a compat layer), `typst` and `icu4x` (CLDR formatting) in the documents renderer guest (spec p6/12) |
 | Email | `mail-builder`, `mail-send`, `mail-parser`, `mail-auth`, `ammonia` |
 | Files, images, data | `object_store`, `image` + `fast_image_resize`, `csv`, `calamine` + `rust_xlsxwriter` (Excel import/export) |
 | Schemas | `jsonschema` (validation, also WASM), `schemars` (schemas from Rust types) |
@@ -973,11 +973,11 @@ against the new stack. `kn-files`, `kn-webhooks` and SAML are `later` (Craig,
   kn-cli ships for Linux and macOS without code signing.
 
 **Phase 6 — Tenant modules (parallel)**: ~~telehealth~~ (`kn-telehealth` is not planned, 2026-11-19), alerting, support, campaigns, ~~analytics~~ (`kn-analytics` is not
-planned, 2026-11-17), SCIM (waits for a tenant that uses it, 2026-11-19), environments, data-ops, external data. Default to declarative views; a custom component
+planned, 2026-11-17), SCIM (waits for a tenant that uses it, 2026-11-19), environments, data-ops, external data, documents (asked for 2026-11-23). Default to declarative views; a custom component
 only where the catalog cannot express it (and it then joins the catalog).
 - Gate: each module's slice tests, its inbound webhook cases included. A module is built when a tenant that is due to move uses it.
 - Slices: [`specs/p6/README.md`](specs/p6/README.md) (draft, 2026-11-19): slices 01–11, their
-  order and design calls. Sandboxes, bulk jobs and API operations are core features, not modules;
+  order and design calls. Sandboxes, bulk jobs, API operations and documents are core features, not modules;
   alerting, support and campaigns are out-of-tree module repos. Q1–Q4 wait for Craig:
   which tenants move first and which modules they use, SCIM, the per-module gate, alert channels.
 

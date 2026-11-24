@@ -6473,17 +6473,70 @@
 - id: documents.pdf-rendering
   name: "PDF rendering (report PDF export)"
   area: documents
-  decision: later
+  decision: change
   decisionSource: draft
-  why: "follows analytics.reports (report PDF export)"
-  target: { repo: kn-documents, phase: null }
+  why: "today's only PDF is a report's fixed table (PdfTableWriter); reports went with kn-analytics (Craig, 2026-11-17), so Kelta Next renders PDFs from document templates instead: Typst in core's wasm sandbox, a block tree compiled with values as inputs, never source (spec p6/12 C17-C21)"
+  target: { repo: kn-core, phase: 6 }
   status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/documents.spec.ts"
   notes: |
+    planned: slice p6/12
     finding: no test asserts PDF output today.
+    Report export (`GET /api/reports/{id}/export?format=pdf`) had 0 requests in 30 days (analytics.reports, drop). Phase per spec p6/12 Q1.
+
+- id: documents.templates
+  name: "Document templates and assets (config types)"
+  area: documents
+  decision: change
+  decisionSource: draft
+  why: "new job (Craig, 2026-11-23): invoices, quotes and letters from a record and its related records. `document-templates` and `document-assets` are core config types (history, plan/apply, packages, MCP and CLI for free); the layout is a block tree with a JSON Schema in kn-protocol, checked at save (spec p6/12 C3-C9)"
+  target: { repo: kn-core, phase: 6 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/documents.spec.ts"
+  notes: |
+    planned: slice p6/12
+    Today's Kelta has no document templates; its merge fields were `${field}` in mail text (MergeFieldRenderer). Raw Typst templates are spec p6/12 Q2.
+
+- id: documents.template-editor
+  name: "Document template editor with live preview"
+  area: documents
+  decision: change
+  decisionSource: draft
+  why: "new job (Craig, 2026-11-23): a WYSIWYG editor for page setup, header and footer, merge fields, related-list tables, images and conditions, with a preview rendered by the same renderer against a sample record; a setup-bundle block on the template's edit view (spec p6/12 C32, C33)"
+  target: { repo: kn-shell, phase: 6 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/documents.spec.ts"
+  notes: |
+    planned: slice p6/12
+
+- id: documents.generation
+  name: "Generate, view and download document PDFs"
+  area: documents
+  decision: change
+  decisionSource: draft
+  why: "new job (Craig, 2026-11-23): generation as the caller or a flow run's identity with field security on every field used, immutable documents stored by core with viewer page images, the record page block kn.documents and the flow tool document.generate (spec p6/12 C10-C16, C22-C31)"
+  target: { repo: kn-core, phase: 6 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/documents.spec.ts"
+  notes: |
+    planned: slice p6/12
+    Mailing a document needs attachments in kn-notify.send, and quote acceptance or e-signature a public link: spec p6/12 Q3.
 
 - id: scim.users
   name: "SCIM 2.0 Users"

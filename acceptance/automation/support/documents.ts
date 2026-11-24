@@ -1,0 +1,261 @@
+/**
+ * Support for the P6.12 documents cases (kn-dev specs/p6/12-documents.md §6): template and asset
+ * config items, the block tree's builders, generation, previews, the binary downloads, hidden
+ * fields and platform settings.
+ *
+ * Kelta Next only. Every path is under the tenant's API base (`API_BASE_URL` names the slug).
+ */
+import { createHash } from 'node:crypto';
+
+import { expect, type APIRequestContext } from '@playwright/test';
+
+import {
+  admin,
+  call,
+  create,
+  isRecord,
+  resourceOf,
+  resourcesOf,
+  show,
+  uniqueName,
+  type ApiResult,
+  type Client,
+  type Resource,
+  type Scratch,
+} from './api';
+import { profileId } from './approvals';
+import { registerSecret } from './run-secrets';
+
+export const TEMPLATES = '/api/document-templates';
+export const ASSETS = '/api/document-assets';
+export const DOCUMENTS = '/api/documents';
+export const PREVIEWS = '/api/document-previews';
+export const OPTIONS = '/api/document-template-options';
+export const PDF = 'application/pdf';
+export const JSON_API = 'application/vnd.api+json';
+
+/** A 1×1 PNG, base64. */
+export const PNG_1X1 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+/** An SVG image, base64: never a document asset (spec C9). */
+export const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>').toString('base64');
+
+// ---------------------------------------------------------------------------------------------
+// The block tree (kn-protocol schemas/documents/document-template.v1.schema.json, spec §1)
+// ---------------------------------------------------------------------------------------------
+
+export type Node = Record<string, unknown>;
+
+export function text(value: string, extra: Node = {}): Node {
+  return { type: 'text', text: value, ...extra };
+}
+
+export function field(path: string, extra: Node = {}): Node {
+  return { type: 'field', path, ...extra };
+}
+
+export function paragraph(...content: Node[]): Node {
+  return { type: 'paragraph', content };
+}
+
+/** A template key no other case uses (`^[a-z][a-z0-9-]{0,62}$`). */
+export function templateKey(prefix = 'acc-doc'): string {
+  return uniqueName(prefix).replace(/_/g, '-');
+}
+
+/** A template item's attributes: active, of `collection`, with `body`. */
+export function templateAttributes(collection: string, body: readonly Node[], extra: Node = {}): Node {
+  return { key: templateKey(), label: 'Acceptance document', collection, active: true, body, ...extra };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Calls
+// ---------------------------------------------------------------------------------------------
+
+export function postTemplate(request: APIRequestContext, client: Client, attributes: Node): Promise<ApiResult> {
+  return create(request, client, TEMPLATES, 'document-templates', attributes);
+}
+
+/** Creates a template and returns it; asserts 201. */
+export async function createTemplate(request: APIRequestContext, client: Client, attributes: Node): Promise<Resource> {
+  const created = await postTemplate(request, client, attributes);
+  expect(created.status, show(created)).toBe(201);
+  return resourceOf(created);
+}
+
+export function postAsset(request: APIRequestContext, client: Client, content: string, mediaType: string): Promise<ApiResult> {
+  return create(request, client, ASSETS, 'document-assets', {
+    key: templateKey('acc-asset'),
+    label: 'Acceptance image',
+    mediaType,
+    content,
+  });
+}
+
+export interface GenerateInput {
+  readonly template: string;
+  readonly collection: string;
+  readonly record: string;
+  readonly idempotencyKey?: string;
+}
+
+export function generate(request: APIRequestContext, client: Client, input: GenerateInput): Promise<ApiResult> {
+  return create(request, client, DOCUMENTS, 'documents', { ...input });
+}
+
+/** Generates and returns the document; asserts 201. */
+export async function generated(request: APIRequestContext, client: Client, input: GenerateInput): Promise<Resource> {
+  const result = await generate(request, client, input);
+  expect(result.status, show(result)).toBe(201);
+  return resourceOf(result);
+}
+
+export function listDocuments(request: APIRequestContext, client: Client, scratch: Scratch, record: string): Promise<ApiResult> {
+  return call(request, client, 'GET', `${DOCUMENTS}?filter[collection]=${scratch.name}&filter[record]=${record}`);
+}
+
+/** The ids of a record's documents as `client` lists them; asserts 200. */
+export async function documentIds(request: APIRequestContext, client: Client, scratch: Scratch, record: string): Promise<string[]> {
+  const listed = await listDocuments(request, client, scratch, record);
+  expect(listed.status, show(listed)).toBe(200);
+  return resourcesOf(listed).map((document) => document.id);
+}
+
+export function preview(request: APIRequestContext, client: Client, attributes: Node): Promise<ApiResult> {
+  return create(request, client, PREVIEWS, 'document-previews', attributes);
+}
+
+/** Previews and returns the answer; asserts 201. */
+export async function previewed(request: APIRequestContext, client: Client, attributes: Node): Promise<Resource> {
+  const result = await preview(request, client, attributes);
+  expect(result.status, show(result)).toBe(201);
+  return resourceOf(result);
+}
+
+/** The formatted text a preview placed for the field inline at `pointer` (spec → Preview). */
+export function valueAt(answer: Resource, pointer: string): string | undefined {
+  const values = answer.attributes.values;
+  if (!Array.isArray(values)) return undefined;
+  const found = values.find((entry: unknown) => isRecord(entry) && entry.pointer === pointer);
+  return isRecord(found) && typeof found.text === 'string' ? found.text : undefined;
+}
+
+/** Every Unicode space as one ASCII space, so CLDR's no-break spaces compare plainly. */
+export function spaces(value: string | undefined): string {
+  return (value ?? '').replace(/[\s  ]+/g, ' ');
+}
+
+export interface RawAnswer {
+  readonly status: number;
+  readonly headers: Record<string, string>;
+  readonly bytes: Buffer;
+}
+
+/** One call with any `Accept` and extra headers; the body as bytes (the PDF download). */
+export async function raw(
+  request: APIRequestContext,
+  client: Client,
+  method: 'GET' | 'PATCH' | 'DELETE',
+  path: string,
+  headers: Record<string, string>,
+  body?: unknown,
+): Promise<RawAnswer> {
+  if (client.token === null || client.token === '') throw new Error(`${client.label}: a token is required`);
+  const all: Record<string, string> = { ...headers, Authorization: `Bearer ${registerSecret(client.token)}` };
+  if (body !== undefined) all['Content-Type'] = JSON_API;
+  const response = await request.fetch(`${client.base}${path}`, {
+    method,
+    headers: all,
+    data: body === undefined ? undefined : JSON.stringify(body),
+    failOnStatusCode: false,
+  });
+  return { status: response.status(), headers: response.headers(), bytes: await response.body() };
+}
+
+export function sha256Hex(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** A `data:image/png;base64,` URI's bytes start with the PNG signature. */
+export function isPngDataUri(value: unknown): boolean {
+  const prefix = 'data:image/png;base64,';
+  if (typeof value !== 'string' || !value.startsWith(prefix)) return false;
+  const bytes = Buffer.from(value.slice(prefix.length), 'base64');
+  return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fields, field security and settings
+// ---------------------------------------------------------------------------------------------
+
+/** Adds one field to an existing scratch collection (a rollup once its child exists); asserts 201. */
+export async function addField(
+  request: APIRequestContext,
+  client: Client,
+  scratch: Scratch,
+  { name, type, ...attributes }: { name: string; type: string; [attribute: string]: unknown },
+): Promise<void> {
+  const added = await create(
+    request,
+    client,
+    '/api/fields',
+    'fields',
+    { name, displayName: name, fieldType: type, ...attributes },
+    { collectionId: { data: { type: 'collections', id: scratch.id } } },
+  );
+  expect(added.status, show(added)).toBe(201);
+}
+
+export async function fieldId(request: APIRequestContext, scratch: Scratch, name: string): Promise<string> {
+  const result = await call(request, admin, 'GET', `/api/fields?filter[collectionId][eq]=${scratch.id}&filter[name][eq]=${name}`);
+  expect(result.status, show(result)).toBe(200);
+  const [found] = resourcesOf(result);
+  expect(found, show(result)).toBeDefined();
+  return found.id;
+}
+
+/** Hides `scratch.name` from `profile` (spec p2/24); returns the grant's id. */
+export async function hideField(request: APIRequestContext, profile: string, scratch: Scratch, name: string): Promise<string> {
+  const hidden = await create(
+    request,
+    admin,
+    '/api/profile-field-permissions',
+    'profile-field-permissions',
+    { visibility: 'HIDDEN' },
+    {
+      profileId: { data: { type: 'profiles', id: await profileId(request, profile) } },
+      fieldId: { data: { type: 'fields', id: await fieldId(request, scratch, name) } },
+    },
+  );
+  expect(hidden.status, show(hidden)).toBe(201);
+  return resourceOf(hidden).id;
+}
+
+export async function unhideField(request: APIRequestContext, grantId: string): Promise<void> {
+  await call(request, admin, 'DELETE', `/api/profile-field-permissions/${grantId}`);
+}
+
+async function storedPlatformValue(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
+  const result = await call(request, client, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  expect(result.status, show(result)).toBe(200);
+  const row = resourcesOf(result).find((item) => item.attributes.key === key && item.attributes.scope === 'platform');
+  return row === undefined ? null : row.id;
+}
+
+/** Stores `value` for `key` at platform scope as the platform admin; asserts success. */
+export async function writePlatformSetting(request: APIRequestContext, client: Client, key: string, value: unknown): Promise<void> {
+  const id = await storedPlatformValue(request, client, key);
+  const result =
+    id !== null
+      ? await call(request, client, 'PATCH', `/api/admin/setting-values/${encodeURIComponent(id)}`, {
+          data: { type: 'setting-values', id, attributes: { value } },
+        })
+      : await create(request, client, '/api/admin/setting-values', 'setting-values', { key, scope: 'platform', value });
+  expect([200, 201], show(result)).toContain(result.status);
+}
+
+/** Removes the platform value of `key`, if one is stored. */
+export async function removePlatformSetting(request: APIRequestContext, client: Client, key: string): Promise<void> {
+  const id = await storedPlatformValue(request, client, key);
+  if (id !== null) await call(request, client, 'DELETE', `/api/admin/setting-values/${encodeURIComponent(id)}`);
+}
