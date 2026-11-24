@@ -64,5 +64,6 @@ export function sdkClient(rt: Pick<Runtime, 'fetch'>, connection: Connection, lo
     patch: unsupported,
     delete: unsupported,
     moduleRoute: unsupported,
+    download: unsupported,
   };
 }

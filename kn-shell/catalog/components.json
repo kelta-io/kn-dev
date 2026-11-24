@@ -3408,6 +3408,107 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves between the documents' buttons.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Opens a document, generates, downloads or deletes.",
+            "keys": "Enter"
+          },
+          {
+            "action": "Closes the viewer or the picker.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Each page image's alternative text names its page number; paging buttons are disabled at either end.",
+        "pattern": "list"
+      },
+      "category": "data",
+      "codeExport": null,
+      "description": "On a record page: the record's generated PDF documents, newest first. It generates one from a template the caller may use, shows its pages, downloads the PDF and deletes it when the caller holds DELETE_DOCUMENTS.",
+      "displayName": "Documents",
+      "events": [],
+      "icon": "file-text",
+      "key": "kn.documents",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "description": "The record's collection; bind it to the page's route.",
+            "title": "Collection",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "record": {
+            "description": "The record's id; bind it to the page's route.",
+            "title": "Record",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          }
+        },
+        "required": [
+          "collection",
+          "record"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The record's documents.",
+            "id": "documents-list"
+          },
+          {
+            "description": "One document: its name, template, author, date and pages.",
+            "id": "documents-row"
+          },
+          {
+            "description": "The record has no document.",
+            "id": "documents-empty"
+          },
+          {
+            "description": "The documents could not be read.",
+            "id": "documents-error"
+          },
+          {
+            "description": "Generate PDF: shown only when a template may be used.",
+            "id": "documents-generate"
+          },
+          {
+            "description": "The template picker, when several templates may be used.",
+            "id": "documents-picker"
+          },
+          {
+            "description": "The viewer dialog of a document's page images.",
+            "id": "documents-viewer"
+          },
+          {
+            "description": "The page image shown.",
+            "id": "documents-page"
+          },
+          {
+            "description": "Downloads the PDF.",
+            "id": "documents-download"
+          },
+          {
+            "description": "Deletes a document: shown only with DELETE_DOCUMENTS.",
+            "id": "documents-delete"
+          }
+        ],
+        "root": "documents-block"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves to the recipient input and the Send button.",
             "keys": "Tab"
           }

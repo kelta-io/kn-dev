@@ -1,4 +1,4 @@
-// The shell's own view blocks (kn-dev spec p6/09 C18): first-party components any view, app or
+// The shell's own view blocks (kn-dev spec p6/09 C18, p6/12 C30): first-party components any view, app or
 // setup, may place, with no bundle to load. Each joins its code to its contract in the generated
 // `compiled.json` (`pnpm run catalog`), since runtime code never reads a descriptor; `SHELL_BLOCKS`
 // is a literal table `scripts/catalog.mjs` reads for S1. `withShellBlocks` adds them to a view's
@@ -11,11 +11,13 @@ import {
 } from '@kn/blocks/view-runtime';
 import type { ComponentType } from 'react';
 import compiled from './compiled.json' with { type: 'json' };
+import { DocumentsBlock } from './documents.tsx';
 import { FileInputBlock } from './fileInput.tsx';
 
 type Contract = Omit<ViewRegistryEntry, 'Component' | 'bundle' | 'role' | 'children'>;
 
 const SHELL_BLOCKS: Readonly<Record<string, ComponentType<ViewComponentProps>>> = {
+  'kn.documents': DocumentsBlock,
   'kn.file-input': FileInputBlock,
 };
 

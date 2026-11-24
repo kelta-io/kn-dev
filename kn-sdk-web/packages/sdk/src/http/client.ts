@@ -20,8 +20,13 @@
  * - `moduleRoute` (kn-dev spec p4/14 C15, `moduleRoute.ts`) is the one call outside `/api/`: a
  *   module's own routes under `/{slug}/modules/<moduleId>`, with the same token and timeout and
  *   none of the `401` handling above.
+ * - `download` (kn-dev spec p6/12 C30) is the one read whose `2xx` body is a file, not a JSON:API
+ *   document: a `GET` under `/api/` that asks for one exact media type (`accept`) and takes the
+ *   body only when the answer has that type. Everything else is a read's: the token, the `401`
+ *   refresh, the retries, the timeout, and JSON:API error objects on a failure.
  */
 import { apiUrl, type Destination, linkUrl, type QueryParams, SLUG_PATTERN, validatedOrigin } from './destination.ts';
+import { fileNameOf } from './disposition.ts';
 import { ApiError, type ApiErrorObject } from './errors.ts';
 import { type ModuleRouteRequest, type ModuleRouteResponse, sendModuleRoute } from './moduleRoute.ts';
 import { MAX_READ_RETRIES, parseRetryAfter, retryWait } from './retry.ts';
@@ -77,6 +82,20 @@ export interface ApiResponse<T> {
 
 export type ApiPath = `/api/${string}`;
 
+export interface DownloadOptions extends RequestOptions {
+  /** The one media type asked for and required of a `2xx` answer, such as `application/pdf`. */
+  accept: string;
+}
+
+export interface ApiDownload {
+  status: number;
+  /** The body, typed as the answer's media type. */
+  blob: Blob;
+  /** The file name `Content-Disposition` gives (`filename*` first), or null. */
+  fileName: string | null;
+  requestId: string | null;
+}
+
 export interface ApiClient {
   readonly slug: string;
   get<T>(path: ApiPath, options?: RequestOptions): Promise<ApiResponse<T>>;
@@ -89,7 +108,15 @@ export interface ApiClient {
    * and below, any status returned as answered, no `401` handling, no retry.
    */
   moduleRoute(request: ModuleRouteRequest): Promise<ModuleRouteResponse>;
+  /**
+   * A file read (kn-dev spec p6/12 C30): `GET` with `Accept: <accept>`; a `2xx` of another type
+   * is `INVALID_RESPONSE`. A failure is an `ApiError` as for any read.
+   */
+  download(path: ApiPath, options: DownloadOptions): Promise<ApiDownload>;
 }
+
+/** One concrete media type, no parameter or wildcard: what `download` may ask for. */
+const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
 
 export const JSON_API = 'application/vnd.api+json';
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -102,6 +129,14 @@ interface Prepared {
   body?: string;
   ifMatch?: string;
   signal?: AbortSignal;
+  /** A file read: this media type in `Accept`, and the body as a `Blob` (`download`). */
+  file?: string;
+}
+
+/** What a file read's `2xx` yields in `ApiResponse.data`. */
+interface FileBody {
+  blob: Blob;
+  fileName: string | null;
 }
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -158,7 +193,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   /** One fetch: headers, timeout, body read and parse. */
   async function sendOnce<T>(request: Prepared): Promise<ApiResponse<T>> {
-    const headers = new Headers({ Accept: JSON_API });
+    const headers = new Headers({ Accept: request.file ?? JSON_API });
     const token = session?.accessToken();
     if (token !== undefined && token !== '') {
       headers.set('Authorization', `Bearer ${token}`);
@@ -207,6 +242,34 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }
 
       const requestId = response.headers.get('X-Request-Id');
+      const contentType = response.headers.get('Content-Type');
+      if (request.file !== undefined && response.ok) {
+        if (mediaType(contentType) !== request.file) {
+          throw new ApiError({
+            kind: 'http',
+            status: response.status,
+            requestId,
+            errors: [{ code: 'INVALID_RESPONSE', detail: `The response is not ${request.file}` }],
+          });
+        }
+        let blob: Blob;
+        try {
+          blob = await response.blob();
+        } catch (error) {
+          if (timedOut) {
+            throw new ApiError({ kind: 'timeout', status: response.status, requestId });
+          }
+          if (callerSignal !== undefined && isAborted(callerSignal)) {
+            throw callerSignal.reason;
+          }
+          throw new ApiError({ kind: 'network', status: response.status, requestId, message: String(error) });
+        }
+        const file: FileBody = {
+          blob: blob.type === request.file ? blob : new Blob([blob], { type: request.file }),
+          fileName: fileNameOf(response.headers.get('Content-Disposition')),
+        };
+        return { status: response.status, data: file as T, etag: null, location: null, requestId };
+      }
       let text: string;
       try {
         text = await response.text();
@@ -222,7 +285,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
       let body: unknown;
       let parsed = false;
-      const contentType = response.headers.get('Content-Type');
       if (text.length > 0 && isJsonApi(contentType)) {
         try {
           body = JSON.parse(text);
@@ -358,6 +420,25 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         { destination, fetch: fetchFn, timeoutMs: options.timeoutMs, session, now: options.now ?? Date.now },
         request,
       );
+    },
+    async download(path: ApiPath, downloadOptions: DownloadOptions) {
+      const accept = downloadOptions.accept.toLowerCase();
+      if (!MEDIA_TYPE.test(accept) || accept === JSON_API) {
+        throw new TypeError(`download: '${downloadOptions.accept}' is not one file media type`);
+      }
+      const url = apiUrl(destination, path, downloadOptions.query);
+      const answer = await sendRead<FileBody>({
+        method: 'GET',
+        url,
+        file: accept,
+        ...(downloadOptions.signal === undefined ? {} : { signal: downloadOptions.signal }),
+      });
+      return {
+        status: answer.status,
+        blob: answer.data.blob,
+        fileName: answer.data.fileName,
+        requestId: answer.requestId,
+      };
     },
   };
 }

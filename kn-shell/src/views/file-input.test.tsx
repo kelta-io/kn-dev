@@ -114,7 +114,7 @@ describe('kn.file-input', () => {
   });
 
   it('is a registry entry with its compiled contract, added to every base', () => {
-    const [entry] = SHELL_VIEW_BLOCKS;
+    const entry = SHELL_VIEW_BLOCKS.find((candidate) => candidate.key === 'kn.file-input');
     expect(entry).toMatchObject({ key: 'kn.file-input', version: '1.0.0', bundle: null, slots: [], events: [] });
     expect(withShellBlocks().get('kn.file-input')).toBe(entry);
     expect(withShellBlocks().has('kn.record-form')).toBe(true);

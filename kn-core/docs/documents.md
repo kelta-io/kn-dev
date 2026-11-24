@@ -182,6 +182,16 @@ template, templateVersion}`.
   `authz_it::event_triggers::a_document_generated_trigger_needs_manage_users`. A generation that
   renders is the acceptance suite's.
 
+## In the app: the block `kn.documents` (C30)
+
+No page seeds it: an admin places kn-shell's view block `kn.documents` on a record page (a
+`detail.page` view or a slot) and binds its `collection` and `record` props to the route. It calls
+the routes above as the member: the list, `document-template-options` (only with
+`GENERATE_DOCUMENTS`), `POST /documents` with a fresh `idempotencyKey` per click, `…/pages/{n}` for
+the viewer, `…/file` through `@kn/sdk`'s `download` with `Accept: application/pdf` (a plain link
+would send no token), and `DELETE` (shown only with `DELETE_DOCUMENTS`). The server stays the judge
+of every check; the block only hides what would be refused.
+
 ## Spike: the numbers the limits are set from (C39)
 
 Measured on worker-01 (x86-64), 2026-11-24, with the vendored component

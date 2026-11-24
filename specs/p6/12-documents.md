@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) and the flow tool (§10, C3) are built; the shell blocks follow. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** 🟡 Building, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3) and the record page block `kn.documents` (§10, D1) are built; the template editor follows. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -977,3 +977,25 @@ changes; the rule's text above is changed in the PR that implements the note.
   `Document.Busy`: past every check, nothing stored. A rendered flow document and the map runs
   (`a_map_over_more_than_the_hourly_rate_runs`, `a_map_at_default_concurrency_completes`) are
   the acceptance suite's (PR E).
+
+### D1: the block `kn.documents` (`kn-shell` `src/views/documents.tsx`, `@kn/sdk` `download`)
+
+- **A shell view block, not a module bundle.** C30 said `bundle: app` with `registerComponent`; the
+  shell already has a table for first-party view blocks with no bundle (`SHELL_BLOCKS`, kn-dev spec
+  p6/09 C18), which any view may place and which loads with the shell. `kn.documents` is an entry
+  there, its contract in `compiled.json`. Its props `collection` and `record` are bindable, so a
+  record page binds them with `{"$route": …}` as `kn.record-detail`'s are.
+- **The client downloads.** `@kn/sdk`'s client was JSON:API only. `download(path, {accept})` is the
+  one read whose `2xx` body is a file: one exact media type in `Accept` (no wildcard, no
+  parameter, never JSON:API), the body kept only when the answer has that type (else
+  `INVALID_RESPONSE`), the file name from `Content-Disposition` (`filename*` first, path separators
+  and control characters dropped). Token, `401` refresh, read retries, timeout and error objects
+  are a read's. A view preview's client refuses it (a download is audited), and kn-cli's SDK
+  adapter has none. The block saves the `Blob` through a short-lived object URL, revoked at once.
+- **Generate.** The options are read only with `GENERATE_DOCUMENTS`; Generate PDF shows only when
+  they answer a template. Each click sends a fresh `crypto.randomUUID()` key; a success opens the
+  new document in the viewer.
+- **Viewer.** One page image at a time, `…/pages/{n}` for `1..viewerPages`, shown only as a
+  `data:image/png;base64,` URI; a document with no viewer pages says to download it.
+- **Authors** are read as `GET /api/users?filter[id][in]=…&fields[users]=email`; a caller who may
+  not read users sees no author, never an error.

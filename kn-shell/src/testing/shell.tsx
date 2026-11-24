@@ -115,6 +115,8 @@ export interface ApiRequest {
   readonly path: string;
   readonly query: URLSearchParams;
   readonly body: unknown;
+  /** The request's `Accept`. */
+  readonly accept: string | null;
 }
 
 export type ApiHandler = (request: ApiRequest) => Response | Promise<Response>;
@@ -315,6 +317,7 @@ export function fakeApi(
       path,
       query: url.searchParams,
       body: text === '' ? undefined : JSON.parse(text),
+      accept: new Headers(init.headers).get('Accept'),
     };
     requests.push(request);
     const handler =

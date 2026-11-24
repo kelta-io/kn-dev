@@ -1,16 +1,19 @@
 export {
   type ApiClient,
   type ApiClientOptions,
+  type ApiDownload,
   type ApiPath,
   type ApiResponse,
   type ApiSession,
   createApiClient,
   DEFAULT_TIMEOUT_MS,
+  type DownloadOptions,
   JSON_API,
   type RequestOptions,
   type WriteOptions,
 } from './client.ts';
 export { apiUrl, type Destination, linkUrl, parseBaseUrl, type QueryParams, SLUG_PATTERN } from './destination.ts';
+export { fileNameOf } from './disposition.ts';
 export {
   ApiError,
   type ApiErrorInit,

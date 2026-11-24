@@ -558,3 +558,68 @@ describe('typed SDK HTTP contract', () => {
     expect(() => fixed.unauthorized()).not.toThrow();
   });
 });
+
+describe('download (kn-dev spec p6/12 C30)', () => {
+  function pdf(headers: Record<string, string> = {}): Response {
+    return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+      status: 200,
+      headers: { 'Content-Type': 'application/pdf', ...headers },
+    });
+  }
+
+  it('asks for the one media type with the token and returns the body and its file name', async () => {
+    const { fetch, calls } = fakeFetch(() =>
+      pdf({ 'Content-Disposition': `attachment; filename="a.pdf"; filename*=UTF-8''%C3%A9.pdf`, 'X-Request-Id': 'r1' }),
+    );
+    const file = await client(fetch, { session: session() }).download('/api/documents/1/file', {
+      accept: 'application/pdf',
+    });
+    expect(calls[0]?.url).toBe(`${ORIGIN}/acme/api/documents/1/file`);
+    expect(calls[0]?.init.method).toBe('GET');
+    expect(calls[0]?.headers.get('Accept')).toBe('application/pdf');
+    expect(calls[0]?.headers.get('Authorization')).toBe('Bearer token-1');
+    expect(file.fileName).toBe('é.pdf');
+    expect(file.requestId).toBe('r1');
+    expect(file.blob.type).toBe('application/pdf');
+    expect(new Uint8Array(await file.blob.arrayBuffer())).toEqual(new Uint8Array([0x25, 0x50, 0x44, 0x46]));
+  });
+
+  it('refuses a 2xx of another media type', async () => {
+    const { fetch } = fakeFetch(() => json(200, { data: null }));
+    await expect(client(fetch).download('/api/documents/1/file', { accept: 'application/pdf' })).rejects.toMatchObject({
+      kind: 'http',
+      code: 'INVALID_RESPONSE',
+    });
+  });
+
+  it('reads a failure as JSON:API errors', async () => {
+    const { fetch } = fakeFetch(() => json(404, errorBody(404, 'NOT_FOUND')));
+    await expect(client(fetch).download('/api/documents/1/file', { accept: 'application/pdf' })).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('refreshes once on a 401 and retries a 503 as a read', async () => {
+    const s = session();
+    const { fetch, calls } = fakeFetch(
+      () => json(401, errorBody(401, 'UNAUTHORIZED')),
+      () => json(503, errorBody(503, 'BUSY')),
+      () => pdf(),
+    );
+    const file = await client(fetch, { session: s }).download('/api/documents/1/file', { accept: 'application/pdf' });
+    expect(s.refresh).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]?.headers.get('Authorization')).toBe('Bearer token-2');
+    expect(file.fileName).toBeNull();
+  });
+
+  it.each(['*/*', 'application/*', 'application/pdf; q=1', 'application/vnd.api+json', 'pdf'])(
+    'refuses to ask for %s before fetch',
+    async (accept) => {
+      const { fetch, calls } = fakeFetch(() => pdf());
+      await expect(client(fetch).download('/api/documents/1/file', { accept })).rejects.toBeInstanceOf(TypeError);
+      expect(calls).toHaveLength(0);
+    },
+  );
+});
