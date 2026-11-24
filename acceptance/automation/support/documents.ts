@@ -256,27 +256,46 @@ export async function dropField(request: APIRequestContext, scratch: Scratch, na
   await deleted(request, admin, `/api/fields/${await fieldId(request, scratch, name)}?confirmDestructive=true`);
 }
 
-async function storedPlatformValue(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
-  const result = await call(request, client, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+/** The tenant's own id, from `GET /api/me` as the tenant admin. */
+async function tenantId(request: APIRequestContext): Promise<string> {
+  const result = await call(request, admin, 'GET', '/api/me');
   expect(result.status, show(result)).toBe(200);
-  const row = resourcesOf(result).find((item) => item.attributes.key === key && item.attributes.scope === 'platform');
-  return row === undefined ? null : row.id;
+  const tenant = resourceOf(result).relationships?.tenant;
+  const data = isRecord(tenant) && isRecord(tenant.data) ? tenant.data : {};
+  expect(typeof data.id, show(result)).toBe('string');
+  return String(data.id);
 }
 
-/** Stores `value` for `key` at platform scope as the platform admin; asserts success. */
-export async function writePlatformSetting(request: APIRequestContext, client: Client, key: string, value: unknown): Promise<void> {
-  const id = await storedPlatformValue(request, client, key);
-  const result =
-    id !== null
-      ? await call(request, client, 'PATCH', `/api/admin/setting-values/${encodeURIComponent(id)}`, {
-          data: { type: 'setting-values', id, attributes: { value } },
-        })
-      : await create(request, client, '/api/admin/setting-values', 'setting-values', { key, scope: 'platform', value });
-  expect([200, 201], show(result)).toContain(result.status);
-}
-
-/** Removes the platform value of `key`, if one is stored. */
-export async function removePlatformSetting(request: APIRequestContext, client: Client, key: string): Promise<void> {
-  const id = await storedPlatformValue(request, client, key);
-  if (id !== null) await call(request, client, 'DELETE', `/api/admin/setting-values/${encodeURIComponent(id)}`);
+/**
+ * Writes tenant A's tenant-scope value of a protected setting as the platform admin (through
+ * `/api/admin/tenants/{id}/setting-values`, as the quota cases do) and returns the step that puts
+ * the earlier state back, asserting its status. The platform value, which every tenant inherits,
+ * is never touched.
+ */
+export async function writeProtectedTenantSetting(
+  request: APIRequestContext,
+  operator: Client,
+  key: string,
+  value: unknown,
+): Promise<() => Promise<void>> {
+  const path = `/api/admin/tenants/${encodeURIComponent(await tenantId(request))}/setting-values`;
+  const listed = await call(request, operator, 'GET', `${path}?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  expect(listed.status, show(listed)).toBe(200);
+  const before = resourcesOf(listed).find((row) => row.attributes.key === key && row.attributes.scope === 'tenant');
+  if (before === undefined) {
+    const made = await create(request, operator, path, 'setting-values', { key, scope: 'tenant', value });
+    expect(made.status, show(made)).toBe(201);
+    const id = resourceOf(made).id;
+    return () => deleted(request, operator, `${path}/${encodeURIComponent(id)}`);
+  }
+  const write = (next: unknown) =>
+    call(request, operator, 'PATCH', `${path}/${encodeURIComponent(before.id)}`, {
+      data: { type: 'setting-values', id: before.id, attributes: { value: next } },
+    });
+  const written = await write(value);
+  expect(written.status, show(written)).toBe(200);
+  return async () => {
+    const restored = await write(before.attributes.value);
+    expect(restored.status, show(restored)).toBe(200);
+  };
 }
