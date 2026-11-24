@@ -61,11 +61,31 @@ fn resolve_colors(value: &mut Value, light: &Map<String, Value>) {
     }
 }
 
-/// The template item the renderer takes: `item` with every colour token resolved in `light`,
-/// `style.color` defaulted to `fg`, and, when it has no `fileName`, one of its `label` and the
-/// root's `display` field (the plan reads that field at `/fileName`).
+/// The members of kn-protocol's `document-template.v1`: the only ones the renderer takes (it
+/// refuses any other, and a stored item also carries its id and audit fields).
+fn template_members() -> &'static [String] {
+    static MEMBERS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        core_model::protocol::schema(crate::templates::SCHEMA)
+            .and_then(|schema| schema.document.get("properties"))
+            .and_then(Value::as_object)
+            .map(|properties| properties.keys().cloned().collect())
+            .unwrap_or_default()
+    });
+    &MEMBERS
+}
+
+/// The template item the renderer takes: `item`'s `document-template.v1` members that are not
+/// `null`, with every colour token resolved in `light`, `style.color` defaulted to `fg`, and,
+/// when it has no `fileName`, one of its `label` and the root's `display` field (the plan reads
+/// that field at `/fileName`).
 pub fn render_template(item: &Map<String, Value>, light: &Map<String, Value>, display: Option<&str>) -> Value {
-    let mut template = Value::Object(item.clone());
+    let members = template_members();
+    let mut template = Value::Object(
+        item.iter()
+            .filter(|(name, value)| !value.is_null() && members.iter().any(|member| member == *name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect(),
+    );
     resolve_colors(&mut template, light);
     if let Some(map) = template.as_object_mut() {
         let fg = light.get("fg").cloned().unwrap_or_else(|| json!("#000000"));

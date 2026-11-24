@@ -51,6 +51,31 @@ fn colour_tokens_resolve_to_the_light_map_and_text_defaults_to_fg() {
     );
 }
 
+/// A stored item carries its id, its audit fields and `null` members; the renderer refuses every
+/// member `document-template.v1` does not list, so the render template has only the schema's.
+#[test]
+fn a_stored_item_renders_only_its_template_members() {
+    let out = render_template(
+        &item(json!({
+            "id": "0194f0c2-0000-7000-8000-000000000000",
+            "key": "invoice", "label": "Invoice", "collection": "invoices", "active": true,
+            "description": null, "page": null, "header": null, "fileName": null,
+            "createdAt": "2026-11-24T10:00:00Z", "createdBy": null,
+            "updatedAt": "2026-11-24T10:00:00Z", "updatedBy": null,
+            "body": [{"type": "paragraph", "content": []}]
+        })),
+        &built_in_light(),
+        None,
+    );
+    let mut names: Vec<&str> = out.as_object().unwrap().keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        ["active", "body", "collection", "fileName", "key", "label", "style"]
+    );
+    assert!(!template_members().is_empty());
+}
+
 #[test]
 fn names_are_cleaned_and_end_in_pdf() {
     assert_eq!(
