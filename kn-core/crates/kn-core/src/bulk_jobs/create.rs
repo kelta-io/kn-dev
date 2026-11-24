@@ -532,6 +532,15 @@ pub(crate) async fn create(
 
 /// Everything before the write: the checks, the decode, the parse, the column checks.
 async fn prepare(state: &BulkJobs, head: &RequestHead, bytes: &[u8]) -> Result<(InputOnly, Bytes), ApiError> {
+    // A caller with no subject is refused before the body is parsed, like every record route.
+    let gate = state.records.gate();
+    if gate.subject(&gate.identify(head).await?).is_none() {
+        return Err(ApiError::worded(
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHORIZED.no_credential",
+            &[],
+        ));
+    }
     let request = request(bytes)?;
     let checked = checks(state, head, &request).await?;
     // C5: the decode and the size, with no transaction open.

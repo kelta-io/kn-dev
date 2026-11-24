@@ -310,14 +310,14 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
         8,
         "every built-in profile but Minimum Access holds one: {profiles:?}"
     );
-    // 32: spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`, kn-dev spec p3/11 C17
+    // 33: spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`, kn-dev spec p3/11 C17
     // Contract Manager's `MANAGE_APPROVALS`, spec p4/01 C18 System Administrator's
     // `MANAGE_MODULES`, kn-dev spec p6/03 System Administrator's `MANAGE_SANDBOXES`, kn-dev spec p6/10 System
-    // Administrator's `MANAGE_EGRESS`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG` come with its registered
+    // Administrator's `MANAGE_EGRESS`, kn-dev spec p6/09 System Administrator's `BULK_RECORD_JOBS`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG` come with its registered
     // version (kn-dev spec p4/07 C27), which this stack does not have.
-    assert_eq!(grants.len(), 32, "the row is the grant (spec p2/04 R3): only held rows");
+    assert_eq!(grants.len(), 33, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 18);
+    assert_eq!(admin_grants, 19);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"

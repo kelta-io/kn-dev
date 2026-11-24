@@ -17,6 +17,9 @@ audit_storage_usage
 auth_method
 authz_revision
 auto_number_counter
+bulk_job
+bulk_job_result
+bulk_job_row
 collection
 component
 config_apply

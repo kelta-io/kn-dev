@@ -957,6 +957,7 @@ mod tests {
         assert_eq!(
             refused,
             vec![
+                "BULK_RECORD_JOBS",
                 "MANAGE_CONNECTED_APPS",
                 "MANAGE_CREDENTIALS",
                 "MANAGE_DELEGATED_ADMINS",
