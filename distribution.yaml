@@ -1,42 +1,31 @@
-# kn-dev/distribution.yaml — one releasable Kelta Next platform: one kn-dev commit plus its image
-# digests (spec ops/monorepo D8). Written by `scripts/distribution.py pin`; checked by
-# `scripts/distribution.py check`; read by the stacks through `scripts/distribution.py env`.
-# Never edit a digest by hand.
-
 schema: 2
-phase: 5
-name: phase-5
-platform: { commit: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-images:                      # ghcr.io/kelta-io/<name>:<platform.commit>, by digest
-  kn:                 { digest: sha256:a0eb8ffefa35dc73e907e52803da27f43f79ae9d1e862ce84e808694ebaa807c, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-cli:             { digest: sha256:88f31a22949041889cc9a4e62eeb2278906fb41acd4dd1f4841fabd75e27e391, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be, files: { darwin-arm64: { sha256: 4435461fd685caf81e762e3763b694911aacd0dcb08923f560b8bfb3cef357e6, size: 89440610 }, linux-arm64: { sha256: 6b5f192ce498d6119fbcd3b874fc318b0b8fc229270bec7e37f8af8e82514d18, size: 109497336 }, linux-x64: { sha256: 890f15b44ef1514d2d690762fa7045b4d8472a297d1247a585e0d4865caaa3ad, size: 109410480 } } }
-  kn-conformance:     { digest: sha256:32a1688cb8717542e980f0886f54be4dd3e58444d3d9791f4a1fdaa29cb91b3f, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-core:            { digest: sha256:2563d213745ec81030a63f2660ccf3781b4ab404ebf9a4fc648cc5fcfd262010, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-edge:            { digest: sha256:b6ee8da582f1bf0f8bf4b9b6e529681b4d421346acc95b0f4cff4efe10a8b9b7, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-files:           { digest: sha256:9f93dfe31f8017a75c51f470ce0089fabaf19adec23f74bd49641453a2cd9695, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-github-stand-in: { digest: sha256:145aee520b42672c83da993bf534f5bf405bcaa225803164201219fd77106e37, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-identity:        { digest: sha256:bbadda4da1a728ec8ff10a6d5f11d7b238833590fe82a0f1c4a2352ea7929e93, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-mcp:             { digest: sha256:a48571c512bac05922aa9fdf3a286c7c58af74159a702935b8fed241bc0d412a, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-module-stub:     { digest: sha256:729de0cb1ab0493f2c148310b9935c1a86183a56154f8d8da251abba348bb1b8, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-notify:          { digest: sha256:8ce17f2767cb65318d142cd0f64e53808f2d5d4d6226dccbd1d4d3f2a3e27c77, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-observability:   { digest: sha256:43552e3dd97e21b157c9ce9b598a6c80914944f1e453627cf6a64cac94df7ca8, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-postgres-clock:  { digest: sha256:0d5d0b66ec83191db76fcd89533668c9bb55000ddd44faa2d89c7a0648922425, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-  kn-shell:           { digest: sha256:05c31b9fbe666dd0805f7546443cd44221e379181877be916eb17b8bb100e374, builtFrom: da74ac49b4221f1ddc616ce1246a03f028f8a3be }
-modules:                     # out-of-tree modules: tag, commit, image by digest
-  kn-billing: { repo: kelta-io/kn-billing, tag: v0.3.0, commit: 45287db60b30ceb837cd3311d5e242aeb8d4ee12, digest: sha256:e81cfdaf97f00af0f19c1ce48bc0b8bee85faae14ecbdd8c75140b9b0dbde53e }
-infrastructure:              # third-party images of the stacks
-  github-stand-in:          ghcr.io/kelta-io/kn-github-stand-in:c6e44fa7665c502b81c1ccd9a9002eb896c6b203@sha256:db1de45d232b7d15bb359d70236f5165c035b921dfe47fad4b469680e0e40e2c
-  keycloak:                 quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
-  kn-notify-conformance-db: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
-  lgtm:                     grafana/otel-lgtm:0.39.0@sha256:4c8056c9c05fcb3c8fd93800e85334bfd79b4d0271b47a54a121a64af41fe1fe
-  mailpit:                  axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
-  mailpit-relay:            axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
-  nats:                     nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
-  nats-conformance:         nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
-  oidf-mongo:               mongo:6.0.13@sha256:b415b12f638e2685d06c58ab7fb5943577c50fadec6d9340ef67d21aeac72070
-  oidf-nginx:               registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:9a7850826fcc8690cd43373528f50e9551ba33bf8e4a40b67b13267b0aca3675
-  oidf-server:              registry.gitlab.com/openid/conformance-suite:release-v5.3.4@sha256:dcc4bd1fb7e9c00f048a67373fe2bec5ecf9feb45a6b5d55e237e5c30e5312c6
-  postgres:                 ghcr.io/kelta-io/kn-postgres-clock:4bc6242ac7e597dd527fa1a4ecc8bc2dc2dcccb6@sha256:1b3989abe05d17d116c57859b5a5d5fd6f7116d42daaf40c02375714c4e0772b
-  stripe-mock:              stripe/stripe-mock@sha256:aeb96b83e87a893d2ac005e363ac01ffa6e59a5ad85b49c155dfc9129de02e78
-gate:                        # what the gate runs the platform with
-  playwright: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+phase: 6
+name: staging
+platform:
+  commit: 02b9c6dd084f4d6511cbff1f91b7b86262787c8e
+images:
+  kn:
+    digest: sha256:3ff84eb7be1df45a5dc45ad4c120babc9750a0cf1e1fe7ab2da0f5a799c8ae28
+    builtFrom: 02b9c6dd084f4d6511cbff1f91b7b86262787c8e
+  kn-core:
+    digest: sha256:8d129f90a1ea32984e3eeeded23cb2bf13792a9260fb8a67740e4f5013a9339f
+    builtFrom: 02b9c6dd084f4d6511cbff1f91b7b86262787c8e
+  kn-edge:
+    digest: sha256:573c75789418621a5b019bb53c1846d047c9d429a39a7a201b7f190fb5a7031f
+    builtFrom: e799d25f0b765094a680cc3113b1e533a3c3863c
+  kn-files:
+    digest: sha256:890746be6638c719b1212e082e16bb47459b31f59ca61a39b61e5fb284bd5e44
+    builtFrom: 02b9c6dd084f4d6511cbff1f91b7b86262787c8e
+  kn-identity:
+    digest: sha256:4fe67ba7bea78c8e087bbec22ff7e9995bbb05b4a33536b34b95e628c94e3feb
+    builtFrom: 02b9c6dd084f4d6511cbff1f91b7b86262787c8e
+  kn-notify:
+    digest: sha256:5b2c5206c692f0a661cb8ede852c3e976ef27c1dd8c7d421d5c19860b298cb64
+    builtFrom: 02b9c6dd084f4d6511cbff1f91b7b86262787c8e
+  kn-shell:
+    digest: sha256:c4821da61a99fe01163616dfea550c8b9311a87d9987c5ef048a1ee738d095ed
+    builtFrom: 02b9c6dd084f4d6511cbff1f91b7b86262787c8e
+modules: {}
+infrastructure:
+  nats: nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+  mailpit: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
