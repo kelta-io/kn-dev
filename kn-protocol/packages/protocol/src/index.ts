@@ -486,6 +486,38 @@ export type ViewDefinition = {
 };
 
 /**
+ * Document template v1
+ *
+ * A `document-templates` item (kn-dev spec p6/12 → The template, The block tree): a root collection, page setup, and a header, body and footer as a closed block tree. The tree is the stored format and the editor's model; the renderer compiles it to Typst, and every text and value reaches Typst as an input, never as source (C19). This schema checks the shape; the save validator (C6) checks paths, field types, formats, conditions, assets, colours and size against the metadata. The config type `document-templates` references this file's `$defs`; a preview's `definition` is one item.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json`.
+ */
+export type DocumentTemplate = {
+  /** The natural key; a module's keys carry its `<moduleId>.` prefix. */
+  key: string;
+  label: string;
+  description?: string | null;
+  /** The root collection's name: a collection of kind `data`. */
+  collection: string;
+  /** Only an active template generates; any template previews. Default `false`. */
+  active?: boolean;
+  /** A permission the generator must hold besides `GENERATE_DOCUMENTS`. */
+  permission?: string | null;
+  fileName?: DocumentTemplateFileName;
+  locale?: DocumentTemplateLocale;
+  timeZone?: DocumentTemplateTimeZone;
+  /** A `ui-themes` key whose light colour map the template's tokens name; null: the tenant's `ui.theme.active`. */
+  theme?: string | null;
+  page?: DocumentTemplatePage;
+  style?: DocumentTemplateStyle;
+  header?: DocumentTemplateBlocks;
+  footer?: DocumentTemplateBlocks;
+  firstPage?: DocumentTemplateFirstPage;
+  /** At least one block. */
+  body: DocumentTemplateBlock[];
+};
+
+/**
  * View render v1 (the view-renders resource)
  *
  * The answer of `GET /{slug}/api/ui-views/{name}/render` (kn-dev spec p2/29 → Metadata, admission and render, annex §2 and §4; p2/41 → Direct database updates): one admitted definition, from the live row. `id` is the view's name. No record data, no credential, no grant list, no catalog descriptor. `viewVersion` and `contentHash` are correlation and integrity data, never capabilities: a row changed by SQL moves no `viewVersion`, and only the hash shows it. `Cache-Control: private, no-store`; the first build has no `304`.
@@ -2813,6 +2845,419 @@ export type ViewDefinitionAction = ({
   operation: ViewDefinitionKey;
   input?: { [key: string]: ViewDefinitionLiteralOrBinding };
 });
+
+/**
+ * A dot path of field names from the template's root record, or inside a table from the row (kn-dev spec p6/12 C5). A to-one hop is a `LOOKUP` or `MASTER_DETAIL` field; a to-many hop is a relationship's `inverseName`. Depth, include count and field types are checked at save against the collection metadata, not by this schema.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/path`.
+ */
+export type DocumentTemplatePath = string;
+
+/**
+ * A theme colour token of @kn/ui's `COLOR_TOKENS` (the template's theme, light map) or a lower-case `#rrggbb`.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/color`.
+ */
+export type DocumentTemplateColor = ("bg" | "surface" | "muted" | "accent" | "fg" | "muted-fg" | "border" | "input-border" | "primary" | "primary-hover" | "primary-fg" | "danger" | "danger-fg" | "success" | "warning" | "ring" | string);
+
+/**
+ * Text marks.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/marks`.
+ */
+export type DocumentTemplateMarks = ("bold" | "italic" | "underline" | "strike")[];
+
+/**
+ * Horizontal alignment.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/align`.
+ */
+export type DocumentTemplateAlign = "start" | "center" | "end";
+
+/**
+ * A paragraph's or heading's alignment.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/textAlign`.
+ */
+export type DocumentTemplateTextAlign = "start" | "center" | "end" | "justify";
+
+/**
+ * How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/format`.
+ */
+export type DocumentTemplateFormat = ({
+  style: "decimal";
+  minFractionDigits?: number;
+  maxFractionDigits?: number;
+  grouping?: boolean;
+} | {
+  style: "percent";
+  minFractionDigits?: number;
+  maxFractionDigits?: number;
+  grouping?: boolean;
+} | {
+  style: "currency";
+  display?: "symbol" | "code" | "name";
+  /** An ISO 4217 code; absent: the field's `<field>_currency_code`. */
+  currency?: string;
+} | {
+  style: "date" | "datetime" | "time";
+  length?: "short" | "medium" | "long" | "full";
+} | {
+  style: "boolean";
+  true: string;
+  false: string;
+});
+
+/**
+ * A condition on raw values (never formatted ones) with the record API's filter operators (kn-dev spec p2/03); each operator is checked against the path's field type at save (`documentConditionInvalid`).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/condition`.
+ */
+export type DocumentTemplateCondition = ({
+  all: DocumentTemplateCondition[];
+} | {
+  any: DocumentTemplateCondition[];
+} | {
+  not: DocumentTemplateCondition;
+} | {
+  path: DocumentTemplatePath;
+  op: "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "isNull" | "isNotNull" | "contains";
+  /** The operand; absent for `isNull` and `isNotNull`, a list for `in`. */
+  value?: (string | number | boolean | null | (string | number | boolean | null)[]);
+});
+
+/**
+ * Static text.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/text`.
+ */
+export type DocumentTemplateText = {
+  type: "text";
+  /** Static text, placed as text and never as markup (C19). */
+  text: string;
+  marks?: DocumentTemplateMarks;
+  color?: DocumentTemplateColor;
+  /** An `https:` or `mailto:` URL only. */
+  link?: string;
+};
+
+/**
+ * A record value, formatted (C12).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/field`.
+ */
+export type DocumentTemplateField = {
+  type: "field";
+  path: DocumentTemplatePath;
+  format?: DocumentTemplateFormat;
+  /** The text shown when the value is null. */
+  empty?: string;
+  marks?: DocumentTemplateMarks;
+  color?: DocumentTemplateColor;
+};
+
+/**
+ * The current page's number.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/pageNumber`.
+ */
+export type DocumentTemplatePageNumber = {
+  type: "pageNumber";
+};
+
+/**
+ * The number of pages.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/pageCount`.
+ */
+export type DocumentTemplatePageCount = {
+  type: "pageCount";
+};
+
+/**
+ * The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/generatedAt`.
+ */
+export type DocumentTemplateGeneratedAt = {
+  type: "generatedAt";
+  format?: DocumentTemplateFormat;
+};
+
+/**
+ * A line break.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/lineBreak`.
+ */
+export type DocumentTemplateLineBreak = {
+  type: "lineBreak";
+};
+
+/** Source: `schemas/documents/document-template.v1.schema.json#/$defs/inline`. */
+export type DocumentTemplateInline = (DocumentTemplateText | DocumentTemplateField | DocumentTemplatePageNumber | DocumentTemplatePageCount | DocumentTemplateGeneratedAt | DocumentTemplateLineBreak);
+
+/** Source: `schemas/documents/document-template.v1.schema.json#/$defs/inlines`. */
+export type DocumentTemplateInlines = DocumentTemplateInline[];
+
+/**
+ * The document's name: text and fields only (kn-dev spec p6/12 C22). Absent: the template's `label` and the record's display value.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/fileName`.
+ */
+export type DocumentTemplateFileName = ((DocumentTemplateText | DocumentTemplateField))[];
+
+/** Source: `schemas/documents/document-template.v1.schema.json#/$defs/blocks`. */
+export type DocumentTemplateBlocks = DocumentTemplateBlock[];
+
+/**
+ * A heading.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/headingBlock`.
+ */
+export type DocumentTemplateHeadingBlock = {
+  type: "heading";
+  level: number;
+  content: DocumentTemplateInlines;
+  align?: DocumentTemplateTextAlign;
+};
+
+/**
+ * A paragraph.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/paragraphBlock`.
+ */
+export type DocumentTemplateParagraphBlock = {
+  type: "paragraph";
+  content: DocumentTemplateInlines;
+  align?: DocumentTemplateTextAlign;
+};
+
+/**
+ * A bullet or numbered list of static items.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/listBlock`.
+ */
+export type DocumentTemplateListBlock = {
+  type: "list";
+  ordered?: boolean;
+  items: {
+    content: DocumentTemplateInlines;
+  }[];
+};
+
+/**
+ * A label and value grid.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/fieldsBlock`.
+ */
+export type DocumentTemplateFieldsBlock = {
+  type: "fields";
+  columns?: number;
+  rows: {
+    label: DocumentTemplateInlines;
+    value: DocumentTemplateInlines;
+  }[];
+};
+
+/**
+ * One row per related record; the header row repeats on every page; footer rows hold root fields such as totals.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/tableBlock`.
+ */
+export type DocumentTemplateTableBlock = {
+  type: "table";
+  /** A path ending in exactly one to-many hop (C5). */
+  source: DocumentTemplatePath;
+  columns: {
+    header: DocumentTemplateInlines;
+    /** Paths in a cell start at the row and are to-one only. */
+    cell: DocumentTemplateInlines;
+    /** A fraction (fr) of the table's width; default 1. */
+    width?: number;
+    align?: DocumentTemplateAlign;
+  }[];
+  sort?: ({
+    path: DocumentTemplatePath;
+    direction: "asc" | "desc";
+  })[];
+  /** A condition on the row; rows that fail it are not shown. */
+  where?: DocumentTemplateCondition;
+  /** Shown instead of the rows when there are none. */
+  empty?: DocumentTemplateInlines;
+  footer?: {
+    cells: {
+      content: DocumentTemplateInlines;
+      span?: number;
+      align?: DocumentTemplateAlign;
+    }[];
+  }[];
+  stripes?: boolean;
+};
+
+/**
+ * Side-by-side blocks.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/columnsBlock`.
+ */
+export type DocumentTemplateColumnsBlock = {
+  type: "columns";
+  columns: {
+    /** A fraction (fr); default 1. */
+    width?: number;
+    blocks: DocumentTemplateBlocks;
+  }[];
+  /** The gap between columns in millimetres. */
+  gap?: number;
+};
+
+/**
+ * An image.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/imageBlock`.
+ */
+export type DocumentTemplateImageBlock = {
+  type: "image";
+  /** A `document-assets` key, checked at save (`reference`). */
+  asset: string;
+  width?: ({
+    /** Millimetres. */
+    mm: number;
+  } | {
+    /** Percent of the available width. */
+    percent: number;
+  });
+  align?: DocumentTemplateAlign;
+};
+
+/**
+ * A `RICH_TEXT` field's formatted text (C12).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/richTextBlock`.
+ */
+export type DocumentTemplateRichTextBlock = {
+  type: "richText";
+  path: DocumentTemplatePath;
+};
+
+/**
+ * One branch, by a condition.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/ifBlock`.
+ */
+export type DocumentTemplateIfBlock = {
+  type: "if";
+  when: DocumentTemplateCondition;
+  then: DocumentTemplateBlocks;
+  else?: DocumentTemplateBlocks;
+};
+
+/**
+ * Vertical space.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/spacerBlock`.
+ */
+export type DocumentTemplateSpacerBlock = {
+  type: "spacer";
+  /** Millimetres. */
+  height: number;
+};
+
+/**
+ * A horizontal rule.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/dividerBlock`.
+ */
+export type DocumentTemplateDividerBlock = {
+  type: "divider";
+};
+
+/**
+ * A new page.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/pageBreakBlock`.
+ */
+export type DocumentTemplatePageBreakBlock = {
+  type: "pageBreak";
+};
+
+/** Source: `schemas/documents/document-template.v1.schema.json#/$defs/block`. */
+export type DocumentTemplateBlock = (DocumentTemplateHeadingBlock | DocumentTemplateParagraphBlock | DocumentTemplateListBlock | DocumentTemplateFieldsBlock | DocumentTemplateTableBlock | DocumentTemplateColumnsBlock | DocumentTemplateImageBlock | DocumentTemplateRichTextBlock | DocumentTemplateIfBlock | DocumentTemplateSpacerBlock | DocumentTemplateDividerBlock | DocumentTemplatePageBreakBlock);
+
+/**
+ * Page setup; default A4 portrait with 20 mm margins.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/page`.
+ */
+export type DocumentTemplatePage = {
+  /** A named size or a custom one in millimetres; default A4. */
+  size?: ("A3" | "A4" | "A5" | "LETTER" | "LEGAL" | {
+    /** Millimetres. */
+    width: number;
+    /** Millimetres. */
+    height: number;
+  });
+  orientation?: "portrait" | "landscape";
+  margin?: {
+    /** Millimetres. */
+    top: number;
+    /** Millimetres. */
+    right: number;
+    /** Millimetres. */
+    bottom: number;
+    /** Millimetres. */
+    left: number;
+  };
+};
+
+/**
+ * The base text style; default Noto Sans 10 pt in `fg`.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/style`.
+ */
+export type DocumentTemplateStyle = {
+  font?: "noto-sans" | "noto-serif" | "noto-sans-mono";
+  /** Points. */
+  size?: number;
+  color?: DocumentTemplateColor;
+  /** A multiple of the font size. */
+  lineHeight?: number;
+};
+
+/**
+ * Where the document's locale comes from (C14): the tenant's default, the generator's own, a `STRING` or `PICKLIST` field of the root record (`field`), or `value` (`fixed`). An empty or unknown value falls back to the tenant's with a warning.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/locale`.
+ */
+export type DocumentTemplateLocale = {
+  source: "tenant" | "generator" | "field" | "fixed";
+  field?: DocumentTemplatePath;
+  /** A locale such as `en_US`. */
+  value?: string;
+};
+
+/**
+ * Where the document's time zone comes from (C14): the tenant's default, the generator's own, a `STRING` or `PICKLIST` field of the root record (`field`), or `value` (`fixed`). An empty or unknown value falls back to the tenant's with a warning.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/timeZone`.
+ */
+export type DocumentTemplateTimeZone = {
+  source: "tenant" | "generator" | "field" | "fixed";
+  field?: DocumentTemplatePath;
+  /** An IANA zone such as `Europe/Amsterdam`. */
+  value?: string;
+};
+
+/**
+ * Whether page 1 shows the header and footer; default both `true`.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/firstPage`.
+ */
+export type DocumentTemplateFirstPage = {
+  header?: boolean;
+  footer?: boolean;
+};
 
 /**
  * A canonical positive decimal at most 9223372036854775807. Compared as a string of digits, never through a JavaScript number.
