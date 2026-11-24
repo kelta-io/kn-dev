@@ -23,6 +23,24 @@ export async function retitleBySql(view: string, title: string): Promise<void> {
     WHERE name = :'view' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`, { view, title });
 }
 
+/**
+ * Breaks a seeded view's stored definition by SQL and returns its repair. The case's own reset is
+ * the repair it tests; this one runs in its `finally` for when no reset got through (gate pair
+ * 45286621949, split: every reset answered `503` while the edge was closed, and `core.setup` stayed
+ * broken for every later suite on the tenant). It writes the kept definition back only while the
+ * row is still the broken one, so after a reset that worked it changes nothing.
+ */
+export async function breakViewBySql(view: string): Promise<() => Promise<void>> {
+  const where = `name = :'view' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`;
+  const [definition] = await sql(`SELECT definition::text FROM ui_view WHERE ${where}`, { view });
+  expect(definition, `the view ${view}`).toBeTruthy();
+  await sql(`UPDATE ui_view SET definition = '{"broken":true}', updated_at = now() WHERE ${where}`, { view });
+  return async () => {
+    await sql(`UPDATE ui_view SET definition = :'definition'::jsonb, updated_at = now()
+      WHERE ${where} AND definition = '{"broken":true}'::jsonb`, { view, definition: definition! });
+  };
+}
+
 /** A reset that recreates every setup row writes each one through the pipeline: allow it a minute. */
 export function reset(request: APIRequestContext, attrs: Json, token?: string, base?: string) {
   return api(request, 'POST', '/api/admin/config/item-resets', { data: { type: 'config-item-resets', attributes: attrs } }, { token, base, timeout: 60_000 });
