@@ -24,6 +24,11 @@
 //!   tenant's own relay and in its From domain ([`from_address`]). The Message-ID is fixed when the
 //!   message is queued ([`message_id`]), stored, and answered as `messageId`. A version 1 call is
 //!   served as before: the six members are unknown to it and its output has no `messageId`.
+//! - **Version 3** (kn-dev spec p6/08 C14, `.v3.schema.json`) adds the operation `statuses`
+//!   ([`statuses`], `POST /modules/kn-notify/ports/kn-notify.send/statuses`): the delivery state
+//!   of messages the calling module sent. Only the call's tenant's messages with `source` `module`
+//!   and `module` the caller's id are answered; any other id is absent. One read by primary key;
+//!   no cap, no dedupe. `send` is version 2's.
 //! - The input, the variables and the rendered parts are never logged, nor put in an error.
 use crate::{admission, api::Api, core_client, metrics, module_calls, store, tools};
 use core_api::ApiError;
@@ -37,13 +42,22 @@ use uuid::Uuid;
 
 /// The port.
 pub const PORT: &str = "kn-notify.send";
-/// Its one operation.
+/// The operation that sends.
 pub const OP: &str = "send";
+/// The operation that reads delivery states (kn-dev spec p6/08 C14).
+pub const OP_STATUSES: &str = "statuses";
 /// The version kn-notify provides; it serves every version up to it (kn-dev spec p4/07 C1):
-/// version 2 (spec p6/06 C13) adds the header members and the output's `messageId`.
-pub const VERSION: u64 = 2;
-/// The operation's route below the native address.
+/// version 2 (spec p6/06 C13) adds the header members and the output's `messageId`; version 3
+/// (spec p6/08 C14) adds `statuses`.
+pub const VERSION: u64 = 3;
+/// The first version with `statuses`.
+pub const STATUSES_VERSION: u64 = 3;
+/// `send`'s route below the native address.
 pub const PATH: &str = "/modules/kn-notify/ports/kn-notify.send/send";
+/// `statuses`' route below the native address.
+pub const STATUSES_PATH: &str = "/modules/kn-notify/ports/kn-notify.send/statuses";
+/// The most ids one `statuses` call names.
+pub const MAX_STATUS_IDS: usize = 200;
 /// The `source` of the mail of a caller that is not a system module.
 pub const SOURCE_MODULE: &str = "module";
 /// The longest deadline of a port call (`port-call.v1`).
@@ -85,7 +99,7 @@ pub struct Call {
     pub call_id: Uuid,
     /// The caller.
     pub caller: Caller,
-    /// The version the caller requires (1 or 2): it decides the input members and the output.
+    /// The version the caller requires (1 to 3): it decides `send`'s input members and output.
     pub version: u64,
     /// The `send` input.
     pub input: Secret<Value>,
@@ -97,7 +111,7 @@ fn invalid() -> ApiError {
     ApiError::new(
         axum::http::StatusCode::BAD_REQUEST,
         "INVALID_PAYLOAD",
-        "The body is not a port-call.v1 request of kn-notify.send's send",
+        "The body is not a port-call.v1 request of this kn-notify.send operation",
     )
 }
 
@@ -106,10 +120,24 @@ impl Call {
     /// `callId` other than the signed `Idempotency-Key`, or a caller whose tier disagrees with the
     /// signed `caller` claim is `400 INVALID_PAYLOAD`, without a value.
     pub fn parse(bytes: &[u8], verified: &module_calls::Call) -> Result<Self, ApiError> {
+        Self::parse_op(bytes, verified, OP, 1)
+    }
+
+    /// Parses a `statuses` call (version 3 or later) as [`Call::parse`] parses a `send`.
+    pub fn parse_statuses(bytes: &[u8], verified: &module_calls::Call) -> Result<Self, ApiError> {
+        Self::parse_op(bytes, verified, OP_STATUSES, STATUSES_VERSION)
+    }
+
+    fn parse_op(
+        bytes: &[u8],
+        verified: &module_calls::Call,
+        op: &str,
+        since: u64,
+    ) -> Result<Self, ApiError> {
         let request: Request = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         if request.port != PORT
-            || request.op != OP
-            || !(1..=VERSION).contains(&request.version)
+            || request.op != op
+            || !(since..=VERSION).contains(&request.version)
             || !(1..=MAX_TIMEOUT_MS).contains(&request.timeout_ms)
             || verified.idempotency_key.as_deref() != Some(request.call_id.to_string().as_str())
             || !kn_jose::call::is_module_id(&request.caller.module)
@@ -268,6 +296,88 @@ pub async fn send(
         .map_err(|_| crate::api::unavailable())?;
     metrics::transition(source, metrics::status(&summary));
     Ok(output(&summary, call.version))
+}
+
+/// `statuses` (kn-dev spec p6/08 C14): the delivery state of the ids among the calling module's
+/// own messages in the call's tenant. `Ok` is the `200` answer (`{output: {messages}}` or a
+/// `Notify.Invalid` `{error}`); `Err` is a dependency failure (`503`). A system caller sends no
+/// module mail, so it is answered none.
+pub async fn statuses(
+    api: &Api,
+    tenant: &core_client::Tenant,
+    call: &Call,
+) -> Result<Value, ApiError> {
+    let ids = match status_ids(call.input.expose()) {
+        Ok(ids) => ids,
+        Err(cause) => return Ok(error("Notify.Invalid", cause)),
+    };
+    let Caller::Module(module) = &call.caller else {
+        return Ok(json!({"output": {"messages": []}}));
+    };
+    let typed = TenantId::from_uuid(tenant.id).map_err(|_| crate::api::unavailable())?;
+    let mut tx = api
+        .db
+        .begin_tenant(&store::scope(typed))
+        .await
+        .map_err(|_| crate::api::unavailable())?;
+    let found = store::module_statuses(&mut tx, module, &ids)
+        .await
+        .map_err(|_| crate::api::unavailable())?;
+    tx.commit().await.map_err(|_| crate::api::unavailable())?;
+    let messages: Vec<Value> = found
+        .into_iter()
+        .map(|message| {
+            json!({
+                "id": message.id,
+                "status": message.status,
+                "error": message.last_error.as_deref().and_then(error_code),
+            })
+        })
+        .collect();
+    Ok(json!({"output": {"messages": messages}}))
+}
+
+/// The `statuses` input (`$defs/statusesInput`): 1 to [`MAX_STATUS_IDS`] distinct UUIDs, or the
+/// `Notify.Invalid` cause at its pointer.
+pub fn status_ids(input: &Value) -> Result<Vec<Uuid>, String> {
+    let Some(object) = input.as_object() else {
+        return Err("type at /".to_owned());
+    };
+    if let Some(member) = object.keys().find(|key| *key != "ids") {
+        return Err(format!("unknown at /{member}"));
+    }
+    let Some(ids) = object.get("ids") else {
+        return Err("required at /ids".to_owned());
+    };
+    let Some(ids) = ids.as_array() else {
+        return Err("type at /ids".to_owned());
+    };
+    if ids.is_empty() || ids.len() > MAX_STATUS_IDS {
+        return Err("size at /ids".to_owned());
+    }
+    let mut parsed = Vec::with_capacity(ids.len());
+    for (n, id) in ids.iter().enumerate() {
+        let id = id
+            .as_str()
+            .filter(|text| text.len() == 36)
+            .and_then(|text| Uuid::try_parse(text).ok())
+            .ok_or_else(|| format!("format at /ids/{n}"))?;
+        if parsed.contains(&id) {
+            return Err("unique at /ids".to_owned());
+        }
+        parsed.push(id);
+    }
+    Ok(parsed)
+}
+
+/// The code of a stored `last_error` (`RELAY_REJECTED (535)`, `CREDENTIAL_UNAVAILABLE: …`): its
+/// leading run of `[A-Z0-9_]`, starting with a letter, at most 64 characters; never the text.
+pub fn error_code(last_error: &str) -> Option<String> {
+    let code: String = last_error
+        .chars()
+        .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
+        .collect();
+    (code.len() <= 64 && code.starts_with(|c: char| c.is_ascii_uppercase())).then_some(code)
 }
 
 /// The cause of a `fromAddress` the tenant may not send from (kn-dev spec p6/06 C13).

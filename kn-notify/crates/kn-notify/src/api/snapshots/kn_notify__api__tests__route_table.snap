@@ -24,4 +24,5 @@ GET /modules/kn-notify/health
 POST /modules/kn-notify/actions/email
 POST /modules/kn-notify/jobs/email-log.retention
 POST /modules/kn-notify/ports/kn-notify.send/send
+POST /modules/kn-notify/ports/kn-notify.send/statuses
 POST /modules/kn-notify/credential-tests/smtp-login

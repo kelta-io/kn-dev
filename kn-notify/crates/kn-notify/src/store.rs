@@ -174,6 +174,35 @@ pub async fn replay_call(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Summ
     })
     .transpose()
 }
+/// A message's delivery state, as `statuses` answers it (kn-dev spec p6/08 C14).
+pub struct MessageStatus {
+    /// The message.
+    pub id: Uuid,
+    /// Its status.
+    pub status: String,
+    /// Its stored last error (a code and static text), if any.
+    pub last_error: Option<String>,
+}
+/// The states of `ids` among the transaction's tenant's mail that `module` sent (`source`
+/// `module`); any other id is left out. One read by primary key.
+pub async fn module_statuses(
+    tx: &mut TenantTx<'_>,
+    module: &str,
+    ids: &[Uuid],
+) -> Result<Vec<MessageStatus>, Error> {
+    let tenant = tx.tenant().as_uuid();
+    let rows = sqlx::query("SELECT id,status,last_error FROM notify.email_message WHERE tenant_id=$1 AND id=ANY($2) AND source='module' AND module=$3")
+        .bind(tenant).bind(ids).bind(module).fetch_all(tx.conn()).await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(MessageStatus {
+                id: row.try_get("id")?,
+                status: row.try_get("status")?,
+                last_error: row.try_get("last_error")?,
+            })
+        })
+        .collect()
+}
 /// Returns a Retry-After duration when the rolling hour of `cap`'s mail is full: the seconds
 /// until the oldest counted send leaves the hour. Internal producer messages never consume a cap.
 /// `lock` must already be held by the transaction.
