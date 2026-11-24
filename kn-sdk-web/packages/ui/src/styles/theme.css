@@ -2,6 +2,7 @@
    Utilities map to tokens (bg-bg, text-fg, bg-primary, border-input-border, …), so a token
    change restyles everything and no component names a raw color. */
 @import "./tokens.css";
+@import "./slate.css";
 
 @source "../";
 

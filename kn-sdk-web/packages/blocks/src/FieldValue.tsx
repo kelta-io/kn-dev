@@ -167,7 +167,7 @@ export function FieldValue({
     case 'multi_picklist': {
       const values = Array.isArray(value) ? value : [value];
       return (
-        <span data-testid={testId} className={className}>
+        <span data-testid={testId} className={cn(renderer === 'picklist' && 'kn-picklist-value', className)}>
           {values
             .map((value) => field.picklist?.values?.find((option) => option.value === value)?.label ?? String(value))
             .join(', ')}

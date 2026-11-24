@@ -54,7 +54,7 @@ export function RecordField({
   return (
     <dl
       data-testid={testId ?? `record-field-${name}`}
-      className={cn('m-0 flex min-w-0 flex-col gap-1', spanClass(span))}
+      className={cn('kn-record-field m-0 flex min-w-0 flex-col gap-1', spanClass(span))}
     >
       <dt className="font-medium text-muted-fg text-xs">{fieldLabel(shown)}</dt>
       <dd className="m-0 min-w-0 text-fg">

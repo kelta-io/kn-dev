@@ -18,7 +18,7 @@ export function Table({ className, testId, ...rest }: TableProps): ReactNode {
       aria-label={rest['aria-label'] ?? t('ui.table.scroll')}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the bounded scroll region must be keyboard-scrollable
       tabIndex={0}
-      className="max-h-[min(70vh,48rem)] w-full overflow-auto rounded-md border border-border bg-surface"
+      className="kn-table-frame max-h-[min(70vh,48rem)] w-full overflow-auto rounded-md border border-border bg-surface"
     >
       <table
         data-testid={testId}

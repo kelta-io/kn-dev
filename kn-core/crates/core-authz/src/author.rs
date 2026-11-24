@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
-use core_metadata::store::{self, Record, Tx};
+use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, FieldError, WriteError};
 use core_model::Collection;
 use core_model::ui_routes::{UI_ROUTES, strings_in};
@@ -39,7 +39,6 @@ use crate::views::UI_VIEWS;
 /// The refusal's code.
 pub const AUTHOR_NOT_PERMITTED: &str = "VIEW_AUTHOR_NOT_PERMITTED";
 
-const COMPONENTS: &str = "components";
 const SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
 /// What a prop given by a binding needs: it may write any collection.
 const ANY_COLLECTION: &str = "MODIFY_ALL_DATA";
@@ -420,17 +419,36 @@ pub fn flow_launch_hooks(builder: HooksBuilder) -> HooksBuilder {
     builder.validator(UI_VIEWS, "flow-launch-author", Arc::new(FlowLaunchAuthor))
 }
 
-async fn catalog(context: &HookContext<'_>, tx: &mut Tx<'_, '_>) -> Result<BTreeMap<String, Descriptor>, WriteError> {
-    let collection = context
-        .registry
-        .get(COMPONENTS)
-        .ok_or_else(|| WriteError::Internal("the components collection is missing".into()))?;
-    Ok(store::list(tx, collection)
-        .await?
-        .into_iter()
-        .filter_map(|row| Descriptor::from_record(&Value::Object(row.into_iter().collect())))
-        .map(|descriptor| (descriptor.key.clone(), descriptor))
-        .collect())
+/// Every component a placement can name is a string value in the target, its params, or
+/// the referenced view definition. Fetch matching descriptors on this write's tenant transaction.
+pub(crate) async fn referenced_components(
+    tx: &mut Tx<'_, '_>,
+    placement: &Value,
+    view: Option<&Value>,
+) -> Result<Vec<Record>, WriteError> {
+    let mut keys = Vec::new();
+    strings_in(placement, &mut keys);
+    if let Some(view) = view {
+        strings_in(view, &mut keys);
+    }
+    keys.sort_unstable();
+    keys.dedup();
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("component lookup needs a tenant".into()))?;
+    let query = sqlx::query_scalar::<_, sqlx::types::Json<Record>>(
+        "SELECT jsonb_build_object('key',key,'version',version,'placements',placements,'bundle',bundle, \
+         'propsSchema',props_schema,'events',events,'slots',slots,'authorPermission',author_permission) \
+         FROM component WHERE tenant_id = $1 AND key = ANY($2)",
+    )
+    .bind(tenant.as_uuid())
+    .bind(keys);
+    let rows = match tx {
+        Tx::Tenant(t) => query.fetch_all(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_all(t.conn()).await,
+    }
+    .map_err(WriteError::Database)?;
+    Ok(rows.into_iter().map(|row| row.0).collect())
 }
 
 /// The R16 hook of the three collections that place code.
@@ -457,18 +475,27 @@ impl ValidatorHook for AuthorLimits {
             if old == Some(new) {
                 return Ok(Vec::new());
             }
-            let descriptors = catalog(&context, tx).await?;
+            let view = if name != UI_VIEWS
+                && new.get("kind").and_then(Value::as_str) == Some("view")
+                && new.get("params").is_some()
+            {
+                let reference = new.get("ref").and_then(Value::as_str).unwrap_or_default();
+                by_key(&context, tx, UI_VIEWS, "name", reference).await?
+            } else {
+                None
+            };
+            let definition = view.as_ref().and_then(|row| row.get("definition"));
+            let descriptors: BTreeMap<_, _> = referenced_components(tx, new, definition)
+                .await?
+                .into_iter()
+                .filter_map(|row| Descriptor::from_record(&Value::Object(row)))
+                .map(|descriptor| (descriptor.key.clone(), descriptor))
+                .collect();
             let lookup = |key: &str| descriptors.get(key);
             let asks = if name == UI_VIEWS {
                 view_asks(old, new, &lookup)
             } else {
-                let is_view = new.get("kind").and_then(Value::as_str) == Some("view");
-                let reference = new.get("ref").and_then(Value::as_str).unwrap_or_default();
-                let view = match is_view && new.get("params").is_some() {
-                    true => by_key(&context, tx, UI_VIEWS, "name", reference).await?,
-                    false => None,
-                };
-                target_asks(new, view.as_ref().and_then(|row| row.get("definition")), &lookup)
+                target_asks(new, definition, &lookup)
             };
             let errors: Vec<FieldError> = asks
                 .iter()

@@ -24,7 +24,7 @@ export function useRegionItems(region: MenuRegion, area: MenuArea, name?: string
 }
 
 const LINK = {
-  bar: 'block whitespace-nowrap rounded-md px-3 py-1.5 text-sm hover:bg-accent',
+  bar: 'kn-app-nav-item block whitespace-nowrap rounded-md px-3 py-1.5 text-sm hover:bg-accent',
   sidebar: 'flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm transition-colors hover:bg-muted',
 } as const;
 

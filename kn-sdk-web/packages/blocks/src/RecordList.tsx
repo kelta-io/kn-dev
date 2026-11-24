@@ -152,7 +152,7 @@ export function RecordList(props: RecordListProps): ReactNode {
   if (fixedFilters === null) {
     // A filter on the signed-in user, and nobody is signed in: nothing to read.
     return (
-      <Page testId="record-list">
+      <Page testId="record-list" className="kn-record-list">
         <PageHeader title={props.title ?? (schema.data === undefined ? '' : collectionLabel(schema.data))} />
         <EmptyState title={t('blocks.list.empty')} />
       </Page>
@@ -160,14 +160,14 @@ export function RecordList(props: RecordListProps): ReactNode {
   }
   if (schema.isError) {
     return (
-      <Page testId="record-list">
+      <Page testId="record-list" className="kn-record-list">
         <BlockError error={schema.error} onRetry={() => void schema.refetch()} what="collection" />
       </Page>
     );
   }
   if (schema.data === undefined || !renderers.ready) {
     return (
-      <Page testId="record-list" aria-busy="true">
+      <Page testId="record-list" className="kn-record-list" aria-busy="true">
         <VisuallyHidden>{t('blocks.list.loading')}</VisuallyHidden>
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-64 w-full" />
@@ -177,7 +177,7 @@ export function RecordList(props: RecordListProps): ReactNode {
   const fixed = fixedCriteria(fixedFilters, schema.data);
   if (fixed === null) {
     return (
-      <Page testId="record-list">
+      <Page testId="record-list" className="kn-record-list">
         <ErrorMessage testId="list-misconfigured" title={t('blocks.list.misconfigured')} />
       </Page>
     );
@@ -503,7 +503,7 @@ function RecordListBody({
   const hasActions = canEdit || canDelete;
 
   return (
-    <Page testId="record-list">
+    <Page testId="record-list" className="kn-record-list">
       <PageHeader
         title={title ?? label}
         actions={

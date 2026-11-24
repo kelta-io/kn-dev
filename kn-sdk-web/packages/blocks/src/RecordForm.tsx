@@ -516,7 +516,7 @@ function RecordFormBody({
           </ul>
         </div>
       ) : null}
-      <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
+      <form noValidate onSubmit={(event) => void onSubmit(event)} className="kn-record-form flex flex-col gap-4">
         <RecordFormContext.Provider
           value={{ schema, visible, editable: fields, record: loaded?.record ?? null, references, control }}
         >
@@ -533,7 +533,7 @@ function RecordFormBody({
             {page.sections}
           </RecordPageChildren>
         </RecordFormContext.Provider>
-        <div className="flex gap-2">
+        <div className="kn-form-actions flex gap-2">
           {schema.readOnly ? null : (
             <Button
               type="submit"

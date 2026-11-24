@@ -185,7 +185,11 @@ function Timeline({
     setShown((current) => current + STEP);
   }
   return (
-    <section data-testid="record-activity" aria-label={t('blocks.activity.title')} className="flex flex-col gap-2">
+    <section
+      data-testid="record-activity"
+      aria-label={t('blocks.activity.title')}
+      className="kn-record-activity flex flex-col gap-2"
+    >
       <h2 className="m-0 font-medium text-sm">{t('blocks.activity.title')}</h2>
       {activity.failed ? <ErrorMessage title={t('blocks.activity.partial')} /> : null}
       {activity.loading && activity.entries.length === 0 ? (
