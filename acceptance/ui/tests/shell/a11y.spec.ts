@@ -84,9 +84,13 @@ test.describe('Accessibility', () => {
     const nav = await openAppNav(page);
     await expect(nav.getByRole('link', { name: collections[19]!.displayName })).toBeAttached();
 
+    // The panel scrolls (`max-h-[60vh]`) and the shared gate tenant holds every suite's
+    // collections, so a link below the fold is clipped, not covered (gate pair 45286621949, 55 of
+    // 57 links). Each link is scrolled into view inside the panel before the check.
     const obscured = await nav.locator('a[data-testid^="nav-item-"]').evaluateAll((links) =>
       links
         .map((link) => {
+          link.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           const box = link.getBoundingClientRect();
           const points: [number, number][] = [
             [box.left + box.width / 2, box.top + box.height / 2],
