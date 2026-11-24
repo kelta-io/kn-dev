@@ -1,0 +1,147 @@
+{
+  "name": "document-templates",
+  "displayName": "Document templates",
+  "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
+  "moduleWrite": "user",
+  "table": "document_template",
+  "fieldGrants": false,
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "label",
+  "immutableFields": [
+    "key"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 127,
+        "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+      },
+      "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "Shown in the template picker, and the default file name's first part."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Only an active template generates; any template previews."
+    },
+    {
+      "name": "permission",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "reference": {
+        "collection": "permissions"
+      },
+      "description": "A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist."
+    },
+    {
+      "name": "fileName",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
+      "description": "The document's name: text and fields, no page numbers. Absent: the label and the record's display value."
+    },
+    {
+      "name": "locale",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
+      "description": "Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's."
+    },
+    {
+      "name": "timeZone",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone",
+      "description": "Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's."
+    },
+    {
+      "name": "theme",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "ui-themes"
+      },
+      "description": "The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active."
+    },
+    {
+      "name": "page",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/page",
+      "description": "Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins."
+    },
+    {
+      "name": "style",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/style",
+      "description": "Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour."
+    },
+    {
+      "name": "header",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
+      "description": "Blocks repeated at the top of every page."
+    },
+    {
+      "name": "footer",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
+      "description": "Blocks repeated at the bottom of every page."
+    },
+    {
+      "name": "firstPage",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/firstPage",
+      "description": "Whether page 1 shows the header and the footer. Absent: both."
+    },
+    {
+      "name": "body",
+      "type": "JSON",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/properties/body",
+      "description": "The document's blocks: at least one."
+    }
+  ]
+}

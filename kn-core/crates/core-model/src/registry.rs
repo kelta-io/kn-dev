@@ -520,6 +520,11 @@ impl Collection {
         self.spec.immutable_fields.iter().any(|f| f == field) || self.field(field).is_some_and(|f| f.spec.immutable)
     }
 
+    /// The fields a list and a `_history` list never answer (`listOmit`, kn-dev spec p6/12 C9).
+    pub fn list_omit(&self) -> &[String] {
+        &self.spec.list_omit
+    }
+
     /// The natural key's fields.
     pub fn natural_key(&self) -> Vec<String> {
         self.spec.natural_key_fields().unwrap_or_default()
@@ -721,6 +726,7 @@ impl SystemCollectionRegistry {
                 ),
                 natural_key_separator: None,
                 immutable_fields: Vec::new(),
+                list_omit: Vec::new(),
                 owner: None,
                 read_permission: None,
                 write_permission: None,
@@ -1367,6 +1373,9 @@ fn resolve(
     }
     for f in spec.immutable_fields.iter().filter(|f| !has(f)) {
         report(format!("immutableFields names {f}, which is not a field"));
+    }
+    for f in spec.list_omit.iter().filter(|f| !has(f)) {
+        report(format!("listOmit names {f}, which is not a field"));
     }
     if let Some(owner) = &spec.owner {
         if spec.kind == Kind::Config {

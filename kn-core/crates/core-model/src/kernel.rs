@@ -151,6 +151,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         natural_key: None,
         natural_key_separator: None,
         immutable_fields: Vec::new(),
+        list_omit: Vec::new(),
         owner: None,
         read_permission: None,
         write_permission: None,
@@ -191,6 +192,7 @@ fn tenants() -> CollectionSpec {
         read_only: true,
         field_grants: false,
         immutable_fields: vec!["slug".into()],
+        list_omit: Vec::new(),
         display_field: Some("slug".into()),
         natural_key: Some(vec!["slug".into()]),
         ..collection(
@@ -238,6 +240,7 @@ fn users() -> CollectionSpec {
         read_permission: names(&USERS_READ),
         write_permission: names(&USERS_WRITE),
         immutable_fields: vec!["tenantId".into(), "userType".into()],
+        list_omit: Vec::new(),
         // Spec p3/06 C12, D2: flows look users up; `users` has its own invitation path.
         flow_access: FlowAccess::Read,
         ..collection(
@@ -495,6 +498,7 @@ fn fields() -> CollectionSpec {
         natural_key: Some(vec!["collectionId".into(), "name".into()]),
         natural_key_separator: Some(".".into()),
         immutable_fields: vec!["collectionId".into(), "columnName".into()],
+        list_omit: Vec::new(),
         write_permission: names(&CUSTOMIZE),
         ..collection(
             FIELDS,

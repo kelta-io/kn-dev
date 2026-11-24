@@ -951,6 +951,39 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p6/12 C36: generated documents.
+    CatalogEntry {
+        name: "document.generated",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "document.downloaded",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "document.viewed",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "document.deleted",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
         name: "files.attachment.created",
@@ -1047,7 +1080,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 111);
+        assert_eq!(file.len(), 115);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -1067,7 +1100,7 @@ mod tests {
     #[test]
     fn triggerable_entries_carry_their_permission_and_input() {
         let triggerable: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.triggerable).collect();
-        assert_eq!(triggerable.len(), 13);
+        assert_eq!(triggerable.len(), 14);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.

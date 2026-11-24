@@ -1817,6 +1817,7 @@ async fn perform<G: Gate>(
                 if query.fields.is_none() {
                     computed_into(state, tx, collection, caller, &mut resources).await?;
                 }
+                omit_listed(collection, &mut resources);
                 let document = json!({
                     "data": resources,
                     "meta": {"page": {"number": page.number, "size": page.size}, "hasMore": ahead.more},
@@ -1842,6 +1843,7 @@ async fn perform<G: Gate>(
                 computed_into(state, tx, collection, caller, &mut resources).await?;
             }
             state.gate.label_relationships(tx, collection, &mut resources).await?;
+            omit_listed(collection, &mut resources);
             let mut document =
                 jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, link_params);
             if let Some(included) = included {
@@ -1932,6 +1934,7 @@ async fn perform<G: Gate>(
                 .map(|v| jsonapi::version(collection, id, v, &ctx.links))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
+            let data = omit_versions(collection, data);
             let path = ctx.links.path(&[collection.name(), id, "_history"]);
             let document = jsonapi::paged(&path, data, found.total, &page, params);
             return Ok(Done::Read(Answer::of(document)));
@@ -1953,6 +1956,7 @@ async fn perform<G: Gate>(
                 .map(|v| jsonapi::version(collection, &v.record_id.to_string(), v, &ctx.links))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
+            let data = omit_versions(collection, data);
             let path = ctx.links.path(&[collection.name(), "_history"]);
             let document = jsonapi::paged(&path, data, found.total, &page, params);
             return Ok(Done::Read(Answer::of(document)));
@@ -2647,6 +2651,40 @@ pub async fn list<G: Gate>(
     Path((_, collection)): Path<(String, String)>,
 ) -> Response {
     handle(&state, request_id, head, &collection, Op::List).await
+}
+
+/// Drops the collection's `listOmit` attributes from listed resources (kn-dev spec p6/12 C9): a
+/// page of a type's items is never a page of its large values, whatever `fields[…]` asks.
+fn omit_listed(collection: &Collection, resources: &mut [Value]) {
+    if collection.list_omit().is_empty() {
+        return;
+    }
+    for resource in resources {
+        if let Some(attributes) = resource.get_mut("attributes").and_then(Value::as_object_mut) {
+            for name in collection.list_omit() {
+                attributes.remove(name);
+            }
+        }
+    }
+}
+
+/// Drops the collection's `listOmit` values from a `_history` list's snapshots (kn-dev spec
+/// p6/12 C9); a single version's read answers them.
+fn omit_versions(collection: &Collection, mut versions: Vec<Value>) -> Vec<Value> {
+    if collection.list_omit().is_empty() {
+        return versions;
+    }
+    for version in &mut versions {
+        if let Some(snapshot) = version
+            .pointer_mut("/attributes/snapshot")
+            .and_then(Value::as_object_mut)
+        {
+            for name in collection.list_omit() {
+                snapshot.remove(name);
+            }
+        }
+    }
+    versions
 }
 
 /// The query parameters of `head`, decoded, in order, repeats kept.

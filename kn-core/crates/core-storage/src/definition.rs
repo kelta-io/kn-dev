@@ -302,6 +302,7 @@ impl UserCollection {
             natural_key: None,
             natural_key_separator: None,
             immutable_fields: Vec::new(),
+            list_omit: Vec::new(),
             owner: self.owner(),
             read_permission: None,
             write_permission: None,

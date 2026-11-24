@@ -294,6 +294,10 @@ fn direct_store_reads_are_the_checked_list() {
             // check a flow's trigger; nothing is served.
             "core-authz/src/trigger_permission.rs",
             "core-config/src/run.rs",
+            // Kn-dev spec p6/12 C6, C9: a template's save reads its assets' sizes and the fields
+            // delete guard reads the templates; nothing is served.
+            "core-documents/src/assets.rs",
+            "core-documents/src/templates.rs",
             // Spec p3/01: run now reads its scheduled job (C17).
             "core-jobs/src/hooks.rs",
             "core-metadata/src/collection_schema.rs",

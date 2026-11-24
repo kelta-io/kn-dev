@@ -12,6 +12,7 @@
     "config",
     "credentials",
     "db",
+    "documents",
     "events",
     "export",
     "federation",

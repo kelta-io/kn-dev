@@ -789,6 +789,11 @@ pub struct CollectionSpec {
     /// Collection-level immutable fields (R7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub immutable_fields: Vec<String>,
+    /// Fields a list of the collection and a `_history` list never answer (kn-dev spec p6/12 C9):
+    /// a single record's read and a single version's do. Absent: every field is listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(extend("uniqueItems" = true))]
+    pub list_omit: Vec<String>,
     /// Owner scoping.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<OwnerSpec>,

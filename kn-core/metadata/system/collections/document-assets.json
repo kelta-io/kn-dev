@@ -1,0 +1,65 @@
+{
+  "name": "document-assets",
+  "displayName": "Document assets",
+  "description": "A PNG or JPEG image document templates show by key, such as a logo (kn-dev spec p6/12 C9). A save sniffs the bytes and refuses any other format, SVG included, and an image over 4096 by 4096 pixels. A list answers every attribute but content; a single item's read answers it.",
+  "moduleWrite": "user",
+  "table": "document_asset",
+  "fieldGrants": false,
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "label",
+  "immutableFields": [
+    "key"
+  ],
+  "listOmit": [
+    "content"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 127,
+        "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+      },
+      "description": "The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "mediaType",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "image/png",
+        "image/jpeg"
+      ],
+      "description": "Must agree with the bytes' signature (documentAssetType)."
+    },
+    {
+      "name": "content",
+      "type": "TEXT",
+      "required": true,
+      "validation": {
+        "minLength": 4,
+        "maxLength": 2796204
+      },
+      "description": "The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list."
+    }
+  ]
+}

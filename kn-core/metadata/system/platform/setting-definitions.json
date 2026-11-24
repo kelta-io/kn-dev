@@ -6069,6 +6069,425 @@
       "exposure": "admin"
     },
     {
+      "key": "documents.max-table-rows",
+      "label": "Document table rows",
+      "description": "The most related records one table of a document reads, counted before its where; more is 422 DOCUMENT_DATA_TOO_LARGE (kn-dev spec p6/12 C35). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.max-pages",
+      "label": "Document pages",
+      "description": "The most pages one document may have; more is 422 DOCUMENT_TOO_LARGE (kn-dev spec p6/12 C35). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.max-pdf-bytes",
+      "label": "Document size",
+      "description": "The largest PDF one generation may store, in bytes; larger is 422 DOCUMENT_TOO_LARGE (kn-dev spec p6/12 C35). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 52428800,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 10485760,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.max-data-bytes",
+      "label": "Document data size",
+      "description": "The most bytes of record values one generation reads for its render; more is 422 DOCUMENT_DATA_TOO_LARGE (kn-dev spec p6/12 C35).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 16777216
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.max-tenant-bytes",
+      "label": "Document storage",
+      "description": "The most bytes of documents and page images a tenant stores; more is 422 DOCUMENTS_STORAGE_FULL. A tenant-scope value is the platform admin's (kn-dev spec p6/12 C23).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1099511627776
+      },
+      "default": 5368709120,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "documents.max-records-used",
+      "label": "Records per document",
+      "description": "The most records one document may read (kn-dev spec p6/12 C35, Generate step 7).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.generate.max-per-user-per-hour",
+      "label": "Documents per user per hour",
+      "description": "The most documents one user generates through the API in an hour; more is 429 DOCUMENT_RATE_LIMITED (kn-dev spec p6/12 C35). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.generate.max-per-tenant-per-hour",
+      "label": "Documents per tenant per hour",
+      "description": "The most documents a tenant's users generate through the API in an hour; more is 429 DOCUMENT_RATE_LIMITED (kn-dev spec p6/12 C35). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.generate.max-flow-per-tenant-per-hour",
+      "label": "Flow documents per tenant per hour",
+      "description": "The most documents a tenant's flow steps generate in an hour (kn-dev spec p6/12 C35). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.generate.deadline-ms",
+      "label": "Generation deadline",
+      "description": "The longest one generation may take from the request's arrival; clamped to service.shutdown.deadline-ms less 2000 ms, never below 5000 ms (kn-dev spec p6/12 C38).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 5000,
+        "maximum": 28000
+      },
+      "default": 25000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "documents.max-request-bytes",
+      "label": "Documents request size",
+      "description": "The largest body of a generation or preview request, in bytes; the routes' body cap derives from it (kn-dev spec p6/12 C38).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 8388608
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "documents.viewer.max-pages",
+      "label": "Viewer pages",
+      "description": "How many page images a generation keeps for the in-app viewer (kn-dev spec p6/12 C27). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.viewer.dpi",
+      "label": "Viewer resolution",
+      "description": "The resolution of a document's page images, in dots per inch (kn-dev spec p6/12 C27).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 72,
+        "maximum": 200
+      },
+      "default": 96,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "documents.preview.max-pages",
+      "label": "Preview pages",
+      "description": "How many page images a template preview answers (kn-dev spec p6/12 C33).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "documents.render.max-concurrent-per-tenant",
+      "label": "Concurrent generations per tenant",
+      "description": "The most generations of one tenant one process renders at once, clamped by the tenant's share of the render slots (kn-dev spec p6/12 C21).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.preview.max-concurrent-per-tenant",
+      "label": "Concurrent previews per tenant",
+      "description": "The most previews of one tenant one process renders at once, clamped by the tenant's share of the preview slots (kn-dev spec p6/12 C21).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.render.slot-wait-ms",
+      "label": "Render slot wait",
+      "description": "How long a generation or preview waits for a render slot before 503 DOCUMENT_RENDER_BUSY (kn-dev spec p6/12 C21).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 5000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "documents.assets.max-bytes",
+      "label": "Document image size",
+      "description": "The largest decoded image one document asset may hold, in bytes (kn-dev spec p6/12 C9).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 2097152
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.templates.max-blocks",
+      "label": "Template size",
+      "description": "The most nodes (blocks and inlines) one document template may hold (kn-dev spec p6/12 C6).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.templates.max-assets",
+      "label": "Template images",
+      "description": "The most distinct assets one document template may show (kn-dev spec p6/12 C6).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.templates.max-asset-bytes",
+      "label": "Template image bytes",
+      "description": "The most decoded bytes the assets one document template shows may total (kn-dev spec p6/12 C6).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 33554432
+      },
+      "default": 8388608,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.audit.view-window-seconds",
+      "label": "Document view audit window",
+      "description": "A reader's page reads of one document write document.viewed once per this many seconds (kn-dev spec p6/12 C27).",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "documents.retention.max-age-days",
+      "label": "Document retention",
+      "description": "core.documents.retention deletes documents generated longer ago than this many days; 0 keeps them. A guard setting (kn-dev spec p6/12 C28).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 36500
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true
+    },
+    {
+      "key": "documents.retention.dry-run",
+      "label": "Document retention dry run",
+      "description": "core.documents.retention counts what it would delete and deletes nothing. A guard setting (kn-dev spec p6/12 C28).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true
+    },
+    {
       "key": "federation.discovery.timeout-ms",
       "label": "OIDC discovery timeout",
       "description": "How long one OIDC Discovery fetch of a provider's issuer may take, connection included, before it fails TIMEOUT (kn-dev spec p5/06 C4).",

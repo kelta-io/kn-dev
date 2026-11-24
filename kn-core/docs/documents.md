@@ -2,8 +2,35 @@
 
 PDFs of records, rendered from `document-templates` by kn's own renderer. This file is the
 renderer's operating record: what it is, how it is built, and the measurements the render limits
-are set from (C39). The slice's later parts (the config types, the routes, the flow tool, the
-shell blocks) add their sections as they land.
+are set from (C39). The slice's later parts (the routes, the flow tool, the shell blocks) add
+their sections as they land.
+
+## Templates and assets (C5, C6, C9)
+
+`document-templates` and `document-assets` are config types (`docs/config-types.md` → Document
+templates and assets). Their save checks live in `core-documents`:
+
+- `templates` (`Rules::bind`): the schema first, then the rules of C6 in order: the root
+  collection (a tenant's own `data` collection, else `documentCollectionNotAllowed`), the size
+  (`documents.templates.max-blocks` nodes, depth 16: `documentTooComplex` with `meta.reason`),
+  each table source, then each path (`documentPathUnknown`, `documentPathNotAllowed`), each
+  `field` inline's type and protection (`documentFieldNotMergeable`, `meta.reason: protected` for
+  an encrypted, server-only or secret field, its companions, and a formula or rollup that reads
+  one), each `format` (`documentFormatInvalid`), each condition (`documentConditionInvalid`), the
+  assets (count and decoded bytes) and the render input bound (`wasm.render.max-input-bytes`,
+  `meta.reason: inputBytes`). A path starts at the record, or at the row inside a table's cells,
+  `sort` and `where`; a to-many hop may only be a table's source. A missing asset is the
+  reference guard's `400 reference`, one error at its pointer. `fields_used` lists every
+  collection and field a template names (C15); the `fields` delete guard
+  `document-template-field` uses it.
+- `assets` (`Rules`): `content` is standard base64, at most `documents.assets.max-bytes` decoded
+  (checked on the encoded length before any decode); the bytes are sniffed (PNG IHDR, JPEG SOF),
+  anything else is `documentAssetType`, SVG included, as is a `mediaType` the bytes disagree
+  with; an image over 4096 pixels wide or tall is `documentAssetTooLarge`.
+
+The settings (`documents.*`, C35) are seeded in `core_settings::seed`; the two permissions
+`GENERATE_DOCUMENTS` and `DELETE_DOCUMENTS` (C34), and the audit events `document.generated`,
+`.downloaded`, `.viewed`, `.deleted` (C36) are in core's package and kn-audit's catalog.
 
 ## The renderer
 

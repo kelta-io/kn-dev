@@ -337,6 +337,23 @@ details! {
         rows_failed: u64,
         dry_run: bool,
     }
+    /// `document.generated` (kn-dev spec p6/12 C36): ids and counts only, never a value or the
+    /// document's name.
+    "document.generated" => DocumentGenerated {
+        template: String,
+        template_version: u64,
+        collection: String,
+        record: Uuid,
+        page_count: u64,
+        byte_size: u64,
+        via: String,
+    }
+    /// `document.downloaded`: the PDF was read.
+    "document.downloaded" => DocumentDownloaded { template: String, collection: String, record: Uuid }
+    /// `document.viewed`: the page images were read, once per reader and window (C27).
+    "document.viewed" => DocumentViewed { template: String, collection: String, record: Uuid }
+    /// `document.deleted`: `caller`, `record-deleted`, `collection-deleted` or `retention`.
+    "document.deleted" => DocumentDeleted { template: String, collection: String, record: Uuid, reason: String }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.
