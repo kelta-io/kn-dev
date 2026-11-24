@@ -379,3 +379,60 @@ although the route is outside `/api`):
 kn-files' own codes (`ATTACHMENT_*`, `FILES_*`) are kn-protocol `errors.yaml`'s; kn-files answers
 them, core never does.
 
+
+## Bulk record jobs (kn-dev spec p6/09, `crates/kn-core/src/bulk_jobs.rs`)
+
+The create (`POST /{slug}/api/bulk-jobs`) answers in C6's order, the first failure answering and
+nothing written. File errors point at `/data/attributes/file/content` and never quote a cell.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `enum` (pointer `/data/attributes/file/mediaType`) | A `file.mediaType` other than `text/csv`, `application/json`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| 400 | `contentEncoding` (field code) | `file.content` is not standard base64 with padding (RFC 4648 §4) |
+| 400 | `reference` (pointer `/data/attributes/collection`) | No such collection, or one the caller cannot read: the same answer |
+| 400 | `bulkCollectionNotAllowed` (field code, `/data/attributes/collection`) | A system collection |
+| 400 | `reference`, `bulkMatchFieldNotUnique`, `bulkMatchFieldNotAllowed` (`/data/attributes/matchField`) | An unknown or hidden match field; one not unique on its own; any match field on `insert` (C7) |
+| 400 | `bulkDelimiterNotAllowed` (`/data/attributes/delimiter`) | A delimiter with a file that is not CSV |
+| 400 | `bulkFileInvalid` (`meta.row`, `meta.reason` `too-large`) | The file cannot be read as its format, or an `.xlsx` past the row, column, inflated-byte or entry caps (C8) |
+| 400 | `bulkFileEmpty` | No data row |
+| 400 | `bulkColumnUnknown`, `bulkColumnNotWritable`, `bulkColumnProtected`, `bulkColumnDuplicate`, `bulkColumnNotAllowed` (`meta.column`) | A column naming no visible field; a field the caller cannot write; an `encrypted` or `secret` field; a repeated column; `id` on `insert` or a non-match column on `delete` |
+| 400 | `bulkMatchColumnMissing` | An `update`, `upsert` or `delete` file without the match column |
+| 403 | `FORBIDDEN` | The caller lacks `BULK_RECORD_JOBS`, or the operation's object grant on the collection |
+| 409 | `BULK_JOB_LIMIT` (`meta.limit`, `meta.scope` `tenant` or `user`) | `bulk.max-active-jobs` or `bulk.max-active-jobs-per-user` jobs are `QUEUED` or `RUNNING` |
+| 413 | `PAYLOAD_TOO_LARGE` | The body is over the route's cap derived from `bulk.max-file-bytes`, before it is read |
+| 422 | `BULK_FILE_TOO_LARGE` (`meta.limit`) | The decoded file is over `bulk.max-file-bytes` |
+| 422 | `BULK_TOO_MANY_ROWS` (`meta.limit`) | More data rows than `bulk.max-rows` |
+| 503 | `BULK_BUSY` (`Retry-After: 2`) | `bulk.max-concurrent-creates` creates already parse a file in this process |
+
+Cancel and delete (C14):
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `enum` | A `status` other than `CANCELLED` |
+| 409 | `BULK_JOB_FINAL` | A cancel of a `COMPLETED`, `FAILED` or `CANCELLED` job |
+| 409 | `BULK_JOB_ACTIVE` | A `DELETE` of a `QUEUED` or `RUNNING` job |
+| 503 | `DATABASE_BUSY` (`Retry-After: 1`) | A cancel that waited `bulk.cancel-lock-timeout-ms` for the running batch's row lock; nothing changed |
+
+The results route (`GET /{slug}/api/bulk-jobs/{id}/results`, C12) answers `403 FORBIDDEN` without
+`BULK_RECORD_JOBS`, `404 NOT_FOUND` for a job the caller cannot read, and `406 NOT_ACCEPTABLE` to an
+`Accept` that admits neither `application/vnd.api+json` nor `text/csv`.
+
+**Row and job codes** are attribute values, not HTTP errors (kn-protocol `errors.yaml` has no
+section for them). A failed row's `bulk-job-results.errors[].code` is the code the record API would
+answer for that write (`reference`, `type`, `UNIQUE_VIOLATION`, `NOT_FOUND`, …) or one of:
+
+| Code | When |
+|---|---|
+| `MATCH_AMBIGUOUS` | The match field found more than one record (it lost its uniqueness mid-job) |
+| `MATCH_EMPTY` | The row's match cell is empty (except `upsert` by `id`, which inserts) |
+
+A `FAILED` job's `errorCode`:
+
+| Code | When |
+|---|---|
+| `ACTOR_UNAVAILABLE` | At a batch's start the owner is not `ACTIVE`, lost `API_ACCESS` or `BULK_RECORD_JOBS`, or the tenant is not routable (C2) |
+| `CREDENTIAL_REVOKED` | The PAT or connected-app token that created the job is no longer live (C2) |
+| `COLLECTION_GONE` | The collection was deleted, or recreated under the same name with another id (C9) |
+| `TIMEOUT` | The queue gave up after the last attempt timed out (`bulk.batch-timeout-seconds`, C11) |
+| `EXHAUSTED` | The queue gave up after the last attempt was busy (C11) |
+| `ABANDONED` | A replica lost the lease, or the retention job found no live queue job for twice `bulk.batch-timeout-seconds` (C11, C15) |

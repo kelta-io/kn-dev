@@ -1343,6 +1343,41 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/bulk-jobs",
+      "operationId": "createBulkJob",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/bulk-jobs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/bulk-jobs/{id}/results",
+      "operationId": "listBulkJobResults",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[outcome]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/bulk-jobs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/collection-definitions",
       "operationId": "listCollectionDefinitions",

@@ -4,8 +4,8 @@
  *
  * Kelta Next only. Black-box through `/api/bulk-jobs`, `/api/bulk-jobs/{id}/results`,
  * `/api/bulk-job-results` and the scratch collection's record routes.
- * Status (2026-11-23): drafts written with the spec; slice p6/09 is not built, so
- * `forSlice('p6/09')` skips them until a stack lists it.
+ * Status (2026-11-23): slice p6/09 is built; `forSlice('p6/09')` runs them on a stack that lists
+ * it (KN_SLICES) and at the Phase 6 gate.
  * Environment: support/api.ts and support/bulk.ts. The limit cases lower tenant A's `bulk.*`
  * settings for their own duration and restore them.
  *

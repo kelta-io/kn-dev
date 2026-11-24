@@ -926,6 +926,31 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p6/09 C16: bulk record jobs.
+    CatalogEntry {
+        name: "bulk-job.created",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "bulk-job.cancelled",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "bulk-job.finished",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
         name: "files.attachment.created",
@@ -1022,7 +1047,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 108);
+        assert_eq!(file.len(), 111);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

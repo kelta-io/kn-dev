@@ -4072,6 +4072,88 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Opens the file picker.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "The field's label names the picker; a refused file shows its reason as an alert.",
+        "pattern": "form"
+      },
+      "category": "data",
+      "codeExport": null,
+      "description": "Inside a record form: a file picker for one field. It reads the chosen file in the browser and sets the field to {name, mediaType, content}, content the file's bytes in base64. A file over the limit is refused before it is read.",
+      "displayName": "File input",
+      "events": [],
+      "icon": "file",
+      "key": "kn.file-input",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "description": "The media types the picker offers; the server checks the type either way.",
+            "items": {
+              "maxLength": 255,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Media types",
+            "type": "array",
+            "x-kn-order": 1
+          },
+          "field": {
+            "description": "The field's name in the form's collection: a JSON field that takes {name, mediaType, content}.",
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 0
+          },
+          "maxBytes": {
+            "description": "The largest file read, in bytes; a larger one is refused before it is read.",
+            "minimum": 1,
+            "title": "Largest file",
+            "type": "integer",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "maxBytesSetting": {
+            "description": "A client setting whose effective value is the largest file, in bytes; with maxBytes, the smaller wins.",
+            "maxLength": 200,
+            "title": "Largest file setting",
+            "type": "string",
+            "x-kn-order": 3
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The field: its label, the chosen file's name and the error.",
+            "id": "file-input"
+          },
+          {
+            "description": "The file picker.",
+            "id": "file-input-control"
+          },
+          {
+            "description": "Outside a record form, or the field is not on the collection.",
+            "id": "file-input-unknown"
+          }
+        ],
+        "root": "file-input-block"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through each row's field, operator, value and remove button, then Add filter.",
             "keys": "Tab"
           }

@@ -1,0 +1,220 @@
+# Bulk record jobs (kn-dev spec p6/09 §1 → Routes, C5, C12). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next bulk record jobs
+  version: 1.0.0
+  description: |-
+    A bulk record job inserts, updates, upserts or deletes the records of one user collection from one file (CSV, JSON or `.xlsx`), as its owner, in the background (kn-dev spec p6/09). `bulk-jobs` and `bulk-job-results` are system collections of kind `log` served by the generic record routes (`openapi/core/records.yaml`): list, get, `filter`, `sort`, `page`, sparse fieldsets and `include=createdBy` work as on any collection. Both need `BULK_RECORD_JOBS` (`readPermission` and `writePermission`) and follow owner scope: a user reads and cancels only their own jobs; `VIEW_ALL_DATA` reads, and `MODIFY_ALL_DATA` cancels, every job of a collection the caller may read.
+
+    This file states what the generic routes do not: the create's body (`file` is input-only, never stored as given and never served) and the results route. Cancel is `PATCH /api/bulk-jobs/{id}` with `{status: "CANCELLED"}` (`409 BULK_JOB_FINAL` on a final job); `DELETE` of a final job purges its results in the background (`409 BULK_JOB_ACTIVE` on a queued or running one). `bulk-job-results` are written only by the job's batches: every API write is `403 READ_ONLY_COLLECTION`.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/bulk-jobs:
+    post:
+      operationId: createBulkJob
+      x-kn-caller: member
+      summary: Creates a bulk record job from a file (`BULK_RECORD_JOBS`).
+      description: |-
+        Checks run in this order, the first failure answering and nothing written (C6): the body's shape (`400` at the member's pointer); `collection` names a user collection the caller may read (`400 reference` at `/data/attributes/collection`, one answer for one that does not exist and one the caller cannot read; a system collection is `400 bulkCollectionNotAllowed`); the operation's object grant on the collection (`create` for `insert`, `edit` for `update`, both for `upsert`, `delete` for `delete`; else `403 FORBIDDEN`); `matchField` (C7: `400 reference`, `bulkMatchFieldNotUnique`, `bulkMatchFieldNotAllowed`); the active-job limits (`409 BULK_JOB_LIMIT`, `meta.limit`, `meta.scope`); then the file (C5, C8).
+
+        `file.content` is the file's bytes in standard base64 with padding (RFC 4648 §4; else `400 contentEncoding`). Decoded, it is at most `bulk.max-file-bytes` (else `422 BULK_FILE_TOO_LARGE`, `meta.limit`). The body's cap is derived from that setting and read before the body (`413 PAYLOAD_TOO_LARGE`); the edge route `core.bulk-jobs.create` caps it at 70 MiB. The file is parsed whole: at least one data row (`400 bulkFileEmpty`), at most `bulk.max-rows` (`422 BULK_TOO_MANY_ROWS`), and every column checked against the caller's view of the collection (`400 bulkColumn*`, `bulkMatchColumnMissing`, `bulkFileInvalid`); every file error is at `/data/attributes/file/content` and never quotes a cell. More than `bulk.max-concurrent-creates` creates parsing at once in the process is `503 BULK_BUSY` with `Retry-After: 2`.
+
+        `201` with the `QUEUED` job; the job runs in the background. The decoded file is never stored: the job keeps `fileName` (served to the owner only), `format`, `fileBytes` and `columns`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/create'
+      responses:
+        '201':
+          description: The job, QUEUED.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '413':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/bulk-jobs/{id}/results:
+    get:
+      operationId: listBulkJobResults
+      x-kn-caller: member
+      summary: 'A job''s per-row results: the `results` related link (`bulk-job-results` of the job), as JSON:API or CSV.'
+      description: |-
+        A caller without `BULK_RECORD_JOBS` is `403 FORBIDDEN`; a job the caller cannot read (owner scope, the collection's `readThrough`) is `404 NOT_FOUND` (C12). Results are ordered by `row` and served per reader (C22): `recordId` is `null` for a record outside the reader's read scope, and an `errors` entry whose pointer names a field the reader may not see is left out. No value from the file is ever served.
+
+        The representation is chosen by `Accept`. With no `Accept`, or one that admits `application/vnd.api+json` (exactly, or through `application/*` or `*/*`): this JSON:API collection of `bulk-job-results`. With an `Accept` that names `text/csv` and not the JSON:API media type: the CSV file described by `x-kn-file-representations` (a file, not an API document, CLAUDE.md rule 2). An `Accept` that admits neither is `406 NOT_ACCEPTABLE`.
+      x-kn-file-representations:
+      - mediaType: text/csv; charset=utf-8; header=present
+        standard: RFC 4180
+        description: 'Streamed in keyset pages of 1000 rows, in `row` order, the same per-reader view. Header `row,outcome,action,recordId,errorCodes,errorColumns`; `errorCodes` and `errorColumns` are `;`-joined. Every cell is quoted per RFC 4180, and a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `''` (OWASP CSV injection). `page[…]` and `filter[outcome]` do not apply: the file holds every result.'
+        headers:
+          Content-Disposition: attachment; filename="bulk-job-<id>-results.csv"
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: filter[outcome]
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - SUCCEEDED
+          - FAILED
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - name: page[size]
+        in: query
+        required: false
+        description: Default 100, clamped to 1 – 1000. Unparsable is the default.
+        schema:
+          type: string
+          default: '100'
+      responses:
+        '200':
+          description: A page of results, ordered by `row`.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  schemas:
+    create:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - attributes
+          properties:
+            type:
+              const: bulk-jobs
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+              - operation
+              - collection
+              - file
+              properties:
+                operation:
+                  enum:
+                  - insert
+                  - update
+                  - upsert
+                  - delete
+                collection:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_-]*$
+                  maxLength: 100
+                  description: The API name of a user collection the caller may read (C6).
+                matchField:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 100
+                  description: '`id` (the default for `update`, `upsert` and `delete`) or a field unique on its own (C7). Absent or null for `insert`.'
+                delimiter:
+                  enum:
+                  - ','
+                  - ;
+                  - "\t"
+                  - '|'
+                  default: ','
+                  description: CSV only (`400 bulkDelimiterNotAllowed` with another format).
+                dryRun:
+                  type: boolean
+                  default: false
+                file:
+                  type: object
+                  additionalProperties: false
+                  required:
+                  - name
+                  - mediaType
+                  - content
+                  description: 'Input-only (C5): read at create, never stored as given and never served.'
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 1024
+                      description: The file's name; stored cleaned as `fileName` (NFC, path, control and bidi characters removed, 1–255).
+                    mediaType:
+                      enum:
+                      - text/csv
+                      - application/json
+                      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                      description: The file's format (`format` `csv`, `json` or `xlsx`); another value is `400 enum`.
+                    content:
+                      type: string
+                      contentEncoding: base64
+                      description: The file's bytes in standard base64 with padding (RFC 4648 §4); decoded at most `bulk.max-file-bytes`.

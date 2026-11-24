@@ -994,3 +994,5 @@ apis on Delete: apis.name
 apis on Delete: flow-tools.api
 apis on Delete: flows.definition
 apis on Delete: flows.name
+bulk-jobs on AnyUpdate: bulk-jobs.status
+bulk-jobs on Delete: bulk-jobs.status

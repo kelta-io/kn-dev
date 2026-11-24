@@ -387,12 +387,12 @@ pub trait Extensions: Send + Sync {
 }
 
 /// Whether a write by `actor` with change source `source` runs bindings (C16): users, service
-/// principals, platform admins and guests through the API and flows, and an approval's outcome
-/// for its acting user. Every other platform writer and the sources `SYSTEM`, `IMPORT` and
+/// principals, platform admins and guests through the API, flows and bulk record jobs (kn-dev spec
+/// p6/09 C3), and an approval's outcome for its acting user. Every other platform writer and the sources `SYSTEM`, `IMPORT` and
 /// `APPLY` run none: imported history and configuration must load.
 pub fn runs_bindings(actor: &Actor, source: ChangeSource) -> bool {
     let by_source = match source {
-        ChangeSource::Api | ChangeSource::Workflow | ChangeSource::Approval => true,
+        ChangeSource::Api | ChangeSource::Workflow | ChangeSource::Approval | ChangeSource::Bulk => true,
         ChangeSource::System | ChangeSource::Import | ChangeSource::Apply => false,
     };
     let by_actor = match actor {

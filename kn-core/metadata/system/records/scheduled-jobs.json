@@ -77,6 +77,17 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "bulk-jobs-retention",
+      "description": "Ends orphaned bulk jobs and bounds final bulk jobs and their results (kn-dev spec p6/09 C15).",
+      "jobType": "core.bulk-jobs.retention",
+      "parameters": {},
+      "cron": "57 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
     }
   ]
 }

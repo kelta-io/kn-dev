@@ -76,6 +76,42 @@ already final, so replaying one is rarely right; to look:
 SELECT id, tenant_id, kind, attempts, reason, last_error, dead_at FROM job_queue_dead ORDER BY dead_at DESC LIMIT 50;
 ```
 
+## A stuck or failed bulk job
+
+A bulk record job (kn-dev spec p6/09, `docs/query.md` → Bulk record jobs) runs one batch per
+queue job of kind `core.records.bulk`; each batch commits its rows, their results, the cursor and
+the next queue job together, so a crash re-runs the batch from the same cursor.
+
+```sql
+SELECT tenant_id, id, status, error_code, rows_total, rows_processed, rows_failed, started_at, finished_at
+FROM bulk_job WHERE status IN ('QUEUED', 'RUNNING', 'FAILED') ORDER BY created_at DESC LIMIT 50;
+```
+
+| `errorCode` | Means | Do |
+|---|---|---|
+| `ACTOR_UNAVAILABLE` | at a batch's start the owner was not `ACTIVE`, had lost `API_ACCESS` or `BULK_RECORD_JOBS`, or the tenant was not routable | restore the user's access and create the job again |
+| `CREDENTIAL_REVOKED` | the PAT or connected-app token that created the job was revoked or expired | create the job again with a live credential |
+| `COLLECTION_GONE` | the collection was deleted, or recreated under the same name | create the job again on the new collection |
+| `TIMEOUT` | the last batch attempt ran past `bulk.batch-timeout-seconds` | lower `bulk.batch-size` or `bulk.batch-max-seconds` (the row's statements may be slow: hooks, rollups) |
+| `EXHAUSTED` | every attempt of a batch was busy (authorization not converged, `DATABASE_BUSY`, an audit lane closed) | raise `bulk.batch-retry.max-attempts` or `.backoff-seconds`, or find the contention |
+| `ABANDONED` | a replica lost the batch's lease, or the queue job died and retention found the job orphaned | look for crashed or stalled workers; create the job again |
+
+Rows a committed batch wrote stay written whatever the job's end: the results say which. A job
+that stays `QUEUED` or `RUNNING` with no live queue job is ended `ABANDONED` by the next
+`core.bulk-jobs.retention` run once twice `bulk.batch-timeout-seconds` has passed (armed or not).
+
+- **Settings to move.** Pace: `bulk.rows-per-second`, `bulk.batch-size`, `bulk.batch-max-seconds`
+  (tenants may only lower the first two). Retries: `bulk.batch-timeout-seconds` (at least twice
+  `bulk.batch-max-seconds`, check `at-least-twice`), `bulk.batch-retry.max-attempts`,
+  `bulk.batch-retry.backoff-seconds`. Admission: `bulk.max-active-jobs`,
+  `bulk.max-active-jobs-per-user`, `bulk.max-concurrent-creates`. Cancel: `bulk.cancel-lock-timeout-ms`.
+  Every one is live; a running job reads them at its next batch.
+- **The authorization fence.** A running batch holds its job's row lock and the authorization
+  fence's shared lock for at most `bulk.batch-max-seconds`. A profile, grant or field-security
+  change takes that fence exclusively, so it waits at most that long behind a batch, and the next
+  batch applies the change from its first row. A cancel waits for the same row lock, at most
+  `bulk.cancel-lock-timeout-ms`, then answers `503 DATABASE_BUSY`.
+
 ## Retention
 
 Every growing log has its own retention job type (kn-dev spec p3/04), run once per tenant on
@@ -89,6 +125,7 @@ the queue like any job, each seeded as an active `scheduled-jobs` row at its own
 | `core.audit.retention` | `audit-retention`, 03:41 | `audit_event` rows older than the window; `audit_receipt` rows stay | `audit.retention-days` (365, at least 30), `audit.retention.dry-run` |
 | `core.pats.retention` | `pats-retention`, 03:47 | personal access tokens whose end (revoked, or expired) is before the window; never a live token | `pat.retention.max-age-days` (90), `.dry-run` |
 | `core.quota-usage.retention` | `quota-usage-retention`, 03:53 | `quota_usage` periods that ended before the window, by the key's period in the quota catalog; never a current period | `quota.retention.max-age-days` (400, at least 35; platform and tier), `.dry-run` |
+| `core.bulk-jobs.retention` | `bulk-jobs-retention`, 03:57 | first, armed or not, ends orphaned bulk jobs (`QUEUED` or `RUNNING` with no live queue job for twice `bulk.batch-timeout-seconds` become `FAILED` `ABANDONED`, their parsed rows deleted); then final bulk jobs whose `finishedAt` is before the window, with their results (kn-dev spec p6/09 C15) | `bulk.retention.max-age-days` (90; platform, tier, tenant), `bulk.retention.dry-run` (true) |
 | `notify.email-log.retention` (kn-notify) | `email-log-retention`, 04:07 | `SENT` and `FAILED` email-log rows created before the window | `notify.log-retention.max-age-days` (90), `.dry-run` |
 | `kn-identity.authorization.retention` (kn-identity) | `authorization-retention`, 03:59 | grants whose `expires_at` is before the window, revoked or not, with their tokens; never a grant whose refresh family is still live (kn-dev spec p5/08 C24) | `identity.grant-retention.max-age-days` (30), `.dry-run` (true) |
 

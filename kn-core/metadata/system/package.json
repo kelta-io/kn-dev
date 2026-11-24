@@ -6,6 +6,7 @@
     "apis",
     "approvals",
     "audit",
+    "bulk",
     "bundle",
     "cache",
     "config",

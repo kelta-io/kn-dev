@@ -9,7 +9,7 @@
 //! field of the collection: it is no query field (fields, filter, sort answer `400`), and an
 //! input that sends one is refused like any unknown attribute.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Bytes;
 use futures::future::BoxFuture;
@@ -31,6 +31,75 @@ pub trait RecordExtension: Send + Sync + 'static {
     /// The computed attributes of the records `ids`, read in the request's transaction. Every
     /// id the answer renders gets an entry; a record without state gets the defaults.
     fn computed<'a>(&'a self, tx: &'a mut TenantTx<'_>, ids: &'a [Uuid]) -> BoxFuture<'a, Result<Computed, ApiError>>;
+
+    /// [`Self::computed`] for one reader (kn-dev spec p6/09 C22): an extension whose attributes
+    /// depend on who reads overrides it; the default serves every reader alike.
+    fn computed_for<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        ids: &'a [Uuid],
+        _reader: &'a dyn Reader,
+    ) -> BoxFuture<'a, Result<Computed, ApiError>> {
+        self.computed(tx, ids)
+    }
+}
+
+/// Who reads, as a computed attribute may ask it (kn-dev spec p6/09 C22): the record entry's
+/// caller, through the access stage. A read with no caller at hand (an included resource) gets
+/// [`Withholding`], which admits nothing.
+pub trait Reader: Send + Sync {
+    /// The reading user, if the caller is one.
+    fn user(&self) -> Option<Uuid>;
+
+    /// Whether the reader holds the system permission `permission`.
+    fn holds(&self, permission: &str) -> bool;
+
+    /// The fields of `collection` hidden from the reader, or `None` when the reader may not read
+    /// the collection at all (or it does not exist).
+    fn hidden<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<BTreeSet<String>>, ApiError>>;
+
+    /// Which of `ids` of `collection` the reader may read.
+    fn readable<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+        ids: &'a [Uuid],
+    ) -> BoxFuture<'a, Result<BTreeSet<Uuid>, ApiError>>;
+}
+
+/// The reader of a read with no caller at hand: no user, no permission, no collection, no record.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Withholding;
+
+impl Reader for Withholding {
+    fn user(&self) -> Option<Uuid> {
+        None
+    }
+
+    fn holds(&self, _permission: &str) -> bool {
+        false
+    }
+
+    fn hidden<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<BTreeSet<String>>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn readable<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a str,
+        _ids: &'a [Uuid],
+    ) -> BoxFuture<'a, Result<BTreeSet<Uuid>, ApiError>> {
+        Box::pin(async { Ok(BTreeSet::new()) })
+    }
 }
 
 /// Takes the attributes `names` out of the body's `data.attributes`, as [`Secret`]s. A body

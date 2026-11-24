@@ -138,6 +138,23 @@ impl StorageType {
         }
     }
 
+    /// A spreadsheet cell's text as this storage type's JSON value, before [`Self::coerce`]
+    /// (kn-dev spec p6/09 C8): a multi-value string's values split on `;`, a JSON or vector
+    /// column's JSON text parsed; every other type keeps the text, which the coercer reads
+    /// (numbers with `.`, `true`/`false`, ISO dates and RFC 3339 instants, a reference's id). Text
+    /// that does not convert is kept, and the write's type check refuses it.
+    pub fn from_text(self, config: &StorageConfig, text: &str) -> Value {
+        match self {
+            StorageType::String if config.many => {
+                Value::Array(text.split(';').map(|item| Value::String(item.to_owned())).collect())
+            }
+            StorageType::Json | StorageType::Vector => {
+                serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()))
+            }
+            _ => Value::String(text.to_owned()),
+        }
+    }
+
     /// Whether a non-null value has an accepted JSON form for this storage type (R12). Call it on
     /// the coerced value.
     pub fn accepts(self, config: &StorageConfig, value: &Value) -> bool {
@@ -518,5 +535,41 @@ mod tests {
         assert!(!int.accepts(&c32, &json!(3_000_000_000_i64)));
         assert!(int.accepts(&bits(64), &json!(3_000_000_000_i64)));
         assert!(!int.accepts(&c32, &json!(1.5)));
+    }
+
+    /// Kn-dev spec p6/09 C8: a cell's text by storage type, then the coercer.
+    #[test]
+    fn from_text_vectors() {
+        let plain = StorageConfig::default();
+        let many = StorageConfig {
+            many: true,
+            ..StorageConfig::default()
+        };
+        let text = |storage: StorageType, config: &StorageConfig, cell: &str| {
+            storage.coerce(config, storage.from_text(config, cell))
+        };
+        assert_eq!(text(StorageType::String, &many, "a;b"), json!(["a", "b"]));
+        assert_eq!(text(StorageType::String, &plain, "a;b"), json!("a;b"));
+        assert_eq!(text(StorageType::Integer, &plain, "42"), json!(42));
+        assert_eq!(text(StorageType::Integer, &plain, "4,2"), json!("4,2"), "no grouping");
+        assert_eq!(text(StorageType::Float, &plain, "1.5"), json!(1.5));
+        assert_eq!(text(StorageType::Boolean, &plain, "true"), json!(true));
+        assert_eq!(text(StorageType::Boolean, &plain, "yes"), json!("yes"));
+        assert_eq!(text(StorageType::Date, &plain, "2026-11-23"), json!("2026-11-23"));
+        assert_eq!(
+            text(StorageType::Datetime, &plain, "2026-11-23T10:00:00+01:00"),
+            json!("2026-11-23T09:00:00Z")
+        );
+        assert_eq!(text(StorageType::Json, &plain, r#"{"a":1}"#), json!({"a": 1}));
+        assert_eq!(text(StorageType::Json, &plain, "not json"), json!("not json"));
+        let id = "0190c7a4-0000-7000-8000-000000000001";
+        assert_eq!(text(StorageType::Reference, &plain, id), json!(id));
+        for storage in StorageType::ALL {
+            let value = text(storage, &plain, "\u{1}garbage");
+            assert!(
+                value.is_string() || value.is_array(),
+                "{storage:?} keeps text it cannot read"
+            );
+        }
     }
 }

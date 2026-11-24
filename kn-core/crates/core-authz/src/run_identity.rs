@@ -12,7 +12,8 @@ fn only_the_record_tools_build_it() {
     );
     assert_eq!(
         users_of(&[concat!(".run_", "identity(")]),
-        set(&["kn-core/src/record_tools.rs"])
+        // Kn-dev spec p6/09 C2: a bulk record job's batch acts as the job's owner.
+        set(&["kn-core/src/bulk_jobs/batch.rs", "kn-core/src/record_tools.rs"])
     );
 }
 

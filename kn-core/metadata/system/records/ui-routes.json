@@ -101,6 +101,55 @@
       "sortOrder": 0
     },
     {
+      "name": "core.bulk-jobs",
+      "path": "/bulk-jobs",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.bulk-jobs.list"
+      },
+      "title": "Bulk jobs",
+      "icon": "layers",
+      "permissions": [
+        "BULK_RECORD_JOBS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.bulk-jobs.new",
+      "path": "/bulk-jobs/new",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.bulk-jobs.new"
+      },
+      "title": "New bulk job",
+      "permissions": [
+        "BULK_RECORD_JOBS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.bulk-jobs.detail",
+      "path": "/bulk-jobs/:id",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.bulk-jobs.detail"
+      },
+      "title": "Bulk job",
+      "permissions": [
+        "BULK_RECORD_JOBS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.app.records",
       "path": "/app/o/:collection",
       "area": "app",

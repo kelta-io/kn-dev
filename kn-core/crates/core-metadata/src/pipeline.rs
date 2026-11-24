@@ -103,6 +103,8 @@ pub struct Request<'a> {
     /// An approval outcome's write (kn-dev spec p3/11 C9, C10): set only by
     /// [`Request::approval_outcome`].
     approval: Option<Approval>,
+    /// A bulk record job's row (kn-dev spec p6/09 C19): set only by [`Request::bulk`].
+    bulk: Option<Uuid>,
     /// What this request's writes share (kn-dev spec p4/11 C18): one instant, one budget. A write
     /// with none gets its own.
     session: Option<&'a WriteSession>,
@@ -161,6 +163,7 @@ impl<'a> Request<'a> {
             in_cascade: false,
             workflow: None,
             approval: None,
+            bulk: None,
         }
     }
 
@@ -192,12 +195,37 @@ impl<'a> Request<'a> {
                 literal,
             }),
             approval: None,
+            bulk: None,
         }
     }
 
     /// The run that writes, on a record tool's write (kn-dev spec p3/06 C11).
     pub fn flow_run(&self) -> Option<Uuid> {
         self.workflow.map(|workflow| workflow.run)
+    }
+
+    /// A bulk record job's row as the job's owner `actor`, admitted by `admissions` (kn-dev spec
+    /// p6/09 C3, C19): every stage runs as for [`Request::caller`]; its history source is `BULK`
+    /// and its version and record event name the job `job`. Scan-pinned to the record entry
+    /// (`bulk_source_is_set_only_by_its_constructor`).
+    pub fn bulk(actor: &'a Actor, admissions: &'a Admissions, correlation_id: Option<&'a str>, job: Uuid) -> Self {
+        Self {
+            actor,
+            admissions: Some(admissions),
+            correlation_id,
+            client: None,
+            skips_rules: false,
+            session: None,
+            in_cascade: false,
+            workflow: None,
+            approval: None,
+            bulk: Some(job),
+        }
+    }
+
+    /// The bulk record job whose row writes (kn-dev spec p6/09 C19).
+    pub fn bulk_job(&self) -> Option<Uuid> {
+        self.bulk
     }
 
     /// An approval's write for request `request`, acted by `user` of `tenant` (kn-dev spec p3/11 C9,
@@ -231,6 +259,7 @@ impl<'a> Request<'a> {
                 user,
                 via,
             }),
+            bulk: None,
         }
     }
 
@@ -302,10 +331,11 @@ impl<'a> Request<'a> {
     /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
     /// (spec p2/30 C6).
     fn data_change_source(&self) -> history::ChangeSource {
-        match (self.workflow, self.approval) {
-            (Some(_), _) => history::ChangeSource::Workflow,
-            (None, Some(_)) => history::ChangeSource::Approval,
-            (None, None) => self.actor.data_change_source(),
+        match (self.workflow, self.approval, self.bulk) {
+            (Some(_), _, _) => history::ChangeSource::Workflow,
+            (None, Some(_), _) => history::ChangeSource::Approval,
+            (None, None, Some(_)) => history::ChangeSource::Bulk,
+            (None, None, None) => self.actor.data_change_source(),
         }
     }
 
@@ -334,6 +364,7 @@ impl<'a> Request<'a> {
             in_cascade: false,
             workflow: None,
             approval: None,
+            bulk: None,
         }
     }
 
@@ -355,6 +386,7 @@ impl<'a> Request<'a> {
             in_cascade: false,
             workflow: None,
             approval: None,
+            bulk: None,
         }
     }
 
@@ -421,6 +453,7 @@ impl<'a> Request<'a> {
             in_cascade: false,
             workflow: None,
             approval: None,
+            bulk: None,
         }
     }
 }
@@ -1004,6 +1037,7 @@ impl Pipeline {
         portal_signup_scope(request.actor, collection)?;
         sandbox_scope(request.actor, collection)?;
         api_tools_scope(request.actor, collection)?;
+        bulk_jobs_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -1964,6 +1998,7 @@ impl Pipeline {
                     source: request.data_change_source(),
                     flow_run: request.flow_run(),
                     approval_request: request.approval_request(),
+                    bulk_job: request.bulk_job(),
                     module_changes: history::data::module_keys(collection, module_changes),
                 };
                 Some(history::write_data_version(tx, collection, version).await?)
@@ -2074,6 +2109,7 @@ impl Pipeline {
             owner_scoped: collection.spec.owner.is_some(),
             flow_run: request.flow_run(),
             approval_request: request.approval_request(),
+            bulk_job: request.bulk_job(),
             via: tx.tenant().and_then(|tenant| request.stamp_via(tenant)),
         };
         Ok(match tx {
@@ -2278,6 +2314,18 @@ fn api_tools_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The api tools writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p6/09 C9: `BULK_JOBS`' scope is closed: it writes `bulk-jobs` rows only. A row of
+/// the job's file is the owner's write (`Request::bulk`), never this writer's.
+fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::BULK_JOBS) || collection.name() == "bulk-jobs" {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The bulk jobs writer does not write {}",
         collection.name()
     )))
 }

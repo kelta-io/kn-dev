@@ -288,6 +288,7 @@ async fn workflow_rows_name_the_run(pool: PgPoolOptions, connect: PgConnectOptio
         source,
         flow_run,
         approval_request: None,
+        bulk_job: None,
         module_changes: Vec::new(),
     };
     let db = f.tdb.db();

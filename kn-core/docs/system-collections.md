@@ -65,6 +65,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`oidc-providers`](#oidc-providers) | `oidc_provider` | core package | `config` |
 | [`egress-hosts`](#egress-hosts) | `egress_host` | core package | `config` |
 | [`apis`](#apis) | `api` | core package | `config` |
+| [`bulk-jobs`](#bulk-jobs) | `bulk_job` | core package | `log` |
+| [`bulk-job-results`](#bulk-job-results) | `bulk_job_result` | core package | `log` |
 
 ## `tenants`
 
@@ -1510,6 +1512,59 @@ Immutable: `name`.
 | `credential` | `STRING` | `credential` | ≤ 100 chars | The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds. |
 | `operations` | `JSON` | `operations` | required | The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry. |
+
+## `bulk-jobs`
+
+One bulk record job (kn-dev spec p6/09): one file, one collection, one operation. Created by POST with the file as base64 (C5); every row is written through the record entry as the job's owner (C2, C3); cancelled by PATCH status CANCELLED (C14). The job's own fields are written by the batch runner; fileName and columns are computed per reader (C22).
+
+Bulk jobs · table `bulk_job` · core package · kind `log` · tenancy `tenant`
+
+Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `operation` | `STRING` | `operation` | required, one of insert, update, upsert, delete, ≤ 6 chars, pattern `^(insert\|update\|upsert\|delete)$` | insert, update, upsert or delete (C1). |
+| `collection` | `STRING` | `collection` | required, ≤ 63 chars | The API name of the user collection the job writes (C6). |
+| `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9). |
+| `matchField` | `STRING` | `match_field` | ≤ 63 chars | The field that finds a row's record: id or a field unique on its own (C7); absent for insert. |
+| `delimiter` | `STRING` | `delimiter` | ≤ 1 chars, pattern `^(,\|;\|\t\|\\|)$` | CSV only: the delimiter, one of `,` (default), `;`, a tab or `\|` (C5). |
+| `format` | `STRING` | `format` | system-maintained, one of csv, json, xlsx, ≤ 4 chars, pattern `^(csv\|json\|xlsx)$` | csv, json or xlsx, from the file's media type (C5). |
+| `fileBytes` | `INTEGER` | `file_bytes` | system-maintained | The decoded file's size in bytes. |
+| `dryRun` | `BOOLEAN` | `dry_run` | default `false` | A dry run (C21): every row is checked and rolled back; nothing is written. |
+| `status` | `STRING` | `status` | one of QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED, ≤ 9 chars, pattern `^(QUEUED\|RUNNING\|COMPLETED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C14). |
+| `errorCode` | `STRING` | `error_code` | system-maintained, one of ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED, ≤ 18 chars, pattern `^(ACTOR_UNAVAILABLE\|CREDENTIAL_REVOKED\|COLLECTION_GONE\|TIMEOUT\|EXHAUSTED\|ABANDONED)$` | Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11). |
+| `rowsTotal` | `INTEGER` | `rows_total` | system-maintained | Data rows in the file. |
+| `rowsProcessed` | `INTEGER` | `rows_processed` | system-maintained | The cursor: every data row up to it has its result. |
+| `rowsSucceeded` | `INTEGER` | `rows_succeeded` | system-maintained | Rows whose write succeeded. |
+| `rowsFailed` | `INTEGER` | `rows_failed` | system-maintained | Rows whose write failed. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When the first batch started. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When the job became final. |
+| `cancelledAt` | `DATETIME` | `cancelled_at` | system-maintained | When the job was cancelled. |
+| `cancelledBy` | `LOOKUP` → `users` | `cancelled_by` | system-maintained | The user who cancelled the job. |
+| `credential` | `JSON` | `credential` | server-only, system-maintained | The creating PAT or connected app, {kind, id}; null for a browser session (C2). Never served. |
+
+## `bulk-job-results`
+
+One data row's result of a bulk record job (kn-dev spec p6/09): written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader (C22).
+
+Bulk job results · table `bulk_job_result` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `job` | `LOOKUP` → `bulk-jobs` | `job_id` | required, system-maintained | The job. |
+| `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The job's collection: readThrough, as on the job. |
+| `owner` | `LOOKUP` → `users` | `owner_id` | system-maintained | The job's owner: the owner-scope field. |
+| `row` | `INTEGER` | `row` | system-maintained | The data row, from 1. |
+| `outcome` | `STRING` | `outcome` | system-maintained, one of SUCCEEDED, FAILED, ≤ 9 chars, pattern `^(SUCCEEDED\|FAILED)$` | SUCCEEDED or FAILED. |
+| `action` | `STRING` | `action` | system-maintained, one of created, updated, deleted, ≤ 7 chars, pattern `^(created\|updated\|deleted)$` | created, updated or deleted on success; null on failure. |
 
 # Platform resources
 

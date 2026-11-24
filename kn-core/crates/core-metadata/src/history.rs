@@ -59,6 +59,8 @@ pub enum ChangeSource {
     /// An approval's outcome (kn-dev spec p3/11 C10): a field update of a submit, a decision or a
     /// recall, attributed to the acting user.
     Approval,
+    /// A bulk record job's row (kn-dev spec p6/09 C19), attributed to the job's owner.
+    Bulk,
 }
 
 impl ChangeSource {
@@ -71,6 +73,7 @@ impl ChangeSource {
             ChangeSource::Import => "IMPORT",
             ChangeSource::Apply => "APPLY",
             ChangeSource::Approval => "APPROVAL",
+            ChangeSource::Bulk => "BULK",
         }
     }
 }
@@ -237,6 +240,9 @@ pub struct Version {
     /// The approval request whose outcome wrote the version (kn-dev spec p3/11 C10).
     #[serde(skip)]
     pub approval_request: Option<Uuid>,
+    /// The bulk record job whose row wrote the version (kn-dev spec p6/09 C19).
+    #[serde(skip)]
+    pub bulk_job: Option<Uuid>,
     /// The principal, or `null`.
     pub changed_by: Option<Uuid>,
     /// The service principal `changed_by` acted through (kn-dev spec p5/01 C17); projected away
@@ -349,6 +355,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         apply_id,
         flow_run,
         approval_request,
+        bulk_job: None,
         changed_by,
         changed_via,
         changed_fields: serde_json::from_str(&changed).map_err(|e| WriteError::Internal(e.to_string()))?,

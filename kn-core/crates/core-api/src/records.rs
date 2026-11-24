@@ -783,7 +783,7 @@ impl<G: Gate> Call<'_, G> {
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
             Origin::Http => projection.opening(keys.map(AsRef::as_ref), tenant),
-            Origin::Tool(_) => projection.withholding(),
+            Origin::Tool(_) | Origin::Bulk(_) => projection.withholding(),
         }
     }
 }
@@ -795,6 +795,22 @@ enum Origin<'a> {
     Http,
     /// A record tool, in a savepoint of its step's transaction.
     Tool(&'a ToolCall<'a>),
+    /// A bulk record job's row, in a savepoint of its batch's transaction (kn-dev spec p6/09 C3).
+    Bulk(&'a BulkCall<'a>),
+}
+
+/// The collection gate a non-HTTP origin adds before the access stage (kn-dev spec p3/06 C12,
+/// p6/09 C3).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Borrow {
+    /// A request: no gate beyond the access stage.
+    None,
+    /// A flow's record tool: the collection's `flowAccess`, and a write only where
+    /// [`Gate::borrows`] admits it.
+    Flow,
+    /// A bulk job's row: only where [`Gate::borrows`] admits it, a read or a write; `flowAccess`
+    /// is about flows and is not consulted.
+    Bulk,
 }
 
 /// What step 10 produced, before the commit.
@@ -843,11 +859,15 @@ async fn admit<G: Gate>(
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
-    if matches!(origin, Origin::Tool(_)) && !gate.permission_result(&caller, API_ACCESS)? {
+    if matches!(origin, Origin::Tool(_) | Origin::Bulk(_)) && !gate.permission_result(&caller, API_ACCESS)? {
         return Err(ApiError::unauthorized().into());
     }
-    let tool = matches!(origin, Origin::Tool(call) if !call.module_read);
-    let admitted = admit_collection(gate, engine, tx, &caller, name, fresh, operation, tool).await;
+    let borrow = match origin {
+        Origin::Tool(call) if !call.module_read => Borrow::Flow,
+        Origin::Bulk(_) => Borrow::Bulk,
+        Origin::Http | Origin::Tool(_) => Borrow::None,
+    };
+    let admitted = admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await;
     let pair = listing.and_then(|listing| Some((listing, gate.record_scope_of(name)?)));
     let (resolved, scope) = match (admitted, pair) {
         (Ok(admitted), Some((listing, pair))) => {
@@ -942,7 +962,7 @@ async fn through<G: Gate>(
 }
 
 /// Steps 5 to 7 in `tx` for `caller`: the collection, read-only on a write, a record tool's flow
-/// access (`tool`), the access stage.
+/// access or a bulk row's borrow (`borrow`), the access stage.
 #[allow(clippy::too_many_arguments)]
 async fn admit_collection<G: Gate>(
     gate: &G,
@@ -952,7 +972,7 @@ async fn admit_collection<G: Gate>(
     name: &str,
     fresh: Fresh,
     operation: Operation,
-    tool: bool,
+    borrow: Borrow,
 ) -> Result<(Resolved, ReadScope), Failure> {
     // 5.
     let resolved = engine.resolve(tx, name, fresh).await?;
@@ -963,7 +983,12 @@ async fn admit_collection<G: Gate>(
     }
     // Kn-dev spec p3/06 C3, C12: before any preparation, and never a collection whose write takes
     // a lock or a preparation of its own transaction.
-    if tool {
+    if borrow == Borrow::Bulk && !gate.borrows(collection.name()) {
+        // Kn-dev spec p6/09 C3 (review S6): a collection whose write takes a lock or a
+        // preparation of its own transaction is never a bulk job's.
+        return Err(ApiError::forbidden(operation.action(), collection.name()).into());
+    }
+    if borrow == Borrow::Flow {
         let access = collection.spec.flow_access;
         let allowed = if operation.is_write() {
             access.writes() && gate.borrows(collection.name())
@@ -1060,15 +1085,25 @@ pub async fn read_decisions<G: Gate>(
             if answer.is_some() {
                 continue;
             }
-            let admitted =
-                match admit_collection(gate, engine, &mut tx, &caller, name, fresh, Operation::Read, false).await {
-                    Ok((resolved, scope)) => engine
-                        .check_definition(&mut tx, &resolved)
-                        .await
-                        .map(|()| (resolved, scope))
-                        .map_err(Failure::from),
-                    Err(failure) => Err(failure),
-                };
+            let admitted = match admit_collection(
+                gate,
+                engine,
+                &mut tx,
+                &caller,
+                name,
+                fresh,
+                Operation::Read,
+                Borrow::None,
+            )
+            .await
+            {
+                Ok((resolved, scope)) => engine
+                    .check_definition(&mut tx, &resolved)
+                    .await
+                    .map(|()| (resolved, scope))
+                    .map_err(Failure::from),
+                Err(failure) => Err(failure),
+            };
             *answer = match admitted {
                 Ok((resolved, scope)) => Some(Ok(ReadDecision {
                     collection: resolved.collection,
@@ -1112,7 +1147,7 @@ pub async fn read_decision_in<G: Gate>(
         name,
         Fresh::Database { lock: false },
         Operation::Read,
-        false,
+        Borrow::None,
     )
     .await
     {
@@ -1385,9 +1420,14 @@ async fn within<G: Gate>(
     let op = match (op, &extension) {
         (Op::Create(bytes) | Op::Update(_, bytes), Some(extension)) => {
             let (bytes, taken) = record_extension::take(bytes, extension.input_only());
-            let only = Arc::new(core_metadata::InputOnly::new(collection.name(), taken));
-            request_state.engine = request_state.engine.with_input_only(only.clone());
-            input = Some(only);
+            // A route that handed this write its own input-only values (kn-dev spec p6/09 C5:
+            // the bulk create's parsed file) keeps them when the body carried none.
+            let routed = taken.is_empty() && request_state.engine.pipeline().input_only(collection.name()).is_some();
+            if !routed {
+                let only = Arc::new(core_metadata::InputOnly::new(collection.name(), taken));
+                request_state.engine = request_state.engine.with_input_only(only.clone());
+                input = Some(only);
+            }
             stripped = match op {
                 Op::Update(id, _) => Op::Update(id.clone(), bytes),
                 _ => Op::Create(bytes),
@@ -1481,7 +1521,12 @@ async fn within<G: Gate>(
             .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
         if let Some(extension) = &extension {
             let ids = record_extension::ids([&resource]);
-            let computed = extension.computed(tx, &ids).await?;
+            let reader = CallerReader {
+                gate: &*state.gate,
+                engine: &state.engine,
+                caller: &caller,
+            };
+            let computed = extension.computed_for(tx, &ids, &reader).await?;
             record_extension::decorate([&mut resource], &computed);
         }
         Some(resource)
@@ -1682,6 +1727,9 @@ async fn perform<G: Gate>(
         (Some(actor), Some(admissions), Origin::Http) => {
             Ok(Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref()).within(call.session))
         }
+        (Some(actor), Some(admissions), Origin::Bulk(bulk)) => {
+            Ok(Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job).within(call.session))
+        }
         (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
             actor,
             admissions,
@@ -1730,7 +1778,7 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
             let related = match call.origin {
                 Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
-                Origin::Tool(_) => std::collections::BTreeMap::new(),
+                Origin::Tool(_) | Origin::Bulk(_) => std::collections::BTreeMap::new(),
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
@@ -1741,13 +1789,13 @@ async fn perform<G: Gate>(
                     default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
                     max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
                 },
-                Origin::Tool(_) => PageLimits {
+                Origin::Tool(_) | Origin::Bulk(_) => PageLimits {
                     default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
                     max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
                 },
             };
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
-            if let Origin::Tool(_) = call.origin {
+            if let Origin::Tool(_) | Origin::Bulk(_) = call.origin {
                 // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
                 let ahead = state
                     .engine
@@ -1767,7 +1815,7 @@ async fn perform<G: Gate>(
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 if query.fields.is_none() {
-                    computed_into(state, tx, collection, &mut resources).await?;
+                    computed_into(state, tx, collection, caller, &mut resources).await?;
                 }
                 let document = json!({
                     "data": resources,
@@ -1791,7 +1839,7 @@ async fn perform<G: Gate>(
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             if query.fields.is_none() {
-                computed_into(state, tx, collection, &mut resources).await?;
+                computed_into(state, tx, collection, caller, &mut resources).await?;
             }
             state.gate.label_relationships(tx, collection, &mut resources).await?;
             let mut document =
@@ -1816,7 +1864,7 @@ async fn perform<G: Gate>(
                 .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
             let mut data = data;
             if fields.is_none() {
-                computed_into(state, tx, collection, std::slice::from_mut(&mut data)).await?;
+                computed_into(state, tx, collection, caller, std::slice::from_mut(&mut data)).await?;
             }
             if matches!(call.origin, Origin::Http)
                 && collection.origin == core_model::Origin::User
@@ -2212,11 +2260,93 @@ async fn related_sorts<G: Gate>(
     Ok(sorts)
 }
 
-/// The computed attributes of `collection`'s extension into `resources` (spec p3/05 C5).
+/// The record entry's caller as a [`record_extension::Reader`] (kn-dev spec p6/09 C22).
+struct CallerReader<'a, G: Gate> {
+    gate: &'a G,
+    engine: &'a Engine,
+    caller: &'a G::Caller,
+}
+
+impl<G: Gate> CallerReader<'_, G> {
+    async fn scope(&self, tx: &mut TenantTx<'_>, name: &str) -> Result<Option<(Collection, ReadScope)>, ApiError> {
+        let resolved = match self.engine.resolve(tx, name, Fresh::Registry).await {
+            Ok(resolved) => resolved,
+            Err(EngineError::CollectionNotFound(_)) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        match self
+            .gate
+            .access(self.caller, tx, &resolved.collection, Operation::Read)
+            .await
+        {
+            Ok(scope) => Ok(Some((resolved.collection, scope))),
+            Err(error) if error.is_denial() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+impl<G: Gate> record_extension::Reader for CallerReader<'_, G> {
+    fn user(&self) -> Option<Uuid> {
+        match self.gate.actor(self.caller) {
+            Some(Actor::User { user_id, .. }) => Some(user_id),
+            _ => None,
+        }
+    }
+
+    fn holds(&self, permission: &str) -> bool {
+        self.gate.permission_result(self.caller, permission).unwrap_or(false)
+    }
+
+    fn hidden<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<std::collections::BTreeSet<String>>, ApiError>> {
+        Box::pin(async move {
+            let Some((collection, scope)) = self.scope(tx, collection).await? else {
+                return Ok(None);
+            };
+            Ok(Some(
+                collection
+                    .spec
+                    .fields
+                    .iter()
+                    .map(|field| field.name.clone())
+                    .filter(|name| scope.hides(&collection, name))
+                    .collect(),
+            ))
+        })
+    }
+
+    fn readable<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+        ids: &'a [Uuid],
+    ) -> BoxFuture<'a, Result<std::collections::BTreeSet<Uuid>, ApiError>> {
+        Box::pin(async move {
+            let mut readable = std::collections::BTreeSet::new();
+            let Some((collection, scope)) = self.scope(tx, collection).await? else {
+                return Ok(readable);
+            };
+            for id in ids {
+                if self.engine.readable(tx, &collection, &scope, *id).await? {
+                    readable.insert(*id);
+                }
+            }
+            Ok(readable)
+        })
+    }
+}
+
+/// The computed attributes of `collection`'s extension into `resources` (spec p3/05 C5), for
+/// `reader` (kn-dev spec p6/09 C22).
 async fn computed_into<G: Gate>(
     state: &RecordsState<G>,
     tx: &mut TenantTx<'_>,
     collection: &Collection,
+    caller: &G::Caller,
     resources: &mut [Value],
 ) -> Result<(), Failure> {
     let Some(extension) = state.extension(collection.name()) else {
@@ -2226,7 +2356,12 @@ async fn computed_into<G: Gate>(
     if ids.is_empty() {
         return Ok(());
     }
-    let computed = extension.computed(tx, &ids).await?;
+    let reader = CallerReader {
+        gate: &*state.gate,
+        engine: &state.engine,
+        caller,
+    };
+    let computed = extension.computed_for(tx, &ids, &reader).await?;
     record_extension::decorate(resources.iter_mut(), &computed);
     Ok(())
 }
@@ -2327,7 +2462,8 @@ impl Includes {
                 && let Some(extension) = call.state.extension(target.name())
             {
                 let ids = record_extension::ids([&value]);
-                let computed = extension.computed(tx, &ids).await?;
+                // No caller here: an included resource's reader-dependent attributes withhold.
+                let computed = extension.computed_for(tx, &ids, &record_extension::Withholding).await?;
                 record_extension::decorate([&mut value], &computed);
             }
             // A label comes only from attributes that survived the caller's projection and fieldset.
@@ -2750,52 +2886,87 @@ pub async fn tool_call<G: Gate>(
     tx: &mut TenantTx<'_>,
     call: &ToolCall<'_>,
 ) -> Result<ToolAnswer, ApiError> {
-    let (method, path, op, params) = match &call.operation {
+    if call.module_read && !matches!(call.operation, ToolOperation::List(_) | ToolOperation::Get(_)) {
+        let action = match call.operation {
+            ToolOperation::Create(_) => Operation::Create,
+            ToolOperation::Update(..) => Operation::Update,
+            ToolOperation::Delete(_) => Operation::Delete,
+            ToolOperation::List(_) | ToolOperation::Aggregate(_) | ToolOperation::Get(_) => Operation::Read,
+        };
+        return Err(ApiError::forbidden(action.action(), call.collection));
+    }
+    let origin = Origin::Tool(call);
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        call.correlation_id,
+        origin,
+    )
+    .await
+}
+
+/// The record entry for a record tool's or a bulk row's `operation` on `collection`, with
+/// `origin`: the route's request head, then [`within`] in nested savepoints.
+#[allow(clippy::too_many_arguments)]
+async fn entry_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    slug: &str,
+    collection: &str,
+    operation: &ToolOperation,
+    correlation_id: Uuid,
+    origin: Origin<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    let (method, path, op, params) = match operation {
         ToolOperation::Create(bytes) => (
             axum::http::Method::POST,
-            call.collection.to_owned(),
+            collection.to_owned(),
             Op::Create(bytes.clone()),
             &[][..],
         ),
         ToolOperation::Update(id, bytes) => (
             axum::http::Method::PATCH,
-            format!("{}/{id}", call.collection),
+            format!("{}/{id}", collection),
             Op::Update(id.clone(), bytes.clone()),
             &[][..],
         ),
         ToolOperation::Delete(id) => (
             axum::http::Method::DELETE,
-            format!("{}/{id}", call.collection),
+            format!("{}/{id}", collection),
             Op::Delete(id.clone()),
             &[][..],
         ),
         ToolOperation::List(params) => (
             axum::http::Method::GET,
-            call.collection.to_owned(),
+            collection.to_owned(),
             Op::List,
             params.as_slice(),
         ),
         ToolOperation::Aggregate(params) => (
             axum::http::Method::GET,
-            format!("{}/_aggregate", call.collection),
+            format!("{}/_aggregate", collection),
             Op::Aggregate,
             params.as_slice(),
         ),
         ToolOperation::Get(id) => (
             axum::http::Method::GET,
-            format!("{}/{id}", call.collection),
+            format!("{}/{id}", collection),
             Op::Get(id.clone()),
             &[][..],
         ),
     };
-    if call.module_read && !matches!(call.operation, ToolOperation::List(_) | ToolOperation::Get(_)) {
-        return Err(ApiError::forbidden(op.operation().action(), call.collection));
-    }
     // A tool reads its own collection only: an include target would skip its flow access.
     if params.iter().any(|(key, _)| key == "include") {
         return Err(core_query::QueryError::new("include", "a record tool reads no included resources").into());
     }
-    let mut target = format!("/{}/api/{path}", call.slug);
+    let mut target = format!("/{}/api/{path}", slug);
     if !params.is_empty() {
         target.push('?');
         target.push_str(
@@ -2809,10 +2980,10 @@ pub async fn tool_call<G: Gate>(
         method,
         uri: target
             .parse()
-            .map_err(|_| ApiError::from(EngineError::CollectionNotFound(call.collection.to_owned())))?,
+            .map_err(|_| ApiError::from(EngineError::CollectionNotFound(collection.to_owned())))?,
         headers: axum::http::HeaderMap::new(),
     };
-    let request_id = RequestId::parse(&call.correlation_id.to_string()).unwrap_or_else(RequestId::generate);
+    let request_id = RequestId::parse(&correlation_id.to_string()).unwrap_or_else(RequestId::generate);
     let ctx = context(request_id, &head, &state.settings);
     let session = core_metadata::extensions::WriteSession::new();
     let entry = Call {
@@ -2822,10 +2993,10 @@ pub async fn tool_call<G: Gate>(
         identity,
         view: &ready.view,
         formula: &ready.formula,
-        name: call.collection,
+        name: collection,
         op: &op,
         params,
-        origin: Origin::Tool(call),
+        origin,
         session: &session,
     };
     let mut fresh = Fresh::Registry;
@@ -2858,11 +3029,58 @@ pub async fn tool_call<G: Gate>(
             Failure::Stale => {
                 return Err(ApiError::busy(&format!(
                     "the definition of {} changed twice",
-                    call.collection
+                    collection
                 )));
             }
         }
     }
+}
+
+// ---- Bulk record jobs (kn-dev spec p6/09 C3) -----------------------------------------------
+
+/// One row of a bulk record job at the record entry: the record route's operation as the job's
+/// owner, in a savepoint of the batch's transaction.
+#[derive(Debug)]
+pub struct BulkCall<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The job's collection.
+    pub collection: &'a str,
+    /// What the row asks: a create, update or delete, or the match's list.
+    pub operation: ToolOperation,
+    /// The job: a write's `bulkJob` and `correlationId` (C19).
+    pub job: Uuid,
+}
+
+/// **The record entry's part for one bulk row** (C3): `call` as `identity` (the job's owner, a
+/// run identity), in `tx` (the batch's transaction), through the route's own steps ([`within`])
+/// with `Origin::Bulk`: `API_ACCESS` is required as for a tool, the collection must be one
+/// [`Gate::borrows`] admits, `flowAccess` is not consulted, and reads open no sealed value. Its
+/// write's request is [`Request::bulk`]. `ready` is [`tool_ready`]'s, read before the batch's
+/// transaction. Nothing is committed; each attempt runs in a nested savepoint.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn bulk_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &BulkCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    let origin = Origin::Bulk(call);
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        call.job,
+        origin,
+    )
+    .await
 }
 
 /// A record as a record tool answers it (kn-dev spec p3/06 C8): the API's resource object without
@@ -3118,7 +3336,7 @@ async fn seed_attempt<G: Gate>(
             &record.collection,
             fresh,
             Operation::Create,
-            false,
+            Borrow::None,
         )
         .await?;
         let collection = &resolved.collection;

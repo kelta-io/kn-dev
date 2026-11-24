@@ -367,6 +367,15 @@ impl ApiError {
         }
     }
 
+    /// The same error with an exact `Retry-After` of `seconds` (kn-dev spec p6/09 C5:
+    /// `503 BULK_BUSY`, `Retry-After: 2`).
+    #[must_use]
+    pub fn with_retry_after(mut self, seconds: u32) -> Self {
+        self.retry_after = true;
+        self.retry_after_exact = Some(seconds);
+        self
+    }
+
     /// `503 TENANT_CONCURRENCY_LIMIT` (spec p2/06 R12); its caller sets `Retry-After: 1`.
     pub fn tenant_concurrency() -> Self {
         Self::of(

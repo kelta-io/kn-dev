@@ -35,6 +35,18 @@
           }
         },
         {
+          "key": "data",
+          "label": "Data",
+          "icon": "database",
+          "children": [
+            {
+              "key": "bulk-jobs",
+              "route": "core.bulk-jobs",
+              "icon": "layers"
+            }
+          ]
+        },
+        {
           "key": "collections",
           "source": "collections"
         }

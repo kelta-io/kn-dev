@@ -1,0 +1,88 @@
+{
+  "name": "bulk-job-results",
+  "displayName": "Bulk job results",
+  "description": "One data row's result of a bulk record job (kn-dev spec p6/09): written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader (C22).",
+  "table": "bulk_job_result",
+  "kind": "log",
+  "readOnly": true,
+  "readPermission": [
+    "BULK_RECORD_JOBS"
+  ],
+  "writePermission": [
+    "BULK_RECORD_JOBS"
+  ],
+  "owner": {
+    "field": "owner",
+    "scope": "ALL"
+  },
+  "readThrough": "collectionRef",
+  "fields": [
+    {
+      "name": "job",
+      "type": "LOOKUP",
+      "column": "job_id",
+      "reference": {
+        "collection": "bulk-jobs",
+        "inverseName": "results"
+      },
+      "required": true,
+      "systemMaintained": true,
+      "description": "The job."
+    },
+    {
+      "name": "collectionRef",
+      "type": "LOOKUP",
+      "column": "collection_ref_id",
+      "reference": {
+        "collection": "collections"
+      },
+      "systemMaintained": true,
+      "description": "The job's collection: readThrough, as on the job."
+    },
+    {
+      "name": "owner",
+      "type": "LOOKUP",
+      "column": "owner_id",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The job's owner: the owner-scope field."
+    },
+    {
+      "name": "row",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "The data row, from 1."
+    },
+    {
+      "name": "outcome",
+      "type": "STRING",
+      "enum": [
+        "SUCCEEDED",
+        "FAILED"
+      ],
+      "validation": {
+        "maxLength": 9,
+        "pattern": "^(SUCCEEDED|FAILED)$"
+      },
+      "systemMaintained": true,
+      "description": "SUCCEEDED or FAILED."
+    },
+    {
+      "name": "action",
+      "type": "STRING",
+      "enum": [
+        "created",
+        "updated",
+        "deleted"
+      ],
+      "validation": {
+        "maxLength": 7,
+        "pattern": "^(created|updated|deleted)$"
+      },
+      "systemMaintained": true,
+      "description": "created, updated or deleted on success; null on failure."
+    }
+  ]
+}

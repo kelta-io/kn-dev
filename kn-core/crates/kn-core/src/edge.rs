@@ -821,7 +821,8 @@ mod tests {
     /// kn-dev spec p4/06's `core.modules.routes` (C9): the one `module-routes` handler, a public
     /// tenant route on `/modules/**` answered with CORS by the edge, and kn-dev spec p4/14's
     /// `core.ui.isolated` (C3) on the isolated host, and kn-dev spec p6/03's
-    /// `core.api.admin.sandboxes` (the copy's long read timeout).
+    /// `core.api.admin.sandboxes` (the copy's long read timeout), and kn-dev spec p6/09's
+    /// `core.bulk-jobs.create` (C5: `POST` only, the file's body cap).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -864,6 +865,7 @@ mod tests {
                 "core.module-quota-consumptions",
                 "core.module-actions",
                 "core.module-action-calls",
+                "core.bulk-jobs.create",
                 "core.modules.jwks",
                 "core.ui.modules",
                 "core.ui.isolated",
@@ -889,6 +891,14 @@ mod tests {
         let direct = core.iter().find(|r| r.id == "core.module-action-calls").unwrap();
         assert_eq!(direct.timeouts.read_ms, Some(125_000));
         assert_eq!(direct.max_body_bytes, Some(4_194_304));
+        // Kn-dev spec p6/09 C5: a bulk job create is `POST` only, so the generic `GET` of
+        // `bulk-jobs` stays on `core.api`; its body holds a file of up to the setting's maximum in
+        // base64 (70 MiB, the derived cap); core checks the live setting's derived cap.
+        let bulk = core.iter().find(|r| r.id == "core.bulk-jobs.create").unwrap();
+        assert_eq!(bulk.path, "/api/bulk-jobs");
+        assert_eq!(bulk.methods, Some(vec![kn_routes::Method::Post]));
+        assert_eq!(bulk.timeouts.read_ms, Some(120_000));
+        assert_eq!(bulk.max_body_bytes, Some(73_400_320));
         for route in core {
             if route.id == "core.ui.isolated" {
                 // Kn-dev spec p4/14 C3: a tenant version's isolated UI files, only on the isolated

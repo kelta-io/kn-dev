@@ -87,6 +87,13 @@ pub fn version(
             Relationship::to_one(Some(Identifier::new("flow-runs", run.to_string()))),
         );
     }
+    // Kn-dev spec p6/09 C19: a bulk record job's row names its job.
+    if let Some(job) = version.bulk_job {
+        resource = resource.relationship(
+            "bulkJob",
+            Relationship::to_one(Some(Identifier::new("bulk-jobs", job.to_string()))),
+        );
+    }
     // Kn-dev spec p3/11 C10: an approval outcome's write names its request.
     if let Some(request) = version.approval_request {
         resource = resource.relationship(

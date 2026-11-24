@@ -38,6 +38,9 @@
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
+//! - `{"name": "at-least-twice", "sibling": "<last segment>"}`: an integer at least twice the
+//!   effective value of the sibling key (kn-dev spec p6/09 C11: a batch's timeout over its
+//!   longest run). Code `minValue`.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -49,7 +52,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 14] = [
+pub const CHECKS: [&str; 15] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -64,6 +67,7 @@ pub const CHECKS: [&str; 14] = [
     "passive-media-types",
     "attachment-media-types",
     "window-of",
+    "at-least-twice",
 ];
 
 /// The types an attachment allow-list entry may never cover (kn-dev spec p6/04 C10): what a
@@ -166,15 +170,23 @@ impl Limits {
     }
 }
 
+/// The checks that are objects naming a sibling key, never a bare name.
+const SIBLING_CHECKS: [&str; 2] = ["window-of", "at-least-twice"];
+
 /// The problem of `schema`'s `x-kn-check`, if any (definition check 2).
 pub fn check_annotation(schema: &Value) -> Option<String> {
     let annotation = schema.get(CHECK_ANNOTATION)?;
     match annotation {
-        Value::String(name) if CHECKS.contains(&name.as_str()) && name != "window-of" => None,
+        Value::String(name) if CHECKS.contains(&name.as_str()) && !SIBLING_CHECKS.contains(&name.as_str()) => None,
         Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("window-of") => {
             let sibling_ok = o.get("sibling").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
             let floor_ok = o.get("atLeast").is_none_or(|v| v.as_u64().is_some());
             (!(sibling_ok && floor_ok)).then(|| "window-of needs a sibling and an integer atLeast".to_owned())
+        }
+        Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("at-least-twice") => {
+            let sibling_ok = o.get("sibling").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+            let only = o.keys().all(|key| key == "name" || key == "sibling");
+            (!(sibling_ok && only)).then(|| "at-least-twice needs a sibling and nothing else".to_owned())
         }
         _ => Some(format!("must name one of {}", CHECKS.join(", "))),
     }
@@ -449,6 +461,20 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
             }
             _ => None,
         },
+        Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("at-least-twice") => {
+            let sibling_segment = o.get("sibling")?.as_str()?;
+            let (prefix, _) = definition.key.rsplit_once('.')?;
+            let sibling_key = format!("{prefix}.{sibling_segment}");
+            let sibling = view.effective(&sibling_key).ok()?.value.as_u64()?;
+            let floor = sibling.saturating_mul(2);
+            (value.as_u64()? < floor).then(|| {
+                Violation::new(
+                    "",
+                    "minValue",
+                    format!("must be at least twice {sibling_key} ({floor})"),
+                )
+            })
+        }
         Value::Object(o) => {
             let sibling_segment = o.get("sibling")?.as_str()?;
             let floor = o.get("atLeast").and_then(Value::as_u64).unwrap_or(0);
@@ -936,6 +962,34 @@ mod tests {
         // Platform and tier values are free.
         assert!(at(Scope::Platform, 2_592_000, &tiered).is_empty());
         assert!(at(Scope::Tier, 2_592_000, &tiered).is_empty());
+    }
+
+    #[test]
+    fn at_least_twice_its_sibling() {
+        let longest = definition("bulk.batch-max-seconds", json!({"type": "integer"}), json!(10));
+        let timeout = definition(
+            "bulk.batch-timeout-seconds",
+            json!({"type": "integer", "x-kn-check": {"name": "at-least-twice", "sibling": "batch-max-seconds"}}),
+            json!(60),
+        );
+        let v = view(vec![longest.clone(), timeout.clone()], vec![]);
+        assert!(codes(&timeout, json!(20), &v).is_empty());
+        assert_eq!(codes(&timeout, json!(19), &v), ["minValue"]);
+        let longer = view(
+            vec![longest, timeout.clone()],
+            vec![("bulk.batch-max-seconds", json!(40))],
+        );
+        assert_eq!(
+            codes(&timeout, json!(60), &longer),
+            ["minValue"],
+            "twice the effective value"
+        );
+        assert!(check_annotation(&json!({"x-kn-check": {"name": "at-least-twice", "sibling": "s"}})).is_none());
+        assert!(check_annotation(&json!({"x-kn-check": "at-least-twice"})).is_some());
+        assert!(
+            check_annotation(&json!({"x-kn-check": {"name": "at-least-twice", "sibling": "s", "atLeast": 1}}))
+                .is_some()
+        );
     }
 
     #[test]

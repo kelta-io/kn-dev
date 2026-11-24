@@ -13,6 +13,7 @@ pub mod admission;
 pub mod api_calls;
 pub mod audit;
 pub mod audit_writer;
+pub mod bulk_jobs;
 pub mod cli;
 pub mod collections;
 mod concurrency;
@@ -475,6 +476,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         federation::OIDC_PROVIDERS,
         Arc::new(federation::RedirectUri::new(issuer_base.clone(), tenants.clone())),
     )
+    // Kn-dev spec p6/09 C22: a bulk job's `fileName` and `columns`, a result's `recordId` and
+    // `errors`, each as its reader may see them.
+    .with_extension(bulk_jobs::BULK_JOBS, Arc::new(bulk_jobs::extension::JobsExtension))
+    .with_extension(
+        bulk_jobs::BULK_JOB_RESULTS,
+        Arc::new(bulk_jobs::extension::ResultsExtension),
+    )
     // Kn-dev spec p3/12 C1: a single-record read serves the caller's approval state.
     .with_meta(Arc::new(core_approvals::meta::ApprovalMeta));
     // Kn-dev spec p4/11 → Host functions: a capability's record reads go through this entry, as
@@ -699,6 +707,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             types: vec![
                 (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
                 (config_git::DRIFT_TYPE, config_git.drift_handler()),
+                // Kn-dev spec p6/09 C15: orphans first, then the sweep.
+                (
+                    bulk_jobs::RETENTION_TYPE,
+                    bulk_jobs::retention::BulkRetention::new(records.clone()),
+                ),
             ],
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
@@ -706,6 +719,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
                 (federation::DISCOVERY_KIND, federation.handler()),
+                // Kn-dev spec p6/09 C9–C11: one batch of a bulk job per queue job.
+                (
+                    bulk_jobs::BATCH_KIND,
+                    bulk_jobs::batch::BatchHandler::new(records.clone(), core_jobs::engine::queue()),
+                ),
                 // Kn-dev spec p6/03: the sandbox runs.
                 (
                     core_authz::sandboxes::PROVISION_KIND,
@@ -761,6 +779,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     .with_native(native_calls.clone());
     let observed_routes = module_route_proxy.clone();
     let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
+    let bulk_jobs_state = bulk_jobs::BulkJobs::new(records.clone());
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -820,6 +839,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         internal_calls,
         connected_apps::AppsState::new(db.clone(), registry.clone(), tenants.clone(), internal_token.clone()),
         federation,
+        bulk_jobs_state,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
