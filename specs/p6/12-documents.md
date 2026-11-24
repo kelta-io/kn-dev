@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** ⚪ Draft, 2026-11-23. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** ⚪ Draft, 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -10,7 +10,7 @@
 > 10 should-fix, 7 nits); §9 holds every finding and its answer. Its code PRs touch
 > listed paths (kn-core's `core-wasm`, `core-authz`, `core-api/src/records.rs`, `record_tools/`,
 > `permissions.json`, `setting-definitions.json`) and add new ones (§7 → Security paths). They
-> wait for Craig's review (CLAUDE.md rule 10). §5 holds three product questions for Craig.
+> wait for Craig's review (CLAUDE.md rule 10). Craig decided §5's three product questions as recommended (2026-11-24).
 > **Repos:** kn-core (a new crate `core-documents`, the renderer guest `documents-render`, a render
 > entry point in `core-wasm`, routes and `routes.json` entries, migration, seeds), kn-protocol (the
 > template schema, the renderer's WIT, OpenAPI, errors, events), kn-shell (two catalog blocks),
@@ -426,9 +426,9 @@ the renderer placed it; for the editor's field inspector) and `warnings`.
 |---|---|---|
 | Report PDF export (`GET /api/reports/{id}/export?format=pdf`) and `PdfTableWriter`'s fixed table | Reports went with kn-analytics (`analytics.reports` `drop`, Craig 2026-11-17). A PDF of a record's related list is a template's table (C4). | `REC:201-207`; 0 requests in 30 days |
 | `${field}` merge fields, unknown names left in the text | Fields are typed tree nodes, checked at save (C4, C6). | `MFR:9-11`, `:35-37` |
-| A raw Typst mode for advanced templates | Q2. The seam: a template `source` alternative compiled by the same guest under the same limits; C19's guarantee would then hold only for values, not for the author's code. | — |
-| Mailing a document | Q3. `kn-notify.send` v1–v3 take no attachments (closed schemas; spec p3/10 lists attachments as not supported). What is missing: a send version with `attachments: [{name, mediaType, content}]` and a size cap, mail building with attachments in kn-notify, and the email step resolving a document id to its bytes as the run's identity (C24's check) before the call. `document.generated` (C37) is the trigger. | `kn-protocol/schemas/ports/kn-notify.send.v3.schema.json` |
-| Customer-facing quote acceptance and e-signature | Q3. Needs a public, signed, expiring link to a document and an acceptance record; nothing in this slice exposes a document outside the tenant. | — |
+| A raw Typst mode for advanced templates Later (Q2, decided 2026-11-24): a missing layout becomes a new block; raw Typst is revisited only if blocks keep falling short. The seam: a template `source` alternative compiled by the same guest under the same limits; C19's guarantee would then hold only for values, not for the author's code. | — |
+| Mailing a document Later, its own slice (Q3, decided 2026-11-24), right after this one if a tenant asks for it. `kn-notify.send` v1–v3 take no attachments (closed schemas; spec p3/10 lists attachments as not supported). What is missing: a send version with `attachments: [{name, mediaType, content}]` and a size cap, mail building with attachments in kn-notify, and the email step resolving a document id to its bytes as the run's identity (C24's check) before the call. `document.generated` (C37) is the trigger. | `kn-protocol/schemas/ports/kn-notify.send.v3.schema.json` |
+| Customer-facing quote acceptance and e-signature Later, each its own slice (Q3, decided 2026-11-24), when a tenant sells quotes online. Needs a public, signed, expiring link to a document and an acceptance record; nothing in this slice exposes a document outside the tenant. | — |
 | Images from record fields or kn-files (product photos per line) | `files.media-fields` is `later`, and core has no read path to kn-files' bytes. Images are `document-assets` (C9). | spec p6/04 §4 |
 | Tenant-uploaded fonts, CJK fonts | Font files are code here (C20). A tenant font is a `document-assets`-like config type of font files passed the same way; CJK is one more vendored family (about 16 MiB per weight). | — |
 | A number assigned when a document is issued | `AUTO_NUMBER` is assigned at create (spec p2/27). Numbering on a status change belongs to record lifecycles (ROADMAP Phase 8). | — |
@@ -442,26 +442,22 @@ the renderer placed it; for the editor's field inspector) and `warnings`.
 
 ## 5. Open questions
 
-For Craig. Product calls only, each with the extractor's recommendation; every other call above is
-a design call.
+Q1–Q3 are decided as recommended (Craig, 2026-11-24: "accept all three recommendations"). Every other call above is a design call.
 
 - **Q1. When is it built: as Phase 6 slice 12, or in Phase 8?** No tenant due to move uses document
-  generation today (the reference has none), so it holds no tenant's move either way. Phase 6
-  builds modules a moving tenant uses; Phase 8 holds enhancements. *Recommendation:* Phase 6 slice
-  12, built now, as you did for 08 and 09: it is a product feature you asked for, its dependencies
-  (config types, the wasm sandbox, flow tools, views) are built, and it waits in `notGated:` until a
-  tenant needs it at its move.
+  generation today (the reference has none), so it holds no tenant's move either way.
+  **Decided as recommended** (Craig, 2026-11-24): Phase 6 slice 12, built now, as 08 and 09 are. It
+  stays in `notGated:` of `acceptance/gate/p6.yaml` until a tenant needs it at its move.
 - **Q2. A raw Typst mode for advanced templates?** It would let an admin write Typst directly for
   layouts the block tree cannot express, at the cost of an editor that is a code editor for those
-  templates and of templates that are programs. *Recommendation:* not in this slice. Every layout
-  in your ask fits the block tree; add a missing block when a tenant needs one (rule 1: data before
-  code), and revisit raw Typst only if blocks keep falling short.
+  templates and of templates that are programs. **Decided as recommended** (Craig, 2026-11-24): not
+  in this slice. A missing layout becomes a new block (rule 1: data before code); raw Typst is
+  revisited only if blocks keep falling short (§4).
 - **Q3. Mailing documents, and customer-facing quote acceptance or e-signature: now or later?**
-  Mailing needs attachments in `kn-notify.send` (§4 lists what is missing); acceptance and signing
-  need a public link to a document. *Recommendation:* both later, each its own slice: mailing as a
-  small kn-notify and email-step slice right after this one if a tenant asks for it (its trigger,
-  `document.generated`, is built here); acceptance and e-signature when a tenant sells quotes
-  online.
+  **Decided as recommended** (Craig, 2026-11-24): all three later, each its own slice (§4). Mailing
+  (attachments in `kn-notify.send` and the email step) comes right after this slice if a tenant
+  asks for it; its trigger, `document.generated`, is built here. Acceptance and e-signature wait
+  until a tenant sells quotes online.
 
 ## 6. Test map
 
@@ -660,8 +656,9 @@ guest off the documents routes, so a method list or `auth: guest` there needs Cr
   `fixtures.sh` and `stack-origin.sh` seed for the cases.
 - `.claude/docs/stacks.md`: the three rate values the two scripts seed.
 - `inventory/features.yaml`: `documents.pdf-rendering` reworded and `change`; `documents.templates`,
-  `documents.template-editor` and `documents.generation` added, `target.phase: 6` pending Q1, each
-  `planned: slice p6/12`.
+  `documents.template-editor` and `documents.generation` added, `target.phase: 6` and `decisionSource: reviewed` (Q1),
+  each `planned: slice p6/12`; `documents.mailing`, `documents.quote-acceptance` and
+  `documents.e-signature` added as `later` (Q3).
 - `ROADMAP.md`: the document templates row, the module table's `kn-documents` row, the PDFBox row
   and the library picks say documents are core, a block tree compiled to Typst in the wasm sandbox.
 - `specs/p6/README.md`: slice 12's rows; this status line.

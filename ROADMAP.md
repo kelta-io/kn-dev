@@ -289,7 +289,7 @@ most become cheap once the foundation exists.
 | Tenant-defined flow tools (subflow, API operation, script) | reusable automation building blocks without a module | P3 |
 | Permission simulator + preview-as | "view this page / record / route as profile X" in the builder and the record page (Cedar WASM, instant) | Phase 8 (spec p2 → Decisions, Q5) |
 | Access-change analysis | the profile/sharing edit screen shows what the change grants or revokes before save | P2, as the plan of the profile change; no SMT solver (spec p2 → Cut or merged) |
-| Document templates | templates as config (a block tree compiled to Typst), a WYSIWYG editor with a live preview, the `document.generate` flow tool, a "Generate PDF" record block (invoices, quotes, letters) | P6 slice 12, core (spec p6/12; its Q1 asks for the phase) |
+| Document templates | templates as config (a block tree compiled to Typst), a WYSIWYG editor with a live preview, the `document.generate` flow tool, a "Generate PDF" record block (invoices, quotes, letters) | P6 slice 12, core (spec p6/12; Q1 decided 2026-11-24). Mailing, quote acceptance and e-signature are later slices (its Q3) |
 | Excel import/export | `.xlsx` beside CSV in list export, bulk import and reports | P6 |
 | Generated data dictionary + ER diagram + per-tenant API docs | living documentation of each tenant's app | P2: the data dictionary over the dependency graph; API docs with `core.query.openapi` (`later`) |
 | Tenant templates | a new tenant (or sandbox) starts from a chosen template: modules, packages, profiles, theme | P2: a template is a bundle |
