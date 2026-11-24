@@ -11,7 +11,10 @@
  * slice (KN_SLICES).
  * Environment: support/api.ts and support/documents.ts. The member cases need MEMBER_TOKEN, the
  * cross-tenant case TENANT_B_*, and the byte budget case PLATFORM_BASE_URL with PLATFORM_TOKEN.
- * The limit cases set tenant A's `documents.*` settings for their own duration and remove them.
+ * The limit cases set tenant A's tenant-scope `documents.*` values for their own duration and put
+ * them back; no case writes a platform value, which every tenant inherits. The test stacks seed
+ * high platform values of the two generation rates (spec §7), so a rerun within the hour never
+ * meets the defaults.
  *
  * One customer collection, an invoice collection with a customer lookup (inverse `invoices`), a
  * line collection (MASTER_DETAIL, inverse `lines`) and a rollup of the lines' quantities serve most
@@ -69,14 +72,14 @@ import {
   preview,
   previewed,
   raw,
-  removePlatformSetting,
   sha256Hex,
   spaces,
   templateAttributes,
   text,
   unhideField,
   valueAt,
-  writePlatformSetting,
+  snapshotTenantSetting,
+  writeProtectedTenantSetting,
   type Node,
 } from '../support/documents';
 import {
@@ -206,6 +209,10 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
   }
 
   const keyOf = (resource: Resource): string => String(resource.attributes.key);
+  const lineOf = (scratch: Scratch | null): Scratch => {
+    if (scratch === null) throw new Error('the collection was not created');
+    return scratch;
+  };
 
   /**
    * The member reads customers, invoices and lines (spec p2/04 R9: a new collection is closed to
@@ -497,12 +504,18 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       );
     });
 
-    test("a template's permission the caller lacks is 403", async ({ request }) => {
+    test('a template whose permission the caller lacks is unavailable', async ({ request }) => {
+      // One answer for a gated template and an unknown one, so a member cannot tell them apart.
       const asMember = need(member, 'MEMBER_TOKEN is not set');
       await letMemberRead(request);
       const gated = await template(request, invoiceBody(), { permission: 'CUSTOMIZE_APPLICATION' });
       const record = await invoice(request);
-      expectError(await generate(request, asMember, { template: keyOf(gated), collection: inv().name, record: record.id }), 403, 'FORBIDDEN');
+      expectError(
+        await generate(request, asMember, { template: keyOf(gated), collection: inv().name, record: record.id }),
+        422,
+        'DOCUMENT_TEMPLATE_UNAVAILABLE',
+        '/data/attributes/template',
+      );
       await generated(request, asMember, { template: keyOf(base), collection: inv().name, record: record.id });
     });
 
@@ -562,31 +575,38 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
 
     test('the tenant byte budget is 422 and a tenant admin cannot raise it', async ({ request }) => {
       const operator = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
-      // Both values are inside the setting's range (1 to 1 099 511 627 776, spec C35).
-      const raised = await writeTenantSetting(request, admin, 'documents.max-tenant-bytes', 10 ** 12);
-      expect(raised.status, show(raised)).toBe(403);
-      const record = await invoice(request);
-      await writePlatformSetting(request, operator, 'documents.max-tenant-bytes', 1);
+      // A protected tenant-scope value (spec C23, C35); both values are inside its range.
+      // Taken before the tenant admin's write, so a broken build that accepts it is undone and an
+      // earlier value is put back, not removed.
+      const restore = await snapshotTenantSetting(request, operator, 'documents.max-tenant-bytes');
       try {
-        expectError(
-          await generate(request, admin, { template: keyOf(base), collection: inv().name, record: record.id }),
-          422,
-          'DOCUMENTS_STORAGE_FULL',
-        );
+        const raised = await writeTenantSetting(request, admin, 'documents.max-tenant-bytes', 10 ** 12);
+        expect(raised.status, show(raised)).toBe(403);
+        const record = await invoice(request);
+        await writeProtectedTenantSetting(request, operator, 'documents.max-tenant-bytes', 1);
+        const body = { template: keyOf(base), collection: inv().name, record: record.id };
+        await expect
+          .poll(async () => errorsOf(await generate(request, admin, body)).map((error) => error.code), { timeout: 15_000 })
+          .toContain('DOCUMENTS_STORAGE_FULL');
+        expectError(await generate(request, admin, body), 422, 'DOCUMENTS_STORAGE_FULL');
       } finally {
-        await removePlatformSetting(request, operator, 'documents.max-tenant-bytes');
+        await restore();
       }
     });
 
     test("a user's generations per hour are limited", async ({ request }) => {
+      // The member generates little, so under the default (120) a call is admitted; at a limit of 1
+      // the member, who now has at least one generation this hour, is refused.
+      const asMember = need(member, 'MEMBER_TOKEN is not set');
+      await letMemberRead(request);
       const record = await invoice(request);
       const input = { template: keyOf(base), collection: inv().name, record: record.id };
+      await generated(request, asMember, input);
       const set = await writeTenantSetting(request, admin, 'documents.generate.max-per-user-per-hour', 1);
       expect([200, 201], show(set)).toContain(set.status);
       try {
-        // The admin generated earlier this hour, so a limit of 1 is reached at once or after one more.
-        await expect.poll(async () => (await generate(request, admin, input)).status, { timeout: 15_000 }).toBe(429);
-        const limited = await generate(request, admin, input);
+        await expect.poll(async () => (await generate(request, asMember, input)).status, { timeout: 15_000 }).toBe(429);
+        const limited = await generate(request, asMember, input);
         expectError(limited, 429, 'DOCUMENT_RATE_LIMITED');
         expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
       } finally {
@@ -730,7 +750,11 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
     });
 
     test('a reader who cannot read the related records gets 404', async ({ request }) => {
+      // The member reads both collections, but owner scope hides the admin's child rows: only
+      // check (3) of spec C24, the records used, can refuse the document.
       const asMember = need(member, 'MEMBER_TOKEN is not set');
+      const memberId = (await me(request, asMember)).id;
+      const adminId = (await me(request, admin)).id;
       const parents = await scratchCollection(request, admin, [{ name: 'title', type: 'STRING' }]);
       let children: Scratch | null = null;
       const made: string[] = [];
@@ -738,11 +762,14 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
         children = await scratchCollection(request, admin, [
           { name: 'label', type: 'STRING' },
           { name: 'parent', type: 'MASTER_DETAIL', referenceTarget: parents.name, inverseName: 'children' },
+          { name: 'owner', type: 'LOOKUP', referenceTarget: 'users' },
         ]);
-        // The member reads the parent collection only.
+        const scoped = await call(request, admin, 'PATCH', `/api/collections/${children.id}`, {
+          data: { type: 'collections', id: children.id, attributes: { ownerField: 'owner', ownerScope: 'ALL', ownerScopeReads: true } },
+        });
+        expect(scoped.status, show(scoped)).toBe(200);
         await grantMember(request, parents, {});
-        const parentOnly = await createTemplate(request, admin, templateAttributes(parents.name, [paragraph(field('title'))]));
-        made.push(parentOnly.id);
+        await grantMember(request, children, {});
         const withChildren = await createTemplate(
           request,
           admin,
@@ -752,16 +779,25 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
           ]),
         );
         made.push(withChildren.id);
-        const parent = await postRecord(request, admin, parents, { title: 'members read me' });
-        await postRecord(request, admin, children, { label: 'members do not read me' }, {
-          parent: { data: { type: parents.name, id: parent.id } },
-        });
-        const plain = await generated(request, admin, { template: keyOf(parentOnly), collection: parents.name, record: parent.id });
-        const full = await generated(request, admin, { template: keyOf(withChildren), collection: parents.name, record: parent.id });
-        expect((await call(request, asMember, 'GET', `${DOCUMENTS}/${plain.id}`)).status, 'the parent alone is readable').toBe(200);
-        expectError(await call(request, asMember, 'GET', `${DOCUMENTS}/${full.id}`), 404, 'NOT_FOUND');
-        expect((await raw(request, asMember, 'GET', `${DOCUMENTS}/${full.id}/file`, { Accept: PDF })).status).toBe(404);
-        expect(await documentIds(request, asMember, parents, parent.id)).toEqual([plain.id]);
+        const child = async (parentId: string, label: string, owner: string): Promise<void> => {
+          await postRecord(request, admin, lineOf(children), { label }, {
+            parent: { data: { type: parents.name, id: parentId } },
+            owner: { data: { type: 'users', id: owner } },
+          });
+        };
+        const open = await postRecord(request, admin, parents, { title: 'every child is the member\'s' });
+        await child(open.id, 'the member reads me', memberId);
+        const mixed = await postRecord(request, admin, parents, { title: 'one child is the admin\'s' });
+        await child(mixed.id, 'the member reads me', memberId);
+        await child(mixed.id, 'the member does not read me', adminId);
+        const input = { template: keyOf(withChildren), collection: parents.name };
+        const readable = await generated(request, admin, { ...input, record: open.id });
+        const hidden = await generated(request, admin, { ...input, record: mixed.id });
+        expect((await call(request, asMember, 'GET', `${DOCUMENTS}/${readable.id}`)).status, 'every child readable').toBe(200);
+        expectError(await call(request, asMember, 'GET', `${DOCUMENTS}/${hidden.id}`), 404, 'NOT_FOUND');
+        expect((await raw(request, asMember, 'GET', `${DOCUMENTS}/${hidden.id}/file`, { Accept: PDF })).status).toBe(404);
+        expect(await documentIds(request, asMember, parents, mixed.id)).toEqual([]);
+        expect(await documentIds(request, admin, parents, mixed.id)).toEqual([hidden.id]);
       } finally {
         for (const id of made) await deleted(request, admin, `${TEMPLATES}/${id}`);
         await drop(request, children);

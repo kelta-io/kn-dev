@@ -6474,7 +6474,7 @@
   name: "PDF rendering (report PDF export)"
   area: documents
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "today's only PDF is a report's fixed table (PdfTableWriter); reports went with kn-analytics (Craig, 2026-11-17), so Kelta Next renders PDFs from document templates instead: Typst in core's wasm sandbox, a block tree compiled with values as inputs, never source (spec p6/12 C17-C21)"
   target: { repo: kn-core, phase: 6 }
   status: complete
@@ -6486,13 +6486,13 @@
   notes: |
     planned: slice p6/12
     finding: no test asserts PDF output today.
-    Report export (`GET /api/reports/{id}/export?format=pdf`) had 0 requests in 30 days (analytics.reports, drop). Phase per spec p6/12 Q1.
+    Report export (`GET /api/reports/{id}/export?format=pdf`) had 0 requests in 30 days (analytics.reports, drop). Phase 6 per spec p6/12 Q1 (Craig, 2026-11-24).
 
 - id: documents.templates
   name: "Document templates and assets (config types)"
   area: documents
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "new job (Craig, 2026-11-23): invoices, quotes and letters from a record and its related records. `document-templates` and `document-assets` are core config types (history, plan/apply, packages, MCP and CLI for free); the layout is a block tree with a JSON Schema in kn-protocol, checked at save (spec p6/12 C3-C9)"
   target: { repo: kn-core, phase: 6 }
   status: planned
@@ -6503,13 +6503,13 @@
     - "kn-dev:acceptance/automation/tests/documents.spec.ts"
   notes: |
     planned: slice p6/12
-    Today's Kelta has no document templates; its merge fields were `${field}` in mail text (MergeFieldRenderer). Raw Typst templates are spec p6/12 Q2.
+    Today's Kelta has no document templates; its merge fields were `${field}` in mail text (MergeFieldRenderer). No raw Typst templates: a missing layout becomes a new block (spec p6/12 Q2, Craig, 2026-11-24).
 
 - id: documents.template-editor
   name: "Document template editor with live preview"
   area: documents
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "new job (Craig, 2026-11-23): a WYSIWYG editor for page setup, header and footer, merge fields, related-list tables, images and conditions, with a preview rendered by the same renderer against a sample record; a setup-bundle block on the template's edit view (spec p6/12 C32, C33)"
   target: { repo: kn-shell, phase: 6 }
   status: planned
@@ -6525,7 +6525,7 @@
   name: "Generate, view and download document PDFs"
   area: documents
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "new job (Craig, 2026-11-23): generation as the caller or a flow run's identity with field security on every field used, immutable documents stored by core with viewer page images, the record page block kn.documents and the flow tool document.generate (spec p6/12 C10-C16, C22-C31)"
   target: { repo: kn-core, phase: 6 }
   status: planned
@@ -6536,7 +6536,52 @@
     - "kn-dev:acceptance/automation/tests/documents.spec.ts"
   notes: |
     planned: slice p6/12
-    Mailing a document needs attachments in kn-notify.send, and quote acceptance or e-signature a public link: spec p6/12 Q3.
+    Mailing, quote acceptance and e-signature are later rows, each its own slice (spec p6/12 Q3, Craig, 2026-11-24).
+
+- id: documents.mailing
+  name: "Mail a generated document as an attachment"
+  area: documents
+  decision: later
+  decisionSource: reviewed
+  why: "new job, later (spec p6/12 Q3, Craig 2026-11-24): its own slice right after p6/12 if a tenant asks for it; needs a kn-notify.send version with attachments and the email step resolving a document as the run's identity; document.generated is the trigger"
+  target: { repo: kn-notify, phase: null }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    Not in today's Kelta; asked for with documents (Craig, 2026-11-23). Not a slice yet.
+
+- id: documents.quote-acceptance
+  name: "Customer-facing quote acceptance"
+  area: documents
+  decision: later
+  decisionSource: reviewed
+  why: "new job, later (spec p6/12 Q3, Craig 2026-11-24): its own slice when a tenant sells quotes online; needs a public, signed, expiring document link and an acceptance record"
+  target: { repo: kn-core, phase: null }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    Not in today's Kelta; asked for with documents (Craig, 2026-11-23). Not a slice yet.
+
+- id: documents.e-signature
+  name: "E-signature of a document"
+  area: documents
+  decision: later
+  decisionSource: reviewed
+  why: "new job, later (spec p6/12 Q3, Craig 2026-11-24): its own slice when a tenant needs it; builds on quote acceptance's public document link"
+  target: { repo: kn-core, phase: null }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    Not in today's Kelta; asked for with documents (Craig, 2026-11-23). Not a slice yet.
 
 - id: scim.users
   name: "SCIM 2.0 Users"
