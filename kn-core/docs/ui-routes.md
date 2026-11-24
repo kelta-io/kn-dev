@@ -191,6 +191,9 @@ always included, with `name`, `tokens`, `logo`, `density` and `defaultMode` only
 `ui.theme.mode` and `ui.density` (profile, user; `userEditable`) are the caller's mode and density;
 null takes the theme's `defaultMode` and `density`.
 
+`ui.theme.appearance` is the tenant’s layout style for signed-in app pages. An admin chooses
+`default` or `slate` in Setup settings. Both use the effective theme’s colors.
+
 The pages that run before sign-in read the theme the tenant-scope value names, never a profile's
 or user's (spec p5/02 C16): kn-identity's sign-in data and kn-notify's template variants
 (`core_authz::internal::template_variants`). Each keeps a logo URL only when it is `https`, has

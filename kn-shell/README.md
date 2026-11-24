@@ -9,8 +9,7 @@ Runtime values: `KELTA_AUTH_ISSUER_URI` (required, the issuer base) and `KN_SHEL
 
 Agent guide and commands: [`CLAUDE.md`](CLAUDE.md).
 
-To preview Slate in one workspace, start the development shell with
-`VITE_KN_SLATE_TENANT=<workspace-slug> pnpm dev`. The matching workspace’s app pages use
-Slate with their existing theme colors. Setup, the portal, other workspaces and production
-builds keep their standard appearance. Unset the variable and restart the dev server to return
-to the default.
+In **Setup → Settings**, edit **App appearance** to choose **slate** or **default** for the
+workspace’s app pages. Reset the override to inherit the default appearance. The choice takes
+effect when returning to the app or bringing its tab back into focus. Color mode, density,
+Setup and portal pages keep their own appearance.

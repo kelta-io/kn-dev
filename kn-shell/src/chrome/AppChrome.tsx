@@ -5,6 +5,7 @@
 // the user's own value; a user value that names no visible menu is removed.
 import { useApi } from '@kn/sdk/react';
 import { Button, Icon, Menu, Popover, useT } from '@kn/ui';
+import { useQuery } from '@tanstack/react-query';
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { homeHierarchy } from '../pages/hierarchyMode.ts';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
@@ -20,6 +21,7 @@ import { Brand, Main, SkipLinks } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
 const HierarchyFrame = lazy(() => import('../pages/HierarchyPage.tsx').then((m) => ({ default: m.HierarchyFrame })));
+const APPEARANCE = 'ui.theme.appearance';
 const NAV_SETTING = 'ui.nav.menu';
 
 export function AppChrome(): ReactNode {
@@ -32,7 +34,21 @@ export function AppChrome(): ReactNode {
   const active = rows.find((row) => row.name === chosen) ?? rows[0];
   // Kn-dev spec p5/10: on a `portal` row the chrome shows the portal's items.
   const area = appChromeArea(useCurrentRow()?.area);
-  const slate = import.meta.env.DEV && area === 'app' && import.meta.env.VITE_KN_SLATE_TENANT === workspace.slug;
+  const appearance = useQuery({
+    queryKey: ['effective-setting', APPEARANCE],
+    enabled: area === 'app' && APPEARANCE in settings,
+    initialData: settings[APPEARANCE] ?? 'default',
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    queryFn: async ({ signal }) => {
+      const response = await api.get<{ data: { attributes: { value: string } } }>(`/api/me/settings/${APPEARANCE}`, {
+        signal,
+      });
+      return response.data.data.attributes.value;
+    },
+  });
+  const slate = area === 'app' && appearance.data === 'slate';
   // The home route's `hierarchy: tree` keeps its hierarchy beside every app page (spec p2/22).
   const hierarchy = area === 'app' ? homeHierarchy(parseTarget(routes.get('core.app.home')?.target)) : null;
   const [showViews, setShowViews] = useState(false);
