@@ -675,7 +675,7 @@ export function RecordListViews({
   const modeId = useId();
 
   return (
-    <Page testId="record-list">
+    <Page testId="record-list" className="kn-record-list">
       <PageHeader
         title={title ?? label}
         actions={
@@ -692,95 +692,97 @@ export function RecordListViews({
           </>
         }
       />
-      <Toolbar label={t('blocks.views.toolbar')} className="flex flex-wrap items-end gap-2">
-        <ViewSelector shared={shared} personal={personal} current={view} onSelect={selectView} />
-        {viewActions.length === 0 ? null : (
-          <Menu
-            items={viewActions}
-            trigger={
-              <Button variant="ghost" size="icon" testId="view-actions" aria-label={t('blocks.views.actions')}>
-                <Icon name="ellipsis" />
-              </Button>
-            }
-          />
-        )}
-        {views.collectionId === undefined || views.failed ? null : (
-          <Button variant="secondary" size="sm" testId="save-view-button" onClick={() => setDialog({ kind: 'save' })}>
-            <Icon name="star" />
-            {t('blocks.views.saveAs')}
-          </Button>
-        )}
-        {views.collectionId === undefined || views.failed || !viewsAccess.canCreate ? null : (
-          <Button
-            variant="secondary"
-            size="sm"
-            testId="publish-view-button"
-            onClick={() => setDialog({ kind: 'publish' })}
-          >
-            <Icon name="globe" />
-            {t('blocks.views.publish')}
-          </Button>
-        )}
-        <div className="ml-auto flex flex-wrap items-end gap-2">
-          {mode === 'table' ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={groupId}>{t('blocks.list.groupBy')}</Label>
-              <NativeSelect
-                id={groupId}
-                testId="group-by"
-                value={group ?? ''}
-                onChange={(event) => change({ group: event.target.value === '' ? null : event.target.value })}
-              >
-                <option value="">{t('blocks.list.noGroup')}</option>
-                {groupable.map((field) => (
-                  <option key={field.name} value={field.name}>
-                    {fieldLabel(field)}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-          ) : modeCandidates.length > 1 ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={modeId}>{t(`blocks.mode.${mode}.field`)}</Label>
-              <NativeSelect
-                id={modeId}
-                testId="mode-field"
-                value={modeField?.name ?? ''}
-                onChange={(event) => setModeFields((current) => ({ ...current, [mode]: event.target.value }))}
-              >
-                {modeCandidates.map((field) => (
-                  <option key={field.name} value={field.name}>
-                    {fieldLabel(field)}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
+      <div className="kn-list-controls contents">
+        <Toolbar label={t('blocks.views.toolbar')} className="flex flex-wrap items-end gap-2">
+          <ViewSelector shared={shared} personal={personal} current={view} onSelect={selectView} />
+          {viewActions.length === 0 ? null : (
+            <Menu
+              items={viewActions}
+              trigger={
+                <Button variant="ghost" size="icon" testId="view-actions" aria-label={t('blocks.views.actions')}>
+                  <Icon name="ellipsis" />
+                </Button>
+              }
+            />
+          )}
+          {views.collectionId === undefined || views.failed ? null : (
+            <Button variant="secondary" size="sm" testId="save-view-button" onClick={() => setDialog({ kind: 'save' })}>
+              <Icon name="star" />
+              {t('blocks.views.saveAs')}
+            </Button>
+          )}
+          {views.collectionId === undefined || views.failed || !viewsAccess.canCreate ? null : (
+            <Button
+              variant="secondary"
+              size="sm"
+              testId="publish-view-button"
+              onClick={() => setDialog({ kind: 'publish' })}
+            >
+              <Icon name="globe" />
+              {t('blocks.views.publish')}
+            </Button>
+          )}
+          <div className="kn-list-options ml-auto flex flex-wrap items-end gap-2">
+            {mode === 'table' ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={groupId}>{t('blocks.list.groupBy')}</Label>
+                <NativeSelect
+                  id={groupId}
+                  testId="group-by"
+                  value={group ?? ''}
+                  onChange={(event) => change({ group: event.target.value === '' ? null : event.target.value })}
+                >
+                  <option value="">{t('blocks.list.noGroup')}</option>
+                  {groupable.map((field) => (
+                    <option key={field.name} value={field.name}>
+                      {fieldLabel(field)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            ) : modeCandidates.length > 1 ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={modeId}>{t(`blocks.mode.${mode}.field`)}</Label>
+                <NativeSelect
+                  id={modeId}
+                  testId="mode-field"
+                  value={modeField?.name ?? ''}
+                  onChange={(event) => setModeFields((current) => ({ ...current, [mode]: event.target.value }))}
+                >
+                  {modeCandidates.map((field) => (
+                    <option key={field.name} value={field.name}>
+                      {fieldLabel(field)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            ) : null}
+            <ListModePicker value={queuedMode ?? mode} onChange={onMode} />
+            <ColumnChooser
+              collection={collection}
+              value={shown.map((field) => field.name)}
+              onChange={(next) => change({ cols: next }, true)}
+            />
+            {toolbar}
+          </div>
+        </Toolbar>
+        <div className="kn-list-filters flex flex-wrap items-start gap-3">
+          {searchable ? (
+            <SearchBox
+              label={t('blocks.list.search', { collection: label })}
+              placeholder={t('blocks.list.searchPlaceholder')}
+              onSearch={(text) => {
+                setSearchText(text);
+                change({});
+              }}
+            />
           ) : null}
-          <ListModePicker value={queuedMode ?? mode} onChange={onMode} />
-          <ColumnChooser
+          <DebouncedFilters
             collection={collection}
-            value={shown.map((field) => field.name)}
-            onChange={(next) => change({ cols: next }, true)}
+            value={state.filters === 'invalid' ? [] : state.filters}
+            onChange={(filters) => change({ filter: filters })}
           />
-          {toolbar}
         </div>
-      </Toolbar>
-      <div className="flex flex-wrap items-start gap-3">
-        {searchable ? (
-          <SearchBox
-            label={t('blocks.list.search', { collection: label })}
-            placeholder={t('blocks.list.searchPlaceholder')}
-            onSearch={(text) => {
-              setSearchText(text);
-              change({});
-            }}
-          />
-        ) : null}
-        <DebouncedFilters
-          collection={collection}
-          value={state.filters === 'invalid' ? [] : state.filters}
-          onChange={(filters) => change({ filter: filters })}
-        />
       </div>
       {views.failed ? (
         <p data-testid="views-error" className="m-0 text-muted-fg text-sm">

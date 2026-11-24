@@ -123,7 +123,7 @@ export function EmptyState({
   return (
     <div
       data-testid={testId}
-      className="flex flex-col items-center gap-2 rounded-lg border border-border border-dashed p-8 text-center"
+      className="kn-empty-state flex flex-col items-center gap-2 rounded-lg border border-border border-dashed p-8 text-center"
     >
       <Icon name={icon} className="size-8 text-muted-fg" />
       <p className="font-medium text-fg">{title}</p>

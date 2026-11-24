@@ -32,6 +32,7 @@ export function AppChrome(): ReactNode {
   const active = rows.find((row) => row.name === chosen) ?? rows[0];
   // Kn-dev spec p5/10: on a `portal` row the chrome shows the portal's items.
   const area = appChromeArea(useCurrentRow()?.area);
+  const slate = import.meta.env.DEV && area === 'app' && import.meta.env.VITE_KN_SLATE_TENANT === workspace.slug;
   // The home route's `hierarchy: tree` keeps its hierarchy beside every app page (spec p2/22).
   const hierarchy = area === 'app' ? homeHierarchy(parseTarget(routes.get('core.app.home')?.target)) : null;
   const [showViews, setShowViews] = useState(false);
@@ -56,7 +57,7 @@ export function AppChrome(): ReactNode {
     writeOwnSetting(api, NAV_SETTING, name).catch(() => undefined);
   };
   return (
-    <div className="flex min-h-screen flex-col bg-bg text-fg">
+    <div data-ui-style={slate ? 'slate' : undefined} className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation />
       <header className="kn-app-bar sticky top-0 z-20 flex min-h-12 items-center gap-1 sm:gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
         <div className="shrink-0 max-sm:[&_a>span]:sr-only">

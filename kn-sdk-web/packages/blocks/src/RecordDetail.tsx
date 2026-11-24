@@ -121,7 +121,7 @@ export function RecordDetail({
   const { schema, record, include, renderers } = useDetailRecord(collection, id);
   if (schema.isError || record.isError) {
     return (
-      <Page testId="record-detail">
+      <Page testId="record-detail" className="kn-record-detail">
         {schema.isError ? (
           <BlockError error={schema.error} onRetry={() => void schema.refetch()} what="collection" />
         ) : (
@@ -132,7 +132,7 @@ export function RecordDetail({
   }
   if (schema.data === undefined || record.data === undefined || !renderers.ready) {
     return (
-      <Page testId="record-detail" aria-busy="true">
+      <Page testId="record-detail" className="kn-record-detail" aria-busy="true">
         <VisuallyHidden>{t('blocks.detail.loading')}</VisuallyHidden>
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-48 w-full" />
@@ -309,7 +309,7 @@ function RecordDetailBody({
   const headerActions = (
     <>
       {pending === null ? null : (
-        <Badge tone="warning" testId="record-approval-badge" className="gap-1">
+        <Badge tone="warning" testId="record-approval-badge" className="kn-approval-badge gap-1">
           {pending.locked.update ? <Icon name="lock" className="size-3" /> : null}
           {t('blocks.detail.approvalPending')}
           {pending.locked.update ? <VisuallyHidden>{t('blocks.detail.approvalLocked')}</VisuallyHidden> : null}
@@ -340,7 +340,7 @@ function RecordDetailBody({
     <>
       <dl
         data-testid="field-values"
-        className="m-0 grid gap-x-4 gap-y-1 min-[480px]:grid-cols-[minmax(10rem,12rem)_1fr]"
+        className="kn-record-values m-0 grid gap-x-4 gap-y-1 min-[480px]:grid-cols-[minmax(10rem,12rem)_1fr]"
       >
         {fields.map((field) => (
           <div key={field.name} className="contents">
@@ -395,7 +395,7 @@ function RecordDetailBody({
       </RecordTabs>
     );
   return (
-    <Page testId="record-detail">
+    <Page testId="record-detail" className="kn-record-detail">
       <RecordContext.Provider value={context}>
         <RecordPageChildren>
           <RecordVersion.Provider value={selection}>

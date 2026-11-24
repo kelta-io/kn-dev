@@ -17,7 +17,7 @@ export interface ActionButtonProps {
  */
 export function ActionButton({ label, icon, route, params, testId = 'action-button' }: ActionButtonProps): ReactNode {
   return (
-    <Button asChild variant="secondary" testId={testId}>
+    <Button asChild variant="secondary" testId={testId} className="kn-route-button">
       <RouteLink route={route} {...(params === undefined ? {} : { params })}>
         {icon === undefined ? null : <Icon name={icon} />}
         {label}

@@ -16,7 +16,7 @@ export function Page({ className, testId, ...rest }: PageProps): ReactNode {
     <PageDepth.Provider value={depth + 1}>
       <div
         data-testid={testId}
-        className={cn('flex min-w-0 w-full flex-col gap-4 p-3 sm:p-4 lg:p-5', className)}
+        className={cn('kn-page flex min-w-0 w-full flex-col gap-4 p-3 sm:p-4 lg:p-5', className)}
         {...rest}
       />
     </PageDepth.Provider>
@@ -37,7 +37,7 @@ export function PageHeader({ title, description, actions, titleTestId, testId }:
   return (
     <header
       data-testid={testId}
-      className="flex flex-wrap items-center justify-between gap-3 border-border border-b pb-3"
+      className="kn-page-header flex flex-wrap items-center justify-between gap-3 border-border border-b pb-3"
     >
       <div className="flex min-w-0 flex-col gap-1">
         <Heading
@@ -49,7 +49,9 @@ export function PageHeader({ title, description, actions, titleTestId, testId }:
         </Heading>
         {description === undefined ? null : <div className="text-muted-fg text-sm">{description}</div>}
       </div>
-      {actions === undefined ? null : <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions === undefined ? null : (
+        <div className="kn-page-actions flex flex-wrap items-center gap-2">{actions}</div>
+      )}
     </header>
   );
 }
@@ -65,7 +67,7 @@ export interface SectionProps {
 /** A titled part of a page (`h2`). ARIA: a `section` labelled by its title. */
 export function Section({ title, children, actions, testId, className }: SectionProps): ReactNode {
   return (
-    <section data-testid={testId} aria-label={title} className={cn('flex flex-col gap-2', className)}>
+    <section data-testid={testId} aria-label={title} className={cn('kn-section flex flex-col gap-2', className)}>
       {title === undefined && actions === undefined ? null : (
         <div className="flex items-center justify-between gap-2">
           {title === undefined ? <span /> : <h2 className="font-semibold text-fg text-base tracking-tight">{title}</h2>}
@@ -104,7 +106,7 @@ export function Grid({ className, testId, ...rest }: GridProps): ReactNode {
   return (
     <div
       data-testid={testId}
-      className={cn('grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4', className)}
+      className={cn('kn-grid grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4', className)}
       {...rest}
     />
   );
@@ -126,7 +128,10 @@ export function Toolbar({ label, className, testId, ...rest }: ToolbarProps): Re
       data-testid={testId}
       role="group"
       aria-label={label}
-      className={cn('flex flex-wrap items-end gap-2 rounded-md border border-border bg-surface p-2.5', className)}
+      className={cn(
+        'kn-toolbar flex flex-wrap items-end gap-2 rounded-md border border-border bg-surface p-2.5',
+        className,
+      )}
       {...rest}
     />
   );
