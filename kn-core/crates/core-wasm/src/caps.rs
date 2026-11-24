@@ -63,6 +63,27 @@ pub const LOG_BYTES: u64 = 65_536;
 /// `wasm.log.max-lines-per-minute-per-tenant`.
 pub const LOG_LINES_PER_MINUTE_PER_TENANT: u64 = 100_000;
 
+/// `wasm.render.fuel` (kn-dev spec p6/12 C21, C39): the least and the most fuel of one render.
+pub const RENDER_FUEL: (u64, u64) = (1_000_000_000, 200_000_000_000);
+/// `wasm.render.memory-mib`: a render's linear memory, at most a pool slot's.
+pub const RENDER_MEMORY_MIB: (u64, u64) = (16, MEMORY_MIB);
+/// `wasm.render.deadline-ms`.
+pub const RENDER_DEADLINE_MS: (u64, u64) = (100, 20_000);
+/// `wasm.render.max-input-bytes`: values, fonts and assets.
+pub const RENDER_INPUT_BYTES: (u64, u64) = (1_048_576, 33_554_432);
+/// `wasm.render.max-output-bytes`: the PDF and the page images.
+pub const RENDER_OUTPUT_BYTES: (u64, u64) = (1_048_576, 67_108_864);
+/// `documents.render.slot-wait-ms`: the most a render waits for its slot.
+pub const RENDER_SLOT_WAIT_MS: u64 = 5_000;
+/// `KN_RENDER_SLOTS`: generations one process runs at once. One would let a tenant's half be the
+/// whole, so the least is two.
+pub const RENDER_SLOTS: (u32, u32) = (2, 8);
+/// `KN_PREVIEW_SLOTS`: previews one process runs at once.
+pub const PREVIEW_SLOTS: (u32, u32) = (2, 4);
+/// `KN_RENDER_MEMORY_MIB`: the memory of all renders running at once; at least one render at
+/// the memory cap.
+pub const RENDER_PROCESS_MEMORY_MIB: (u64, u64) = (MEMORY_MIB, 16_384);
+
 /// `KN_WASM_POOL_SLOTS`: the most instances one process runs at once.
 pub const POOL_SLOTS: u32 = 1024;
 /// `KN_WASM_THREADS`: the most guest worker threads.

@@ -5984,6 +5984,91 @@
       "exposure": "platform"
     },
     {
+      "key": "wasm.render.fuel",
+      "label": "Render fuel",
+      "description": "P6/12 C21: Fuel one document render may burn (spike C39: a 1000-row, 97-page invoice with 20 page images burns 40.8 G). Past it the render fails 422 DOCUMENT_RENDER_LIMIT fuel.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000000000,
+        "maximum": 200000000000
+      },
+      "default": 80000000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.render.memory-mib",
+      "label": "Render memory (MiB)",
+      "description": "P6/12 C21: Linear memory of one document render, taken whole from KN_RENDER_MEMORY_MIB at admission (spike C39: 201 MiB for the large invoice). Past it the render fails 422 DOCUMENT_RENDER_LIMIT memory.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 512
+      },
+      "default": 384,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.render.deadline-ms",
+      "label": "Render deadline",
+      "description": "P6/12 C21: Wall clock of one document render. Past it the render fails 422 DOCUMENT_RENDER_LIMIT deadline.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 20000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.render.max-input-bytes",
+      "label": "Render input bytes",
+      "description": "P6/12 C21: The bytes of one render's request: values, fonts and assets. Over it the render does not start: 422 DOCUMENT_TOO_LARGE.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 33554432
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.render.max-output-bytes",
+      "label": "Render output bytes",
+      "description": "P6/12 C21: The bytes of one render's output: the PDF and its page images. Over it: 422 DOCUMENT_TOO_LARGE.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 67108864
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "federation.discovery.timeout-ms",
       "label": "OIDC discovery timeout",
       "description": "How long one OIDC Discovery fetch of a provider's issuer may take, connection included, before it fails TIMEOUT (kn-dev spec p5/06 C4).",

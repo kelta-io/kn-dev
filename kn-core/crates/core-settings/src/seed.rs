@@ -755,6 +755,12 @@ mod tests {
             "platform",
             false,
         ),
+        // Kn-dev spec p6/12 C21, C39: the five wasm.render.* settings.
+        ("wasm.render.fuel", r#"80000000000"#, "P T", "admin", false),
+        ("wasm.render.memory-mib", r#"384"#, "P T", "admin", false),
+        ("wasm.render.deadline-ms", r#"10000"#, "P T", "admin", false),
+        ("wasm.render.max-input-bytes", r#"16777216"#, "P T", "admin", false),
+        ("wasm.render.max-output-bytes", r#"33554432"#, "P T", "admin", false),
         (
             "modules.wasm.max-component-bytes",
             r#"4194304"#,

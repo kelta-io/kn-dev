@@ -890,6 +890,7 @@ impl Running {
                 field_keys: test_field_keys(),
                 outbound,
                 wasm: test_wasm_bootstrap(),
+                warm_renderer: false,
                 module_lookup: module_lookup
                     .unwrap_or_else(|| core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup))),
             },
@@ -1020,5 +1021,6 @@ pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
         threads: 1,
         compile_threads: 1,
         memory_mib: 256,
+        ..core_wasm::Bootstrap::default()
     }
 }

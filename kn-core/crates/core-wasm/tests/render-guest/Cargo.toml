@@ -1,0 +1,24 @@
+# The render probe: a guest of the world `kn:render/renderer` that core-wasm's render tests run
+# (kn-dev spec p6/12 C18, C21). Like the probe it is its own workspace (wit-bindgen's output needs
+# `unsafe`). It is built for `wasm32-unknown-unknown`, so it imports nothing; the tests make it a
+# component with `wit-component`. `build.sh` builds it and writes `render-probe.wasm` and its sha256.
+[package]
+name = "core-wasm-render-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+
+[workspace]

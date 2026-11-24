@@ -150,6 +150,27 @@ pub(crate) fn search_database_settings(db: Db) -> StartupTask {
     })
 }
 
+/// The document renderer's check before ready (kn-dev spec p6/12 C17, C18): the component's
+/// shape against the pool's maxima, and no import. A refusal keeps the process not ready.
+pub(crate) fn document_renderer() -> StartupTask {
+    StartupTask::new(RENDERER_CHECK, || async {
+        let shape = tokio::task::spawn_blocking(core_documents::engine::startup_check)
+            .await
+            .map_err(BoxError::from)??;
+        tracing::info!(
+            code_bytes = shape.checked.code_bytes,
+            version = core_documents::engine::RENDERER_VERSION,
+            "the document renderer passed its check"
+        );
+        Ok(())
+    })
+}
+
+/// [`document_renderer`]'s name.
+pub(crate) const RENDERER_CHECK: &str = "document renderer check";
+/// The background task that compiles the document renderer once ready.
+pub(crate) const RENDERER_WARM_UP: &str = "document renderer warm-up";
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

@@ -164,6 +164,7 @@ pub fn service(
             outbound,
             module_lookup: core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup)),
             wasm,
+            warm_renderer: true,
         },
         migrate_command,
     )
@@ -199,6 +200,10 @@ pub(crate) struct Wiring {
     pub(crate) module_lookup: core_modules::call::SharedLookup,
     /// The wasm sandbox's bootstrap values (kn-dev spec p4/11): `KN_WASM_*`.
     pub(crate) wasm: core_wasm::Bootstrap,
+    /// Compile the document renderer in the background once ready (kn-dev spec p6/12, build
+    /// notes B1): `serve` does; a test service, which never renders unless its test asks, does
+    /// not, so the compile pool and the test's CPU are not spent on a 30 s compile.
+    pub(crate) warm_renderer: bool,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -240,6 +245,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         outbound,
         module_lookup,
         wasm,
+        warm_renderer,
     } = wiring;
     // Kn-dev spec p4/14 C2: the issuer base, which the isolated origin may not share.
     let issuer_base: Option<String> = outbound.principal_tokens.as_ref().map(|p| p.issuer_base.clone());
@@ -261,6 +267,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // Its code is read from slice 01's store; it reads records through the record entry, bound
     // below once that exists.
     let sandbox = core_wasm::Sandbox::start(&wasm)?;
+    // Kn-dev spec p6/12 C17: the vendored renderer is the pinned one, or the process does not
+    // start; its shape and imports are checked before ready, and it compiles once, in the
+    // background (build notes B1).
+    core_documents::engine::check_renderer()?;
+    let renderers = core_documents::engine::Renderers::new(Arc::clone(&sandbox));
     let module_bindings = extensions::Runtime::new(
         sandbox,
         Arc::new(extensions::code::StoredComponents::new(
@@ -957,6 +968,17 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             }
         }))
         .startup_task(startup::search_database_settings(db.clone()))
+        .startup_task(startup::document_renderer())
+        .background_task(BackgroundTask::restartable(startup::RENDERER_WARM_UP, move |cancel| {
+            let renderers = Arc::clone(&renderers);
+            async move {
+                if warm_renderer {
+                    renderers.warm().await.map_err(BoxError::from)?;
+                }
+                cancel.cancelled().await;
+                Ok(())
+            }
+        }))
         .background_task(BackgroundTask::restartable(
             core_jobs::engine::SCHEDULER_LABEL,
             move |cancel| {

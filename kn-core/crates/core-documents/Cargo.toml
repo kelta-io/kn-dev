@@ -11,7 +11,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+core-wasm.workspace = true
+kn-settings.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+uuid.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

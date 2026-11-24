@@ -3,9 +3,11 @@
 //!
 //! - [`engine`]: the vendored renderer component, checked by its digest at startup (C17).
 //! - [`fonts`]: the vendored fonts, each pinned by its digest (C20).
+//! - [`settings`]: the `wasm.render.*` readers (C21).
 
 pub mod engine;
 pub mod fonts;
+pub mod settings;
 
 /// A lower-case hex `sha256`.
 #[must_use]

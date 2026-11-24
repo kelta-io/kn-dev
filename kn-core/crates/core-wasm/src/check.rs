@@ -363,6 +363,26 @@ fn structure(code: &[u8], caps: &StaticCaps) -> Result<Checked, Refusal> {
     Ok(checked)
 }
 
+/// [`structure`] for a first-party guest (a render guest, kn-dev spec p6/12 C18): no static code
+/// caps, the pool's per-component maxima as for any component.
+pub(crate) fn structure_first_party(code: &[u8]) -> Result<Checked, Refusal> {
+    let unbounded = StaticCaps {
+        code_bytes: u64::MAX,
+        functions: u64::MAX,
+        function_bytes: u64::MAX,
+        locals: u64::MAX,
+    };
+    structure(code, &unbounded)
+}
+
+/// A refusal with its detail cut to the protocol's length.
+pub(crate) fn refusal(code: Code, detail: impl Into<String>) -> Refusal {
+    match refuse::<()>(code, detail) {
+        Err(refusal) => refusal,
+        Ok(()) => unreachable!("refuse always refuses"),
+    }
+}
+
 fn invalid(error: &wasmparser::BinaryReaderError) -> Refusal {
     Refusal {
         code: Code::ComponentInvalid,

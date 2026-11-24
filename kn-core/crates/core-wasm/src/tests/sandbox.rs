@@ -23,6 +23,7 @@ fn small(slots: u32, epoch: Epoch) -> (Arc<Sandbox>, Arc<ManualClock>) {
         threads: 2,
         compile_threads: 1,
         memory_mib: 64,
+        ..Bootstrap::default()
     };
     let time: Arc<dyn Clock> = Arc::<ManualClock>::clone(&clock);
     (Sandbox::start_with(&bootstrap, epoch, time).unwrap(), clock)

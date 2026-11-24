@@ -35,6 +35,20 @@ value). The renderer answers the `fileName` texts in a PDF's `values`: the docum
 **Rounding.** A decimal shown with fewer fraction digits than it has is rounded half away from zero
 (`2.5` is `3`, `-2.5` is `-3`). A currency is shown with its CLDR digits.
 
+## Running a render (C18, C21)
+
+- **Before ready**, the startup task `document renderer check` proves the vendored component's
+  digest, its shape against the pool's maxima and that it imports nothing, without compiling it.
+  A digest mismatch refuses the start.
+- **After ready**, the background task `document renderer warm-up` compiles it once (about 30 s,
+  one compile thread). `core_documents::engine::Renderers::ready()` is `None` until then: a
+  render answers `503 DOCUMENT_RENDER_BUSY`.
+- **A render** is `core_wasm::Sandbox::render`: its own pool instances (`KN_RENDER_SLOTS`,
+  `KN_PREVIEW_SLOTS`), its own threads, its whole `wasm.render.memory-mib` from
+  `KN_RENDER_MEMORY_MIB` at admission, at most half of a kind's slots for one tenant, aborted when
+  its future drops. The limits are `wasm.render.*` (`core_documents::settings`), clamped by
+  `core_wasm::caps::RENDER_*`. Runbook: `docs/runbooks/wasm.md` → Bootstrap.
+
 ## Spike: the numbers the limits are set from (C39)
 
 Measured on worker-01 (x86-64), 2026-11-24, with the vendored component

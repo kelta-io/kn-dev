@@ -38,6 +38,7 @@ pub(crate) fn shared() -> (Arc<Sandbox>, Arc<Compiled>) {
                 threads: 4,
                 compile_threads: 1,
                 memory_mib: 8192,
+                ..Bootstrap::default()
             })
             .unwrap();
             let probe = probe(&sandbox);
@@ -377,6 +378,7 @@ fn engine_config_snapshot() {
         threads: 1,
         compile_threads: 1,
         memory_mib: 64,
+        ..Bootstrap::default()
     })
     .unwrap();
     assert_eq!(other.fingerprint(), sandbox.fingerprint());
@@ -389,6 +391,8 @@ fn bootstrap_values_out_of_range_refuse_to_start() {
         (ok.pool_slots, ok.threads, ok.compile_threads, ok.memory_mib),
         (64, 2, 1, 2048)
     );
+    assert_eq!((ok.render_slots, ok.preview_slots, ok.render_memory_mib), (2, 2, 2048));
+    assert_eq!(ok.total_slots(), 68);
     ok.validate().unwrap();
     for (bad, name) in [
         (Bootstrap { pool_slots: 0, ..ok }, "KN_WASM_POOL_SLOTS"),
@@ -409,6 +413,26 @@ fn bootstrap_values_out_of_range_refuse_to_start() {
                 ..ok
             },
             "KN_WASM_MEMORY_MIB",
+        ),
+        // Kn-dev spec p6/12 C21: one render or preview slot would let one tenant's half be the
+        // whole, so it refuses to start.
+        (Bootstrap { render_slots: 1, ..ok }, "KN_RENDER_SLOTS"),
+        (Bootstrap { render_slots: 9, ..ok }, "KN_RENDER_SLOTS"),
+        (Bootstrap { preview_slots: 1, ..ok }, "KN_PREVIEW_SLOTS"),
+        (Bootstrap { preview_slots: 5, ..ok }, "KN_PREVIEW_SLOTS"),
+        (
+            Bootstrap {
+                render_memory_mib: 511,
+                ..ok
+            },
+            "KN_RENDER_MEMORY_MIB",
+        ),
+        (
+            Bootstrap {
+                render_memory_mib: 16_385,
+                ..ok
+            },
+            "KN_RENDER_MEMORY_MIB",
         ),
     ] {
         let error = Sandbox::start(&bad).unwrap_err();
