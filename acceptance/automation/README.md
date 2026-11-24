@@ -126,7 +126,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/flow-designer.spec.ts` | Playwright browser spec (with `request` fixtures) | spec p3/13 §6 |
 | `tests/webhooks.spec.ts` | Playwright `request` spec | spec p3/14 §6 |
 | `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
-| `tests/documents.spec.ts` | Playwright `request` spec | spec p6/12 §6 |
+| `tests/documents.spec.ts` | Playwright `request` spec | spec p6/12 §6; relies on the stacks seeding high platform values of `documents.generate.max-per-user-per-hour` and `…-per-tenant-per-hour` (spec p6/12 §7) |
 
 ## Inventory rows
 

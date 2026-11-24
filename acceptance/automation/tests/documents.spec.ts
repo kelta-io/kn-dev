@@ -12,7 +12,9 @@
  * Environment: support/api.ts and support/documents.ts. The member cases need MEMBER_TOKEN, the
  * cross-tenant case TENANT_B_*, and the byte budget case PLATFORM_BASE_URL with PLATFORM_TOKEN.
  * The limit cases set tenant A's tenant-scope `documents.*` values for their own duration and put
- * them back; no case writes a platform value, which every tenant inherits.
+ * them back; no case writes a platform value, which every tenant inherits. The test stacks seed
+ * high platform values of the two generation rates (spec §7), so a rerun within the hour never
+ * meets the defaults.
  *
  * One customer collection, an invoice collection with a customer lookup (inverse `invoices`), a
  * line collection (MASTER_DETAIL, inverse `lines`) and a rollup of the lines' quantities serve most
@@ -574,6 +576,8 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       const operator = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
       // A protected tenant-scope value (spec C23, C35); both values are inside its range.
       const raised = await writeTenantSetting(request, admin, 'documents.max-tenant-bytes', 10 ** 12);
+      // A broken build that accepts the tenant admin's write must not leave the value behind.
+      if (raised.status === 200 || raised.status === 201) await removeTenantSetting(request, admin, 'documents.max-tenant-bytes');
       expect(raised.status, show(raised)).toBe(403);
       const record = await invoice(request);
       const restore = await writeProtectedTenantSetting(request, operator, 'documents.max-tenant-bytes', 1);
