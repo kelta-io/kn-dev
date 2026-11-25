@@ -2022,6 +2022,20 @@ async fn definitions_list_serves_each_schema(pool: PgPoolOptions, connect: PgCon
     assert_eq!(body["meta"]["page"]["size"], json!(1));
     assert_eq!(body["meta"]["page"]["total"], json!(listed.len()));
     assert!(body["links"]["next"].is_string(), "{body}");
+    // Only the requested page is built, but it is the same slice of the same list, descending too.
+    for sort in ["", "&sort=-name"] {
+        let (_, whole) = h.get(&format!("{path}?page[size]=1000{sort}"), &h.b, h.b.admin).await;
+        let whole = whole["data"].as_array().unwrap();
+        let (_, page) = h
+            .get(&format!("{path}?page[size]=3&page[number]=2{sort}"), &h.b, h.b.admin)
+            .await;
+        assert_eq!(
+            page["data"].as_array().unwrap().as_slice(),
+            &whole[3..6],
+            "sort {sort:?}"
+        );
+        assert_eq!(page["meta"]["page"]["total"], json!(whole.len()));
+    }
     let (_, body) = h
         .get(
             &format!("{path}?filter[name]=projects&fields[collection-definitions]=name,schemaHash"),
