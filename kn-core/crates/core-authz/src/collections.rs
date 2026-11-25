@@ -737,28 +737,39 @@ async fn definitions_once(
         )?;
     }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
-    let read = collection_schema::all(&mut Tx::Tenant(&mut tx), registry).await;
-    let mut all = match read {
-        Ok(all) => all,
+    let read = collection_schema::definitions(&mut Tx::Tenant(&mut tx), registry).await;
+    let read = match read {
+        Ok(read) => read,
         Err(error) => {
             tx.rollback().await?;
             return Err(error.into());
         }
     };
     tx.commit().await?;
-    all.retain(|d| names.iter().all(|set| set.contains(d.name())));
+    // Building a definition is the costly part, so filter and page on the names, then build only
+    // the page (a request for ten names must not build every collection's schema).
+    let mut listed: Vec<&str> = read
+        .names()
+        .filter(|name| names.iter().all(|set| set.contains(*name)))
+        .collect();
     if descending {
-        all.reverse();
+        listed.reverse();
     }
-    let total = u64::try_from(all.len()).unwrap_or(u64::MAX);
+    let total = u64::try_from(listed.len()).unwrap_or(u64::MAX);
     let pages = total.div_ceil(size);
     let skip = usize::try_from(number.saturating_sub(1).saturating_mul(size)).unwrap_or(usize::MAX);
     let take = usize::try_from(size).unwrap_or(usize::MAX);
+    let all = listed
+        .into_iter()
+        .skip(skip)
+        .take(take)
+        .filter_map(|name| read.build(registry, name).transpose())
+        .collect::<Result<Vec<_>, _>>()?;
     let links = LinkBuilder::new(&slug);
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
     let mut data = Vec::new();
     let mut included = Vec::new();
-    for definition in all.into_iter().skip(skip).take(take) {
+    for definition in all {
         let view = caller_view(&state, &caller, definition.name())?;
         let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
         let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());

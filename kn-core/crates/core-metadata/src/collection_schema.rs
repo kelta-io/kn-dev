@@ -274,9 +274,47 @@ impl Definition {
     }
 }
 
-/// The attributes of every active collection of the transaction's tenant, sorted by name (code
-/// point; spec p2/10 K5). Three reads: the collections, the fields and the user definitions.
-pub async fn all(tx: &mut Tx<'_, '_>, registry: &SystemCollectionRegistry) -> Result<Vec<Definition>, WriteError> {
+/// The rows every definition of a tenant is built from, read once. Reading them is cheap; building
+/// a definition (its schema, its hash, each field's operators) is not, so a caller that serves
+/// part of the list builds only that part with [`Definitions::build`].
+#[derive(Debug)]
+pub struct Definitions {
+    /// The active `collections` rows, by name (code point; spec p2/10 K5).
+    rows: Vec<Record>,
+    /// Every `fields` row, by the id of its collection.
+    by_collection: BTreeMap<String, Vec<Record>>,
+    tenant_catalog: Option<FieldTypeCatalog>,
+    users: BTreeMap<String, UserCollection>,
+}
+
+impl Definitions {
+    /// The names of the active collections, in order (code point; spec p2/10 K5).
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.rows.iter().map(name_of)
+    }
+
+    /// The definition of the active collection `name`; `None` when there is none.
+    pub fn build(&self, registry: &SystemCollectionRegistry, name: &str) -> Result<Option<Definition>, WriteError> {
+        let Ok(at) = self.rows.binary_search_by(|row| name_of(row).cmp(name)) else {
+            return Ok(None);
+        };
+        let collection = &self.rows[at];
+        let id = collection.get("id").and_then(Value::as_str).unwrap_or_default();
+        let fields = self.by_collection.get(id).cloned().unwrap_or_default();
+        build(
+            registry,
+            self.tenant_catalog.as_ref(),
+            collection,
+            fields,
+            self.users.get(name),
+        )
+        .map(Some)
+    }
+}
+
+/// The rows of every active collection of the transaction's tenant, sorted by name. Three reads:
+/// the collections, the fields and the user definitions.
+pub async fn definitions(tx: &mut Tx<'_, '_>, registry: &SystemCollectionRegistry) -> Result<Definitions, WriteError> {
     let (collections, fields) = kernel(registry)?;
     let mut rows: Vec<Record> = store::list(tx, collections).await?.into_iter().filter(active).collect();
     rows.sort_by(|a, b| name_of(a).cmp(name_of(b)));
@@ -292,18 +330,23 @@ pub async fn all(tx: &mut Tx<'_, '_>, registry: &SystemCollectionRegistry) -> Re
         .into_iter()
         .map(|c| (c.name.clone(), c))
         .collect();
-    rows.iter()
-        .map(|collection| {
-            let id = collection.get("id").and_then(Value::as_str).unwrap_or_default();
-            let fields = by_collection.remove(id).unwrap_or_default();
-            build(
-                registry,
-                tenant_catalog.as_ref(),
-                collection,
-                fields,
-                users.get(name_of(collection)),
-            )
-        })
+    Ok(Definitions {
+        rows,
+        by_collection,
+        tenant_catalog,
+        users,
+    })
+}
+
+/// The attributes of every active collection of the transaction's tenant, sorted by name (code
+/// point; spec p2/10 K5). A caller that serves part of them uses [`definitions`].
+pub async fn all(tx: &mut Tx<'_, '_>, registry: &SystemCollectionRegistry) -> Result<Vec<Definition>, WriteError> {
+    let read = definitions(tx, registry).await?;
+    read.names()
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+        .iter()
+        .filter_map(|name| read.build(registry, name).transpose())
         .collect()
 }
 

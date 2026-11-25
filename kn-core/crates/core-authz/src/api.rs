@@ -957,8 +957,16 @@ async fn manifest(
     );
     let body = ui_manifest::with_attributes(body, extra);
     let response = crate::error::metadata_document(&head, body);
-    tracing::debug!(
+    // Info, not debug: the phases are the evidence for where a slow manifest spends its time, and
+    // staging runs at info. One line per manifest read, with the sizes that scale the work.
+    tracing::info!(
         target: "kn_ui_manifest",
+        routes = route_rows.len(),
+        menus = menu_rows.len(),
+        components = component_rows.len(),
+        slots = slot_rows.len(),
+        messages = messages.messages.len(),
+        total_us = start.elapsed().as_micros() as u64,
         auth_us = authenticated.duration_since(start).as_micros() as u64,
         load_us = loaded.duration_since(authenticated).as_micros() as u64,
         row_reads_us = row_reads.as_micros() as u64,
