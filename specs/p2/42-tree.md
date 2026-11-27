@@ -1,6 +1,6 @@
 # 2.42 — Trees: hierarchies as config, lazy server-side levels, `kn.tree` and `kn.tree-select`
 
-> **Status:** ⚪ Draft (2026-11-27), for Craig's review. No code until §5 is answered.
+> **Status:** ⚪ Draft (2026-11-27). §5 answered by Craig (2026-11-27); awaiting spec approval.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, acceptance · **Extractor session:** this
 > PR's · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `0e1bb42b`. It has no record tree. Its only trees are the
@@ -102,13 +102,15 @@ New rules (this slice):
 
 ## 5. Open questions
 
-1. **Drag to reparent (R22) in this slice or later?** Recommendation: in. It is one `PATCH` plus
-   the server cycle check, and template → stage → task trees are edited that way.
-2. **Should `checkbox` selection select unloaded descendants on the server** (a `descendantOf`
-   bulk action) **instead of loaded ones only (R21)?** Recommendation: loaded only now, with
-   `partial: true`. Bulk actions on a subtree are their own slice.
-3. **Default `query.hierarchy.max-depth` 32?** Recommendation: yes. It is a setting, so a tenant
-   with deeper data raises it without a deploy.
+All three were answered by Craig on 2026-11-27, each as recommended:
+
+1. **Drag to reparent (R22) is in this slice.** It is one `PATCH` plus the server cycle check, and
+   template → stage → task trees are edited that way.
+2. **`checkbox` selection covers loaded nodes only (R21)**, and says `partial: true` when unloaded
+   descendants exist. Selecting a whole subtree on the server (a `descendantOf` bulk action) is
+   its own later slice.
+3. **`query.hierarchy.max-depth` defaults to 32 (R14).** It is a setting, so a tenant with deeper
+   data raises it without a deploy.
 
 ## 6. Test map
 
