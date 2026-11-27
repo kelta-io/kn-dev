@@ -1,0 +1,315 @@
+# P4.16 — Retire module code UI: a module's UI is catalog views only (security)
+
+> **Status:** ⚪ Draft, 2026-11-27. Waits for Craig's review and the reviewer bot (a security
+> slice: every part it deletes is on a rule 10 path).
+> **Decision (Craig, 2026-11-27):** module-supplied UI code goes, both same-origin module bundles
+> (spec p4/08) and isolated module frames (spec p4/14), so the same metadata can render on the web
+> and in fully native SwiftUI and Jetpack Compose apps. A module's UI is views of catalog
+> components, as kn-billing's already is (spec p4/12 C16). A gap a module hits becomes a generic
+> catalog component (rules 0 and 1). The first-party setup bundle (`kn-shell/mfe/setup`) stays: it
+> is platform authoring code, not module code.
+> **Supersedes:** the code parts of spec [p4/08](08-module-ui.md) (C1–C12, C14–C17, C19–C23,
+> C25, C26) and the whole of spec [p4/14](14-isolated-module-ui.md). It amends specs
+> [p5/17](../p5/17-observability.md) C21, C22 and C26, [p5/18](../p5/18-metrics-dashboards.md)
+> C15, [p6/04](../p6/04-files-attachments.md) C15 and [p6/06](../p6/06-support-console.md) C16
+> (§8 lists each status line).
+> **Repos:** kn-dev only: `kn-core/`, `kn-edge/`, `kn-shell/`, `kn-sdk-web/`, `kn-sdk-rust/`,
+> `kn-protocol/`, `kn-files/`, `kn-observability/`, `acceptance/`, `scripts/`, `.github/`. Out of
+> tree: kn-support (a release with no `ui`, D2). kn-billing, kn-alerting and kn-campaigns ship no
+> UI code and need nothing.
+> **Extractor session:** the p4/16 extractor session, 2026-11-27 (started by the UI portability
+> planning session) · **Implementer session:** —
+> **Reference:** none. Today's Kelta loads module code into its admin UI (spec p4/08 §1); this
+> slice removes the job's code path, not the job. The jobs are spec p4/08 §2's, met by views.
+
+"Spec p1/NN" to "p6/NN" are other slices, and their terms are used as defined there. The plan
+this slice belongs to is the UI portability workstream (W2 in the planning session's plan; the
+contract itself is spec `ops/ui-portability`, written by another session). Hole H1 is module JS
+bundles; H2 is isolated module frames and `ui-bridge.v1`.
+
+## 1. Scope
+
+Inventory rows: `core.modules.ui-bundles`, `sdk.plugin-sdk` (both re-decided, §8).
+
+A module's UI today can be code: an ES-module bundle that the shell imports on the app origin
+(spec p4/08, a registered or distribution version), or the same bundle in a sandboxed frame behind
+a message bridge (spec p4/14, a version a tenant fetched by URL). Code is the one part of a module
+that no native renderer can run: a SwiftUI or Compose app cannot import a React bundle, and a
+frame is a WebView. So code UI makes "the same UI everywhere" false for every page a module
+places, and it is the widest trust surface in the platform (spec p4/08 C2: same-origin module code
+acts as whoever opens the page, in every workspace).
+
+This slice makes a module's UI data only:
+
+- **A module ships views, routes, slot assignments and messages** in its package (spec p4/08 C13,
+  kept). They place catalog components by key. A module ships no code that renders, and no
+  `components` rows of its own.
+- **The module package validator refuses UI code.** A manifest with a `ui` member is refused at
+  every door: a tenant fetch, an operator registration, the distribution seed, the conformance
+  kit and both packers (C1–C4). A package with `components` rows is refused at plan (C5).
+- **The three modules that ship UI code today move to views** of generic catalog components
+  (C9–C11, §G): kn-files (1 component), kn-observability (7) and kn-support (1).
+- **Everything that served, listed, loaded, framed or bridged module code is deleted** (C12–C20),
+  with its contracts, settings, metrics, edge host, acceptance suites and security-path entries.
+
+It moves no gate suite. It removes the `forSlice('p4/08')` and `forSlice('p4/14')` cases and moves
+the kn-modules counts of `acceptance/gate/p4.yaml`, `p5.yaml` and `p6.yaml` in the same PR (C21).
+
+### The audit (main at `8f8dde04`, 2026-11-27; out-of-tree repos at their `origin/main`)
+
+| Who | What it ships or does | Where | Fate |
+|---|---|---|---|
+| kn-files 1.0.0 (platform tier, distribution) | `kn-files.attachments` (`ui/src/Attachments.tsx`): lists a record's attachments, uploads through a presigned `PUT` with a browser SHA-256, downloads, deletes, all through its module routes (`useApi().moduleRoute`) | `kn-files/ui/`, `kn-protocol/modules/kn-files/ui/`, its `components.json` | C9 |
+| kn-observability 1.1.2 (platform tier, distribution) | `request-list`, `request-detail` (trace waterfall and span attributes), `log-list`, `metric-range` (shared range state), `metric-summary` (KPI tiles), `metric-chart`, `endpoint-table`; placed by its own packaged `ui-views` | `kn-observability/ui/`, `kn-protocol/modules/kn-observability/ui/` | C10 |
+| kn-support (tenant tier, out of tree) | `kn-support.mail-body`: a message's sanitized HTML in an `iframe sandbox=""` with a `srcdoc` CSP, remote images parked until **Load images** | `kelta-io/kn-support` `ui/`, `crates/kn-support/module/ui/` | C11, D2 |
+| kn-billing 0.3.1, kn-alerting, kn-campaigns | no `ui`, no `components` rows; kn-billing's pages are views of `kn.record-list`, `kn.record-detail` and `kn.module-route-button` | their repos | nothing |
+| The gate's stub module, the module fixture | no `ui` in their seed; the module UI cases build bundles on the fly (`acceptance/modules/support/ui.ts`, `support/isolated.ts`) | `acceptance/modules/` | C21 |
+| The conformance inputs | copies of kn-files' and kn-observability's `ui/` | `acceptance/modules/conformance/inputs/kn-{files,observability}/` | C21 |
+| First-party setup bundle | `kn-shell/mfe/setup`, `ui-bundle-manifest.v1`, the loader's first-party path, `@kn/shell-api/setup` | kn-shell, kn-sdk-web | **stays** |
+
+No production tenant runs Kelta Next yet (Phase 7 has not moved one), so no tenant data outside
+dev and staging stacks places a module component. C8 still rewrites those placements.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| UI code | A manifest's `ui` member, the bundle it pins, and a package's `components` rows: anything a module supplies that a renderer would have to execute or that names code to execute. |
+| catalog views | A package's `ui-views`, `ui-routes`, `ui-slot-assignments` and `ui-messages` rows, which place first-party catalog components by key (spec p4/08 C13). |
+| module key | A component key whose first segment is a module id (`kn-files.attachments`). After this slice none exists in any catalog. |
+| retired version | A stored version (registry or tenant store) whose manifest has a `ui`, kept as an immutable row (C6). |
+
+### Not in this slice
+
+- **The portability contract** (`surface`, `renderers`, the publish-time validator, source guards):
+  spec `ops/ui-portability`. This slice only removes the code path that contract could never
+  cover.
+- **The W4 controls** `kn.chart`, `kn.stat`, `kn.date-range-input`, `kn.badge`: their own specs
+  (the controls batches). This slice depends on them (§G) and builds the rest of §G itself.
+- **The first-party setup bundle**, its loader path and `ui-bundle-manifest.v1`: unchanged.
+- **The tree** (spec `p2/xx-tree`): unrelated.
+
+### Assumptions
+
+- The view runtime's `module` adapter (spec p6/06 C15) and `kn.module-route-button` (spec p4/12
+  C20) stay as built: they are data-driven calls from catalog components, not module code.
+- `@kn/sdk`'s `moduleRoute` call (`packages/sdk/src/http/moduleRoute.ts`) stays: G1,
+  `kn.module-route-button` and `PdfDocument` use it.
+
+## 2. Behavior to keep
+
+The jobs of spec p4/08 §2, met without module code.
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | A module ships pages of its own that a person reaches from the app's navigation or the setup hub. | spec p4/08 R12, C13 |
+| R2 | A module's pages render inside the host's pages, with the host's look, copy and permissions. | spec p4/08 R6 |
+| R3 | Uninstall removes a module's pages from the tenant; an inactive install's routes do not answer. | spec p4/08 R3, R10 |
+| R4 | A failing module (its routes down) never takes a page down: the node that reads it shows its error and the rest renders. | spec p4/08 R4 |
+| R5 | A tenant edits a module's packaged views in the view builder like any packaged row. | spec p4/08 C13 |
+| R6 | Every job the nine module components do today is still done (§G): list, upload, download and delete a record's attachments; list and open requests with their trace and spans; list logs; pick a time range shared by a page's parts; show metric tiles, charts and an endpoint table; read a support message's HTML with remote images blocked until the reader allows them. | p6/04 C15, p5/17 C26, p5/18 C15, p6/06 C16 |
+| R7 | Values anyone can write (request paths, log lines, mail HTML) render as text, or as sanitized HTML in a frame with no script, never as markup on the app origin. | p5/17 C26, p6/06 C16 |
+
+## 3. Deliberate changes
+
+### The validator
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **A manifest with a `ui` member is refused.** `manifest.v2.schema.json` drops `ui` from its properties. Core's manifest check (spec p4/01 C1–C7) tests for the member before the schema runs and answers one error, never the generic `additionalProperties` one: `422 INVALID_MANIFEST`, `meta.pointer` `/ui`, `meta.constraint` `uiCodeRetired`, and the error object's `detail` "A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code." `errors.yaml` adds the constraint to `INVALID_MANIFEST`'s list. `protocolVersion` stays `2`: nothing outside dev and staging holds a `ui`, so no module breaks that a release note cannot reach. | yes | One clear refusal at the door. A named constraint tells an author what to do instead; a schema error would say only that a member is unknown. |
+| C2 | **Every door runs it.** (a) A tenant admin's fetch (spec p4/01), (b) an operator's registration (spec p4/01 C18), (c) the distribution seed (`core_modules::seed::register`, spec p4/07 C27): `kn migrate` fails naming the module, (d) the conformance kit's `version.ui` check becomes `version.no-ui` and reports C1's error (kn-sdk-rust `kn-conformance`, spec p4/10 C30), (e) kn-sdk-rust `kn-module pack` refuses a `ui` member or a `ui/` directory with the same words, and (f) `@kn/mfe-vite`'s `packModule` and `kn-module-pack` refuse a `ui/` directory. | yes (to authors) | An author learns at build time, an operator at seed or registration time, an admin at fetch. |
+| C3 | **`INVALID_UI_BUNDLE` is retired for modules.** Core no longer reads a module UI manifest at fetch, so it never answers it for a module. The code stays in `errors.yaml` for the setup bundle's checks only if they use it; otherwise it is marked `retired: p4/16` (the catalog's retirement form). | yes | No dead error codes on a live path. |
+| C4 | **Settings that bounded module UI go.** `modules.ui.max-file-bytes`, `modules.ui.max-bytes`, `modules.ui.max-files` and `modules.ui.cache-bytes` (spec p4/01 C19, p4/08 C25) leave `setting-definitions.json`; a migration deletes their stored values. | yes (operators) | Rule 1 holds only for settings something reads. |
+| C5 | **A package's `components` rows are refused.** `components` loses `moduleWrite: host` (spec p4/08 C13), so a package file `records/components.json` is spec p4/03 C7's plan blocker `PACKAGE_TYPE_NOT_ALLOWED` with `meta.file`. The distribution seed refuses it too. A module adds a component to the platform by proposing a generic one (§G), never by shipping a row. | yes | A catalog row with no code behind it describes nothing a renderer can draw. A first-party component is code every renderer implements, so only the platform adds one. |
+
+### Stored versions and installs
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C6 | **A retired version stays a row and installs no UI.** Stored versions are immutable (spec p4/01). A plan to install, upgrade to or enable a retired version is the blocker `MODULE_UI_RETIRED` (new, `kinds: [blocker]`) at `pointer` `/ui`, detail "This version ships UI code, which Kelta no longer runs. Install a version without it." An active install of a retired version keeps its routes, actions, jobs and subscriptions; its UI no longer exists anywhere (nothing serves or lists it). The version's UI blobs are left for spec p4/01's blob sweep once no version names them; a version that names them keeps them. | yes | A stored version cannot be rewritten, and an install that already runs must not lose its non-UI capabilities because its bundle is gone. |
+| C7 | **A module's `components` rows leave the catalog.** A migration deletes every `components` row whose provenance is `module:<id>` (spec p4/08 C16), in each tenant's `TenantTx`. It runs after C8, so no view of a tenant still names one, and it skips nothing: a row a placement still names after C8 is a migration failure that names the tenant, the row and the placement. | yes | No catalog row without code. Running after the rewrite keeps spec p2/29's rule that a saved view names only catalog keys. |
+| C8 | **Placements of a retired module key are rewritten once.** `kn migrate` rewrites, in each tenant's `TenantTx`, every `ui-views` node and `ui-slot-assignments` component that names a key of C9–C11's table to its replacement view node, with the props the table maps (a closed table in kn-core's migration, the same pure upgraders the view runtime uses, spec p2/29 Q3, `view-runtime/upgrade.ts`). The rewrite is one ordinary config write per row, recorded in History as the migration's. A key not in the table (a tenant version's component) is replaced by a `kn.empty-state` node (W4) saying "This part came from {moduleId} and is no longer available", so the view stays valid. | yes | A placement in a tenant's own view is the tenant's data. Rewriting it to the generic part keeps the page working on dev and staging tenants, and the fallback keeps a view valid instead of failing the migration. |
+
+### The three modules
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C9 | **kn-files 1.1.0: attachments as a view.** The version drops `ui` and `components.json`. Its package adds the view `kn-files.attachments` (a `ui-views` row, spec p4/08 C13): a `kn.data-table` (G2) over a `module-route` source (G1) on its `attachments` route with `collection` and `record` bound from the record page's route params (`$route`); a `kn.upload-button` (G7) on its `attachments` create and complete routes; a row action that opens the `download-link` route's answer (`kn.module-route-button`'s redirect answer, spec p4/12 C20); a row action that calls `DELETE` on the attachment with a confirm. The `ATTACHMENT_PARENT_NOT_EDITABLE` `403` hides upload and delete as today: G1 exposes the answer's status to `visible` bindings. A record page places it with a `ui-slot-assignments` row whose target is `{kind: "view", ref: "kn-files.attachments"}` (spec p2/34 R16; a view target takes no `params`, so the view reads the record from the route). C8 rewrites a slot assignment of the component `kn-files.attachments` to that view target, and a view node of it to the same parts inlined with its `collection` and `record` props as the sources' bindings. | yes | R6. Every job of `Attachments.tsx` is a source, a list, an upload and two route calls. |
+| C10 | **kn-observability 1.2.0: its pages from catalog parts.** The version drops `ui` and `components.json`; its packaged views place: `request-list`, `log-list` and `endpoint-table` → `kn.data-table` (G2) on `module-route` sources (G1) with paging by `links.next`; `request-detail` → `kn.interval-tree` (G6) for the spans and `kn.property-list` (G9) for a span's attributes; `metric-range` → `kn.date-range-input` (W4) with presets, writing the view state that each source's query binds (`$state`); `metric-summary` → `kn.stat` tiles (W4); `metric-chart` → `kn.chart` (W4) over a metric source. Trace ids in links come from a route param the route checks (spec p5/17 C13), not from the client. Every value is text (R7): the catalog parts render no HTML. | yes | R6, R7. The seven components are four generic shapes: a table, an interval tree, a range with charts and tiles, and a property list. |
+| C11 | **kn-support: the mail body as a catalog part.** kn-support's next release drops `ui` and `components.json`. Its console view places `kn.html-document` (G8) with the message's sanitized HTML bound from its record. C8's table maps `kn-support.mail-body` to `kn.html-document` with the same binding. | yes | R6, R7. Showing untrusted HTML safely is a job any tenant has (any rich mail or imported page), so it is a generic part. |
+
+### Deleted (by directory)
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C12 | **kn-core.** `core-modules`: `ui.rs` (the bundle check), `ui_files.rs` and `ui_files/` (the file route `/ui/modules/{moduleId}/{uiSha256}/{file}`, its index, cache and startup task `module ui index`), `isolated_ui.rs` and `isolated_ui/` (the isolated file route, frame documents and `module isolated ui index`), `contributors/ui.rs` and `contributors/ui/` (U1–U10, I1–I5, consent `ui`), the fetch's UI blob reads, `MODULE_HOST` writes of `components`, and spec p4/08 C17's breaking-change check (no module component remains). `core-api/src/ui_manifest.rs`: the `moduleBundles` and `isolatedModules` builders; the safe manifest's empty member goes with them. `core-realtime`'s `manifest.changed` on install changes stays only if the manifest still depends on installs (it does not after this slice: remove the trigger, keep the frame for `components` changes). `core-settings/src/validators.rs`: `ISOLATED_ORIGIN_SHARED`. `metadata/system/routes.json`: `core.ui.modules` and the isolated route; the route-table snapshot changes. Readiness no longer waits for the two indexes. Metrics `kn_module_ui_files_total`, `kn_module_ui_cache_bytes`, `kn_module_ui_index_versions`, `kn_module_isolated_ui_files_total`, `kn_module_isolated_ui_index_entries` go. | yes | H1, H2. The one route that put module code on the app origin is gone. |
+| C13 | **kn-edge.** The isolated host and base `isolated-ui` (routing, registry, pipeline), the `/{slug}/module-ui` early `404`, the `isolated-ui` header profile, the `{isolatedUiOrigin}` placeholder and the `edge.isolated-ui.origin` setting (a migration deletes its stored value). The `shell` profile's `frame-src {isolatedUiOrigin}` becomes `frame-src 'none'`, its value before spec p4/14; G8's frame is a `srcdoc` document, which `frame-src` does not govern (the test map proves it renders). kn-files' `PLATFORM_ORIGINS` loses `ISOLATED_UI_ORIGIN`. | yes | H2. A second origin that exists only to hold module code. |
+| C14 | **kn-sdk-rust.** `kn-routes`' `Base::IsolatedUi` and its validation; `kn-conformance/src/ui.rs` (replaced by C2 (d)); `kn-module`'s `pack.rs` UI handling (C2 (e)); the vendored `module-surface.json` and `ui-bundle-manifest.v1` copies under `kn-conformance/protocol/`. | yes (to authors) | Nothing to check or pack. |
+| C15 | **kn-shell.** `src/boot/isolated/` whole (`IsolatedBlock`, `bridge`, `calls`, `refs`, `security`); the module half of `src/boot/bundles.ts` (`createModuleLoader`, module refs, L1–L6, the module facades), `src/boot/moduleSurface.ts`, the module parts of `src/boot/loads.ts` and `src/app/Workspace.tsx`; `scripts/module-scope.mjs` and its `.d.mts`, and its use in `vite.config.ts`; `index.html`'s `/ui/modules/` import-map scope (its CSP hash changes, B4); the module-facade build entries and B15/B16 checks; `src/views/moduleBlocks.tsx`, the module branch of `src/pages/viewBlocks.ts` and `src/router/recordActions.tsx` (spec p4/08 C10 step 3). A key whose owner is not first-party now resolves like any unknown key: the view runtime's existing unknown-key status (spec p2/29). The setup bundle's `IsolatedBindingNotice` and its store branch (`mfe/setup/src/blocks/builder/`). The modules pages (spec p4/09) drop `consent.ui`, the same-origin and isolated disclosures and the `component-source` part of `kn.component-spec` (spec p4/08 C16) with its two copy keys. | yes | H1, H2. The shell resolves keys from one table. |
+| C16 | **kn-sdk-web.** `@kn/shell-api`: `src/register.ts`, `src/isolated/`, the `./isolated` export, `surface.test.ts`, and `registerComponent`, `ModuleComponent`, `ModuleComponentProps` and `RecordActionProps` from the root. The root stays as the first-party shell API (its other hooks are used by the setup bundle) and stops being a versioned module contract. `@kn/mfe-vite`: `knModule` (`src/module.ts`, `node/module.js`, `node/module-surface.json`, its tests), the module half of `src/shared.ts`; `packModule` keeps packing a manifest and package (C2 (f)). `docs/authoring/module-ui.md` is replaced by a short "A module's UI is views" guide (§8). `scripts/release-check.mjs` and `.github/workflows/sdk-web-release-check.yml` lose their module checks. | yes (to authors) | H1. An author's SDK has no call that registers code. |
+| C17 | **kn-protocol.** `ui/module-surface.json`, `schemas/ui/module-surface.v1.schema.json`, `scripts/module-surface.mjs` and its test; `schemas/ui/ui-bridge.v1.schema.json`, `ui-bridge-vectors.json`, `scripts/ui-bridge.mjs` and its contract test; `isolated-frame-vectors.json`, `scripts/isolated-frame.mjs` and its test; the `isolated-ui` parts of `csp-contract.test.mjs` and `schemas/internal/edge-route.v1.schema.json`; `ui-manifest.v1.schema.json`'s `moduleBundles`, `isolatedModules`, `ui-module-bundles` and `ui-isolated-modules`; `tenant-module-plan.v1`'s `consent.ui`; `manifest.v2`'s `ui` (C1); the `@kn/protocol` exports and generated type names of each; `modules/kn-files/ui/` and `modules/kn-observability/ui/` (C9, C10). `ui-bundle-manifest.v1` stays for the setup bundle. `errors.yaml`: `MODULE_UI_INVALID` and `MODULE_UI_ISOLATION_UNAVAILABLE` are retired; `MODULE_CAPABILITY_UNSUPPORTED` loses its `/ui` sentence; `MODULE_COMPONENT_BREAKING` is retired; `MODULE_UI_RETIRED` is added (C6). | yes | Rule 9: the contracts go with the code. |
+| C18 | **kn-files and kn-observability repos' `ui/` packages** (`kn-files/ui/`, `kn-observability/ui/`) are deleted with their pnpm workspace entries, tsconfig references and CI units (`monorepo/affects.toml`); their `CLAUDE.md` files lose the UI section. | no | C9, C10. |
+| C19 | **Scripts and stacks.** `scripts/stack-origin.sh`, `scripts/test_stack_origin.py`, `acceptance/gate/fixtures.sh` and its test stop setting `edge.isolated-ui.origin`; `scripts/gate.sh` drops `--add-host module-ui.localhost`; `compose/minio.yaml`'s comment drops `module-ui.localhost`; `scripts/distribution.py check` drops the module-surface byte check (spec p4/08 C12); `monorepo/symlinks.txt` drops the `module-surface.json` and `ui-bridge` links; `biome.json` drops their entries. | no | Nothing left to wire. |
+| C20 | **Security paths** (`.github/security-paths.yaml`, then `python3 scripts/codeowners.py`): drop `/kn-observability/ui/`, `/kn-protocol/modules/kn-observability/ui/`, `/kn-shell/src/views/moduleBlocks.tsx` and `/kn-shell/scripts/module-scope.mjs` (deleted files). Keep `/kn-core/crates/core-api/src/ui_manifest.rs` (it still builds the manifest every boot reads), `/kn-shell/src/boot/`, `/kn-shell/src/pages/viewBlocks.ts`, `/kn-shell/src/router/recordActions.tsx`, `/kn-sdk-web/packages/mfe-vite/` (it still builds the first-party bundle) and `/kn-sdk-web/packages/shell-api/` (first-party shell API), each with its `reason` rewritten to drop module UI. Add `/kn-sdk-web/packages/blocks/src/html-document/` (G8: the frame that shows untrusted HTML) and `/kn-sdk-web/packages/blocks/src/upload-button/` (G7: the presigned `PUT`). | no | Rule 10: the list names live files only, and the two new parts carry the trust that moved out of module code. |
+
+### Tests and gate lists
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C21 | **Suites.** Delete `acceptance/modules/tests/module-ui.spec.ts`, `tests/isolated-ui.spec.ts`, `support/ui.ts`, `support/isolated.ts` and the `ui/` copies under `conformance/inputs/`; update `acceptance/gate/test/conformance.test.mjs` (no `ui/ui-manifest.json`); drop the module-UI tables from `acceptance/modules/README.md`; remove the `ui-module-bundles` and `ui-isolated-modules` types from `acceptance/api/support/jsonapi.ts`; add this slice's cases (§6). Move the kn-modules `cases` counts in `p4.yaml`, `p5.yaml` and `p6.yaml` by `verdict.mjs counts`. kn-core's `authz_it/module_ui.rs` and `authz_it/isolated_ui.rs` go; `authz_it/platform_modules.rs` loses its `moduleBundles` asserts. | no | No test of deleted behavior; spec p4/15's count rule. |
+
+## G. Candidate generic components (the gaps)
+
+Each is a first-party catalog component with a descriptor, a web implementation and the
+portability fields of spec `ops/ui-portability`. None names a module: each reads what its props
+and sources say. The owner column says which spec builds it.
+
+| # | Component | The job it does | Needed by | Owner |
+|---|---|---|---|---|
+| G1 | **`module-route` view source** (`view.v1` `$defs/moduleRouteSource`): `{kind: "module-route", module, route, params?, query?, select?, pageSize?, activation?}`. One `GET` through `@kn/sdk` `moduleRoute` as the signed-in user, to a route the module declares with `method: GET` and a JSON:API answer (spec p4/06); `links.next` pages; the answer's status and first error code are bindable (`$source: x.error.code`), so a part can hide on a `403`. The view checker refuses a module or route the tenant has not installed, or a route that is not a JSON:API `GET` (`VIEW_SOURCE_UNRESOLVED`, the existing code). | read a module's own data without code | C9, C10 | this slice |
+| G2 | **`kn.data-table`**: rows from any source (`query` or `module-route`), columns as data (`{label, value: binding, format: text|number|duration|datetime|bytes|status}`), sort by a source param, a "Load more" row from `links.next`, row actions (`navigate`, `setState`, `invoke`). Distinct from `kn.record-list`, which reads a collection's schema. | a list of non-record rows | C9, C10 | this slice |
+| G3 | `kn.chart` (bar, line, area) over a source's series | metric charts | C10 | W4 controls batch 1 |
+| G4 | `kn.stat` (a KPI tile with optional delta) | metric tiles | C10 | W4 controls batch 1 |
+| G5 | `kn.date-range-input` with presets, writing view state | a range shared by a page | C10 | W4 controls batch 2 |
+| G6 | **`kn.interval-tree`**: rows with `start`, `duration`, `parent` and `label`, drawn as nested bars on one time axis (a waterfall or Gantt); selecting a row sets state. | a trace's spans; also schedules and process stages | C10 | this slice |
+| G7 | **`kn.upload-button`** and the protocol `presigned-upload.v1` (kn-protocol): a module route answers `meta.upload {url, method: PUT, headers}`; the host's Files port (spec `ops/ui-portability`, H9) picks the file, computes its SHA-256, `PUT`s it straight to the link with only the listed headers, then calls the declared complete route. Size cap from the answer. | upload to object storage through a module | C9 | this slice (security path) |
+| G8 | **`kn.html-document`**: shows server-sanitized HTML. Web: an `iframe` with `sandbox=""`, `referrerpolicy="no-referrer"` and a `srcdoc` whose own CSP blocks every request but `data:` images and inline style; remote images stay parked until the reader presses **Load images** (kn-support's current rules, moved). Native: a content view with scripts off (Q1). | read untrusted rich HTML (mail, imported pages) | C11 | this slice (security path) |
+| G9 | **`kn.property-list`**: label and value pairs from an object binding, values as text | span attributes; any key-value detail | C10 | this slice |
+| G10 | `kn.empty-state` | C8's fallback node | C8 | W4 controls batch 1 |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| Same-origin module bundles (spec p4/08) | replaced by catalog views (C1, C12–C16); no native renderer can run them | Craig, 2026-11-27 |
+| Isolated module frames and `ui-bridge.v1` (spec p4/14) | replaced by catalog views; a frame is a WebView, and the bridge is a second API | Craig, 2026-11-27 |
+| Module-supplied `components` rows | a catalog row without code renders nothing (C5) | spec p4/08 C14 |
+| Module record actions (`kind: action`) | a record action is a `kn.module-route-button` or an `invoke` with the `module` adapter in a view | spec p4/12 C20, p6/06 C15 |
+| The module surface and its versioning | nothing imports it | spec p4/08 C12 |
+
+## 5. Open questions
+
+For Craig.
+
+- **Q1. `kn.html-document` on native.** Safe untrusted HTML (mail) has no native widget. The
+  options: (a) a content-only web view with scripts and network off (WKWebView with JavaScript
+  disabled and a content rule list; Android WebView with JavaScript off), the one exception to
+  "the setup area is the only WebView"; (b) the server turns mail HTML into the rich-text AST
+  (spec `ops/ui-portability` H7) and native draws that, losing layout and tables; (c) native shows
+  the text part only. **Recommendation: (a)**, recorded in the component's `renderers` note: it
+  shows a document, runs nothing, and mail readers on both platforms do the same.
+- **Q2. Order of the PRs.** The removal cannot land before the three modules' replacements, or
+  their pages break. **Recommendation:** three PRs in this slice, each green on its own: (1) G1,
+  G2, G6–G9 and the W4 parts it needs, if not already merged; (2) kn-files 1.1.0 and
+  kn-observability 1.2.0 as views, plus kn-support's release (D2), plus C8's migration; (3) C1–C7
+  and C12–C21. Every PR waits for Craig's review (rule 10).
+- **Q3. A tenant version's component with no replacement** (C8's fallback). None exists outside
+  tests. **Recommendation:** keep the `kn.empty-state` fallback, so the migration never fails on
+  data it cannot map.
+
+### Design calls (no answer needed)
+
+- **D1. Reject, do not ignore.** A manifest with `ui` is refused, not stripped: a silently
+  dropped UI would install a module whose pages are missing.
+- **D2. kn-support releases first.** kn-support's next version (no `ui`, its console view on
+  `kn.html-document`) must be registered before PR 3, because a registered kn-support version
+  with a `ui` becomes a retired version (C6) and blocks its own upgrade path only by plan, never
+  at runtime.
+- **D3. Rule 0.** G1–G10 name no module. kn-files' and kn-observability's views name their own
+  routes, which is data in their own packages.
+
+## 6. Test map
+
+### Black-box (`acceptance/modules/tests/no-ui-code.spec.ts`, `forSlice('p4/16')`)
+
+| Rule | Test |
+|---|---|
+| C1, C2 (a) | `› a tenant fetch of a manifest with ui is 422 INVALID_MANIFEST at /ui (uiCodeRetired)` |
+| C2 (b) | `› an operator registration of a manifest with ui is 422 INVALID_MANIFEST at /ui` |
+| C5 | `› a package with records/components.json plans PACKAGE_TYPE_NOT_ALLOWED` |
+| C6 | `› a stored retired version plans MODULE_UI_RETIRED at /ui` (seeded with a pre-slice row) |
+| C12 | `› GET /ui/modules/{any}/{any}/ui-manifest.json is 404` |
+| C12, C17 | `› GET /api/ui/manifest has no moduleBundles or isolatedModules member` |
+| C13 | `› a request with the old isolated Host is answered as any other host` |
+| C13 | `› the shell document's CSP has frame-src 'none'` |
+| R1, R5, C9 | `› kn-files attachments view lists, uploads, downloads and deletes a record's attachment` (browser) |
+| C9 | `› the attachments view hides upload and delete for a reader without edit` (browser) |
+| R6, C10 | `› kn-observability request list opens a request's spans and attributes` (browser) |
+| R6, C10 | `› the range input reloads tiles, chart and endpoint table` (browser) |
+| R4, G1 | `› a module-route source whose module is disabled shows its node error; siblings render` (browser) |
+| R7, C11, G8 | `› kn.html-document renders mail HTML with no script and parks remote images until Load images` (browser) |
+| R3 | `› uninstalling a module removes its views and routes` (existing p4/03 case, kept) |
+
+### Internal (unit and integration tests)
+
+| Rule | Test | Where |
+|---|---|---|
+| C1 | `core_modules::manifest::tests::ui_member_is_ui_code_retired` | kn-core |
+| C2 (c) | `core_modules::seed::tests::seed_refuses_a_version_with_ui` | kn-core |
+| C2 (d) | `kn_conformance::version::tests::no_ui_reports_the_member` | kn-sdk-rust |
+| C2 (e) | `kn_module::pack::tests::refuses_ui` | kn-sdk-rust |
+| C2 (f) | `mfe-vite/test/pack.test.ts › refuses a ui directory` | kn-sdk-web |
+| C4 | `kn_core::migrate::tests::module_ui_settings_are_removed` | kn-core |
+| C5 | `core_modules::package::tests::components_is_not_module_writable` | kn-core |
+| C6 | `core_modules::plan::tests::retired_version_blocks_install_upgrade_enable` | kn-core |
+| C7, C8 | `kn_core::migrate::tests::module_placements_rewrite_then_components_delete` (a tenant with each mapped key and one unmapped) | kn-core |
+| C12 | `kn_core::routes::tests::route_table` (snapshot without `core.ui.modules`) | kn-core |
+| C13 | `kn_edge_core::headers::tests::shell_frame_src_is_none`; `routing::tests::no_isolated_base` | kn-edge |
+| C15 | `boot/bundles.test.ts › the loader takes first-party refs only` | kn-shell |
+| C15 | `views/unknown-key.test.tsx › a module key renders the unknown-key status` | kn-shell |
+| C16 | `shell-api/src/index.test.ts › the root exports no registerComponent` | kn-sdk-web |
+| C17 | kn-protocol `npm run check` (no dangling `$ref`, exports, type names) | kn-protocol |
+| C20 | `scripts/codeowners.py --check` | kn-dev |
+| G1 | `view-runtime/check.test.ts › module-route source needs an installed GET route`; `controller.test.ts › module-route pages by links.next and exposes error code` | kn-sdk-web |
+| G2 | `DataTable.test.tsx` (formats, load more, row actions) | kn-sdk-web |
+| G6 | `IntervalTree.test.tsx` (nesting, axis, select) | kn-sdk-web |
+| G7 | `UploadButton.test.tsx` (hash, only listed headers, size cap, complete call) | kn-sdk-web |
+| G8 | `HtmlDocument.test.tsx` (sandbox, srcdoc CSP, parked images) | kn-sdk-web |
+| G9 | `PropertyList.test.tsx` | kn-sdk-web |
+
+## 7. Contracts touched
+
+- `kn-protocol/schemas/module/manifest.v2.schema.json`: `ui` removed (C1).
+- `kn-protocol/schemas/ui/view.v1.schema.json`: `moduleRouteSource` (G1); corpus and vectors.
+- `kn-protocol/schemas/ui/presigned-upload.v1.schema.json`: new (G7).
+- `kn-protocol/schemas/ui/ui-manifest.v1.schema.json`: two members and two resource types removed.
+- `kn-protocol/schemas/modules/tenant-module-plan.v1.schema.json`: `consent.ui` removed.
+- `kn-protocol/schemas/internal/edge-route.v1.schema.json`: base `isolated-ui` removed.
+- Deleted: `ui/module-surface.json`, `schemas/ui/module-surface.v1`, `ui-bridge.v1`, its vectors,
+  `isolated-frame-vectors.json` (C17).
+- `kn-protocol/errors.yaml`: `INVALID_MANIFEST` constraint `uiCodeRetired`; `MODULE_UI_RETIRED`
+  added; `MODULE_UI_INVALID`, `MODULE_UI_ISOLATION_UNAVAILABLE`, `MODULE_COMPONENT_BREAKING`
+  (and `INVALID_UI_BUNDLE` if unused, C3) retired.
+- `kn-protocol/modules/kn-files/`, `kn-observability/`: new versions, no `ui/`.
+- Component descriptors for G2, G6–G9 in the catalog (`compiled.json`, kn-core's vendored catalog).
+- `kn-core/metadata/system/routes.json`, `platform/setting-definitions.json`; kn-edge's package
+  settings (`edge.isolated-ui.origin` removed).
+
+## 8. Docs to update
+
+- **Status lines**, when PR 3 merges:
+  - `specs/p4/08-module-ui.md`: "**Superseded in part by [p4/16](16-retire-module-code-ui.md)**
+    (2026-11-27): module code UI is retired. C13 (catalog views and their namespace), C18 and C24
+    stand; every other change is withdrawn."
+  - `specs/p4/14-isolated-module-ui.md`: "**Superseded by [p4/16](16-retire-module-code-ui.md)**
+    (2026-11-27): isolated module UI is removed."
+  - `specs/p5/17-observability.md` C21, C22, C26; `specs/p5/18-metrics-dashboards.md` C15:
+    "Amended by p4/16 C10: the pages are views of catalog parts; no UI bundle."
+  - `specs/p6/04-files-attachments.md` C15: "Amended by p4/16 C9: attachments is a view."
+  - `specs/p6/06-support-console.md` C16: "Amended by p4/16 C11: `kn.html-document`."
+  - This spec's status line, and `specs/p4/README.md`'s slice table (row 16 added in this PR).
+- **Inventory** (`inventory/features.yaml`): `core.modules.ui-bundles` gets `decision: drop`
+  for module code (`why`: "module UI is catalog views (spec p4/16); module code UI removed so the
+  same metadata renders natively"), its `tests` lose `module-ui.spec.ts` and `isolated-ui.spec.ts`
+  and gain `no-ui-code.spec.ts`; `sdk.plugin-sdk` gets `decision: drop` (`why`: "no module UI
+  SDK: a module's UI is views; see `docs/authoring/module-views.md`"). Regenerate
+  `inventory/REPORT.md` and `inventory/sources/acceptance-tests.json`.
+- **Directory docs:** `kn-core/CLAUDE.md` and `kn-core/docs/modules.md` (UI files, isolated UI,
+  the `ui` contributor); `kn-edge/CLAUDE.md`, `docs/routes.md`, `docs/operations.md` (the isolated
+  host); `kn-shell/CLAUDE.md` and `.claude/docs/bundles.md` (module refs, isolated refs);
+  `kn-sdk-web/CLAUDE.md` and `docs/authoring/module-ui.md` → `docs/authoring/module-views.md`;
+  `kn-sdk-rust/CLAUDE.md` (`isolated-ui` base); `kn-observability/CLAUDE.md`,
+  `kn-files/.claude/docs/operations.md`; `kn-protocol/README.md`; `acceptance/modules/README.md`;
+  `.claude/docs/stacks.md`, `gate.md`, `kn-binary.md` (the isolated origin); `ROADMAP.md`'s
+  `registerComponent` mention.
+- **kn-support** (out of tree): `.claude/docs/ui.md` is deleted with `ui/`.
