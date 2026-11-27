@@ -6,7 +6,7 @@
 #   export GH_TOKEN=$(scripts/agent-gh-token.sh)
 #   git -c credential.helper= -c "credential.helper=!f() { echo username=x-access-token; echo password=$GH_TOKEN; }; f" push …
 #
-# Reads, on worker-01 only (never a repo secret):
+# Reads, on each agent machine (worker-01, Craig's Mac; never a repo secret):
 #   ~/.config/kelta-agents/app.pem   the App's private key, mode 0600
 #   ~/.config/kelta-agents/app.env   APP_ID=<id> and INSTALLATION_ID=<id> (kn-dev's installation)
 # Commits keep their author (git config user.*); only the pusher and the PR author are the App.
@@ -16,7 +16,7 @@ dir=${KELTA_AGENTS_DIR:-$HOME/.config/kelta-agents}
 key=$dir/app.pem
 env=$dir/app.env
 [[ -r $key && -r $env ]] || { echo "agent-gh-token.sh: need $key and $env" >&2; exit 78; }
-[[ $(stat -c %a "$key") == 600 ]] || { echo "agent-gh-token.sh: $key must be mode 0600" >&2; exit 78; }
+[[ $(stat -c %a "$key" 2>/dev/null || stat -f %Lp "$key") == 600 ]] || { echo "agent-gh-token.sh: $key must be mode 0600" >&2; exit 78; }
 # shellcheck source=/dev/null
 . "$env"
 : "${APP_ID:?APP_ID missing in $env}" "${INSTALLATION_ID:?INSTALLATION_ID missing in $env}"
