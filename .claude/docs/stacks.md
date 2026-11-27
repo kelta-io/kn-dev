@@ -84,6 +84,18 @@ commands below keep `GH_TOKEN=$(gh auth token)` where they build a module.
   `acceptance/platform/` suite reads the streams through the published NATS port. Later slices add their
   services here.
 
+## Native dev loop (`scripts/dev-native.sh`)
+
+The dev stack with `kn` on the host: only `postgres` and `nats` run in compose (the script stops
+the compose `kn` and `kn-shell`, which hold port 8080), and `kn` is an incremental
+`cargo build -p kn` (`KN_PROFILE=release` for a release build) that runs `migrate`, `bootstrap`
+and `serve` in turn. Their environment is compose.yaml's own, read with `docker compose config`
+and rewritten for the host (service names → `localhost`, the edge's key → its test-only file), so
+the dev values keep one source. The shell is Vite: `pnpm dev` in `kn-shell/`, at
+`http://localhost:5173`, which the seed already admits; `KN_SHELL_URL` points the edge's page
+routes at it. The data volume is the compose stack's, and migrate and bootstrap are idempotent,
+so switching between the two keeps the admin's password.
+
 ## Test stack (`compose.test.yaml`)
 
 `docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
