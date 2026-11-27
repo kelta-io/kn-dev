@@ -207,6 +207,7 @@
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
     Spec p2/05 (specs/p2/05-extended-field-types.md): `CURRENCY`, `PERCENT`, `PHONE`, `EMAIL`, `URL`, `RICH_TEXT`, `EXTERNAL_ID`, `ARRAY` and `GEOLOCATION` (one `json` value with a schema, spec p2/05 D3), entry companions, type rules and tenant field types. `PICKLIST` and `MULTI_PICKLIST` join with slice p2/15, `FORMULA` with p2/16, `ROLLUP_SUMMARY` and `AUTO_NUMBER` with p2/27; `ENCRYPTED` is cut (slice p2/21's field attribute); `VECTOR` is deferred until semantic search is built, and `field-type:VECTOR` belongs to `ai.semantic-search` (spec p2/05 Q1, decided by Craig 2026-11-02).
     Slice p2/05 built 2026-11-02 (kn-core v0.20.0 #40, kn-sdk-rust v0.12.0, kn-protocol #30 and #38, kn-edge v0.1.7, kn-sdk-web v0.2.0, kn-shell #15): the nine entries with their companions, type rules, formatter, masking default and search behavior in `core_catalogs::field_types` (`kn-core/docs/field-types.md`); companion columns added, dropped and reconciled with their field; tenant field types (`CUSTOM_*`, rules in `core_metadata::field_types`); the `@kn/blocks` controls and renderers; the `ui.map.*` client settings and kn-edge's `edge.image-origins`. kn-core `collections::it::p2_05` and the catalog unit tests cover spec p2/05 §6's internal rules.
+    Spec ops/ui-portability (draft): `RICH_TEXT` becomes a `rich-text.v1` JSON document stored as `json`; writes still accept HTML (C3, C4).
 
 - id: core.metadata.relationships
   name: "Lookup and master-detail relationships"
@@ -3183,6 +3184,7 @@
     Recents stay localStorage-only.
     built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): a saved view is a `list-views` row with an owner, on `/api/me/list-views`.
     built: slice p2/23 (UI preferences: `ui.theme.mode` and `ui.density` are user values through `/api/me/setting-values`).
+    Spec ops/ui-portability (draft): section collapse state becomes the user value `ui.layout.collapsed`; themes gain a type, spacing and radius scale (C5, C6).
     Phase 2 plan (specs/p2/README.md → Cut or merged): a saved view is a list view with a user owner (slice p2/28); favorites are a personal menu (slice p2/22); UI preferences are user settings (slice p2/23).
 
 - id: core.ui-meta.menus
@@ -7269,6 +7271,22 @@
   tests: []
   notes: |
     untestable: on-device native push is toolchain-bound and not in CI; installability can be smoke-tested.
+
+- id: shell.ui-portability
+  name: "UI portability contract (one UI on web, desktop and native from the same metadata)"
+  area: shell
+  decision: change
+  decisionSource: reviewed
+  why: "Craig 2026-11-27: web, desktop and fully native apps show the same UI from the same metadata; components carry surface and renderers, kn-core refuses what a required renderer cannot draw, CI checks renderer coverage, shared code uses host ports instead of browser globals"
+  target: { repo: kn-sdk-web, phase: 6 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    Spec specs/ops/ui-portability.md (draft, 2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
+    Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).
 
 - id: shell.i18n-bundles
   name: "UI translation bundles (6 locales, RTL)"

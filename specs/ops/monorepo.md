@@ -721,8 +721,8 @@ not acceptable for throughput.
 | `kn-dev (gate, read-only)` | kn-billing | kept while the gate builds or reads kn-billing |
 | `KN_STAGING_REGISTRY*` | kn-dev | kept: move them into an Environment `staging-mirror` so only that workflow reads them |
 
-New: the sccache S3 key (D7.2) and the `kelta-agents` App key, which lives on worker-01 only and is
-never a repo secret.
+New: the sccache S3 key (D7.2) and the `kelta-agents` App key, which lives only on the agent machines
+(worker-01 and Craig's Mac, `~/.config/kelta-agents/`, mode 0600) and is never a repo secret.
 
 **Blast radius.** Every workflow in the monorepo can write to every directory, where a workflow in
 kn-shell could not write to kn-identity before. `.github/` is a security path, and every job
