@@ -96,6 +96,17 @@ the dev values keep one source. The shell is Vite: `pnpm dev` in `kn-shell/`, at
 routes at it. The data volume is the compose stack's, and migrate and bootstrap are idempotent,
 so switching between the two keeps the admin's password.
 
+- **`/cli/config.json`** (what `kelta auth login` reads, spec p5/19): kn-cli's entrypoint
+  (`--print`) writes it from the same issuer base, a static server on
+  `127.0.0.1:${KN_DEV_CLI_PORT:-8091}` serves it, and `KN_CLI_URL` points the edge's `/cli/**` at
+  it, so `kelta auth login --base-url http://localhost:8080/dev` needs no `--issuer`.
+- **`platform.public-base-url`**: native module calls (kn-mcp, kn-notify) are signed with
+  `{platform.public-base-url}/api/modules`, so while it is blank they answer `503
+  MODULE_SIGNING_UNAVAILABLE`. With `ADMIN_PASSWORD` (and `NEW_PASSWORD` at the forced first
+  change) the script runs `scripts/stack-origin.sh` once serve is ready, which sets it and the
+  stack origin; without it, it says to run that once.
+- The script waits on its children (the static server and serve) and stops both on exit.
+
 ## Test stack (`compose.test.yaml`)
 
 `docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
