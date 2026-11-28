@@ -95,6 +95,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/validation.spec.ts` | `core.query.error-envelope` |
 | `tests/include.spec.ts` | `core.query.includes`, `core.query.sub-resources` |
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
+| `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types` |
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
@@ -640,6 +641,19 @@ export API_BASE_URL=http://<kn edge>/<tenant A slug> API_TOKEN=<tenant A admin t
 export KN_PHASE=2 KN_SLICES=p2-03   # on a stack with the slice; KN_SLICES unset at the Phase 2 gate
 npx playwright test tests/include.spec.ts tests/aggregate.spec.ts
 ```
+
+## Time buckets (slice p2/43, draft)
+
+Spec: [`kn-dev/specs/p2/43-chart-stat-date-range.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/43-chart-stat-date-range.md)
+(draft, 2026-11-27; not built). `tests/aggregate-time-buckets.spec.ts` (`› P2.43 aggregate time
+buckets`, its own fixture) covers R1–R8: `timeBucket` and `timeZone` on `_aggregate`, required bounds,
+filled answers ordered by bucket, `auto`, the bucket cap and `calendar.week-start`. Every describe
+takes `forSlice('p2/43')` (tag `@p2-43`). The cases were written with the spec and have not run.
+
+Environment as for slice p2/03 above; `MEMBER_TOKEN` (optional) for `› a member reads as on the
+list`; `ALLOW_MUTATION=1` and the platform operator for the second half of `› week buckets start on
+calendar.week-start`, which sets tenant A's `calendar.week-start` and removes the value after. Tenant A
+needs the defaults of `query.aggregate.max-groups` (1000) and `query.aggregate.auto-max-buckets` (100).
 
 ## Cases ported from the retired `@contract` suites
 
