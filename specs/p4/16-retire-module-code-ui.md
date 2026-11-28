@@ -226,16 +226,19 @@ Where the table above leaves a shape open, PR 1 builds this:
   `credentials: omit`, `redirect: error` and no referrer; a file over `maxBytes` is refused
   before any byte goes. After the complete call's `2xx` the page's sources read again. Both
   routes must be listed for the user, else no button.
-- **G8, the HTML document.** kn-support's mail body frame, moved and renamed: props `html`,
-  `blockedImages`, `height` (120–2000, default 480) and `title`; `sandbox=""`,
-  `referrerpolicy="no-referrer"`, the srcdoc CSP `default-src 'none'; img-src data:; …` widened
-  only to `img-src data: https:` after **Load images**, which turns each
-  `data-kn-remote-src="` into `src="`. Native (Q1) is in the descriptor's description and a11y
-  note until `ops/ui-portability`'s `renderers` lands.
+- **G8, the HTML document.** kn-support's mail body frame, moved and renamed: props `content`
+  (the sanitized HTML; not `html`, which `ops/ui-portability` R15 refuses on a `runtime`
+  descriptor, since that lint cannot tell content from styling), `blockedImages`, `height`
+  (120–2000, default 480) and `title`; `sandbox=""`, `referrerpolicy="no-referrer"`, the srcdoc
+  CSP `default-src 'none'; img-src data:; …` widened only to `img-src data: https:` after
+  **Load images**, which turns each `data-kn-remote-src="` into `src="`. Native (Q1) is in the
+  descriptor's description and a11y note: `renderers` is `["web"]` until a native renderer
+  ships its manifest (R14). axe cannot run inside the frame (no timer fires where scripting is
+  off), so kn-sdk-web's story check leaves `iframe[sandbox=""]` out of axe and checks its title.
 - **G9, the property list.** Props: `value` (a bindable object) and `title`; its own entries by
   name, each value as text (an object or list as its JSON).
-- **Not yet.** The descriptors carry no `surface` or `renderers` until `ops/ui-portability`
-  adds them to `component.v1`; the PR that lands second adds them to these five.
+- **Portability.** The five descriptors are `surface: runtime`, `renderers: ["web"]`
+  (`ops/ui-portability` R1, R2), and kn-shell's `renderer-web.json` lists them.
 
 ## 4. Not ported
 
