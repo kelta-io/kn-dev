@@ -164,11 +164,12 @@ pub fn resolve(rows: Vec<Map<String, Value>>) -> Vec<Map<String, Value>> {
         .collect()
 }
 
-/// The keys of the setup bundle's code: the catalog says so (spec p2/33 C7).
+/// The keys of authoring code: the catalog's `surface` says so (kn-dev spec ops/ui-portability R6;
+/// before it, `bundle: setup`, spec p2/33 C7). One rule with the writers: `core_views::portability`.
 pub fn setup_keys(components: &[Map<String, Value>]) -> BTreeSet<&str> {
     components
         .iter()
-        .filter(|row| text(row, "bundle") == "setup")
+        .filter(|row| core_views::portability::is_authoring(row))
         .map(|row| text(row, "key"))
         .collect()
 }

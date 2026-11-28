@@ -7291,8 +7291,12 @@
     - kn-shell/scripts/check-catalog.test.mjs
     - kn-sdk-web/scripts/guards.test.ts
     - kn-sdk-web/scripts/catalog-versions.test.ts
+    - kn-core/crates/core-views/src/portability.rs
+    - kn-protocol/schemas/ui/view-corpus.v1.json
+    - kn-sdk-web/packages/blocks/src/view-runtime/check.test.ts
+    - acceptance/ui-runtime/tests/portability.spec.ts
   notes: |
-    Built so far (PR 1 of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17). Pending: the kn-core publish check and its mirrors (R6–R12), the ports (R18–R24, R33, R34), the theme scale (R35, R36), rich text (R25–R32).
+    Built so far (PRs 1 and 2 of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17); the kn-core publish check keyed on `surface` and the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`) with its client mirror (R6–R12). Pending: the ports (R18–R24, R33, R34), the theme scale (R35, R36), rich text (R25–R32).
     Spec specs/ops/ui-portability.md (2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
     Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).
 

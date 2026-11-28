@@ -102,18 +102,23 @@ export function blockContract(entry) {
   };
 }
 
+/** A platform block's contract with where it runs and who draws it (kn-dev spec ops/ui-portability R12). */
+function placedContract(entry) {
+  return { ...blockContract(entry), surface: entry.surface ?? null, renderers: entry.renderers ?? null };
+}
+
 /** The contract of every block of the setup bundle, by key: an entry a view can place. */
 export function blockContracts(catalog) {
   return catalog.records
     .filter((entry) => entry.bundle === 'setup' && entry.placements.includes('view'))
-    .map(blockContract);
+    .map(placedContract);
 }
 
 /** The contract of every shell view block, by key: a `src/descriptors` entry a view can place. */
 export function shellBlockContracts(descriptors = SHELL_DESCRIPTORS) {
   return descriptors
     .filter((entry) => entry.placements.includes('view'))
-    .map(blockContract)
+    .map(placedContract)
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 

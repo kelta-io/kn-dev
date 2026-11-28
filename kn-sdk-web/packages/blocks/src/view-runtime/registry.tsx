@@ -215,6 +215,8 @@ interface CompiledEntry {
   readonly key: string;
   readonly version: string;
   readonly bundle: 'setup' | null;
+  readonly surface: 'runtime' | 'authoring' | null;
+  readonly renderers: readonly string[] | null;
   readonly props: ValueSchema;
   readonly slots: readonly { readonly name: string; readonly multiple: boolean }[];
   readonly events: readonly string[];

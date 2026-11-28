@@ -18,6 +18,7 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 use crate::views::UI_VIEWS;
+use core_views::portability::{self, Refusal};
 
 /// The authors' collection.
 pub const UI_SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
@@ -29,6 +30,7 @@ const TENANT_PREFIX: &str = "tenant.";
 const SCOPE: &str = "slotScope";
 const MISMATCH: &str = "slotViewMismatch";
 const SETUP_CODE: &str = "slotSetupCode";
+const RENDERER_MISSING: &str = "slotRendererMissing";
 const DUPLICATE: &str = "slotDuplicate";
 const INACTIVE: &str = "slotTargetInactive";
 
@@ -119,14 +121,27 @@ fn scope_errors(row: &Record, actor: &Actor, module: Option<&str>) -> Vec<FieldE
     errors
 }
 
-/// R16: a component target. A row of area `app` names no setup code; that is checked before the
-/// placement, since setup code is the sharper refusal.
-fn component_errors(row: &Record, component: Option<&Record>) -> Vec<FieldError> {
+/// R16: a component target. A row of area `app` names no authoring code (kn-dev spec
+/// ops/ui-portability R6) and no runtime component a required renderer cannot draw (R8); both are
+/// checked before the placement, setup code first, since it is the sharper refusal (R9).
+fn component_errors(row: &Record, component: Option<&Record>, required: &[String]) -> Vec<FieldError> {
     let Some(component) = component else {
         return Vec::new(); // The reference guard reports a key that does not exist.
     };
-    if is_app(row) && text(component, "bundle") == Some("setup") {
-        return vec![error("target", SETUP_CODE, "An app slot may not name setup code")];
+    if is_app(row) {
+        match portability::refusal(component, required) {
+            Some(Refusal::SetupCode) => {
+                return vec![error("target", SETUP_CODE, "An app slot may not name setup code")];
+            }
+            Some(Refusal::RendererMissing(missing)) => {
+                return vec![error(
+                    "target",
+                    RENDERER_MISSING,
+                    &portability::missing_message(&missing),
+                )];
+            }
+            None => {}
+        }
     }
     let placed = component
         .get("placements")
@@ -238,7 +253,8 @@ impl ValidatorHook for SlotAssignment {
                 }
                 Some("component") => {
                     let component = by_key(&context, tx, COMPONENTS, "key", reference).await?;
-                    errors.extend(component_errors(after, component.as_ref()));
+                    let required = crate::portability::required(tx).await?;
+                    errors.extend(component_errors(after, component.as_ref(), &required));
                 }
                 _ => {}
             }
@@ -262,7 +278,11 @@ impl ValidatorHook for SlotAssignment {
                         UI_VIEWS,
                         &["name", "area", "published", "active", "definition"],
                     ),
-                    StoredRead::each(trigger, COMPONENTS, &["key", "bundle", "placements"]),
+                    StoredRead::each(
+                        trigger,
+                        COMPONENTS,
+                        &["key", "bundle", "surface", "renderers", "placements"],
+                    ),
                     StoredRead::each(
                         trigger,
                         UI_SLOT_ASSIGNMENTS,
@@ -451,11 +471,15 @@ mod tests {
 
     #[test]
     fn an_app_row_names_no_setup_code_and_a_setup_row_may() {
-        let setup = record(json!({"bundle": "setup", "placements": ["slot"]}));
+        let web = ["web".to_owned()];
+        let setup = record(json!({"surface": "authoring", "renderers": ["web"], "placements": ["slot"]}));
         let row = record(json!({"area": "app"}));
-        assert_eq!(codes(&component_errors(&row, Some(&setup))), [SETUP_CODE]);
+        assert_eq!(codes(&component_errors(&row, Some(&setup), &web)), [SETUP_CODE]);
         let row = record(json!({"area": "setup"}));
-        assert!(component_errors(&row, Some(&setup)).is_empty());
+        assert!(component_errors(&row, Some(&setup), &web).is_empty());
+        // Kn-dev spec ops/ui-portability R6: `surface` decides, not `bundle`.
+        let runtime = record(json!({"surface": "runtime", "bundle": "setup", "placements": ["slot"]}));
+        assert!(component_errors(&record(json!({"area": "app"})), Some(&runtime), &web).is_empty());
         let view = record(json!({"area": "setup", "published": true, "active": true}));
         let row = record(json!({"area": "app", "slot": "detail.tab"}));
         assert_eq!(codes(&view_errors(&row, Some(&view))), [SETUP_CODE]);
@@ -466,7 +490,29 @@ mod tests {
     #[test]
     fn a_component_opts_into_slots() {
         let route_only = record(json!({"placements": ["route", "view"]}));
-        assert_eq!(codes(&component_errors(&Map::new(), Some(&route_only))), [SCOPE]);
+        assert_eq!(codes(&component_errors(&Map::new(), Some(&route_only), &[])), [SCOPE]);
+    }
+
+    /// Kn-dev spec ops/ui-portability R8, R9: an app row's component needs every required renderer,
+    /// a setup row is exempt, and authoring code gets only the setup-code refusal.
+    #[test]
+    fn an_app_row_names_only_components_the_required_renderers_draw() {
+        let required = ["web".to_owned(), "apple".to_owned()];
+        let web = record(json!({"surface": "runtime", "renderers": ["web"], "placements": ["slot"]}));
+        let both = record(json!({"surface": "runtime", "renderers": ["web", "apple"], "placements": ["slot"]}));
+        let authoring = record(json!({"surface": "authoring", "renderers": ["web"], "placements": ["slot"]}));
+        let app = record(json!({"area": "app"}));
+        assert_eq!(
+            codes(&component_errors(&app, Some(&web), &required)),
+            [RENDERER_MISSING]
+        );
+        assert!(component_errors(&app, Some(&both), &required).is_empty());
+        assert_eq!(
+            codes(&component_errors(&app, Some(&authoring), &required)),
+            [SETUP_CODE]
+        );
+        let setup = record(json!({"area": "setup"}));
+        assert!(component_errors(&setup, Some(&web), &required).is_empty());
     }
 
     #[test]

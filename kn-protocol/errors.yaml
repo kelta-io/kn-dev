@@ -84,6 +84,12 @@ codes:
     detail: "A view of area app may not hold a setup block"
     since: p2/41
     description: "`source.pointer` names the node."
+  - code: VIEW_RENDERER_MISSING
+    status: 422
+    title: Unprocessable Content
+    detail: "This component has no apple renderer"
+    since: ops/ui-portability
+    description: "A view of area `app` or `portal` names a `runtime` component (a node, or a record-action key of a node's props) whose `renderers` lack one of the platform setting `ui.portability.required-renderers`. `source.pointer` names the node or the key; the detail names the missing renderers. An `authoring` key gets `VIEW_SETUP_CODE` instead (kn-dev spec ops/ui-portability R8, R9)."
   - code: VIEW_CHROME_OUTLET
     status: 400
     title: Bad Request
@@ -1936,7 +1942,10 @@ constraints:
     description: "A `ui-routes` area other than `setup`, `app` and `portal`. Pointer `/data/attributes/area`. Checked at stage 6, so it is the only error of that write."
   - code: routeSetupCode
     since: p2/33
-    description: "A `ui-routes` row of another area that names setup-bundle code: as `target.ref`, as a `params` string, through a view of area `setup` (pointer `/data/attributes/target`) or as `chrome: setup` (pointer `/data/attributes/chrome`). Setup code reaches only setup routes (kn-dev spec p2/33 R20)."
+    description: "A `ui-routes` row of another area that names authoring code (`surface: authoring`, kn-dev spec ops/ui-portability R6): as `target.ref`, as a `params` string, through a view of area `setup` (pointer `/data/attributes/target`) or as `chrome: setup` (pointer `/data/attributes/chrome`). Setup code reaches only setup routes (kn-dev spec p2/33 R20)."
+  - code: routeRendererMissing
+    since: ops/ui-portability
+    description: "A `ui-routes` row of area `app` or `portal` whose `component` target names a `runtime` component without one of the renderers `ui.portability.required-renderers` lists. Pointer `/data/attributes/target`; the detail names the missing renderers (kn-dev spec ops/ui-portability R8)."
   - code: routeSetupPermission
     since: p2/33
     description: "A `ui-routes` row of area `setup` with no permission, or (kn-dev spec p2/41 → Views gain an area) with a permission that is not setup-grade (`setupGrade: true` in the embedded permission catalog): such a row must list at least one setup-grade permission and only those, so `API_ACCESS` or `MANAGE_LISTVIEWS` is refused. Pointer `/data/attributes/permissions`."
@@ -1948,7 +1957,10 @@ constraints:
     description: "A `ui-slot-assignments` row whose `slot` and scope do not fit: a record slot without `collection`, a shell slot with one, a `detail.tab` without `title`, or a target kind the slot does not take."
   - code: slotSetupCode
     since: p2/34
-    description: "A row of area `app` that names a component of `bundle: setup` or a view of area `setup` (kn-dev spec p2/34 R16; p2/33 R20). Pointer `/data/attributes/target`."
+    description: "A row of area `app` that names an `authoring` component (`surface`, kn-dev spec ops/ui-portability R6) or a view of area `setup` (kn-dev spec p2/34 R16; p2/33 R20). Pointer `/data/attributes/target`."
+  - code: slotRendererMissing
+    since: ops/ui-portability
+    description: "A `ui-slot-assignments` row of area `app` whose `component` target names a `runtime` component without one of the renderers `ui.portability.required-renderers` lists. Pointer `/data/attributes/target`; the detail names the missing renderers (kn-dev spec ops/ui-portability R8)."
   - code: slotDuplicate
     since: p2/34
     description: "A second active `detail.page` or `form.page` row with the same area, collection and profile. Pointer `/data/attributes/slot`."

@@ -1,5 +1,5 @@
 {
-  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator.",
+  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12).",
   "catalog": [
     {
       "key": "kn.page-header",
@@ -22,7 +22,11 @@
         }
       },
       "events": [],
-      "slots": []
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
     },
     {
       "key": "kn.section",
@@ -48,6 +52,10 @@
           "description": "Content.",
           "multiple": true
         }
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web"
       ]
     },
     {
@@ -76,6 +84,117 @@
             "x-kn-bindable": true
           }
         }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.setup-panel",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "bundle": "setup",
+      "surface": "authoring",
+      "renderers": [
+        "web"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "events": [],
+      "slots": []
+    },
+    {
+      "key": "kn.portable-card",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "events": [],
+      "slots": []
+    },
+    {
+      "key": "kn.action-panel",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kn-ref": {
+                "type": "components",
+                "by": "key",
+                "scope": "tenant",
+                "onDelete": "restrict"
+              }
+            }
+          }
+        }
+      },
+      "events": [],
+      "slots": []
+    },
+    {
+      "key": "kn.web-action",
+      "version": "1.0.0",
+      "placements": [
+        "record-action"
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "events": [],
+      "slots": []
+    },
+    {
+      "key": "kn.setup-action",
+      "version": "1.0.0",
+      "placements": [
+        "record-action"
+      ],
+      "bundle": "setup",
+      "surface": "authoring",
+      "renderers": [
+        "web"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
       },
       "events": [],
       "slots": []
@@ -1442,6 +1561,320 @@
         }
       ],
       "schemaValid": true
+    },
+    {
+      "name": "an authoring block in an app view",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.setup-panel",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SETUP_CODE",
+          "pointer": "/nodes/0"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "an authoring block in a portal view",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.setup-panel",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SETUP_CODE",
+          "pointer": "/nodes/0"
+        }
+      ],
+      "schemaValid": true,
+      "area": "portal"
+    },
+    {
+      "name": "an authoring block in a setup view",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.setup-panel",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "area": "setup",
+      "requiredRenderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "name": "a web-only block when apple is required",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Work"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_RENDERER_MISSING",
+          "pointer": "/nodes/0"
+        }
+      ],
+      "schemaValid": true,
+      "requiredRenderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "name": "a web-only block in a portal view when apple is required",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Work"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_RENDERER_MISSING",
+          "pointer": "/nodes/0"
+        }
+      ],
+      "schemaValid": true,
+      "area": "portal",
+      "requiredRenderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "name": "a block every required renderer draws",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.portable-card",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "requiredRenderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "name": "a web-only block in a setup view when apple is required",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Work"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "area": "setup",
+      "requiredRenderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "name": "an authoring block when apple is required gets only the setup code",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.setup-panel",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SETUP_CODE",
+          "pointer": "/nodes/0"
+        }
+      ],
+      "schemaValid": true,
+      "requiredRenderers": [
+        "web",
+        "apple"
+      ],
+      "onlyErrors": true
+    },
+    {
+      "name": "a record action without a required renderer",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.action-panel",
+            "componentVersion": "1.0.0",
+            "props": {
+              "actions": [
+                "kn.web-action"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_RENDERER_MISSING",
+          "pointer": "/nodes/0/props/actions/0"
+        }
+      ],
+      "schemaValid": true,
+      "requiredRenderers": [
+        "web",
+        "apple"
+      ],
+      "serverOnly": true
+    },
+    {
+      "name": "an authoring record action in an app view",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "block",
+            "type": "kn.action-panel",
+            "componentVersion": "1.0.0",
+            "props": {
+              "actions": [
+                "kn.setup-action"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SETUP_CODE",
+          "pointer": "/nodes/0/props/actions/0"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
     }
   ]
 }

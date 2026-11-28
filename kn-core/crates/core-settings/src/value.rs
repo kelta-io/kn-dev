@@ -41,6 +41,9 @@
 //! - `{"name": "at-least-twice", "sibling": "<last segment>"}`: an integer at least twice the
 //!   effective value of the sibling key (kn-dev spec p6/09 C11: a batch's timeout over its
 //!   longest run). Code `minValue`.
+//! - `{"name": "holds", "value": "<string>"}`: an array that holds the string, which the subset
+//!   cannot say without `contains` (kn-dev spec ops/ui-portability R7: the required renderers
+//!   always hold `web`). Code `contains`.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -52,7 +55,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 15] = [
+pub const CHECKS: [&str; 16] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -68,6 +71,7 @@ pub const CHECKS: [&str; 15] = [
     "attachment-media-types",
     "window-of",
     "at-least-twice",
+    "holds",
 ];
 
 /// The types an attachment allow-list entry may never cover (kn-dev spec p6/04 C10): what a
@@ -171,7 +175,8 @@ impl Limits {
 }
 
 /// The checks that are objects naming a sibling key, never a bare name.
-const SIBLING_CHECKS: [&str; 2] = ["window-of", "at-least-twice"];
+/// The checks named only in their object form.
+const SIBLING_CHECKS: [&str; 3] = ["window-of", "at-least-twice", "holds"];
 
 /// The problem of `schema`'s `x-kn-check`, if any (definition check 2).
 pub fn check_annotation(schema: &Value) -> Option<String> {
@@ -187,6 +192,11 @@ pub fn check_annotation(schema: &Value) -> Option<String> {
             let sibling_ok = o.get("sibling").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
             let only = o.keys().all(|key| key == "name" || key == "sibling");
             (!(sibling_ok && only)).then(|| "at-least-twice needs a sibling and nothing else".to_owned())
+        }
+        Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("holds") => {
+            let value_ok = o.get("value").is_some_and(Value::is_string);
+            let only = o.keys().all(|key| key == "name" || key == "value");
+            (!(value_ok && only)).then(|| "holds needs a string value and nothing else".to_owned())
         }
         _ => Some(format!("must name one of {}", CHECKS.join(", "))),
     }
@@ -461,6 +471,10 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
             }
             _ => None,
         },
+        Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("holds") => {
+            let item = o.get("value")?;
+            (!value.as_array()?.contains(item)).then(|| Violation::new("", "contains", format!("must hold {item}")))
+        }
         Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("at-least-twice") => {
             let sibling_segment = o.get("sibling")?.as_str()?;
             let (prefix, _) = definition.key.rsplit_once('.')?;
@@ -962,6 +976,22 @@ mod tests {
         // Platform and tier values are free.
         assert!(at(Scope::Platform, 2_592_000, &tiered).is_empty());
         assert!(at(Scope::Tier, 2_592_000, &tiered).is_empty());
+    }
+
+    #[test]
+    fn holds_its_value() {
+        let required = definition(
+            "ui.portability.required-renderers",
+            json!({"type": "array", "items": {"type": "string"}, "x-kn-check": {"name": "holds", "value": "web"}}),
+            json!(["web"]),
+        );
+        let v = view(vec![required.clone()], vec![]);
+        assert!(codes(&required, json!(["web", "apple"]), &v).is_empty());
+        assert_eq!(codes(&required, json!(["apple"]), &v), ["contains"]);
+        assert!(check_annotation(&json!({"x-kn-check": {"name": "holds", "value": "web"}})).is_none());
+        assert!(check_annotation(&json!({"x-kn-check": "holds"})).is_some());
+        assert!(check_annotation(&json!({"x-kn-check": {"name": "holds", "value": 1}})).is_some());
+        assert!(check_annotation(&json!({"x-kn-check": {"name": "holds", "value": "web", "sibling": "s"}})).is_some());
     }
 
     #[test]

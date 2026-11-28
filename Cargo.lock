@@ -943,6 +943,7 @@ dependencies = [
  "core-protection",
  "core-query",
  "core-settings",
+ "core-views",
  "futures",
  "http",
  "insta",

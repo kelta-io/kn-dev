@@ -43,6 +43,11 @@ fn view() -> Record {
 
 /// The codes of a create, with `others` and a published app view and `kn.page` to name.
 fn codes(after: &Record, others: &[Record]) -> Vec<String> {
+    codes_requiring(after, others, &[])
+}
+
+/// [`codes`] with `ui.portability.required-renderers` at `required`.
+fn codes_requiring(after: &Record, others: &[Record], required: &[String]) -> Vec<String> {
     let (component, view) = (page(), view());
     let setup_keys: BTreeSet<&str> = ["core.setup-hub"].into();
     let permissions: BTreeSet<&str> = ["VIEW_SETUP", "API_ACCESS", "MANAGE_LISTVIEWS", "MANAGE_TENANTS"].into();
@@ -55,6 +60,7 @@ fn codes(after: &Record, others: &[Record]) -> Vec<String> {
         setup_keys: &setup_keys,
         permissions: &permissions,
         setup_grade: &core_grade(),
+        required_renderers: required,
     };
     row_errors(None, after, &target_of(after), &facts)
         .iter()
@@ -282,6 +288,7 @@ fn a_new_path_keeps_its_redirects_filled() {
         setup_keys: &setup_keys,
         permissions: &permissions,
         setup_grade: &core_grade(),
+        required_renderers: &[],
     };
     let errors = dependant_errors(Some(&before), &after, &facts);
     assert_eq!(errors[0].code(), PARAM_UNBOUND);
@@ -304,6 +311,7 @@ fn an_unchanged_target_does_not_check_stored_params() {
         setup_keys: &setup_keys,
         permissions: &permissions,
         setup_grade: &core_grade(),
+        required_renderers: &[],
     };
     assert!(row_errors(Some(&stored), &stored, &target_of(&stored), &facts).is_empty());
 }
@@ -337,6 +345,27 @@ fn a_portal_route_targets_a_portal_view() {
         setup_keys: &setup_keys,
         permissions: &permissions,
         setup_grade: &grade,
+        required_renderers: &[],
     };
     assert!(row_errors(None, &portal, &target_of(&portal), &facts).is_empty());
+}
+
+/// Kn-dev spec ops/ui-portability R8: an app or portal route's component target needs every
+/// required renderer; a setup route is exempt, and an omitted list reads as web only (R4a).
+#[test]
+fn a_component_route_needs_the_required_renderers() {
+    let required = ["web".to_owned(), "apple".to_owned()];
+    let app = route("tenant.c", "/c", json!({"kind": "component", "ref": "kn.page"}));
+    assert_eq!(codes_requiring(&app, &[], &required), [RENDERER_MISSING]);
+    assert!(codes_requiring(&app, &[], &required[..1]).is_empty());
+    let mut portal = app.clone();
+    portal.insert("area".into(), json!("portal"));
+    assert_eq!(codes_requiring(&portal, &[], &required), [RENDERER_MISSING]);
+    let mut setup = app.clone();
+    setup.insert("area".into(), json!("setup"));
+    assert!(!codes_requiring(&setup, &[], &required).contains(&RENDERER_MISSING.to_owned()));
+    assert!(codes_requiring(&view_route("tenant.v", "/v"), &[], &required).is_empty());
+    // R9: authoring code is the sharper refusal, and the only one.
+    let hub = route("tenant.h", "/h", json!({"kind": "component", "ref": "core.setup-hub"}));
+    assert_eq!(codes_requiring(&hub, &[], &required), [SETUP_CODE]);
 }

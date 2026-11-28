@@ -391,6 +391,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // counts of its delete steps; nothing is served.
             "core-authz/src/package_apply.rs",
             "core-authz/src/pats.rs",
+            // Kn-dev spec ops/ui-portability R7: one platform setting value, read for a write's
+            // check; nothing is served.
+            "core-authz/src/portability.rs",
             "core-authz/src/principal.rs",
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",

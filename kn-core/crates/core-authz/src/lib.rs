@@ -54,6 +54,7 @@ pub mod menu_counts;
 pub mod package_apply;
 pub mod pats;
 pub mod personal;
+pub mod portability;
 pub mod principal;
 pub mod profiles;
 pub mod read_scope;

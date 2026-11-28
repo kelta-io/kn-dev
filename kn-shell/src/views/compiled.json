@@ -20,7 +20,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "runtime",
     "version": "1.0.0"
   },
   {
@@ -55,7 +59,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "runtime",
     "version": "1.0.0"
   }
 ]

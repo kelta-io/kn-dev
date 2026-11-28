@@ -3411,6 +3411,38 @@
       "writePermission": "CUSTOMIZE_APPLICATION"
     },
     {
+      "key": "ui.portability.required-renderers",
+      "label": "Required renderers",
+      "description": "The renderers every runtime component an app or portal view, route or slot names must have (kn-dev spec ops/ui-portability R7, R8). A write that names one without them is refused; stored rows and reads are never refused. Always holds web; add a native renderer once it ships.",
+      "category": "ui",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 4,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "enum": [
+            "web",
+            "apple",
+            "android",
+            "desktop"
+          ]
+        },
+        "x-kn-check": {
+          "name": "holds",
+          "value": "web"
+        }
+      },
+      "default": [
+        "web"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "config.apply.max-request-bytes",
       "label": "Apply request bytes",
       "description": "P2/31 body cap of plan, apply and approval requests; over it answers 413.",

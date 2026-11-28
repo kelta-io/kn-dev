@@ -130,6 +130,7 @@ identity page titles to follow tenant metadata without a separate product-name s
 ## Slot codes (spec p2/34)
 
 Field errors on `ui-slot-assignments`, status 400: `slotViewMismatch`, `slotScope`, `slotSetupCode`,
+`slotRendererMissing` (kn-dev spec ops/ui-portability R8),
 `slotDuplicate`, `slotTargetInactive`. The last also answers a `ui-views` write that would unpublish
 or deactivate an assigned view.
 
@@ -158,7 +159,7 @@ moved since the request read it is retried once from the database (C21).
 
 `routePathReserved`, `routePathCollision`, `routeNameReserved`, `routeTargetUnavailable`,
 `routeTargetInvalid`, `routeParamUnbound`, `routePermissionUnknown`, `routeExternalInvalid`,
-`routeAreaUnknown`, `routeSetupCode` and `routeSetupPermission` (also a non-setup-grade name on a
+`routeAreaUnknown`, `routeSetupCode`, `routeRendererMissing` (kn-dev spec ops/ui-portability R8) and `routeSetupPermission` (also a non-setup-grade name on a
 setup row, spec p2/41) are field codes of a
 `ui-routes` write, under `400 VALIDATION_FAILED`. Each row's meaning is in
 [`ui-routes.md`](ui-routes.md).

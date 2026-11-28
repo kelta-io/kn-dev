@@ -313,8 +313,14 @@ describe('catalog', () => {
     );
     assert.ok(vectors.length > 0);
     for (const vector of vectors) {
-      const { key, ...contract } = blockContracts(catalogOf({ ...vector.descriptor, bundle: 'setup' }))[0];
+      // The placed contract adds the portability pair (kn-dev spec ops/ui-portability R12); the
+      // vectors are the module contract, which has neither.
+      const { key, surface, renderers, ...contract } = blockContracts(
+        catalogOf({ ...vector.descriptor, bundle: 'setup' }),
+      )[0];
       assert.equal(key, vector.descriptor.key, vector.name);
+      assert.equal(surface, vector.descriptor.surface ?? null, vector.name);
+      assert.equal(renderers, vector.descriptor.renderers ?? null, vector.name);
       assert.deepEqual(contract, vector.contract, vector.name);
       const { key: _key, ...direct } = blockContract(vector.descriptor);
       assert.deepEqual(direct, vector.contract, vector.name);

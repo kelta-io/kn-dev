@@ -49,12 +49,24 @@ fn fixture(corpus: &Value) -> Fixture {
 }
 
 fn run(definition: &Value, catalog: &Fixture, published: bool, area: Area, limits: Limits) -> crate::Report {
+    run_requiring(definition, catalog, published, area, limits, &["web".to_owned()])
+}
+
+fn run_requiring(
+    definition: &Value,
+    catalog: &Fixture,
+    published: bool,
+    area: Area,
+    limits: Limits,
+    required_renderers: &[String],
+) -> crate::Report {
     validate(&Input {
         definition,
         published,
         area,
         catalog,
         limits,
+        required_renderers,
     })
 }
 
@@ -65,7 +77,17 @@ fn view_validate_budgets_and_pointer_corpus() {
     let catalog = fixture(&corpus);
     for case in corpus["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let report = run(&case["definition"], &catalog, true, Area::App, Limits::default());
+        // Kn-dev spec ops/ui-portability: a case's area and required renderers.
+        let area = match case["area"].as_str() {
+            None | Some("app") => Area::App,
+            Some("portal") => Area::Portal,
+            Some(_) => Area::Setup,
+        };
+        let required: Vec<String> = case["requiredRenderers"]
+            .as_array()
+            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_else(|| vec!["web".to_owned()]);
+        let report = run_requiring(&case["definition"], &catalog, true, area, Limits::default(), &required);
         assert_eq!(
             report.valid(),
             case["valid"].as_bool().unwrap(),
@@ -79,6 +101,19 @@ fn view_validate_budgets_and_pointer_corpus() {
                     && item.pointer == expected["pointer"].as_str().unwrap()
             });
             assert!(found, "{name}: wanted {expected}, got {:?}", report.diagnostics);
+        }
+        if case["onlyErrors"] == json!(true) {
+            let errors = report
+                .diagnostics
+                .iter()
+                .filter(|item| item.severity == Severity::Error)
+                .count();
+            assert_eq!(
+                errors,
+                case["errors"].as_array().unwrap().len(),
+                "{name}: {:?}",
+                report.diagnostics
+            );
         }
     }
 }
@@ -206,6 +241,7 @@ fn setup_blocks_stay_out_of_app_views() {
     let mut block = catalog.components["kn.page-header"].clone();
     block.key = "kn.setup-stats".into();
     block.bundle = Some("setup".into());
+    block.authoring = true;
     catalog.components.insert(block.key.clone(), block);
     let mut node = heading("a");
     node["type"] = json!("kn.setup-stats");
@@ -225,6 +261,7 @@ fn a_portal_view_holds_no_setup_block() {
     let mut block = catalog.components["kn.page-header"].clone();
     block.key = "kn.setup-stats".into();
     block.bundle = Some("setup".into());
+    block.authoring = true;
     catalog.components.insert(block.key.clone(), block);
     let mut node = heading("a");
     node["type"] = json!("kn.setup-stats");
@@ -629,6 +666,7 @@ fn seeded_views_are_valid() {
             area: Area::Setup,
             catalog: &catalog,
             limits: Limits::default(),
+            required_renderers: &["web".to_owned()],
         });
         // The record field rules need the tenant's collections, which this catalog lacks:
         // `authz_it::views::seeded_views_validate_on_a_tenant` checks them (spec p2/41 R2).

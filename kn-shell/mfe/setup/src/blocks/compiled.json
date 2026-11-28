@@ -12,7 +12,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -52,7 +56,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -82,7 +90,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -111,7 +123,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -122,7 +138,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -133,7 +153,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -144,7 +168,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -155,7 +183,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -166,7 +198,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -177,7 +213,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -195,7 +235,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -217,7 +261,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -228,7 +276,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -249,7 +301,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -280,7 +336,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.1.0"
   },
   {
@@ -303,6 +363,9 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -313,6 +376,7 @@
         "name": "filters"
       }
     ],
+    "surface": "authoring",
     "version": "1.1.0"
   },
   {
@@ -327,7 +391,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -385,7 +453,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.2.0"
   },
   {
@@ -400,7 +472,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -433,7 +509,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -463,7 +543,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -485,7 +569,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -501,7 +589,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -529,7 +621,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -571,7 +667,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -602,7 +702,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -635,7 +739,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -673,7 +781,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -719,7 +831,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -753,7 +869,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -797,7 +917,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -825,7 +949,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -844,7 +972,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -881,7 +1013,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -892,7 +1028,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -908,7 +1048,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -919,7 +1063,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -938,7 +1086,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -960,7 +1112,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -990,12 +1146,16 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
         "name": "actions"
       }
     ],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1006,6 +1166,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1016,6 +1179,7 @@
         "name": "heading"
       }
     ],
+    "surface": "authoring",
     "version": "1.1.0"
   },
   {
@@ -1046,7 +1210,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1068,7 +1236,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1079,7 +1251,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1090,7 +1266,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1157,7 +1337,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.1.0"
   },
   {
@@ -1180,7 +1364,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1191,7 +1379,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1208,6 +1400,9 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1222,6 +1417,7 @@
         "name": "sidebar"
       }
     ],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1253,7 +1449,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1298,7 +1498,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1338,6 +1542,9 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1356,6 +1563,7 @@
         "name": "tab4"
       }
     ],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1375,7 +1583,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1386,7 +1598,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1412,7 +1628,11 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1423,7 +1643,11 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1454,7 +1678,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1479,12 +1707,16 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
         "name": "children"
       }
     ],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1502,7 +1734,11 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1532,12 +1768,16 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
         "name": "steps"
       }
     ],
+    "surface": "authoring",
     "version": "1.0.0"
   },
   {
@@ -1559,12 +1799,16 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
         "name": "children"
       }
     ],
+    "surface": "authoring",
     "version": "1.0.0"
   }
 ]

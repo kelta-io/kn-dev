@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogProblems, structureProblems } from './check.ts';
+import { catalogProblems, isAuthoring, portabilityProblems, structureProblems } from './check.ts';
 import { createViewRegistry } from './registry.tsx';
 
 const registry = createViewRegistry();
@@ -75,5 +75,51 @@ describe('the user token (kn-dev spec p3/12 D4)', () => {
     expect(structureProblems(definition({ run: launch({ flow: 'f', input: { $user: 'id' } }) }))).toEqual([
       { code: 'VIEW_BINDING_UNKNOWN', pointer: '/actions/run/input/input' },
     ]);
+  });
+});
+
+describe('portability (kn-dev spec ops/ui-portability R6, R8, R9, R12)', () => {
+  const registry = createViewRegistry();
+  const node = (type: string) => ({
+    kind: 'component',
+    id: 'block',
+    type,
+    componentVersion: registry.get(type)?.version ?? '1.0.0',
+    props: {},
+    slots: {},
+    events: {},
+  });
+  const view = (type: string) => ({ schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [node(type)] });
+  const contractOf = (key: string) => registry.get(key);
+
+  it('the compiled table carries surface and renderers', () => {
+    for (const entry of registry.values()) {
+      expect(entry.surface, entry.key).toBe('runtime');
+      expect(entry.renderers, entry.key).toEqual(['web']);
+    }
+  });
+
+  it('renderer missing mirrors the server', () => {
+    const required = { area: 'app' as const, requiredRenderers: ['web', 'apple'] };
+    expect(portabilityProblems(view('kn.section'), contractOf, required)).toEqual([
+      { code: 'VIEW_RENDERER_MISSING', pointer: '/nodes/0' },
+    ]);
+    expect(portabilityProblems(view('kn.section'), contractOf, { ...required, requiredRenderers: ['web'] })).toEqual(
+      [],
+    );
+    expect(portabilityProblems(view('kn.section'), contractOf, { ...required, area: 'setup' })).toEqual([]);
+  });
+
+  it('an authoring contract is setup code, and only that, outside setup', () => {
+    const section = registry.get('kn.section');
+    if (section === undefined) throw new Error('kn.section is in the compiled table');
+    const authoring = { ...section, surface: 'authoring' as const };
+    const of = () => authoring;
+    expect(
+      portabilityProblems(view('kn.section'), of, { area: 'portal', requiredRenderers: ['web', 'apple'] }),
+    ).toEqual([{ code: 'VIEW_SETUP_CODE', pointer: '/nodes/0' }]);
+    expect(isAuthoring(authoring)).toBe(true);
+    expect(isAuthoring({ ...authoring, surface: null, bundle: 'setup' })).toBe(true);
+    expect(isAuthoring({ ...authoring, surface: 'runtime', bundle: 'setup' })).toBe(false);
   });
 });

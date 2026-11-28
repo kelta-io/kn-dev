@@ -514,6 +514,7 @@ mod tests {
         ("ui.views.max-actions-per-event", r#"8"#, "P N", "admin", false),
         ("ui.views.catalog-max-components", r#"2000"#, "P N", "admin", false),
         ("ui.views.catalog-max-bytes", r#"4194304"#, "P N", "admin", false),
+        ("ui.portability.required-renderers", r#"["web"]"#, "P", "client", false),
         (
             "metadata.validation-rules.max-per-collection",
             r#"100"#,

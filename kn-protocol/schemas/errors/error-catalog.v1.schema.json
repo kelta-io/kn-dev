@@ -48,8 +48,9 @@
             ]
           },
           "since": {
+            "description": "The slice that added the code: a phase slice `p<N>/<slice>` or an ops slice `ops/<slice>`.",
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -74,7 +75,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -99,7 +100,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -144,7 +145,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"
@@ -177,7 +178,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$",
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$",
             "description": "The slice that decided not to serve it."
           },
           "description": {
@@ -211,7 +212,7 @@
           },
           "since": {
             "type": "string",
-            "pattern": "^p[0-9]+/[0-9a-z]+$"
+            "pattern": "^(p[0-9]+/[0-9a-z]+|ops/[a-z][a-z0-9-]*)$"
           },
           "description": {
             "type": "string"

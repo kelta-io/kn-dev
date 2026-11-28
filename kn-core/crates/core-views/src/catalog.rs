@@ -26,6 +26,10 @@ pub struct Descriptor {
     pub placements: Vec<String>,
     /// `setup` when the code is the setup bundle's.
     pub bundle: Option<String>,
+    /// `surface: authoring` (kn-dev spec ops/ui-portability R6; [`crate::portability::is_authoring`]).
+    pub authoring: bool,
+    /// The renderers that draw it (R8; [`crate::portability::renderers_of`]).
+    pub renderers: Vec<String>,
     /// The props dialect's schema.
     pub props_schema: Value,
     /// Event names.
@@ -50,6 +54,8 @@ impl Descriptor {
                 .map(str::to_owned)
                 .collect(),
             bundle: record.get("bundle").and_then(Value::as_str).map(str::to_owned),
+            authoring: crate::portability::is_authoring(record.as_object()?),
+            renderers: crate::portability::renderers_of(record.as_object()?),
             props_schema: record.get("propsSchema")?.clone(),
             events: list("events")?
                 .iter()
