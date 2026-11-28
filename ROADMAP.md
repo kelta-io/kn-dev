@@ -708,7 +708,7 @@ Updated 2026-10-31 from the Phase 0 spike results ([`specs/p0/README.md`](specs/
 | `tsc` typecheck | **tsgo** (native TypeScript compiler) once stable; `tsc` until then |
 | Tailwind v4 | keep (Oxide engine is Rust), Lightning CSS |
 | Vitest, Playwright | keep |
-| Capacitor | keep for now; evaluate **Tauri 2** (Rust core; desktop + mobile) for the native shell in Phase 8 |
+| Capacitor | **none**: fully native renderers over the shared Rust UI core `kn-ui-core` (uniffi), no WebView shell. Apple: one multiplatform **SwiftUI** app for iPhone, iPad and Mac (native macOS, not Catalyst; spec p8/02), Swift Charts, APNs through kn-notify with `a2`; Android: **Jetpack Compose**; Windows and Linux: **Compose Multiplatform** (the `desktop` renderer) |
 | Recharts (dashboard charts) | **none on the web**: inline SVG from `@kn/blocks`' pure chart model and layout (spec p2/43 C8); native renderers use **Swift Charts** (apple) and **Vico** for Compose (android) |
 
 ## Specification approach
