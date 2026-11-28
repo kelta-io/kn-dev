@@ -197,6 +197,10 @@
 /kn-sdk-web/packages/shell-api/ @cklinker
 # spec p4/12: The browser's host check of a module route's redirect answer (kn-dev spec p4/12 C20, C30).
 /kn-sdk-web/packages/blocks/src/module-route-button/ @cklinker
+# spec p4/16: kn.upload-button sends a file straight to a presigned link: which headers, no cookie, no redirect, no referrer (kn-dev spec p4/16 G7).
+/kn-sdk-web/packages/blocks/src/upload-button/ @cklinker
+# spec p4/16: kn.html-document's frame shows untrusted HTML: the empty sandbox, the srcdoc CSP, parked remote images (kn-dev spec p4/16 G8).
+/kn-sdk-web/packages/blocks/src/html-document/ @cklinker
 # spec p1/11: kn-sdk-web's dependency manifests
 /kn-sdk-web/**/package.json @cklinker
 # spec p1/11: the one lock of every package's runtime dependencies

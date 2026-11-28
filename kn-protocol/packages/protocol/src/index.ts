@@ -493,11 +493,56 @@ export type ViewDefinition = {
   schemaVersion: 1;
   /** Typed page-local values, one entry per name. */
   state: { [key: string]: ViewDefinitionStateEntry };
-  /** Reads through the ordinary record API as the signed-in caller. */
+  /** Reads as the signed-in caller: through the ordinary record API, or a module's own `GET` route (kn-dev spec p4/16 G1). */
   sources: { [key: string]: ViewDefinitionSource };
   /** What an event may do; a node's events name these ids in order. */
   actions: { [key: string]: ViewDefinitionAction };
   nodes: ViewDefinitionNodeList;
+};
+
+/**
+ * One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A param or query value that is not a non-empty string without `/` (a number or boolean query value is sent as text) leaves the source missing. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/moduleRouteSource`.
+ */
+export type ViewDefinitionModuleRouteSource = {
+  kind: "module-route";
+  /** The id of an installed module. */
+  module: string;
+  /** The route's `key` in the module's `module-routes.json`. */
+  route: string;
+  /** One value per `*` segment of the route's path, in order. */
+  params?: ViewDefinitionLiteralOrBinding[];
+  query?: { [key: string]: ViewDefinitionLiteralOrBinding };
+  pageSize?: number;
+  activation?: ViewDefinitionActivation;
+};
+
+/**
+ * Presigned upload v1
+ *
+ * An upload to object storage through a module (kn-dev spec p4/16 G7), as `kn.upload-button` runs it. (1) The client checks the file against its size cap, computes its SHA-256 and `POST`s a JSON:API create to the module's create route: `data.type` the button's `type`, `data.attributes` the button's own `attributes` plus `file` below. (2) The route answers `201` (or `200`) with the created resource's `data.id` and `meta.upload` (`upload` below). (3) The client `PUT`s the exact file bytes to `url` with only the listed `headers` (a name outside `headerName` is dropped, never sent), no cookie and no credential (`credentials: omit`); the browser sets `Content-Length`. (4) The client `POST`s an empty body to the module's complete route, whose path's one `*` is the created id. Any non-`2xx` answer stops the upload and shows the route's first error. Every value here is data a module wrote: the client follows only an absolute `https` or `http` `url` with no userinfo.
+ *
+ * Source: `schemas/ui/presigned-upload.v1.schema.json`.
+ */
+export type PresignedUpload = {
+  file: PresignedUploadFile;
+  upload: PresignedUploadUpload;
+};
+
+/**
+ * The create answer's `meta.upload`.
+ *
+ * Source: `schemas/ui/presigned-upload.v1.schema.json#/$defs/upload`.
+ */
+export type PresignedUploadUpload = {
+  /** The presigned link. */
+  url: string;
+  method: "PUT";
+  headers: { [key: string]: string };
+  /** The largest file the link accepts; a larger file is refused before the `PUT`. */
+  maxBytes?: number;
+  expiresAt?: string;
 };
 
 /**
@@ -3034,7 +3079,7 @@ export type ViewDefinitionLiteralOrBinding = (string | number | boolean | null |
 export type ViewDefinitionFilter = { [key: string]: { [key: string]: ViewDefinitionLiteralOrBinding } };
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/source`. */
-export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource);
+export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource);
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/querySource`. */
 export type ViewDefinitionQuerySource = {
@@ -3083,6 +3128,29 @@ export type ViewDefinitionAction = ({
   operation: ViewDefinitionKey;
   input?: { [key: string]: ViewDefinitionLiteralOrBinding };
 });
+
+/**
+ * The facts of the chosen file, merged into the create's `data.attributes` (a button attribute of the same name is overwritten).
+ *
+ * Source: `schemas/ui/presigned-upload.v1.schema.json#/$defs/file`.
+ */
+export type PresignedUploadFile = {
+  /** The file's name as the browser reports it. */
+  name: string;
+  /** Its length in bytes. */
+  size: number;
+  /** Its type, lower case without parameters, or `application/octet-stream`. */
+  declaredType: string;
+  /** Its SHA-256 as lower-case hexadecimal. */
+  sha256: string;
+};
+
+/**
+ * The headers a client sends with the `PUT`, compared case-insensitively. A store that needs another proposes it here.
+ *
+ * Source: `schemas/ui/presigned-upload.v1.schema.json#/$defs/headerName`.
+ */
+export type PresignedUploadHeaderName = "content-type" | "x-amz-checksum-sha256" | "if-none-match";
 
 /**
  * A dot path of field names from the template's root record, or inside a table from the row (kn-dev spec p6/12 C5). A to-one hop is a `LOOKUP` or `MASTER_DETAIL` field; a to-many hop is a relationship's `inverseName`. Depth, include count and field types are checked at save against the collection metadata, not by this schema.
@@ -4985,7 +5053,7 @@ export type ComponentDescriptorPropName = string;
 export type ComponentDescriptorPropMap = { [key: string]: ComponentDescriptorProp };
 
 /**
- * One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16) and `x-kn-state` (kn-dev spec p6/06 C17). Every x-kn- keyword is an annotation: it never changes what validates.
+ * One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) and `x-kn-source` (kn-dev spec p4/16 G2). Every x-kn- keyword is an annotation: it never changes what validates.
  *
  * Source: `schemas/ui/component.v1.schema.json#/$defs/prop`.
  */
@@ -5023,6 +5091,8 @@ export type ComponentDescriptorProp = {
   "x-kn-bindable"?: true;
   /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, `string`, with or without `null` (`VIEW_STATE_ASSIGNMENT`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
   "x-kn-state"?: "string";
+  /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
+  "x-kn-source"?: true;
 };
 
 /**

@@ -91,6 +91,28 @@ pub struct CollectionField {
     pub references: Option<String>,
 }
 
+/// A module route as a `module-route` source needs it (kn-dev spec p4/16 G1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ModuleRoute {
+    /// The `*` segments of its path: a source fills each from `params`, in order. `None` when
+    /// the caller may not learn it, so any count passes.
+    pub stars: Option<usize>,
+    /// An `auth: required` `http` route that takes `GET`: the only kind a view reads.
+    pub readable: bool,
+}
+
+impl ModuleRoute {
+    /// The facts of a route declared with `path`, `methods`, `auth` and `kind` (spec p4/06 C1;
+    /// `kind` absent is `http`).
+    pub fn of<'m>(path: &str, methods: impl IntoIterator<Item = &'m str>, auth: &str, kind: Option<&str>) -> Self {
+        let get = methods.into_iter().any(|method| method == "GET");
+        Self {
+            stars: Some(path.split('/').filter(|segment| *segment == "*").count()),
+            readable: get && auth == "required" && matches!(kind, None | Some("http")),
+        }
+    }
+}
+
 /// The tenant facts a definition refers to, read by the caller under its fences.
 pub trait Catalog {
     /// The descriptor of `key`.
@@ -105,6 +127,9 @@ pub trait Catalog {
     /// Whether a flow named `name` exists, for the `flow` adapter's `flow.launch` (kn-dev spec
     /// p3/12 C13). A caller that may not learn flow names answers true.
     fn flow(&self, name: &str) -> bool;
+    /// The route `route` of the module `module` the tenant serves now: an active install's, or a
+    /// platform module's (kn-dev spec p4/16 G1). `None`: not served.
+    fn module_route(&self, module: &str, route: &str) -> Option<ModuleRoute>;
     /// The formula type of `collection.field`, when the caller knows it.
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType>;
     /// The fields of `collection`, for the record blocks (spec p2/34 R6, R11). `None`: no such

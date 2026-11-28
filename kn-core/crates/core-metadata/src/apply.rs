@@ -71,6 +71,7 @@ pub struct ApplyContext {
     definitions: Option<Arc<dyn FrozenDefinitions>>,
     package: Option<String>,
     direct_actions: BTreeSet<String>,
+    readable_routes: BTreeMap<String, usize>,
 }
 
 impl ApplyContext {
@@ -96,6 +97,7 @@ impl ApplyContext {
             definitions: None,
             package: None,
             direct_actions: BTreeSet::new(),
+            readable_routes: BTreeMap::new(),
         }
     }
 
@@ -107,6 +109,22 @@ impl ApplyContext {
     pub fn with_direct_actions(mut self, direct_actions: BTreeSet<String>) -> Self {
         self.direct_actions = direct_actions;
         self
+    }
+
+    /// The same context carrying the routes a view may read of the module version this package
+    /// apply installs (kn-dev spec p4/16 G1): each `auth: required` `http` route with `GET`, by
+    /// key, with the count of `*` segments of its path. The install's route rows are written after
+    /// the package's rows, so a view of the package that reads one is checked against these. Set
+    /// only by the package coordinator, from the version's `module-routes.json`.
+    #[must_use]
+    pub fn with_readable_routes(mut self, readable_routes: BTreeMap<String, usize>) -> Self {
+        self.readable_routes = readable_routes;
+        self
+    }
+
+    /// The readable routes of the version this apply installs; empty for any other apply.
+    pub fn readable_routes(&self) -> &BTreeMap<String, usize> {
+        &self.readable_routes
     }
 
     /// The direct actions of the version this apply installs; empty for any other apply.

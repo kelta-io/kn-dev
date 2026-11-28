@@ -30,7 +30,15 @@ import type { RecordFormControls } from '../RecordForm.tsx';
 import { type SectionTab, type SectionTabRegister, SectionTabs } from '../record-page.tsx';
 import type { SectionChild } from '../section-content.ts';
 import { isUserToken } from '../userToken.ts';
-import { compatible, contractProblems, isAuthoring, isBinding, stateRefProblems } from './check.ts';
+import {
+  compatible,
+  contractProblems,
+  isAuthoring,
+  isBinding,
+  sourceRefProblems,
+  sourceRefs,
+  stateRefProblems,
+} from './check.ts';
 import {
   type ActionFailure,
   type ActionFailureCode,
@@ -50,6 +58,7 @@ import {
 } from './registry.tsx';
 import type { AdmittedView } from './render.ts';
 import { type SectionReader, sectionChildren } from './sections.ts';
+import { ViewSourceContext, type ViewSourcePort } from './sourcePort.ts';
 import { ViewStateContext, type ViewStatePort } from './statePort.ts';
 import { isRecord, ownValue, type ValueSchema, valueProblem } from './values.ts';
 
@@ -478,7 +487,8 @@ function brokenNode(node: ViewDefinitionComponentNode, entry: ViewRegistryEntry,
   // An input whose entry is undeclared or of another type stays a node-local error (C17).
   return (
     contractProblems(raw, entry, '').length > 0 ||
-    stateRefProblems(raw, entry, controller.definition.state, '').length > 0
+    stateRefProblems(raw, entry, controller.definition.state, '').length > 0 ||
+    sourceRefProblems(raw, entry, controller.definition.sources, '').length > 0
   );
 }
 
@@ -518,8 +528,20 @@ function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode })
   const entry = usableEntry(node, registry, setupRoute);
   const usable = entry !== undefined;
   const broken = useMemo(() => entry !== undefined && brokenNode(node, entry, controller), [entry, node, controller]);
-  // A node that cannot render reads nothing.
-  useHolds(controller, usable && !broken ? controller.sourcesOf(node) : []);
+  // A node that cannot render reads nothing; an `x-kn-source` prop holds the source it names.
+  const held = useMemo(
+    () =>
+      entry !== undefined && !broken
+        ? [
+            ...new Set([
+              ...controller.sourcesOf(node),
+              ...sourceRefs(node as unknown as Record<string, unknown>, entry, controller.definition.sources),
+            ]),
+          ]
+        : [],
+    [broken, controller, node, entry],
+  );
+  useHolds(controller, held);
   const form = useMemo(() => nodeFormControls(controller, drafts, node.id), [controller, drafts, node.id]);
   if (!usable) {
     return (
@@ -770,11 +792,11 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
   const api = useApi();
   const { preview } = props;
   const [client] = useState(() => (preview === undefined ? api : readOnlyClient(api, preview.onInert)));
-  const { navigation } = useBlocks();
+  const { navigation, moduleRoutes } = useBlocks();
   const queries = useQueryClient();
-  const latest = useRef({ navigation, message: props.message });
+  const latest = useRef({ navigation, message: props.message, moduleRoutes });
   useLayoutEffect(() => {
-    latest.current = { navigation, message: props.message };
+    latest.current = { navigation, message: props.message, moduleRoutes };
   });
   const [asked, setAsked] = useState<Asked | null>(null);
   const live = useRef(true);
@@ -807,6 +829,7 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
         // Every record read under this tenant: a module's call may have changed any of them.
         reread: () => void queries.invalidateQueries({ queryKey: [...recordKeys.all(client.slug), 'records'] }),
         inert: preview?.onInert,
+        moduleRoutes: () => latest.current.moduleRoutes,
       }),
   );
   useLayoutEffect(() => {
@@ -843,23 +866,38 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
     }),
     [controller],
   );
+  const sourcePort = useMemo<ViewSourcePort>(
+    () => ({
+      subscribe: controller.subscribe,
+      version: controller.version,
+      status: (name) => controller.sourceStatus(name),
+      error: (name) => controller.sourceError(name),
+      paging: (name) => controller.sourcePaging(name),
+      loadMore: (name) => controller.loadMore(name),
+      retry: (name) => controller.retrySource(name),
+      reread: () => controller.reread(),
+    }),
+    [controller],
+  );
   const tree = (
     <Runtime.Provider value={context}>
       <ViewStateContext.Provider value={statePort}>
-        <div data-testid="view-runtime" className="contents">
-          <ControlErrors />
-          <NodeList nodes={props.view.definition.nodes} />
-          {asked === null ? null : (
-            <ConfirmPrompt
-              prompt={asked.prompt}
-              message={props.message}
-              onAnswer={(yes) => {
-                setAsked(null);
-                asked.answer(yes);
-              }}
-            />
-          )}
-        </div>
+        <ViewSourceContext.Provider value={sourcePort}>
+          <div data-testid="view-runtime" className="contents">
+            <ControlErrors />
+            <NodeList nodes={props.view.definition.nodes} />
+            {asked === null ? null : (
+              <ConfirmPrompt
+                prompt={asked.prompt}
+                message={props.message}
+                onAnswer={(yes) => {
+                  setAsked(null);
+                  asked.answer(yes);
+                }}
+              />
+            )}
+          </div>
+        </ViewSourceContext.Provider>
       </ViewStateContext.Provider>
     </Runtime.Provider>
   );

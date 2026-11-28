@@ -19,9 +19,12 @@ mod record;
 mod state;
 mod value;
 
-pub use catalog::{Catalog, CollectionField, Descriptor, Slot};
+pub use catalog::{Catalog, CollectionField, Descriptor, ModuleRoute, Slot};
 pub use chrome::{CHROME_VIEW, OUTLET, outlet_problem};
-pub use definition::{Area, FLOW_ADAPTER, FLOW_LAUNCH, Input, MODULE_ADAPTER, flow_launches, module_invokes, validate};
+pub use definition::{
+    Area, FLOW_ADAPTER, FLOW_LAUNCH, Input, MODULE_ADAPTER, flow_launches, module_invokes, module_route_sources,
+    validate,
+};
 pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections};
 
 use serde::Serialize;

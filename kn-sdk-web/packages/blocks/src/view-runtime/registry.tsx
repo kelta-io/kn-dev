@@ -24,9 +24,13 @@ import { type ComponentType, lazy, type ReactNode, Suspense } from 'react';
 import { ActionButton, type ActionButtonProps } from '../ActionButton.tsx';
 import { ChoiceInput, type ChoiceInputProps } from '../ChoiceInput.tsx';
 import type { RouteNames } from '../context.tsx';
+import { DataTable, type DataTableProps } from '../data-table/DataTable.tsx';
 import { FavoriteToggle } from '../FavoriteToggle.tsx';
+import { HtmlDocument, type HtmlDocumentProps } from '../html-document/HtmlDocument.tsx';
+import { IntervalTree, type IntervalTreeProps } from '../interval-tree/IntervalTree.tsx';
 import { MenuTree } from '../MenuTree.tsx';
 import { ModuleRouteButton, type ModuleRouteButtonProps } from '../module-route-button/ModuleRouteButton.tsx';
+import { PropertyList, type PropertyListProps } from '../property-list/PropertyList.tsx';
 import { RecordControl, type RecordControlProps } from '../RecordControl.tsx';
 import { RecordDetail } from '../RecordDetail.tsx';
 import { RecordField, type RecordFieldProps } from '../RecordField.tsx';
@@ -39,6 +43,7 @@ import { RelatedList, type RelatedListProps } from '../RelatedList.tsx';
 import type { SectionChild } from '../section-content.ts';
 import { TextInput, type TextInputProps } from '../TextInput.tsx';
 import type { TreeProps } from '../Tree.tsx';
+import { UploadButton, type UploadButtonProps } from '../upload-button/UploadButton.tsx';
 import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
@@ -215,6 +220,22 @@ const IMPLEMENTATIONS: Readonly<
   'kn.action-button': { Component: ({ props }) => <ActionButton {...as<ActionButtonProps>(props)} /> },
   'kn.module-route-button': {
     Component: ({ props }) => <ModuleRouteButton {...as<ModuleRouteButtonProps>(props)} />,
+  },
+  // The generic parts of kn-dev spec p4/16 (G2, G6–G9): a source a prop names is read through `ViewSourceContext`.
+  'kn.data-table': {
+    Component: ({ props, testId }) => <DataTable {...as<DataTableProps>(props)} testId={`${testId}-table`} />,
+  },
+  'kn.interval-tree': {
+    Component: ({ props, testId }) => <IntervalTree {...as<IntervalTreeProps>(props)} testId={`${testId}-tree`} />,
+  },
+  'kn.upload-button': {
+    Component: ({ props, testId }) => <UploadButton {...as<UploadButtonProps>(props)} testId={`${testId}-upload`} />,
+  },
+  'kn.html-document': {
+    Component: ({ props, testId }) => <HtmlDocument {...as<HtmlDocumentProps>(props)} testId={`${testId}-document`} />,
+  },
+  'kn.property-list': {
+    Component: ({ props, testId }) => <PropertyList {...as<PropertyListProps>(props)} testId={`${testId}-list`} />,
   },
   // The view inputs (kn-dev spec p6/06 C17) read and write their entry through `ViewStateContext`.
   'kn.text-input': {

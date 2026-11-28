@@ -27,7 +27,9 @@ test('the lazy public facade runs the exact shipped WASM under the shell CSP', a
   expect(policy).toContain("require-trusted-types-for 'script'");
   expect(wasm).toEqual([]);
   await page.getByRole('button', { name: 'Run formula proof' }).click();
-  await expect(page.locator('#result')).toContainText('"passed":true');
+  // The proof fetches and compiles the WASM, then runs every diagnostic file: beside the other
+  // workers of a full run it takes longer than expect's default 5 s, so it gets its own bound.
+  await expect(page.locator('#result')).toContainText('"passed":true', { timeout: 30_000 });
   const result = JSON.parse((await page.locator('#result').textContent()) ?? '');
   expect(result.report.failureCount).toBe(0);
   expect(result.report.files.map((file: { total: number }) => file.total)).toEqual([44, 91, 92, 138]);

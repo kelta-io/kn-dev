@@ -1,5 +1,5 @@
 {
-  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12).",
+  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1).",
   "catalog": [
     {
       "key": "kn.page-header",
@@ -198,6 +198,34 @@
       },
       "events": [],
       "slots": []
+    },
+    {
+      "key": "kn.data-table",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-source": true
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
     }
   ],
   "cases": [
@@ -1875,6 +1903,96 @@
       ],
       "schemaValid": true,
       "serverOnly": true
+    },
+    {
+      "name": "a table reads a module route source",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "items": {
+            "kind": "module-route",
+            "module": "kn-sample",
+            "route": "items",
+            "query": {
+              "status": "open"
+            },
+            "pageSize": 50
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "rows",
+            "type": "kn.data-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "items"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "a module route source with a url",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "items": {
+            "kind": "module-route",
+            "module": "kn-sample",
+            "route": "items",
+            "url": "https://example.test/items"
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/items/url"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "a table names an undeclared source",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "rows",
+            "type": "kn.data-table",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "items"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_UNRESOLVED",
+          "pointer": "/nodes/0/props/source"
+        }
+      ],
+      "schemaValid": true
     }
   ]
 }

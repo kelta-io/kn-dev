@@ -16,7 +16,7 @@
     },
     "sources": {
       "type": "object",
-      "description": "Reads through the ordinary record API as the signed-in caller.",
+      "description": "Reads as the signed-in caller: through the ordinary record API, or a module's own `GET` route (kn-dev spec p4/16 G1).",
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/source" }
     },
@@ -282,7 +282,7 @@
       }
     },
     "source": {
-      "oneOf": [{ "$ref": "#/$defs/querySource" }, { "$ref": "#/$defs/recordSource" }]
+      "oneOf": [{ "$ref": "#/$defs/querySource" }, { "$ref": "#/$defs/recordSource" }, { "$ref": "#/$defs/moduleRouteSource" }]
     },
     "querySource": {
       "type": "object",
@@ -312,6 +312,31 @@
         "collection": { "$ref": "#/$defs/fieldName" },
         "id": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 100 }, { "$ref": "#/$defs/binding" }] },
         "select": { "$ref": "#/$defs/select" },
+        "activation": { "$ref": "#/$defs/activation" }
+      }
+    },
+    "moduleRouteSource": {
+      "type": "object",
+      "description": "One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A param or query value that is not a non-empty string without `/` (a number or boolean query value is sent as text) leaves the source missing. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.",
+      "required": ["kind", "module", "route"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "module-route" },
+        "module": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "description": "The id of an installed module." },
+        "route": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,55}$", "description": "The route's `key` in the module's `module-routes.json`." },
+        "params": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/literalOrBinding" },
+          "description": "One value per `*` segment of the route's path, in order."
+        },
+        "query": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "$ref": "#/$defs/literalOrBinding" }
+        },
+        "pageSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "activation": { "$ref": "#/$defs/activation" }
       }
     },

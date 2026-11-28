@@ -53,6 +53,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-filters.v1.schema.json": "ListViewFilters",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json": "ListViewModes",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-sort.v1.schema.json": "ListViewSort",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/presigned-upload.v1.schema.json": "PresignedUpload",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/rich-text.v1.schema.json": "RichTextDocument",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/shell-config.v1.schema.json": "ShellConfig",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-bridge.v1.schema.json": "UiBridgeMessage",

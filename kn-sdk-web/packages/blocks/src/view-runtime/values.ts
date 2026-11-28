@@ -25,6 +25,8 @@ export interface ValueSchema {
   readonly 'x-kn-bindable'?: boolean;
   /** The prop names a view state entry the block writes, of this type (kn-dev spec p6/06 C17). */
   readonly 'x-kn-state'?: string;
+  /** The prop names a view source the block reads whole (kn-dev spec p4/16 G2). */
+  readonly 'x-kn-source'?: boolean;
 }
 
 /** Names a binding, a path or a named map may never use (spec p2/29 → Typed local state). */

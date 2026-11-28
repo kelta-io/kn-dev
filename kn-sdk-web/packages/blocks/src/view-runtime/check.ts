@@ -109,13 +109,24 @@ export function bindingRefs(binding: unknown, pointer = ''): BindingRef[] {
   return Object.entries(nested).flatMap(([name, inner]) => bindingRefs(inner, `${pointer}/${member}/${name}`));
 }
 
-/** Every binding held in a source's input: its `id`, or its filter values. */
+/**
+ * Every value held in a source's input: a record's `id`, a query's filter values, or a module
+ * route's `params` and `query` (kn-dev spec p4/16 G1).
+ */
 export function sourceInputs(source: unknown): readonly { readonly value: unknown; readonly pointer: string }[] {
   if (!isRecord(source)) {
     return [];
   }
   if (source.kind === 'record') {
     return [{ value: source.id, pointer: '/id' }];
+  }
+  if (source.kind === 'module-route') {
+    const params = Array.isArray(source.params) ? source.params : [];
+    const query = isRecord(source.query) ? source.query : {};
+    return [
+      ...params.map((value, index) => ({ value, pointer: `/params/${index}` })),
+      ...Object.entries(query).map(([name, value]) => ({ value, pointer: `/query/${name}` })),
+    ];
   }
   return Object.entries(isRecord(source.filter) ? source.filter : {}).flatMap(([field, operations]) =>
     Object.entries(isRecord(operations) ? operations : {}).map(([operator, value]) => ({
@@ -328,6 +339,103 @@ function stateProblems(state: Readonly<Record<string, unknown>>): ViewProblem[] 
   });
 }
 
+/** The members of a `query` or `record` source. */
+function recordSourceProblems(source: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const problems: ViewProblem[] = [];
+  const invalid = (at: string): void => {
+    problems.push({ code: 'VIEW_SOURCE_INVALID', pointer: at });
+  };
+  const members =
+    source.kind === 'query'
+      ? ['kind', 'collection', 'select', 'filter', 'sort', 'pageSize', 'activation']
+      : ['kind', 'collection', 'id', 'select', 'activation'];
+  if (!onlyMembers(source, members)) {
+    invalid(pointer);
+  }
+  if (!isField(source.collection)) {
+    invalid(`${pointer}/collection`);
+  }
+  if (!Array.isArray(source.select) || source.select.length > 100 || !source.select.every(isField)) {
+    invalid(`${pointer}/select`);
+  }
+  if (source.activation !== undefined && source.activation !== 'control' && source.activation !== 'consumer') {
+    invalid(`${pointer}/activation`);
+  }
+  if (source.kind === 'query') {
+    if (
+      !Number.isSafeInteger(source.pageSize) ||
+      (source.pageSize as number) < 1 ||
+      (source.pageSize as number) > 1000
+    ) {
+      invalid(`${pointer}/pageSize`);
+    }
+    if (source.sort !== undefined && !(Array.isArray(source.sort) && source.sort.length <= 8)) {
+      invalid(`${pointer}/sort`);
+    }
+    if (source.filter !== undefined && !isRecord(source.filter)) {
+      invalid(`${pointer}/filter`);
+    }
+    for (const [field, operations] of Object.entries(isRecord(source.filter) ? source.filter : {})) {
+      if (!isField(field) || !isRecord(operations) || Object.keys(operations).length === 0) {
+        invalid(`${pointer}/filter/${field}`);
+      }
+    }
+  } else if (
+    !(typeof source.id === 'string' && source.id.length >= 1 && source.id.length <= 100) &&
+    !isBinding(source.id)
+  ) {
+    invalid(`${pointer}/id`);
+  }
+  return problems;
+}
+
+const MODULE_ID = /^[a-z][a-z0-9-]{1,62}$/;
+const ROUTE_KEY = /^[a-z][a-z0-9-]{0,55}$/;
+const MODULE_ROUTE_MEMBERS = ['kind', 'module', 'route', 'params', 'query', 'pageSize', 'activation'];
+
+/**
+ * The shape of a `module-route` source (kn-dev spec p4/16 G1), each problem at its member, as
+ * Core's validator reports it. Whether the tenant serves the route is the server's check.
+ */
+function moduleRouteProblems(source: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const problems: ViewProblem[] = [];
+  const invalid = (at: string): void => {
+    problems.push({ code: 'VIEW_SOURCE_INVALID', pointer: at });
+  };
+  for (const member of Object.keys(source)) {
+    if (!MODULE_ROUTE_MEMBERS.includes(member)) {
+      invalid(`${pointer}/${member}`);
+    }
+  }
+  if (typeof source.module !== 'string' || !MODULE_ID.test(source.module)) {
+    invalid(`${pointer}/module`);
+  }
+  if (typeof source.route !== 'string' || !ROUTE_KEY.test(source.route)) {
+    invalid(`${pointer}/route`);
+  }
+  if (source.activation !== undefined && source.activation !== 'control' && source.activation !== 'consumer') {
+    invalid(`${pointer}/activation`);
+  }
+  if (
+    source.pageSize !== undefined &&
+    (!Number.isSafeInteger(source.pageSize) || (source.pageSize as number) < 1 || (source.pageSize as number) > 1000)
+  ) {
+    invalid(`${pointer}/pageSize`);
+  }
+  if (source.params !== undefined && !(Array.isArray(source.params) && source.params.length <= 8)) {
+    invalid(`${pointer}/params`);
+  }
+  if (source.query !== undefined && !(isRecord(source.query) && Object.keys(source.query).length <= 16)) {
+    invalid(`${pointer}/query`);
+  }
+  for (const name of Object.keys(isRecord(source.query) ? source.query : {})) {
+    if (!isName(name)) {
+      invalid(`${pointer}/query/${name}`);
+    }
+  }
+  return problems;
+}
+
 function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope): ViewProblem[] {
   const problems: ViewProblem[] = [];
   for (const [name, source] of Object.entries(sources)) {
@@ -339,50 +447,13 @@ function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope
       invalid(pointer);
       continue;
     }
-    if (source.kind !== 'query' && source.kind !== 'record') {
+    if (source.kind === 'module-route') {
+      problems.push(...moduleRouteProblems(source, pointer));
+    } else if (source.kind !== 'query' && source.kind !== 'record') {
       invalid(`${pointer}/kind`);
       continue;
-    }
-    const members =
-      source.kind === 'query'
-        ? ['kind', 'collection', 'select', 'filter', 'sort', 'pageSize', 'activation']
-        : ['kind', 'collection', 'id', 'select', 'activation'];
-    if (!onlyMembers(source, members)) {
-      invalid(pointer);
-    }
-    if (!isField(source.collection)) {
-      invalid(`${pointer}/collection`);
-    }
-    if (!Array.isArray(source.select) || source.select.length > 100 || !source.select.every(isField)) {
-      invalid(`${pointer}/select`);
-    }
-    if (source.activation !== undefined && source.activation !== 'control' && source.activation !== 'consumer') {
-      invalid(`${pointer}/activation`);
-    }
-    if (source.kind === 'query') {
-      if (
-        !Number.isSafeInteger(source.pageSize) ||
-        (source.pageSize as number) < 1 ||
-        (source.pageSize as number) > 1000
-      ) {
-        invalid(`${pointer}/pageSize`);
-      }
-      if (source.sort !== undefined && !(Array.isArray(source.sort) && source.sort.length <= 8)) {
-        invalid(`${pointer}/sort`);
-      }
-      if (source.filter !== undefined && !isRecord(source.filter)) {
-        invalid(`${pointer}/filter`);
-      }
-      for (const [field, operations] of Object.entries(isRecord(source.filter) ? source.filter : {})) {
-        if (!isField(field) || !isRecord(operations) || Object.keys(operations).length === 0) {
-          invalid(`${pointer}/filter/${field}`);
-        }
-      }
-    } else if (
-      !(typeof source.id === 'string' && source.id.length >= 1 && source.id.length <= 100) &&
-      !isBinding(source.id)
-    ) {
-      invalid(`${pointer}/id`);
+    } else {
+      problems.push(...recordSourceProblems(source, pointer));
     }
     for (const { value, pointer: at } of sourceInputs(source)) {
       if (isBinding(value)) {
@@ -790,6 +861,38 @@ export function stateRefProblems(
 }
 
 /**
+ * Kn-dev spec p4/16 G2: a prop marked `x-kn-source` names a declared source
+ * (`VIEW_SOURCE_UNRESOLVED`), as Core's `core-views` checks it.
+ */
+export function sourceRefProblems(
+  node: Readonly<Record<string, unknown>>,
+  contract: ViewComponentContract,
+  sources: Readonly<Record<string, unknown>>,
+  pointer: string,
+): ViewProblem[] {
+  const props = isRecord(node.props) ? node.props : {};
+  return Object.entries(contract.props.properties ?? {}).flatMap(([name, schema]) => {
+    const value = Object.hasOwn(props, name) ? props[name] : undefined;
+    return schema['x-kn-source'] === true && typeof value === 'string' && !Object.hasOwn(sources, value)
+      ? [{ code: 'VIEW_SOURCE_UNRESOLVED', pointer: `${pointer}/props/${name}` }]
+      : [];
+  });
+}
+
+/** The props of `node` marked `x-kn-source` that name a declared source: what it reads. */
+export function sourceRefs(
+  node: Readonly<Record<string, unknown>>,
+  contract: ViewComponentContract,
+  sources: Readonly<Record<string, unknown>>,
+): string[] {
+  const props = isRecord(node.props) ? node.props : {};
+  return Object.entries(contract.props.properties ?? {}).flatMap(([name, schema]) => {
+    const value = Object.hasOwn(props, name) ? props[name] : undefined;
+    return schema['x-kn-source'] === true && typeof value === 'string' && Object.hasOwn(sources, value) ? [value] : [];
+  });
+}
+
+/**
  * Every node against the catalog, as the server's validator reports it. The runtime applies these
  * node by node instead (a placeholder or a node-local error, spec p2/29 R7): skew must not take a
  * page down.
@@ -814,6 +917,9 @@ export function catalogProblems(
     } else {
       problems.push(...contractProblems(node, contract, pointer));
       problems.push(...stateRefProblems(node, contract, isRecord(definition.state) ? definition.state : {}, pointer));
+      problems.push(
+        ...sourceRefProblems(node, contract, isRecord(definition.sources) ? definition.sources : {}, pointer),
+      );
     }
   }
   return problems;

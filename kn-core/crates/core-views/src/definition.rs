@@ -217,9 +217,16 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
         return;
     };
     let kind = members.get("kind").and_then(Value::as_str);
+    if kind == Some("module-route") {
+        check_module_route(name, members, &at, walk);
+        return;
+    }
     if !matches!(kind, Some("query" | "record")) {
-        walk.report
-            .error(CODE, child(&at, "kind"), "A source reads records: kind query or record");
+        walk.report.error(
+            CODE,
+            child(&at, "kind"),
+            "A source reads records or a module route: kind query, record or module-route",
+        );
         return;
     }
     let allowed: &[&str] = if kind == Some("query") {
@@ -304,6 +311,146 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
         walk.report
             .error(CODE, child(&at, "sort"), "Sort is a short list of field names");
     }
+}
+
+/// The id grammar of a module and of a route key (kn-protocol `module-routes.v1`).
+fn module_key(text: &str, min: usize, max: usize) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && (min..=max).contains(&text.len())
+}
+
+/// Kn-dev spec p4/16 G1: a `module-route` source reads one `GET` route of a module the tenant
+/// serves. Its shape is an error on its own; a module or route the tenant does not serve, or one
+/// that is not a readable route, is a reference (a draft's warning, a publish's error).
+fn check_module_route(name: &str, members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    const ALLOWED: [&str; 7] = ["kind", "module", "route", "params", "query", "pageSize", "activation"];
+    for member in members.keys() {
+        if !ALLOWED.contains(&member.as_str()) {
+            walk.report
+                .error(CODE, child(at, member), "This member is not part of a source");
+        }
+    }
+    let module = members
+        .get("module")
+        .and_then(Value::as_str)
+        .filter(|text| module_key(text, 2, 63));
+    if module.is_none() {
+        walk.report
+            .error(CODE, child(at, "module"), "A module route source names a module id");
+    }
+    let route = members
+        .get("route")
+        .and_then(Value::as_str)
+        .filter(|text| module_key(text, 1, 56));
+    if route.is_none() {
+        walk.report
+            .error(CODE, child(at, "route"), "A module route source names a route key");
+    }
+    if members
+        .get("activation")
+        .is_some_and(|value| !matches!(value.as_str(), Some("consumer" | "control")))
+    {
+        walk.report
+            .error(CODE, child(at, "activation"), "Activation is consumer or control");
+    }
+    if let Some(size) = members.get("pageSize") {
+        match size.as_u64() {
+            Some(size) if (1..=1000).contains(&size) => {
+                if size > walk.input.limits.max_source_page_size {
+                    walk.report.error(
+                        "VIEW_LIMIT_EXCEEDED",
+                        child(at, "pageSize"),
+                        "The page size is over the limit",
+                    );
+                }
+            }
+            _ => walk
+                .report
+                .error(CODE, child(at, "pageSize"), "A page size is 1 to 1000"),
+        }
+    }
+    let value = |value: &Value, pointer: String, walk: &mut Walk<'_>| {
+        if is_binding(value) {
+            binding::check(value, &pointer, Position::Source(name), walk);
+        } else if value.is_object() || value.is_array() {
+            walk.report
+                .error(CODE, pointer, "A route value is a literal or a binding");
+        }
+    };
+    let params = match members.get("params") {
+        None => Some(0),
+        Some(Value::Array(list)) if list.len() <= 8 => {
+            for (index, item) in list.iter().enumerate() {
+                value(item, format!("{}/{index}", child(at, "params")), walk);
+            }
+            Some(list.len())
+        }
+        Some(_) => {
+            walk.report
+                .error(CODE, child(at, "params"), "Params is a short list, one per * segment");
+            None
+        }
+    };
+    match members.get("query") {
+        None => {}
+        Some(Value::Object(query)) if query.len() <= 16 => {
+            for (key, item) in query {
+                let pointer = child(&child(at, "query"), key);
+                if !is_name(key) {
+                    walk.report
+                        .error(CODE, pointer, "This query parameter name is not allowed");
+                    continue;
+                }
+                value(item, pointer, walk);
+            }
+        }
+        Some(_) => walk
+            .report
+            .error(CODE, child(at, "query"), "Query maps a few names to values"),
+    }
+    let (Some(module), Some(route)) = (module, route) else {
+        return;
+    };
+    match walk.input.catalog.module_route(module, route) {
+        Some(found) if found.readable => {
+            if params.zip(found.stars).is_some_and(|(count, stars)| count != stars) {
+                walk.report.error(
+                    CODE,
+                    child(at, "params"),
+                    "Params fills each * segment of the route's path, in order",
+                );
+            }
+        }
+        Some(_) => walk.reference(
+            "VIEW_SOURCE_UNRESOLVED",
+            &child(at, "route"),
+            "A view reads only a signed-in GET route",
+        ),
+        None => walk.reference(
+            "VIEW_SOURCE_UNRESOLVED",
+            &child(at, "route"),
+            "The tenant serves no such module route",
+        ),
+    }
+}
+
+/// The `(module, route)` pairs of `definition`'s `module-route` sources, each once and sorted: what
+/// a caller's catalog is asked about (kn-dev spec p4/16 G1).
+pub fn module_route_sources(definition: &Value) -> Vec<(&str, &str)> {
+    let Some(sources) = definition.get("sources").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(&str, &str)> = sources
+        .values()
+        .filter(|source| source.get("kind").and_then(Value::as_str) == Some("module-route"))
+        .filter_map(|source| Some((source.get("module")?.as_str()?, source.get("route")?.as_str()?)))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 fn check_filter(owner: &str, filter: &Value, at: &str, walk: &mut Walk<'_>) {
@@ -524,6 +671,13 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
         };
         if let (Some(writes), Some(entry)) = (sub.get("x-kn-state").and_then(Value::as_str), value.as_str()) {
             check_state_ref(writes, entry, &prop_at, walk);
+        }
+        // Kn-dev spec p4/16 G2: a prop marked `x-kn-source` names a declared source.
+        if sub.get("x-kn-source") == Some(&Value::Bool(true))
+            && let Some(source) = value.as_str()
+            && !walk.sources.contains_key(source)
+        {
+            walk.reference("VIEW_SOURCE_UNRESOLVED", &prop_at, "The source is not declared");
         }
         // Bindings are collected, then checked: the value walk holds no borrow of the report.
         let mut bindings = Vec::new();
