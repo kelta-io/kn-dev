@@ -840,6 +840,7 @@ mod tests {
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
+                crate::settings::REMOVE_MODULE_UI_SETTINGS,
                 crate::module_seed::SEED_STEP,
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
@@ -848,6 +849,7 @@ mod tests {
                 crate::collections::RESERVED_NAMES_STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
+                crate::edge::RETIRE_ISOLATED_UI_STEP,
                 crate::edge::WARN_MODULE_PROFILE_STEP,
                 crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
