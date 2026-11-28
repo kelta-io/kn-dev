@@ -3427,6 +3427,298 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the row buttons, the row actions and Load more.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Chooses a row, runs a row action or loads more rows.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "A native table with column headers. A chosen row has `aria-selected`; its button `aria-pressed`. A failed row action is announced with `role=\"alert\"`.",
+        "pattern": "table"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "DataTable"
+      },
+      "description": "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page or call a module route.",
+      "displayName": "Data table",
+      "events": [],
+      "icon": "table",
+      "key": "kn.data-table",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "format": {
+                  "default": "text",
+                  "description": "duration reads milliseconds; bytes shows decimal units; status shows a badge.",
+                  "enum": [
+                    "text",
+                    "number",
+                    "duration",
+                    "datetime",
+                    "bytes",
+                    "status"
+                  ],
+                  "title": "Format",
+                  "type": "string"
+                },
+                "label": {
+                  "maxLength": 200,
+                  "title": "Label",
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "path": {
+                  "description": "The value: a path into the row, as a source binding.",
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  },
+                  "maxItems": 16,
+                  "minItems": 1,
+                  "title": "Path",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "label",
+                "path"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array",
+            "x-kn-order": 1
+          },
+          "empty": {
+            "description": "A message key shown when there are no rows.",
+            "maxLength": 200,
+            "title": "Empty message",
+            "type": "string",
+            "x-kn-order": 6
+          },
+          "label": {
+            "maxLength": 200,
+            "title": "Accessible name",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 5
+          },
+          "rowActions": {
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "navigate"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "description": "Each route param, from a path into the row.",
+                      "type": "object"
+                    },
+                    "route": {
+                      "description": "A ui-routes name.",
+                      "maxLength": 200,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "route"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "confirm": {
+                      "description": "A message key asked before the call.",
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "moduleRoute"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "method": {
+                      "default": "POST",
+                      "enum": [
+                        "POST",
+                        "DELETE"
+                      ],
+                      "type": "string"
+                    },
+                    "module": {
+                      "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                      "type": "string"
+                    },
+                    "params": {
+                      "description": "One path into the row per * segment of the route's path, in order.",
+                      "items": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "maxItems": 8,
+                      "type": "array"
+                    },
+                    "route": {
+                      "pattern": "^[a-z][a-z0-9-]{0,55}$",
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "A POST's JSON:API data type.",
+                      "maxLength": 100,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "module",
+                    "route"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 4,
+            "title": "Row actions",
+            "type": "array",
+            "x-kn-order": 4
+          },
+          "rowKey": {
+            "default": [
+              "id"
+            ],
+            "description": "The path of a row's key.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Row key",
+            "type": "array",
+            "x-kn-order": 2
+          },
+          "select": {
+            "description": "A string state entry: choosing a row writes its key.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Selection entry",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-state": "string"
+          },
+          "source": {
+            "description": "A source of the view; its result's data list is the rows.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Source",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-source": true
+          }
+        },
+        "required": [
+          "source",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "A row action.",
+            "id": "data-table-action"
+          },
+          {
+            "description": "The module's message after a row action's call failed.",
+            "id": "data-table-action-error"
+          },
+          {
+            "description": "The row shown when there are none.",
+            "id": "data-table-empty"
+          },
+          {
+            "description": "The source failed, with Retry.",
+            "id": "data-table-error"
+          },
+          {
+            "description": "The placeholder while the source reads.",
+            "id": "data-table-loading"
+          },
+          {
+            "description": "Load more: shown while the source has a next page.",
+            "id": "data-table-more"
+          },
+          {
+            "description": "One row.",
+            "id": "data-table-row"
+          },
+          {
+            "description": "The first cell's button that chooses the row, when select is set.",
+            "id": "data-table-select"
+          }
+        ],
+        "root": "data-table"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "A titled list of links.",
         "pattern": "none"
@@ -5475,6 +5767,92 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "On Load images, loads the blocked remote images.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "The frame has a title. Its content is the document's markup, shown as given; nothing in it can run or take focus beyond its links. Native hosts: a content-only web view, scripts and network off (kn-dev spec p4/16 Q1).",
+        "pattern": "none"
+      },
+      "category": "display",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "HtmlDocument"
+      },
+      "description": "Server-sanitized HTML, such as a mail body or an imported page, in a frame that runs no script and makes no request. Remote images stay blocked until the reader loads them. On a native host it is a content-only web view with scripts and network off.",
+      "displayName": "HTML document",
+      "events": [],
+      "icon": "file-text",
+      "key": "kn.html-document",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "blockedImages": {
+            "default": 0,
+            "description": "How many remote images the sanitizer parked; bind it from the record.",
+            "minimum": 0,
+            "title": "Blocked images",
+            "type": "integer",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "content": {
+            "description": "The server's sanitized HTML document, shown in the frame; bind it from the record.",
+            "title": "Content",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "height": {
+            "default": 480,
+            "description": "The frame's fixed height in pixels.",
+            "maximum": 2000,
+            "minimum": 120,
+            "title": "Height",
+            "type": "integer",
+            "x-kn-order": 2
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Frame title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The frame: an empty sandbox, no referrer, a fixed height.",
+            "id": "html-document-frame"
+          },
+          {
+            "description": "Loads the remote images; shown while some are blocked.",
+            "id": "html-document-load-images"
+          },
+          {
+            "description": "How many remote images are blocked, with the warning that loading them tells the sender.",
+            "id": "html-document-remote-images"
+          }
+        ],
+        "root": "html-document"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "Renders nothing of its own.",
         "pattern": "none"
@@ -5648,6 +6026,187 @@
       "testIds": {
         "parts": [],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the rows.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Chooses the row, when select is set.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "A list of buttons, each named by its label and duration; a chosen row has `aria-pressed`. The bars are decorative: the duration is in the name.",
+        "pattern": "list"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "IntervalTree"
+      },
+      "description": "A source's rows as nested bars on one time axis, a waterfall or a Gantt: each row has an id, a parent, a start and a duration. Choosing a row writes its id to a state entry.",
+      "displayName": "Interval tree",
+      "events": [],
+      "icon": "gantt-chart",
+      "key": "kn.interval-tree",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "duration": {
+            "default": [
+              "duration"
+            ],
+            "description": "Milliseconds.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Duration",
+            "type": "array",
+            "x-kn-order": 4
+          },
+          "id": {
+            "default": [
+              "id"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Id",
+            "type": "array",
+            "x-kn-order": 1
+          },
+          "label": {
+            "default": [
+              "name"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Label",
+            "type": "array",
+            "x-kn-order": 5
+          },
+          "parent": {
+            "default": [
+              "parentId"
+            ],
+            "description": "The parent row's id.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Parent",
+            "type": "array",
+            "x-kn-order": 2
+          },
+          "select": {
+            "description": "A string state entry: choosing a row writes its id.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Selection entry",
+            "type": "string",
+            "x-kn-order": 6,
+            "x-kn-state": "string"
+          },
+          "source": {
+            "description": "A source of the view; its result's data list is the rows.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Source",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-source": true
+          },
+          "start": {
+            "default": [
+              "start"
+            ],
+            "description": "Milliseconds, or a date-time string.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Start",
+            "type": "array",
+            "x-kn-order": 3
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Accessible name",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 7
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The time axis: five ticks from zero to the span.",
+            "id": "interval-tree-axis"
+          },
+          {
+            "description": "A row's bar.",
+            "id": "interval-tree-bar"
+          },
+          {
+            "description": "Shown when there are no rows.",
+            "id": "interval-tree-empty"
+          },
+          {
+            "description": "The source failed, with Retry.",
+            "id": "interval-tree-error"
+          },
+          {
+            "description": "The placeholder while the source reads.",
+            "id": "interval-tree-loading"
+          },
+          {
+            "description": "One row; `data-depth` is its nesting.",
+            "id": "interval-tree-row"
+          }
+        ],
+        "root": "interval-tree"
       },
       "version": "1.0.0"
     },
@@ -7639,6 +8198,68 @@
       "testIds": {
         "parts": [],
         "root": "profile-editor-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "A description list: each name a `dt`, each value a `dd`.",
+        "pattern": "none"
+      },
+      "category": "display",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "PropertyList"
+      },
+      "description": "The name and value pairs of an object, by name, every value as plain text.",
+      "displayName": "Property list",
+      "events": [],
+      "icon": "list",
+      "key": "kn.property-list",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "title": "Accessible name",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "value": {
+            "description": "Bind an object: each own property is one pair.",
+            "title": "Value",
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when there is no pair.",
+            "id": "property-list-empty"
+          },
+          {
+            "description": "One name and value pair.",
+            "id": "property-list-item"
+          }
+        ],
+        "root": "property-list"
       },
       "version": "1.0.0"
     },
@@ -12438,6 +13059,124 @@
           }
         ],
         "root": "tree-select"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Opens the file chooser.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "A native button, disabled and `aria-busy` while uploading. A failure is announced with `role=\"alert\"`, success with `role=\"status\"`.",
+        "pattern": "button"
+      },
+      "category": "actions",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "UploadButton"
+      },
+      "description": "Uploads one file through a module: the module's route creates the file's row and answers a presigned link, the file goes straight to it, then the complete route is called. Shown only when the user may call both routes.",
+      "displayName": "Upload button",
+      "events": [],
+      "icon": "upload",
+      "key": "kn.upload-button",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "description": "The file chooser's accept list, such as image/*,.pdf.",
+            "maxLength": 500,
+            "title": "Accepted types",
+            "type": "string",
+            "x-kn-order": 6
+          },
+          "attributes": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "x-kn-bindable": true
+            },
+            "description": "Sent with the file's name, size, declared type and SHA-256, such as the record it belongs to.",
+            "title": "More attributes",
+            "type": "object",
+            "x-kn-order": 5
+          },
+          "complete": {
+            "description": "The route that completes the upload; its one * segment is the created id.",
+            "pattern": "^[a-z][a-z0-9-]{0,55}$",
+            "title": "Complete route",
+            "type": "string",
+            "x-kn-order": 2
+          },
+          "label": {
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 4
+          },
+          "module": {
+            "description": "The id of the installed module.",
+            "pattern": "^[a-z][a-z0-9-]{1,62}$",
+            "title": "Module",
+            "type": "string",
+            "x-kn-order": 0
+          },
+          "route": {
+            "description": "The route that creates the row and answers meta.upload (presigned-upload.v1).",
+            "pattern": "^[a-z][a-z0-9-]{0,55}$",
+            "title": "Create route",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "type": {
+            "description": "The JSON:API type of the create's data.",
+            "maxLength": 100,
+            "title": "Request type",
+            "type": "string",
+            "x-kn-order": 3
+          }
+        },
+        "required": [
+          "module",
+          "route",
+          "complete",
+          "type",
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The uploaded file, announced.",
+            "id": "upload-button-done"
+          },
+          {
+            "description": "The module's message, or why the upload failed.",
+            "id": "upload-button-error"
+          },
+          {
+            "description": "The hidden file input the button opens.",
+            "id": "upload-button-input"
+          }
+        ],
+        "root": "upload-button"
       },
       "version": "1.0.0"
     },

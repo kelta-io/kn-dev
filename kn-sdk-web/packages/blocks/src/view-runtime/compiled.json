@@ -152,6 +152,209 @@
   },
   {
     "bundle": null,
+    "events": [],
+    "key": "kn.data-table",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "default": "text",
+                "enum": [
+                  "text",
+                  "number",
+                  "duration",
+                  "datetime",
+                  "bytes",
+                  "status"
+                ],
+                "type": "string"
+              },
+              "label": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "path": {
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "label",
+              "path"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        },
+        "empty": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "rowActions": {
+          "items": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "navigate"
+                  },
+                  "label": {
+                    "maxLength": 200,
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "params": {
+                    "additionalProperties": {
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "type": "object"
+                  },
+                  "route": {
+                    "maxLength": 200,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "label",
+                  "route"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "moduleRoute"
+                  },
+                  "label": {
+                    "maxLength": 200,
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "method": {
+                    "default": "POST",
+                    "enum": [
+                      "POST",
+                      "DELETE"
+                    ],
+                    "type": "string"
+                  },
+                  "module": {
+                    "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                    "type": "string"
+                  },
+                  "params": {
+                    "items": {
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "route": {
+                    "pattern": "^[a-z][a-z0-9-]{0,55}$",
+                    "type": "string"
+                  },
+                  "type": {
+                    "maxLength": 100,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "label",
+                  "module",
+                  "route"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "rowKey": {
+          "default": [
+            "id"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "select": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-source": true
+        }
+      },
+      "required": [
+        "source",
+        "columns"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "bundle": null,
     "events": [
       "change"
     ],
@@ -199,6 +402,151 @@
     ],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
+    "key": "kn.html-document",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "blockedImages": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer",
+          "x-kn-bindable": true
+        },
+        "content": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "height": {
+          "default": 480,
+          "maximum": 2000,
+          "minimum": 120,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
+    "key": "kn.interval-tree",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "duration": {
+          "default": [
+            "duration"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "id": {
+          "default": [
+            "id"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "label": {
+          "default": [
+            "name"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "parent": {
+          "default": [
+            "parentId"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "select": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-source": true
+        },
+        "start": {
+          "default": [
+            "start"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
   },
   {
     "bundle": null,
@@ -337,6 +685,35 @@
     ],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
+    "key": "kn.property-list",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "value": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
   },
   {
     "bundle": null,
@@ -1324,6 +1701,67 @@
       },
       "required": [
         "hierarchy"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
+    "key": "kn.upload-button",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "maxLength": 500,
+          "type": "string"
+        },
+        "attributes": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "type": "object"
+        },
+        "complete": {
+          "pattern": "^[a-z][a-z0-9-]{0,55}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "module": {
+          "pattern": "^[a-z][a-z0-9-]{1,62}$",
+          "type": "string"
+        },
+        "route": {
+          "pattern": "^[a-z][a-z0-9-]{0,55}$",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 100,
+          "type": "string"
+        }
+      },
+      "required": [
+        "module",
+        "route",
+        "complete",
+        "type",
+        "label"
       ],
       "type": "object"
     },
