@@ -4,10 +4,12 @@
 // `kn.profile-header`, which shows the profile's name, its "Built in" badge and description, and
 // opens the same dialogs, plus Delete, from buttons: Edit and Delete for a custom profile, Copy for
 // any. Every control follows `/api/me`'s `objectPermissions`; the server decides either way.
+
+import type { RecordActionProps } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { fetchAllPages, filterParam, isApiError, type JsonApiResource, type ProfilesRecord, recordPath } from '@kn/sdk';
 import { recordKeys, useApi, useRecord } from '@kn/sdk/react';
-import { type RecordActionProps, useNavigation, usePermissions, useRouteTable } from '@kn/shell-api';
+import { useNavigation, usePermissions, useRouteTable } from '@kn/shell-api';
 import { Badge, Button, Dialog, ErrorMessage, Field, Input, PageHeader, Skeleton, Textarea, useT } from '@kn/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';

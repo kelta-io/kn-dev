@@ -522,6 +522,23 @@ past its cap or the route's deadline the response is aborted, never completed. A
 cannot be made is `502 MODULE_UNREACHABLE` (`meta.reason`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`),
 a late status line `504 MODULE_TIMEOUT`. No answer names the module's address.
 
+**Downloads** (kn-dev spec p4/16, `responseMode: stream`). A `GET`-only `http` route may declare
+`responseMode: stream`; its derived route has `timeouts.idleMs` (the only `http` route that does,
+which is how core reads the mode: `core_modules::routes::streams_answer`, so a platform module's
+`edge_route` row carries it too). Its `2xx` passes through unbuffered (`module_routes::download_of`;
+a platform module's call through `NativeClient::send_streaming`). Before the status line the
+answer rules hold and the module's `Content-Length` must be there (`502 MODULE_RESPONSE_INVALID`
+`CONTENT_LENGTH`) and at most `modules.routes.max-stream-bytes` (`TOO_LARGE`, `meta.limit`); no
+byte has gone. `timeoutMs` bounds the head; after it the body is bounded by
+`modules.routes.stream-idle-timeout-ms` between chunks, `modules.routes.stream-max-seconds` in all
+and a byte counter against the `Content-Length`: a short body, an overrun, an idle gap or the
+life limit aborts the response (no clean end), so the caller never gets a short file that looks
+complete. The call holds its in-flight slots to its end. Any other status of a stream route is an
+ordinary answer within `modules.routes.max-response-bytes`. A buffered answer is unchanged: a
+`Content-Length` over `max-response-bytes` is `502 TOO_LARGE` (now with `meta.limit`) before
+anything is sent, and an undeclared body that passes the cap after the status line is aborted,
+never completed.
+
 **Streams** (`module_routes::streams`). An `sse` route's `2xx` (`text/event-stream`, passed chunk
 by chunk) and a `ws` route's socket need the access token's claims (`cexp`, `cjti`, which the edge
 signs on those routes) and a slot of `modules.routes.max-streams` / `-per-tenant`. Each is
@@ -987,60 +1004,50 @@ constraint `quotasNeedRegistry` (`core_modules::manifest`, kn-protocol `module-m
   SERVICE_UNAVAILABLE`, `Retry-After: 1`. kn-module's `PlatformClient::consume_quota` is the
   client.
 
-## Module UI (kn-dev spec p4/08)
+## Module UI (kn-dev spec p4/08, p4/16)
 
-A registered (platform registry) version may ship a UI bundle: blocks and record actions the
-shell loads same-origin. A tenant version's `ui` runs isolated instead (→ Isolated module UI).
+A module's UI is **catalog views**: its package's `ui-views`, `ui-routes`, `ui-slot-assignments`
+and `ui-messages` rows, which place first-party catalog components by key. Kn-dev spec p4/16
+retired module UI code: no bundle, file route, isolated origin, `moduleBundles` or
+`isolatedModules` remains.
 
-**Consent** (C1, C2). The plan's `consent.ui` is `{sha256, runs: "same-origin", components,
-disclosure}` for a registered version, `runs: "isolated"` for a tenant one, `null` without a `ui`.
-Registering a version with a `ui` answers `meta.disclosure` with the same text
-(`core_modules::plan::UI_DISCLOSURE`).
+**No UI code** (p4/16 C1, C2, C6). `core_modules::manifest::check` refuses a manifest `ui` member
+before the schema runs: `422 INVALID_MANIFEST`, `meta.pointer` `/ui`, constraint `uiCodeRetired`.
+It runs on every door: a tenant admin's fetch, an operator's registration and the distribution
+seed (`seed::check_with_files` also refuses any file the manifest does not name, so `kn migrate`
+fails naming the module). A version stored before p4/16 keeps its row (`uiSha256` non-null only
+there; `fetch::Kind::UiManifest`/`UiAsset` stay so the stored rows parse), and
+`seed::read_distribution_without` skips such a distribution version. A plan to install, upgrade to
+or enable it carries the blocker `MODULE_UI_RETIRED` at `/ui` (`plan::retired_ui`, from
+`installs/api.rs::assemble`, whose enable is an upgrade to the current version).
 
-**The plan checks** (`contributors::ui`, C14, C15, Annex D). Each install, upgrade and enable plan
-runs U1–U10 against the version's stored UI manifest, the package's `components` items and the
-module surface `crates/core-modules/module-surface.json` (a link to kn-protocol's
-`ui/module-surface.json`). A failure is `MODULE_UI_INVALID` at `/ui` with
-`meta.problem` (`EXPOSE_KIND`, `EXPOSE_KEY`, `SHARED_SPECIFIER`, `SHARED_NAME`, `SHARED_RANGE`,
-`DESCRIPTOR_MISSING`, `EXPOSE_MISSING`, `PLACEMENT`, `DESCRIPTOR_CODE`, `BUNDLE_BUDGET`). The
-contributor writes nothing at apply.
-
-**The package rows** (C13, C16). `components` is `moduleWrite: host` (written as
-`PlatformWriter::MODULE_HOST`); `ui-views`, `ui-routes`, `ui-slot-assignments` and `ui-messages`
-are `moduleWrite: user` (written as the consenting admin). Names start `<moduleId>.`, a message key
+**The package rows** (C13; p4/16 C5). `ui-views`, `ui-routes`, `ui-slot-assignments` and
+`ui-messages` are `moduleWrite: user` (written as the consenting admin). `components` has no
+`moduleWrite`: a package's `records/components.json` is `PACKAGE_TYPE_NOT_ALLOWED` with
+`meta.file`, and the seed refuses it. Names start `<moduleId>.`, a message key
 `module.<moduleId>.`, a route path `/m/<moduleId>`; any other is `MODULE_NAME_NOT_ALLOWED`. The
 tenant-prefix checks of routes, slot assignments and messages admit a module's namespace only in
 the package apply of that module (`ApplyContext::module`, from the package key `module:<id>`). A
-module message key's placeholders come from its package. A disabled install keeps its rows.
+module message key's placeholders come from its package. A disabled install keeps its rows. A
+module view reads its module through `module-route` sources (core-views `Catalog::module_route`:
+query keys are `name` or `name[name]`, never `page`, which the runtime owns).
 
-**Upgrades and uninstalls** (C17, C18). An upgrade that changes a kept component's contract
-without a higher `version`, or breaks it at any version, is `MODULE_COMPONENT_BREAKING` with
-`meta.key` and `meta.changes` (kn-protocol `component-compat-vectors.json`). A host row a surviving
-row places (a tenant view or slot assignment placing a module component) blocks an uninstall, or
-an upgrade that drops it, as `MODULE_ROW_IN_USE` with `meta.type`, `meta.key` and
-`meta.dependants`. A removed permission still takes its grant rows as a cascade.
+**Uninstalls** (C18). A host row a surviving row places blocks an uninstall, or an upgrade that
+drops it, as `MODULE_ROW_IN_USE` with `meta.type`, `meta.key` and `meta.dependants`. A removed
+permission still takes its grant rows as a cascade.
 
-**The files** (`core_modules::ui_files`, C3–C6, C25, C26). `GET`/`HEAD
-/ui/modules/{moduleId}/{uiSha256}/{*file}` (edge route `core.ui.modules`: root, tenantless, public,
-response-header profile `cacheable`) serves `ui-manifest.json` and each `assets/<name>.js` the
-manifest pins, of registry versions only (withdrawn ones too, so their installs keep their
-screens). The answer comes from memory: the index of every registry version's UI manifest, loaded
-by the startup task `module ui index` in one platform read labelled `module-ui-read` (readiness
-waits for it) and read again only in its `ConfigChanged` handler for `module-versions` (rule 3). A
-hit is `200` with `Cache-Control: public, max-age=31536000, immutable`, a strong `ETag` (the
-digest), `304` on a match; an unknown pair or file is `404` and a store failure or an index not yet
-loaded `503`, both `no-store`. Bytes come from a cache keyed by digest, bounded by
-`modules.ui.cache-bytes` (`0` turns it off), with one store read per concurrent miss. Metrics:
-`kn.module.ui.files` (`outcome`), `kn.module.ui.cache_bytes`, `kn.module.ui.index_versions`; no
-tenant or module label.
+**Migrations** (p4/16 C4, C13). `kn migrate`'s `remove-module-ui-settings`
+(`kn_core::settings::remove_module_ui_settings_step`) deletes the stored values of
+`modules.ui.max-file-bytes`, `modules.ui.max-bytes`, `modules.ui.max-files` and
+`modules.ui.cache-bytes`, and `retire-isolated-ui-settings` (`kn_core::edge::retire_isolated_ui_step`)
+deletes `edge.isolated-ui.origin` and rewrites a stored `edge.response-headers` without the
+`isolated-ui` profile and with `'none'` for `{isolatedUiOrigin}`; each change is one
+`ConfigChanged`, and a second run changes nothing. core-settings admits no `{isolatedUiOrigin}`
+placeholder.
 
-**The manifest** (C7, C8). `/{slug}/api/ui/manifest` has the relationship `moduleBundles`: one
-`ui-module-bundles` resource per install of a registered version with a `ui` whose status is
-`active` or `pending`, ordered by module id, with `moduleId`, `version`, `manifest` (the file
-route's URL), `integrity` (SRI of the stored digest) and `exposes` (each block's contract compiled
-from the tenant's `components` row; actions have none). It is built from the index and the install
-rows; no blob is read. The safe manifest has none. A `tenant-modules` change is a manifest input,
-so the socket sends `manifest.changed`.
+**The manifest.** `/{slug}/api/ui/manifest` has no module bundle member. A `tenant-modules` change
+is still a manifest input (its `moduleRoutes` reads the active installs), so the socket sends
+`manifest.changed`.
 
 ## The modules pages (kn-dev spec p4/09)
 
@@ -1064,83 +1071,6 @@ exist for them:
 
 The tenant pages are under `/setup/modules`, not `/modules`: `modules` is a reserved first segment
 (spec p4/06 C9: the edge sends `/{slug}/modules/**` to the module route proxy).
-
-## Isolated module UI (kn-dev spec p4/14)
-
-A tenant version's UI (a version nobody registered) runs in sandboxed, opaque frames on a separate
-origin, never on the app's. **Security paths**: `crates/core-modules/src/isolated_ui.rs` and
-`isolated_ui/`, `contributors/ui.rs`, `crates/core-api/src/ui_manifest.rs`,
-`crates/core-settings/src/validators.rs`.
-
-**On or off** (C2, `core_settings::validators`). Isolated UI is on only while kn-edge's platform
-setting `edge.isolated-ui.origin` is set, is not the origin of `platform.public-base-url` or of the
-issuer base and not on the issuer's host, and the stored `edge.response-headers` has an
-`isolated-ui` profile (`isolated_origin_of`, the one decision the plan, the manifest, the file
-route and the origin handler share). A platform write that would make the isolated origin shared
-(either key, whichever is written last) is `422 SETTING_INVALID` at `/data/attributes/value` with
-`meta.setting` and `meta.reason: ISOLATED_ORIGIN_SHARED`. Off, a tenant version's `ui` is the
-install blocker `MODULE_UI_ISOLATION_UNAVAILABLE` at `/ui`, the manifest's `isolatedModules` is
-empty and the file route answers `404`.
-
-**The plan** (C17, `contributors::ui` tenant branch). A tenant version runs U1, U2 and U6–U10
-(U3–U5 judge the shared-module surface an isolated frame never gets), then I1–I5, each
-`MODULE_UI_INVALID` at `/ui` with `meta.problem`: `ISOLATED_KIND` (blocks only), `ISOLATED_SHARED`
-(no `shared` specifier), `ISOLATED_PLACEMENT` (no `record-action`), `ISOLATED_SLOTS` (no slots),
-`ISOLATED_BINDING` (a packaged `ui-views` node or `ui-slot-assignments` target that places one of
-this module's blocks binds `$source`, `$state`, `$route` or `$formula`, or wires an event; `meta`
-names the row, its type and the RFC 6901 pointer). An enable runs them again. `consent.ui` is
-`{sha256, runs: "isolated", components: [], disclosure}` with `plan::ISOLATED_DISCLOSURE`; an
-upgrade to a new UI digest widens it.
-
-**The route** (C3–C6, Annex A). `GET`/`HEAD /{slug}/module-ui/{moduleId}/{uiSha256}/{*file}`, edge
-row `core.ui.isolated` (base `isolated-ui`, tenant, public, cors `upstream`, profile `isolated-ui`,
-`forwardCredentials: false`): the edge routes it only on the isolated host. The tenant is the
-assertion's `tid` and the path's slug must be its slug; the raw path is matched byte for byte, so
-no `%` form names a file. It serves, for an `active` or `pending` install of a tenant version:
-
-- `frames/<key>.html` for each `block` expose: the frame document core writes
-  (`isolated_ui::frame`, byte-exact against kn-protocol `schemas/ui/isolated-frame-vectors.json`),
-  `text/html; charset=utf-8`, `Cache-Control: no-cache`, and `Kn-Script-Hashes` (the `'sha256-…'`
-  of its import map, which the edge puts in the profile's `{scriptHashes}`);
-- each `assets/….js` the stored UI manifest pins, `text/javascript; charset=utf-8`, `immutable`,
-  read through p4/08's bytes cache (`UiFiles::bytes_with`, each tenant's reads in its own flight).
-
-Every answer carries `Access-Control-Allow-Origin: *` (kn-edge forbids `Access-Control-*` in a
-profile and passes this one through on `isolated-ui` routes only), a strong `ETag`
-(`"<sha256 hex of the body>"`) with `304`, `Content-Length` and `Accept-Ranges: none`. A miss is
-`404` `no-store` from memory; a store failure, or the index not yet loaded, `503` `no-store` with
-`Retry-After: 5`. Off is `404` before anything else.
-
-**The index** (C7, rule 3). Per tenant, `(moduleId, uiSha256)` to the version's files and frame
-documents. The startup task `module isolated ui index` (readiness waits for it) loads it, one
-`TenantTx` per routable tenant. After that a tenant's entry changes only in the `ConfigChanged`
-handlers of `tenant-modules` (that tenant reloaded, in one `TenantTx`) and `tenants` (a gone or
-unroutable tenant's entry goes; a renamed slug reloads). The handlers only queue each delivery for
-the index's one worker, which applies them in order: the dispatcher runs a delivery's handlers one
-after another, so a store read in a handler would hold back authorization's reload of the same or
-the next event. When a `tenant-modules` change alters what a tenant's manifest lists, the worker
-then sends that tenant one `ui-isolated-modules` reload, so a shell that re-read its manifest
-before the worker ran reads it again. A version whose stored UI manifest holds a
-path or value off Annex A's grammars is not indexed. Metrics: `kn.module.isolated_ui.files`
-(`outcome`: `served`, `not_modified`, `not_found`, `unavailable`) and
-`kn.module.isolated_ui.index_entries`; no tenant or module label.
-
-**The manifest** (C9). `/{slug}/api/ui/manifest` has the relationship `isolatedModules`: one
-`ui-isolated-modules` resource per `active` or `pending` install the index holds, ordered by module
-id, with `moduleId`, `version`, `name`, `frames` (`{isolated origin}/{slug}/module-ui/{moduleId}/{uiSha256}/frames/`)
-and `exposes` (each block's contract from the tenant's `components` row, `slots: []`). Safe mode has
-none. The `setting-platform-values` handler decides "off" again; when that or the origin changed it
-enqueues, per tenant in its `TenantTx`, a `kn.config.reload` of `ui-isolated-modules` through the
-outbox, which the realtime hub turns into that tenant's `manifest.changed`. The isolated index's
-handlers are registered before the hub's, so a manifest re-read sees the new index.
-
-**`kn migrate`** warns (and never fails) when a stored `edge.response-headers` value has no
-`isolated-ui` profile (`warn-response-headers-without-isolated-ui-profile`, C6) or its `shell`
-profile's `Content-Security-Policy` has no `frame-src` (`warn-shell-profile-without-frame-src`,
-C8: add `frame-src {isolatedUiOrigin}`). It warns too when `edge.connect-origins` lists an origin
-and a stored `shell` profile's `connect-src` has no `{connectOrigins}`
-(`warn-shell-profile-without-connect-origins`, kn-dev spec p6/04 C16): the setting has no effect
-until the profile names it.
 
 ## Distribution modules (kn-dev spec p4/01 C21–C23, p4/07 C27, C28, D7)
 

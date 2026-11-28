@@ -258,5 +258,21 @@
   "request-headers-framing": {
     "constraint": "notAllowed",
     "pointer": "/routes/0/requestHeaders/0"
+  },
+  "stream-on-post": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
+  },
+  "stream-on-get-and-head": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
+  },
+  "stream-on-sse": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
+  },
+  "response-mode-unknown": {
+    "constraint": "enum",
+    "pointer": "/routes/0/responseMode"
   }
 }

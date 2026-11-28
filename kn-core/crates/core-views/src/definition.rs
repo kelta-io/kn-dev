@@ -568,7 +568,7 @@ fn check_module_route(name: &str, members: &Map<String, Value>, at: &str, walk: 
         Some(Value::Object(query)) if query.len() <= 16 => {
             for (key, item) in query {
                 let pointer = child(&child(at, "query"), key);
-                if !is_name(key) {
+                if !query_key_ok(key) {
                     walk.report
                         .error(CODE, pointer, "This query parameter name is not allowed");
                     continue;
@@ -604,6 +604,20 @@ fn check_module_route(name: &str, members: &Map<String, Value>, at: &str, walk: 
             "The tenant serves no such module route",
         ),
     }
+}
+
+/// A `module-route` source's query key (kn-dev spec p4/16 G1): `name` or `name[name]`, each part
+/// a binding name; `page` and `page[...]` are the runtime's (it owns paging), so a view never
+/// sets them.
+fn query_key_ok(key: &str) -> bool {
+    let (base, inner) = match key.split_once('[') {
+        None => (key, None),
+        Some((base, rest)) => match rest.strip_suffix(']') {
+            Some(inner) => (base, Some(inner)),
+            None => return false,
+        },
+    };
+    base != "page" && is_name(base) && inner.is_none_or(is_name)
 }
 
 /// The `(module, route)` pairs of `definition`'s `module-route` sources, each once and sorted: what

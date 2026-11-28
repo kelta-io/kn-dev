@@ -9,14 +9,15 @@ logs) and [slice 18](../specs/p5/18-metrics-dashboards.md) (metrics and dashboar
 numbers are marked `18 Cn` below).
 
 kn-observability is the tenant's request log, request detail, log viewer, metrics and dashboards:
-a **native platform distribution module** (spec C9) built on `kn-module`. Core calls its six
+a **native platform distribution module** (spec C9) built on `kn-module`. Core calls its eight
 routes at its native address for every tenant (C20); it reads the platform's trace store (Tempo),
 log store (Loki) and metrics store (Prometheus/Mimir, the span metrics Tempo's generator writes
 over the edge's entry spans, 18 C2) and adds the tenant matcher itself. It calls no platform API
-and holds no tenant data.
+and holds no tenant data. Its pages are data: the package's views (catalog parts over
+module-route sources, kn-dev spec p4/16 C10), with no UI code.
 
 **Security paths** (rule 10, spec C30): `crates/kn-observability/src/query/`, `src/query.rs`,
-`src/scope.rs`, `src/backends/credential.rs` and `ui/**`; for span metrics also kn-dev
+`src/scope.rs` and `src/backends/credential.rs`; for span metrics also kn-dev
 `compose/lgtm/` (the generator config decides what a metric's tenant label means, 18 C2). The entries in the root `.github/security-paths.yaml`
 are added with the slice; a PR that touches them waits for Craig's review.
 
@@ -27,7 +28,7 @@ are added with the slice; a PR that touches them waits for Craig's review.
 | `crates/kn-observability/src/lib.rs` | `service(bootstrap, config, topology, binary, migrate_command)`, `SERVICE_NAME` (`observability`), `SERVICE_NAMES`, `BUILD` | C28 |
 | `src/config.rs` | `VARS` (`KN_CORE_INTERNAL_URL` and the `kn-module` variables; any other `KN_OBSERVABILITY_*` is refused), `Config`, `Topology`, the native `ModuleConfig` (JWKS defaults to core's internal module-call JWKS) | C28 |
 | `src/scope.rs` | `TenantScope`: made only from a verified route call's `tid` (`TenantScope::of`); no literal, `Default` or serde | C11 |
-| `src/routes.rs`, `routes/params.rs` | the route handlers: every query parameter parsed into a typed filter, JSON:API answers, `links.next`, `meta.sampleRatio`, the `424`/`404` errors | C13, C15, C17 |
+| `src/routes.rs`, `routes/params.rs` | the route handlers: every query parameter parsed into a typed filter, JSON:API answers, `links.next`, `meta.sampleRatio`, the `424`/`404` errors; `request-spans` and `request-span` (`/requests/{traceId}/spans[/{spanId}]`, a trace's spans as `spans` resources, `400 INVALID_SPAN_ID`, `404 SPAN_NOT_FOUND`) for the request view; a trace's logs (`filter[traceId]`) default to the longest allowed window | C13, C15, C17; p4/16 C10 |
 | `src/query.rs` | `TelemetryQuery` (the port), `Backends` (the adapter, settings read at each call), the cursor (`filter_hash`, bound to its filters and range), the bounded HTTP client (no redirect, deadline, byte cap, org id and credential only on the configured origin) | C12, C16, C17 |
 | `src/query/render.rs` | the one renderer of TraceQL, LogQL and PromQL (`render::promql`): the tenant conjunct or matcher first, every value a quoted literal (`quote`, `regex_escape`), `MAX_LITERAL_BYTES`; PromQL selectors `{kn_tenant_id=…, kn_entry="true", …}`, every aggregation `sum by (kn_tenant_id, …)`, only `rate`, `increase`, `histogram_quantile` | C14, 18 C4 |
 | `src/query/prometheus.rs` | the metrics backend: summary (one counts query, avg and three quantiles), series, endpoints; ranges aligned; a per-tenant concurrency cap; a 15 s per-tenant answer cache; every series re-checked (tenant, route, method, status) and dropped and counted otherwise; the metric probe (`424 … metric-missing`); Prometheus errors mapped to the `424`s | 18 C3–C7, C22 |
@@ -36,10 +37,8 @@ are added with the slice; a PR that touches them waits for Craig's review.
 | `src/settings.rs` | the `observability.*` settings and their readers; `exposed-attributes` never holds the tenant or user key | C19 |
 | `src/wiring.rs` | the native mount `BASE_PATH` (`/modules/kn-observability`), the config task, the module task (the module is built once settings load), `CoreTenants`, health | C28 |
 | `src/migrate.rs` | `MIGRATE_COMMAND`, the one step `seed-module` (`kn_core::module_seed`) | C9 |
-| `crates/kn-observability/module` | a link to kn-protocol `modules/kn-observability/` (`monorepo/symlinks.txt`): the manifest, the package and the built UI bundle `ui/`, which the manifest's `ui` pins | C9, C22 |
-| `crates/kn-observability/build.rs` | embeds the bundle: one `include_bytes!` per file `ui/ui-manifest.json` lists (`package::UI_FILES`), served by the module and passed to the seed (`seed::check_with_files`) | C22 |
-| `kn-conformance.json` | the kit's fixtures for the six routes | C29 |
-| `ui/` | the UI source: `kn-observability.request-list`, `.request-detail`, `.log-list`, and (18 C14–C16) `.metric-range`, `.metric-summary`, `.metric-chart` (SVG, no chart library), `.endpoint-table` with `src/metrics.ts` (the metrics API reader, every label value re-validated) on `@kn/shell-api`, built by `knModule` into kn-protocol `modules/kn-observability/ui/`, which also writes the package's `records/components.json` | C26 |
+| `crates/kn-observability/module` | a link to kn-protocol `modules/kn-observability/` (`monorepo/symlinks.txt`): the manifest and the package (its views, routes and messages; kn-dev spec p4/16 C10) | C9, C22 |
+| `kn-conformance.json` | the kit's fixtures for the routes | C29 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C28 |
 
 ## Rules
@@ -54,9 +53,9 @@ are added with the slice; a PR that touches them waits for Craig's review.
   shown.
 - **No tenant literal in a `.rs` file.** Use `kn_telemetry::tenant::{ATTRIBUTE, LOKI_ATTRIBUTE,
   VISIBLE_ATTRIBUTE}`; CI's guard refuses the literals outside kn-telemetry.
-- **The UI renders text only.** No HTML, Markdown, auto-linking or `dangerouslySetInnerHTML`
-  (a source test enforces it); links only from ids `api.ts` validated; pages are opened by route
-  name.
+- **The pages are catalog views.** The package's `ui-views` place only catalog parts (tables,
+  stats, charts, the interval tree) over this module's `GET` routes; a page is opened by route
+  name, and a value is shown as text by the part that renders it.
 - **A backend failure is `424`**, never an empty list or zeros (`meta.backend` names it:
   `traces`, `logs` or `metrics`).
 - **PromQL never aggregates the tenant away.** A new metrics query is a new renderer function with
@@ -72,16 +71,12 @@ cargo nextest run --locked -j 4 -p kn-observability          # unit, routes, the
 cargo test --doc --locked -p kn-observability                # the TenantScope compile_fail doctests
 cargo clippy --locked --all-targets --all-features -p kn-observability -- -D warnings
 cargo nextest run -p kn-observability --run-ignored only     # lgtm_it: grafana/otel-lgtm by digest, needs docker (nightly)
-pnpm --filter @kn/observability-ui run typecheck && pnpm --filter @kn/observability-ui run test
-pnpm --filter @kn/observability-ui run check                 # the committed bundle and components.json are the build's
 ```
 
-After a change under `ui/src/`, run `pnpm --filter @kn/observability-ui run build` (it rewrites
-kn-protocol `modules/kn-observability/ui/` and `package/records/components.json`), then
-`node kn-protocol/scripts/module-packages.mjs` (the package digest moves) and set the manifest's
-`ui.manifest.sha256` to the new `ui/ui-manifest.json`'s; `package::tests` fail until both pins
-match. A changed bundle is a new module version (bump `version` in the manifest, `Cargo.toml` and
-`ui/vite.config.ts` together).
+After a change under kn-protocol `modules/kn-observability/package/`, run
+`node kn-protocol/scripts/module-packages.mjs` (it rewrites `kn-package.json` and the manifest's
+`package.sha256`); `package::tests` fail until the pin matches. A changed package is a new module
+version (bump `version` in the manifest and `Cargo.toml` together).
 
 ## Operations
 

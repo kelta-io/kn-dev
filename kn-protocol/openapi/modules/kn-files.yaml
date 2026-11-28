@@ -9,9 +9,10 @@ info:
   version: 1.0.0
   description: |
     An attachment is one file on one record (its parent: a collection name and a record id). The
-    bytes never pass through the platform: the client `PUT`s them straight to the S3-compatible
+    bytes of an upload never pass through the platform: the client `PUT`s them straight to the S3-compatible
     store with the upload link `meta.upload` of the create answer, then completes the upload, and
-    downloads with a link from `download-links`. Links are bearer capabilities: answered once, never
+    downloads through `content`, which streams the stored bytes (kn-dev spec p4/16 C9), or with a
+    link from `download-links`. Links are bearer capabilities: answered once, never
     stored or logged. Every answer is `Cache-Control: no-store` (the edge's `module` profile).
 
     **Access** (C6, C7): the tenant and the caller are the signed call's, never a parameter. Core
@@ -47,6 +48,9 @@ paths:
         required` with `source.parameter` naming it. A parent the caller cannot read, or that does
         not exist, answers `404 NOT_FOUND`. `links.next` is present when more rows follow; it
         repeats the filters and the page size with `page[after]`, the last row's id.
+        `meta.editable` is whether the caller may edit the parent, the check a create or delete
+        makes (kn-dev spec p4/16 C9): the attachments view shows attach and delete only when it is
+        `true`. A failed check is `424 FILES_ACCESS_UNAVAILABLE`, never a guess.
       x-kn-caller: member
       parameters:
         - { name: 'filter[collection]', in: query, required: true, schema: { type: string, minLength: 1, maxLength: 255 }, description: The parent's collection name. }
@@ -202,6 +206,37 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '424': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /attachments/{id}/content:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    get:
+      operationId: getAttachmentContent
+      summary: The bytes of a STORED attachment, streamed (kn-dev spec p4/16 C9).
+      description: |
+        Needs read access to the parent, the check a get makes: a parent the caller cannot read is
+        `404 NOT_FOUND`, before any byte. Not STORED is `409 ATTACHMENT_NOT_STORED`. The module
+        route is `responseMode: stream`: kn-files streams the object from the store without
+        buffering it, and the edge passes it through. `Content-Length` is the stored size; a store
+        object of another size is `424 FILES_STORE_UNAVAILABLE`. `Content-Type` is
+        `application/octet-stream` and `Content-Disposition` is `attachment; filename="<ASCII
+        fallback>"; filename*=UTF-8''<RFC 5987 name>`: every download is saved, never rendered.
+        Each download is audited (`files.attachment.download-link-issued`) before its first byte.
+        The attachments view's download row action is this route with `save: true`.
+      x-kn-caller: member
+      responses:
+        '200':
+          description: The stored bytes.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Content-Length: { schema: { type: integer, minimum: 1 } }
+            Content-Disposition: { schema: { type: string, pattern: '^attachment; ' } }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -347,6 +382,11 @@ components:
                   - type: object
                     properties:
                       attributes: { type: object, properties: { status: { const: STORED } } }
+            meta:
+              type: object
+              required: [editable]
+              properties:
+                editable: { type: boolean, description: 'Whether the caller may edit the parent record: attach and delete would pass its check.' }
             links:
               type: object
               properties:

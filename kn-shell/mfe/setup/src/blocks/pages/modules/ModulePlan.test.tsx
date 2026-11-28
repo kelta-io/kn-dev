@@ -13,7 +13,6 @@ import {
   OTHER_DIGEST,
   planDocument,
   ROUTES,
-  UI_DISCLOSURE,
   VERSION_ID,
   versionResource,
 } from './fixtures.ts';
@@ -75,7 +74,7 @@ describe('kn.module-plan (kn-dev spec p4/09 C9)', () => {
     expect(screen.getByTestId('module-plan-requires')).toHaveTextContent('Not available');
     expect(screen.getByTestId('module-plan-routes')).toHaveTextContent('/modules/acc-billing/webhooks/stripe');
     expect(screen.getByTestId('module-plan-routes')).toHaveTextContent('Public');
-    expect(screen.getByTestId('module-plan-ui')).toHaveTextContent('same-origin');
+    expect(screen.queryByTestId('module-plan-ui')).toBeNull();
     expect(screen.getByTestId('module-plan-widened')).toHaveTextContent('api.stripe.com:443');
     expect(screen.getByTestId('module-plan-settings')).toHaveTextContent('greeting');
     expect(screen.getByTestId('module-plan-package')).toHaveTextContent('invoices');
@@ -98,8 +97,7 @@ describe('kn.module-plan (kn-dev spec p4/09 C9)', () => {
 
   it('shows disclosures verbatim', async () => {
     setup({ [PLANS]: () => jsonApi(200, planDocument()) });
-    expect(await screen.findByTestId('module-plan-ui')).toHaveTextContent(UI_DISCLOSURE);
-    expect(screen.getByTestId('module-plan-capabilities')).toHaveTextContent(
+    expect(await screen.findByTestId('module-plan-capabilities')).toHaveTextContent(
       'This hook runs before every invoice is created.',
     );
     expect(screen.getByTestId('module-plan-routes')).toHaveTextContent(

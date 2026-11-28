@@ -52,7 +52,13 @@ The listener reads these when it accepts a connection; a change applies to the n
 | `edge.upstream.idle-timeout-ms` | 30000 | a pooled upstream connection's idle time |
 
 Per request, the route's `timeouts` or the `edge.upstream.*` defaults bound connect (`504`),
-the response (`504` before it starts) and the request write (`504`).
+the response (`504` before it starts) and the request write (`504`). The read timeout bounds
+each upstream read, not the whole response, and the edge never buffers or caps a response body:
+it passes each chunk on as it arrives, under the downstream write timeout. An `http` route that
+sets `timeouts.idleMs` (a module route with `responseMode: stream`, kn-dev spec p4/16, such as a
+kn-files download of several GiB) uses it as that per-read bound in place of `readMs`, so a slow
+but live download is never cut; core enforces the module's own idle and size limits. A shutdown's
+drain (below) can still end a long transfer.
 
 ### PROXY and the trust lists
 
@@ -81,38 +87,13 @@ path is removed, and the slug stays. RFC 8414's path-inserted metadata URL
 (`/.well-known/oauth-authorization-server{issuer path}/{slug}`) reaches kn-identity's
 appended form.
 
-### The isolated host
-
-kn-dev spec p4/14 C2, C3. The protected platform setting `edge.isolated-ui.origin` (default `""`)
-names the origin that serves isolated module UI, a tenant-installed module's screens, and nothing
-else: `https://host[:port]`, or `http://` on a loopback host only, with no path. The edge reads it
-with its settings and matches its host like the issuer's (lowercased, no trailing dot, no default
-port).
-
-- **Isolated UI is off** while the value is empty, off its grammar, equal to the issuer base's
-  origin or host, or equal to the origin of `platform.public-base-url`, and while the effective
-  `edge.response-headers` has no `isolated-ui` profile. The edge then has no isolated host and
-  `{isolatedUiOrigin}` fills with `'none'`. A refused value is logged (`isolated UI origin
-  refused`, with the reason and never the value) once per settings snapshot. Core refuses the
-  same values on write and decides "off" from the same two stored values.
-- **On the isolated host** the edge drops `Cookie` and `Authorization` before any step, so no
-  credential is read there. Only core's `core.ui.isolated` (`/{slug}/module-ui/**`, `GET` and
-  `HEAD`) and the tenantless `root` health and `robots.txt` answer. Every other path is `404
-  NOT_FOUND` and every other method `405`, both in the `isolated-ui` profile.
-- **On every other host** `/{slug}/module-ui` and below is the edge's `404 NOT_FOUND`, decided
-  before the route table, whether isolated UI is on or off.
-- **Use a host under a registrable domain of its own** (`kelta-modules.example`, not
-  `modules.app.example`), so a frame is another site: its own renderer process under site
-  isolation, and no cookie of the app's domain reaches it. Give that host nothing else. No cookie,
-  session or storage ever lives there.
-- **Every installed tenant module's UI code is public there**: anyone with its address can
-  download it, with no session. Only the module's code and its pins are served, never data.
-
 ## Response headers
 
 The setting `edge.response-headers` maps a profile name to the headers the edge sets on every
-response of a route with that profile, replacing the upstream's. A value may hold five
-placeholders and no other brace:
+response of a route with that profile, replacing the upstream's. A value may hold four
+placeholders and no other brace. (kn-dev spec p4/16 C13 retired p4/14's `{isolatedUiOrigin}`
+and its `isolated-ui` profile: a stored value that still holds the placeholder breaks this rule,
+so the edge logs it and keeps the compiled default until core's migration rewrites it.)
 
 - `{issuerOrigin}`: the issuer base's origin, filled when the settings load.
 - `{imageOrigins}` (kn-dev spec p2/05 D11): the origins of the setting `edge.image-origins`
@@ -131,15 +112,6 @@ placeholders and no other brace:
   profile keeps its value**: add `{connectOrigins}` to its `connect-src`, or the setting has no
   effect (`kn migrate` warns while `edge.connect-origins` lists an origin and a stored `shell`
   profile has no `{connectOrigins}`).
-- `{isolatedUiOrigin}` (kn-dev spec p4/14 C8): the isolated origin, filled when the settings
-  load, or `'none'` while isolated UI is off (above). Unlike the other placeholders it never fills
-  with nothing, so `frame-src {isolatedUiOrigin}` never falls open to `default-src`. The edge's
-  own replies (errors, preflights) always fill it with `'none'`: only an upstream's answer
-  carries the origin. The seeded `shell` profile has `frame-src {isolatedUiOrigin};` after its
-  `connect-src`, so the shell can frame the isolated origin and nothing else, and never runs or
-  fetches anything from it. **An install that customized its `shell` profile keeps its value**:
-  add `frame-src {isolatedUiOrigin}` to it, or isolated module UI cannot be framed (`kn migrate`
-  warns).
 - `{scriptHashes}` (kn-dev spec p2/09a → The CSP hash): filled per response from the upstream's
   `Kn-Script-Hashes` header, when it holds 1 to 8 tokens `'sha256-<43 base64 characters>='`
   separated by single spaces. An absent or broken header (a 9th token, another algorithm, a
@@ -147,6 +119,9 @@ placeholders and no other brace:
   it goes: `script-src 'self' {scriptHashes};` becomes `script-src 'self';`. A broken header logs a
   `warn` naming the profile, never the value. The edge's own replies (errors, preflights) always
   fill it with nothing.
+
+The seeded `shell` profile's CSP has `frame-src 'none'` (kn-dev spec p4/16 C13): the shell frames
+nothing, since a module's UI is catalog views rendered by the shell itself.
 
 The seeded `shell` profile's CSP has `script-src 'self' 'wasm-unsafe-eval' {scriptHashes}`: kn-shell's nginx sends
 the hash of the inline import map with each `index.html`. **An install that customized its
@@ -174,19 +149,6 @@ framed, be read from another site or be cached. **An install with a stored
 `api`, whose policy has no `sandbox`: add the `module` profile above to the stored value before
 any tenant installs a module with routes. `kn migrate` warns while a stored value has none.
 
-**The `isolated-ui` profile** (kn-dev spec p4/14 C6) is the one the isolated host answers under:
-`Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self'
-{scriptHashes}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:
-blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; object-src
-'none'; form-action 'none'; base-uri 'none'`, `nosniff`, `Referrer-Policy: no-referrer`, a
-`Permissions-Policy` denying the `api` profile's features plus `payment`, `usb`, `serial`, `hid`,
-`bluetooth`, `display-capture`, `clipboard-read` and `clipboard-write`,
-`Cross-Origin-Resource-Policy: cross-origin` and the `api` profile's `Strict-Transport-Security`.
-No `X-Frame-Options`: the frame holds nothing to protect. `{scriptHashes}` takes the hash of the
-frame document's import map from core's `Kn-Script-Hashes`. **A stored `edge.response-headers`
-value without this profile keeps isolated UI off**: add it before setting
-`edge.isolated-ui.origin` (`kn migrate` warns).
-
 **The `static` profile** (kn-dev spec p5/19 C25) is the one the CLI's files (`/cli/**`, route
 `cli.files`) answer under: `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`,
 nothing else. No `Content-Security-Policy` and no caching header, so kn-cli's own
@@ -197,9 +159,7 @@ value.
 
 **CORS headers from an upstream.** A profile may not name `Access-Control-*`. On a `cors: edge`
 route CORS is the edge's own, and an upstream's `Access-Control-Allow-Origin` is removed. On a
-`cors: upstream` route it passes through: kn-identity's routes, and `core.ui.isolated`, where core
-sets `Access-Control-Allow-Origin: *` itself (an opaque frame's module scripts are CORS requests
-from origin `null`, and the files hold no data).
+`cors: upstream` route it passes through: kn-identity's routes.
 
 The edge removes every `Kn-*` header (any case) from every upstream response, on every route:
 `Kn-` is the edge's namespace in both directions, and a request's `Kn-*` headers are stripped

@@ -20,7 +20,6 @@ import {
   text,
   textList,
 } from '../router/params.ts';
-import { ModuleRecordActions } from '../router/recordActions.tsx';
 import { useShell } from '../shell/context.tsx';
 import { AssignedView, useRouteSlots, useTabParam } from '../slots/slots.tsx';
 import { hierarchyMode, scopeFilter } from './hierarchyMode.ts';
@@ -110,22 +109,19 @@ export function RecordDetailPage(props: PageProps): ReactNode {
   const actions = textList(props.actions);
   const standard = <RecordDetail collection={collection} id={id} routes={routes} actions={actions} />;
   const view = slots.page('detail.page');
-  // Its module record actions (kn-dev spec p4/08 C10), wherever the detail is mounted from.
   return (
-    <ModuleRecordActions source={actions}>
-      <RecordPageProvider
-        routes={routes}
-        actions={actions}
-        slotActions={slots.actions}
-        tabs={slots.tabs}
-        tab={tab}
-        onTabChange={onTabChange}
-        rail={slots.rail}
-      >
-        {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} />}
-        <ApprovalEvents collection={collection} id={id} />
-      </RecordPageProvider>
-    </ModuleRecordActions>
+    <RecordPageProvider
+      routes={routes}
+      actions={actions}
+      slotActions={slots.actions}
+      tabs={slots.tabs}
+      tab={tab}
+      onTabChange={onTabChange}
+      rail={slots.rail}
+    >
+      {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} />}
+      <ApprovalEvents collection={collection} id={id} />
+    </RecordPageProvider>
   );
 }
 

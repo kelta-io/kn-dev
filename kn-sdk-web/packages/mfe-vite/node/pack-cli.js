@@ -9,8 +9,8 @@ if (source === undefined || out === undefined || rest.length > 0 || source.start
     process.exit(2);
 }
 try {
-    const packed = packModule(source, out);
-    console.log(`wrote ${out}: kn-module.json, kn-package.json${packed.uiManifest === null ? '' : ', ui/'}`);
+    packModule(source, out);
+    console.log(`wrote ${out}: kn-module.json, kn-package.json`);
 }
 catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

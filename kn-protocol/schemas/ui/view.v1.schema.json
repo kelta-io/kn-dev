@@ -36,6 +36,13 @@
       "not": { "enum": ["prototype", "constructor", "links", "relationships"] },
       "description": "A state, source, action, slot, event, route parameter or formula input name."
     },
+    "queryName": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\[[a-z][A-Za-z0-9]*\\])?$",
+      "maxLength": 64,
+      "not": { "pattern": "^page(\\[|$)" },
+      "description": "A `module-route` source's query parameter name (kn-dev spec p4/16 G1): a name, or a name with one bracketed member (`filter[from]`). `page` and `page[…]` are the runtime's: it sends `pageSize` as `page[size]` and follows `links.next`."
+    },
     "nodeId": {
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
@@ -352,7 +359,7 @@
     },
     "moduleRouteSource": {
       "type": "object",
-      "description": "One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A param or query value that is not a non-empty string without `/` (a number or boolean query value is sent as text) leaves the source missing. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.",
+      "description": "One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A `params` value that is not a non-empty string without `/` leaves the source missing, so no request goes. A `query` value that resolves to null or `''` omits that parameter; a number or boolean query value is sent as text. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.",
       "required": ["kind", "module", "route"],
       "additionalProperties": false,
       "properties": {
@@ -368,8 +375,9 @@
         "query": {
           "type": "object",
           "maxProperties": 16,
-          "propertyNames": { "$ref": "#/$defs/name" },
-          "additionalProperties": { "$ref": "#/$defs/literalOrBinding" }
+          "propertyNames": { "$ref": "#/$defs/queryName" },
+          "additionalProperties": { "$ref": "#/$defs/literalOrBinding" },
+          "description": "The query parameters, each `name` or one bracketed member `name[member]` (`filter[from]`); never `page` or `page[…]`, which the runtime owns (`pageSize`, `links.next`)."
         },
         "pageSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "activation": { "$ref": "#/$defs/activation" }

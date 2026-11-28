@@ -22,7 +22,7 @@ export const DEFAULT_TIMEOUT_MS = 30000
 export const DEFAULT_MAX_BODY_BYTES = 262144
 /** `timeouts.readMs` sits this far above the route's `timeoutMs`, so core's error wins (C3). */
 export const READ_MARGIN_MS = 5000
-/** kn-routes' largest timeout: the `idleMs` of a derived `sse` or `ws` route. */
+/** kn-routes' largest timeout: the `idleMs` of a derived `sse`, `ws` or stream (`responseMode: stream`) route. */
 export const MAX_IDLE_MS = 86400000
 
 /** kn-dev spec p4/06 C14: the headers every `required` route forwards (kn-routes `REQUIRED_FORWARDED`). */
@@ -132,7 +132,9 @@ export function compile(moduleId, file) {
     .map((route) => {
       const kind = route.kind ?? 'http'
       const timeouts = { readMs: (route.timeoutMs ?? DEFAULT_TIMEOUT_MS) + READ_MARGIN_MS }
-      if (kind !== 'http') timeouts.idleMs = MAX_IDLE_MS
+      // A stream answer (kn-dev spec p4/16 `responseMode: stream`) is bounded by core's stream
+      // settings, as an `sse` or `ws` route's is, so the edge's own idle bound is the largest.
+      if (kind !== 'http' || route.responseMode === 'stream') timeouts.idleMs = MAX_IDLE_MS
       return {
         id: `module.${moduleId}.${route.key}`,
         owner: `module:${moduleId}`,

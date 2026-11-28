@@ -80,7 +80,8 @@ describe("conformance.sh", () => {
     assert.equal(parsed.length, want, "an INFO line is no case, and no SKIP line is printed");
     assert.ok(!words(result.stdout).includes("SKIP"));
     assert.match(result.stdout, /^PASS {3}conformance-stub › auth\.valid$/m);
-    assert.match(result.stdout, /^INFO {3}conformance-stub › version\.ui skipped as declared$/m);
+    assert.match(result.stdout, /^PASS {3}conformance-stub › version\.no-ui$/m);
+    assert.match(result.stdout, /^INFO {3}conformance-stub › version\.wasm-components skipped as declared$/m);
     assert.match(result.stdout, /^PASS {3}conformance-stub-wasm › version\.wasm-components$/m);
     assert.match(result.stdout, /^INFO {3}kn-billing › route\.sse-stream skipped as declared$/m);
   });
@@ -110,7 +111,7 @@ describe("conformance.sh", () => {
     ["an error", (l) => l.map((x) => (x.endsWith(" auth.expired") ? "ERROR auth.expired" : x)), /auth\.expired: the kit reported ERROR/],
     ["an unknown status", (l) => l.map((x) => (x.endsWith(" auth.typ") ? "MAYBE auth.typ" : x)), /auth\.typ: unknown status MAYBE/],
     ["an undeclared skip", (l) => l.map((x) => (x.endsWith(" health.ok") ? "SKIP  health.ok" : x)), /health\.ok: skipped, which the target does not declare/],
-    ["a declared skip that ran", (l) => l.map((x) => (x.endsWith(" version.ui") ? "PASS  version.ui" : x)), /version\.ui: declared skipped, the kit reported PASS/],
+    ["a declared skip that ran", (l) => l.map((x) => (x.endsWith(" version.wasm-components") ? "PASS  version.wasm-components" : x)), /version\.wasm-components: declared skipped, the kit reported PASS/],
     ["a missing check", (l) => l.filter((x) => !x.endsWith(" route.raw-body")), /route\.raw-body: the kit did not report it/],
     ["an unlisted check", (l) => [...l, "PASS  auth.brand-new"], /auth\.brand-new: the kit reported it, conformance-stub\.json does not list it/],
     ["a repeated check", (l) => [...l, "PASS  auth.valid"], /auth\.valid: reported 2 times/],
@@ -298,10 +299,10 @@ esac`);
     const passes = (target) => Object.values(expected(target)).filter((v) => v === "passed").length;
     const file = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8"));
 
-    test("the target files record the pinned versions' reports: kn-alerting 43 passes and 14 skips, kn-support 42 and 12", () => {
+    test("the target files record the pinned versions' reports: kn-alerting 44 passes and 13 skips, kn-support 42 and 12", () => {
       for (const [target, version, passed, skipped] of [
-        ["kn-alerting", "0.2.0", 43, 14],
-        ["kn-support", "0.3.0", 42, 12],
+        ["kn-alerting", "0.2.0", 44, 13],
+        ["kn-support", "0.4.0", 42, 12],
       ]) {
         const own = file(target);
         assert.equal(own.target, target);
@@ -379,7 +380,7 @@ esac`);
       assert.equal(readFileSync(path.join(seeded, "internal-token"), "utf8"), "twin-token");
       const own = JSON.parse(readFileSync(path.join(MODULES, "conformance", "inputs", "kn-files.json"), "utf8"));
       assert.deepEqual(JSON.parse(readFileSync(path.join(seeded, "fixtures.json"), "utf8")), { ...own, tenant: { id: TENANT, slug: "gate-a" } });
-      for (const name of ["kn-module.json", "kn-package.json", "ui/ui-manifest.json"]) {
+      for (const name of ["kn-module.json", "kn-package.json"]) {
         assert.equal(
           readFileSync(path.join(seeded, "manifest", name), "utf8"),
           readFileSync(path.join(GATE_DIR, "..", "..", "kn-protocol", "modules", "kn-files", name), "utf8"),

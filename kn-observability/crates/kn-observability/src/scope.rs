@@ -84,6 +84,8 @@ mod tests {
         for key in [
             "requests",
             "request",
+            "request-spans",
+            "request-span",
             "logs",
             "metrics-summary",
             "metrics-series",

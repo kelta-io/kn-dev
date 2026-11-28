@@ -141,7 +141,7 @@ test.describe('P4.06 module routes through the edge', forSlice('p4/06'), () => {
     });
     expect(metaOf(expectError(await fetchVersion(request, admin, twice.url), 422, 'INVALID_PACKAGE'))).toMatchObject(refused);
     // a valid file in a version with no base URL: no module to call
-    const unbased = publishModule(moduleFixture, { ui: false, label: 'p406-no-base', packageFiles: [routesFile([route('read', '/read')])] });
+    const unbased = publishModule(moduleFixture, { label: 'p406-no-base', packageFiles: [routesFile([route('read', '/read')])] });
     expect(metaOf(expectError(await fetchVersion(request, admin, unbased.url), 422, 'INVALID_PACKAGE'))).toMatchObject(refused);
 
     const platformRoutes = JSON.stringify({ formatVersion: 1, owner: 'acc-x', routes: [] });
@@ -149,7 +149,7 @@ test.describe('P4.06 module routes through the edge', forSlice('p4/06'), () => {
       { path: 'routes.json', content: platformRoutes },
       { path: 'route-policies.cedar', content: 'forbid (principal, action, resource);\n' },
     ]) {
-      const published = publishModule(moduleFixture, { ui: false, label: 'p406-platform', packageFiles: [file] });
+      const published = publishModule(moduleFixture, { label: 'p406-platform', packageFiles: [file] });
       const error = expectError(await fetchVersion(request, admin, published.url), 422, 'INVALID_PACKAGE');
       expect(metaOf(error)).toMatchObject({ file: PACKAGE_PATH, entry: file.path, problem: 'PLATFORM_CONTENT_NOT_ALLOWED' });
     }

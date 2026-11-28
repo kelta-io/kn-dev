@@ -9,8 +9,9 @@
 //!   version's remaining deadline and byte budget. `kn-egress` refuses a `Content-Length` above the
 //!   cap before the body and stops reading at the cap without one (C12).
 //! - Only a `200` passes; a `3xx` is `REDIRECT` (R4); any `Content-Encoding` but `identity` is
-//!   refused (C12). The manifest, the package and the UI manifest must be `application/json`
-//!   (C13). A pinned file is checked by its digest alone.
+//!   refused (C12). The manifest and the package must be `application/json` (C13). A pinned file
+//!   is checked by its digest alone. A version has no UI files to fetch: its manifest has no `ui`
+//!   (kn-dev spec p4/16 C1).
 //! - A path is resolved against the manifest's directory URL, and a file two entries name arrives
 //!   once.
 
@@ -27,7 +28,7 @@ use url::Url;
 
 use crate::manifest::{self, Manifest, Source};
 use crate::settings::Limits;
-use crate::{package, sha256_hex, ui};
+use crate::{package, sha256_hex};
 
 /// The longest URL a caller may give (C14).
 pub const MAX_URL: usize = 2048;
@@ -42,9 +43,10 @@ pub enum Kind {
     Manifest,
     /// The package document.
     Package,
-    /// The UI bundle's `ui-manifest.json`.
+    /// The UI bundle's `ui-manifest.json`: a stored row of a retired version only (kn-dev spec
+    /// p4/16 C6). Nothing fetches, seeds or serves one now.
     UiManifest,
-    /// One asset of the UI bundle.
+    /// One asset of a retired version's UI bundle (stored only).
     UiAsset,
     /// A wasm component.
     Wasm,
@@ -76,7 +78,7 @@ impl Kind {
 
     /// Whether the file must arrive as `application/json` (C13).
     fn json(self) -> bool {
-        matches!(self, Self::Manifest | Self::Package | Self::UiManifest)
+        matches!(self, Self::Manifest | Self::Package)
     }
 }
 
@@ -102,8 +104,7 @@ pub struct Fetched {
     pub manifest: Manifest,
     /// The checked package.
     pub package: package::Checked,
-    /// Every file, the manifest first, then the package, the UI manifest, its assets and the
-    /// wasm components.
+    /// Every file, the manifest first, then the package and the wasm components.
     pub files: Vec<File>,
 }
 
@@ -191,13 +192,6 @@ pub enum FetchError {
         /// Why.
         problem: package::Problem,
     },
-    /// `422 INVALID_UI_BUNDLE`.
-    Ui {
-        /// The UI manifest's path.
-        file: String,
-        /// Why.
-        problem: ui::Problem,
-    },
     /// `422 INVALID_WASM_COMPONENT` (spec p4/11 → Install checks).
     Wasm {
         /// The component's path.
@@ -216,7 +210,6 @@ impl FetchError {
             Self::Digest { .. } => "MODULE_DIGEST_MISMATCH",
             Self::Manifest(problems) => problems.first().map_or("INVALID_MANIFEST", manifest::Problem::code),
             Self::Package { .. } => "INVALID_PACKAGE",
-            Self::Ui { .. } => "INVALID_UI_BUNDLE",
             Self::Wasm { .. } => "INVALID_WASM_COMPONENT",
         }
     }
@@ -507,74 +500,6 @@ impl Fetcher {
             sha256: manifest.package.sha256.clone(),
             bytes: package_bytes,
         });
-
-        if let Some(ui_pin) = &manifest.ui {
-            let ui_bytes = self
-                .pinned(
-                    &policy,
-                    url,
-                    Kind::UiManifest,
-                    ui_pin,
-                    limits.ui_file_bytes,
-                    limits,
-                    &mut budget,
-                    &mut fetched,
-                )
-                .await?;
-            let invalid = |problem| FetchError::Ui {
-                file: ui_pin.path.clone(),
-                problem,
-            };
-            let assets = ui::check(&ui_bytes, &manifest.id, &manifest.version, limits.ui_files).map_err(invalid)?;
-            let mut ui_total = ui_bytes.len();
-            files.push(File {
-                kind: Kind::UiManifest,
-                path: ui_pin.path.clone(),
-                sha256: ui_pin.sha256.clone(),
-                bytes: ui_bytes,
-            });
-            let directory = ui_pin.path.rsplit_once('/').map_or("", |(dir, _)| dir);
-            for asset in assets {
-                let path = if directory.is_empty() {
-                    asset.path.clone()
-                } else {
-                    format!("{directory}/{}", asset.path)
-                };
-                let pin = manifest::Pin {
-                    path,
-                    sha256: asset.sha256,
-                };
-                let cap = limits.ui_file_bytes.min(limits.ui_bytes.saturating_sub(ui_total));
-                let bytes = match self
-                    .pinned(
-                        &policy,
-                        url,
-                        Kind::UiAsset,
-                        &pin,
-                        cap,
-                        limits,
-                        &mut budget,
-                        &mut fetched,
-                    )
-                    .await
-                {
-                    Err(FetchError::Failed {
-                        reason: Reason::TooLarge,
-                        ..
-                    }) if cap < limits.ui_file_bytes => {
-                        return Err(invalid(ui::Problem::TooLarge { limit: limits.ui_bytes }));
-                    }
-                    other => other?,
-                };
-                ui_total += bytes.len();
-                files.push(File {
-                    kind: Kind::UiAsset,
-                    path: pin.path,
-                    sha256: pin.sha256,
-                    bytes,
-                });
-            }
-        }
 
         for component in &manifest.wasm_components {
             let bytes = self

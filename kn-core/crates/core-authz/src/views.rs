@@ -57,6 +57,20 @@ macro_rules! on_conn {
     };
 }
 
+/// One served route of a distribution platform module (kn-dev spec p5/17 C20): its module, its
+/// key and its derived route (kn-routes JSON, as an `edge_route` row stores it).
+pub type PlatformRoute = (String, String, Value);
+
+/// Kn-dev spec p4/16: the routes distribution platform modules serve every tenant, which no
+/// tenant install row holds (`core_modules::routes::platform_served`, the `edge_route` rows owned
+/// by `module:<id>` of a non-withdrawn version that serves every tenant). Each call reads them in
+/// its own labelled platform read, never through a tenant's transaction (rule 4).
+pub trait PlatformModuleRoutes: Send + Sync + std::fmt::Debug {
+    /// The served routes of the modules among `modules` that are such platform modules, or of
+    /// every one when `modules` is `None`.
+    fn served<'a>(&'a self, modules: Option<&'a [String]>) -> BoxFuture<'a, Result<Vec<PlatformRoute>, String>>;
+}
+
 /// The authors' collection.
 pub const UI_VIEWS: &str = "ui-views";
 /// The render resource type.
@@ -785,6 +799,7 @@ impl Views {
             flows: flows_known,
             operations: operations_known,
             applying: None,
+            platform: self.authorization.platform_module_routes().map(|routes| &**routes),
         };
         let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition, &known)
             .await
@@ -989,6 +1004,9 @@ struct Known<'k> {
     /// The module a package apply installs and its version's direct actions: its install row is
     /// written after the package's rows, so its own views are checked against these alone.
     applying: Option<Applying<'k>>,
+    /// The routes distribution platform modules serve every tenant (kn-dev spec p4/16), when
+    /// wired.
+    platform: Option<&'k dyn PlatformModuleRoutes>,
 }
 
 /// The module a package apply installs, with its version's direct actions and readable routes
@@ -1082,7 +1100,7 @@ impl<'a> TenantCatalog<'a> {
         };
         // Who may learn direct actions may learn the routes the tenant serves (VIEW_SETUP).
         let module_routes = if known.operations {
-            Some(Self::module_routes(tx, tenant, definition, known.applying).await?)
+            Some(Self::module_routes(tx, tenant, definition, known.applying, known.platform).await?)
         } else {
             None
         };
@@ -1099,12 +1117,16 @@ impl<'a> TenantCatalog<'a> {
 
     /// The routes among the definition's `module-route` sources (kn-dev spec p4/16 G1). A route of
     /// the module `applying` installs is that version's alone; any other is read from the active
-    /// installs' served routes ([`MODULE_ROUTES`]), in one query bound to the modules named.
+    /// installs' served routes ([`MODULE_ROUTES`]), in one query bound to the modules named, and a
+    /// module with no such row from the routes `platform` serves every tenant (kn-dev spec p4/16:
+    /// a distribution platform module has no install row), as the manifest's `moduleRoutes` lists
+    /// them.
     async fn module_routes(
         tx: &mut Tx<'_, '_>,
         tenant: TenantId,
         definition: &Value,
         applying: Option<Applying<'_>>,
+        platform: Option<&dyn PlatformModuleRoutes>,
     ) -> Result<BTreeMap<(String, String), ModuleRoute>, WriteError> {
         let mut found = BTreeMap::new();
         let mut asked = BTreeSet::new();
@@ -1132,8 +1154,25 @@ impl<'a> TenantCatalog<'a> {
         }
         let query = sqlx::query_as::<_, (String, String, Value)>(MODULE_ROUTES)
             .bind(tenant.as_uuid())
-            .bind(asked.into_iter().collect::<Vec<_>>());
-        let rows = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+            .bind(asked.iter().cloned().collect::<Vec<_>>());
+        let mut rows = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        let installed: BTreeSet<&str> = rows.iter().map(|(module, _, _)| module.as_str()).collect();
+        let uninstalled: Vec<String> = asked
+            .iter()
+            .filter(|module| !installed.contains(module.as_str()))
+            .cloned()
+            .collect();
+        if let Some(platform) = platform.filter(|_| !uninstalled.is_empty()) {
+            let served = platform
+                .served(Some(&uninstalled))
+                .await
+                .map_err(|e| WriteError::Unavailable {
+                    code: "DATABASE_BUSY",
+                    detail: format!("The platform module routes cannot be read: {e}"),
+                    retry_after_secs: 1,
+                })?;
+            rows.extend(served.into_iter().filter(|(module, _, _)| uninstalled.contains(module)));
+        }
         for (module, key, stored) in rows {
             if !wanted.iter().any(|(m, r)| *m == module && *r == key) {
                 continue;
@@ -1303,7 +1342,10 @@ async fn requests(tx: &mut Tx<'_, '_>) -> Result<Value, WriteError> {
 
 /// `ui-views`: a save runs the validator, under the fences the gate already holds.
 #[derive(Debug, Default)]
-pub struct ViewDefinition;
+pub struct ViewDefinition {
+    /// The routes distribution platform modules serve every tenant (kn-dev spec p4/16).
+    platform: Option<Arc<dyn PlatformModuleRoutes>>,
+}
 
 impl ValidatorHook for ViewDefinition {
     fn validate<'a>(
@@ -1350,6 +1392,7 @@ impl ValidatorHook for ViewDefinition {
                         routes: apply.readable_routes(),
                     })
                 }),
+                platform: self.platform.as_deref(),
             };
             let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known).await?;
             let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
@@ -1499,14 +1542,19 @@ impl ValidatorHook for LimitRequest {
 }
 
 /// This module's hooks. `modules`: the ids of the distribution's modules, whose prefixes are
-/// reserved view names (spec p2/41 R29).
-pub fn hooks(builder: HooksBuilder, modules: &[String]) -> HooksBuilder {
+/// reserved view names (spec p2/41 R29); `platform`: the routes distribution platform modules
+/// serve, which a view's `module-route` source may name (kn-dev spec p4/16).
+pub fn hooks(
+    builder: HooksBuilder,
+    modules: &[String],
+    platform: Option<Arc<dyn PlatformModuleRoutes>>,
+) -> HooksBuilder {
     let names = ViewName {
         modules: modules.to_vec(),
     };
     builder
         .validator(UI_VIEWS, "view-name", Arc::new(names))
-        .validator(UI_VIEWS, "view-definition", Arc::new(ViewDefinition))
+        .validator(UI_VIEWS, "view-definition", Arc::new(ViewDefinition { platform }))
         .validator("setting-values", "view-limit-request", Arc::new(LimitRequest))
 }
 

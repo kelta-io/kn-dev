@@ -50,12 +50,6 @@ const TOP_LEVEL = new Set(['data', 'errors', 'meta', 'jsonapi', 'links', 'includ
 const RESOURCE = new Set(['type', 'id', 'attributes', 'relationships', 'links', 'meta']);
 const IDENTIFIER = new Set(['type', 'id', 'meta']);
 const RELATIONSHIP = new Set(['links', 'data', 'meta']);
-/**
- * Rule 4's exception: types that are views of an install, not addressable records, so they have
- * no `links` (spec p4/08 `ui-module-bundles`, p4/14 `ui-isolated-modules`). Any `links` they did
- * carry is still checked.
- */
-const UNADDRESSABLE = new Set(['ui-module-bundles', 'ui-isolated-modules']);
 const ERROR = new Set(['id', 'links', 'status', 'code', 'title', 'detail', 'source', 'meta']);
 const SOURCE = new Set(['pointer', 'parameter', 'header']);
 const LINK_OBJECT = new Set(['href', 'rel', 'describedby', 'title', 'type', 'hreflang', 'meta']);
@@ -249,9 +243,8 @@ function resource(report: Report, value: unknown, at: string, ctx: Context): Set
     }
   }
   if (value.links === undefined) {
-    if (typeof value.type !== 'string' || !UNADDRESSABLE.has(value.type)) {
-      report.add('links', `${at}/links`, 'every resource has links.self (spec rule 4)');
-    }
+    // No exception left: the two unaddressable module UI types went with spec p4/16 (C17).
+    report.add('links', `${at}/links`, 'every resource has links.self (spec rule 4)');
   } else {
     resourceLinks(report, value.links, `${at}/links`, ctx);
   }

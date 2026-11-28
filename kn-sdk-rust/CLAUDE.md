@@ -522,17 +522,10 @@ no other crate's public API changes (0.33.0's async, bounded kn-jose replay guar
   against the stub in process; `each_check_fails_against_a_module_that_breaks_it` breaks one
   property per case. A change to the stub, a check or the protocol runs both.
 
-## P4/14 isolated module UI
+## P4/14 isolated module UI (retired by p4/16)
 
-Source version 0.36.0 (kn-dev spec p4/14 C3): `kn_routes::Base` gains `IsolatedUi`
-(`"isolated-ui"`), so an exhaustive match on `Base` in a consumer changes with the pin. `validate`
-holds a route of that base to core's `core.ui.isolated` shape: owner `core`, `tenant: true`,
-`methods` listed and only `GET`/`HEAD`, target `kn-core`, auth `public`, `forwardCredentials`
-false, cors `upstream` (core sets `Access-Control-Allow-Origin` itself, spec C6), kind `http`,
-`responseHeaders` `isolated-ui`. `module::compile` always derives `root` routes and
-`check_set`/`check_document` refuse any other base, so no module route reaches the isolated host
-(`kn_routes::tests::isolated_ui_base_validates`,
-`kn_routes::module::tests::check_set_refuses_a_route_outside_its_prefix`).
+Source version 0.36.0 added `kn_routes::Base::IsolatedUi` for core's `core.ui.isolated`; kn-dev
+spec p4/16 C14 removed it again (next section).
 
 ## P4/12 redirect answers, `route.ui`, `route.settings`, `stripe-v1`
 
@@ -688,3 +681,35 @@ route from `TestPlatform::set_quota(key, limit, used)` (`404` for an unknown key
 `meta` past the limit, nothing consumed) and reads it back with `quota_used`. Test:
 `testing::tests::the_api_answers_the_client`. Out-of-tree modules get it from the first
 `sdk-rust` release after this change.
+
+## P4/16 no module code UI, stream answers
+
+kn-dev spec p4/16 C14. A module's UI is catalog views (`ui-views`, `ui-routes`,
+`ui-slot-assignments`, `ui-messages` in its package), never code. Exhaustive matches and struct
+literals in consumers change with the pin:
+
+- **`kn_routes::Base`** has no `IsolatedUi`: a routes file naming `isolated-ui` does not parse
+  (`kn_routes::tests::no_isolated_ui_base`).
+- **`kn_routes::module`**: a route may declare `responseMode: "buffered" | "stream"`
+  (`ModuleRoute.response_mode`, `ResponseMode`, default `Buffered`). `stream` is allowed only on
+  kind `http` with `methods` exactly `["GET"]`, else `enum` at `/routes/<n>/responseMode`.
+  `compile` gives a stream route `timeouts.idleMs` = the stream idle maximum, which kn-edge uses
+  as the per-read timeout (`module::tests::response_mode_stream_only_on_an_http_get`, the
+  vendored `stream-*` and `response-mode-unknown` vectors).
+- **`kn_module::routes::RouteAnswer::stream(status, content_type, content_length, body)`**: a
+  body of `Stream<Item = Result<Bytes, io::Error>>`, sent with `Body::from_stream` and
+  `Content-Length`. `.header(name, value)` works on every answer (`Content-Disposition` included).
+  The same type and encoding checks apply; a body that runs over or ends short of its length
+  aborts the response with an error, never a clean short end
+  (`routes::tests::stream_answer_sends_its_length`, `stream_answer_aborts_on_a_wrong_length`).
+  Core's errors for a stream route are `502 MODULE_RESPONSE_INVALID` with reason `TOO_LARGE`
+  (`meta.limit`) or `CONTENT_LENGTH`.
+- **`kn_module::pack`** refuses a manifest `ui` member or a `ui/` directory:
+  `INVALID_MANIFEST`, constraint `uiCodeRetired` (`UI_CODE_RETIRED`), pointer `/ui`, detail
+  `UI_CODE_RETIRED_DETAIL` (`pack::tests::refuses_ui`). `Packed::ui_files`, `Code::Ui` and the
+  `/ui/**` serving are gone.
+- **`kn-conformance`**: `version.ui` is replaced by `version.no-ui`, failed while the manifest
+  has `ui` (`version::tests::no_ui_reports_the_member`). The vendored `module-surface.json` and
+  `ui-bundle-manifest.v1.schema.json` symlinks are deleted.
+
+Out-of-tree modules get it from the first `sdk-rust` release after this change.

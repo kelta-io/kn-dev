@@ -1,7 +1,8 @@
 //! Manifest v2 (spec p4/01 C1–C7, Annex A): the schema, the cross-references and the rules of
 //! the version's source, checked on the manifest's bytes alone.
 //!
-//! [`check`] runs, in order: JSON, the protocol version (`UNSUPPORTED_PROTOCOL_VERSION`), kn-protocol's
+//! [`check`] runs, in order: JSON, the protocol version (`UNSUPPORTED_PROTOCOL_VERSION`), the `ui`
+//! member (kn-dev spec p4/16 C1: [`UI_CODE_RETIRED`] at `/ui`, before the schema), kn-protocol's
 //! `manifest.v2.schema.json` (one [`Problem::Invalid`] per violation, at its pointer, with the
 //! keyword's constraint code), the cross-references (`unique`, `wasmComponentUnknown`,
 //! `baseUrlRequired`, `baseUrl`'s form, spec p4/02 C15a's `permissions` keys: `unique`,
@@ -36,6 +37,11 @@ pub fn is_catalog_owner_id(id: &str) -> bool {
     CATALOG_OWNER_IDS.contains(&id)
 }
 
+/// The constraint code of a manifest's `ui` member (kn-dev spec p4/16 C1): module UI code is
+/// retired.
+pub const UI_CODE_RETIRED: &str = "uiCodeRetired";
+/// The detail of [`UI_CODE_RETIRED`].
+pub const UI_CODE_RETIRED_DETAIL: &str = "A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code.";
 /// The constraint code of an `http` capability without `baseUrl`.
 pub const BASE_URL_REQUIRED: &str = "baseUrlRequired";
 /// The constraint code of a `wasm.component` no `wasmComponents` entry declares.
@@ -162,8 +168,6 @@ pub struct Manifest {
     pub base_url: Option<String>,
     /// `package`.
     pub package: Pin,
-    /// `ui.manifest`.
-    pub ui: Option<Pin>,
     /// `wasmComponents`.
     pub wasm_components: Vec<WasmComponent>,
     /// The manifest as fetched, parsed.
@@ -860,6 +864,11 @@ pub fn check(bytes: &[u8], source: Source) -> Result<Manifest, Vec<Problem>> {
     {
         return Err(vec![Problem::UnsupportedProtocol]);
     }
+    // Kn-dev spec p4/16 C1: a module's UI is catalog views. The member is refused before the
+    // schema runs, with one error that says what to ship instead.
+    if document.get("ui").is_some() {
+        return Err(vec![Problem::invalid("/ui", UI_CODE_RETIRED, UI_CODE_RETIRED_DETAIL)]);
+    }
     let problems = schema_problems(&document);
     if !problems.is_empty() {
         return Err(problems);
@@ -879,7 +888,6 @@ pub fn check(bytes: &[u8], source: Source) -> Result<Manifest, Vec<Problem>> {
 fn typed(document: Value) -> Result<Manifest, Vec<Problem>> {
     let missing = || vec![Problem::invalid("", "required", "A required member is missing")];
     let package = pin(document.get("package")).ok_or_else(missing)?;
-    let ui = pin(document.pointer("/ui/manifest"));
     let wasm_components = document
         .get("wasmComponents")
         .and_then(Value::as_array)
@@ -906,7 +914,6 @@ fn typed(document: Value) -> Result<Manifest, Vec<Problem>> {
             .unwrap_or(Tier::Tenant),
         base_url: text(&document, "baseUrl").as_deref().and_then(normalize_base_url),
         package,
-        ui,
         wasm_components,
         document,
     })

@@ -64,7 +64,6 @@ export interface ModuleVersion {
   readonly origin: string;
   readonly baseUrl: string | null;
   readonly manifestSha256: string;
-  readonly uiSha256: string | null;
   readonly withdrawn: boolean;
   readonly files: readonly Json[];
   readonly manifest: Json | null;
@@ -88,7 +87,6 @@ export function readVersion(value: unknown): ModuleVersion | null {
     origin: str(a.origin) ?? '',
     baseUrl: str(a.baseUrl),
     manifestSha256: str(a.manifestSha256) ?? '',
-    uiSha256: str(a.uiSha256),
     withdrawn: a.withdrawn === true,
     files: objects(a.files),
     manifest: isObject(a.manifest) ? a.manifest : null,
@@ -279,7 +277,6 @@ export interface ModulePlanData {
   readonly egress: readonly string[];
   readonly credentials: readonly Json[];
   readonly requires: readonly Json[];
-  readonly ui: Json | null;
   readonly widened: readonly Json[];
   readonly steps: readonly Json[];
   readonly adopted: readonly Json[];
@@ -316,7 +313,6 @@ export function readPlan(value: unknown): ModulePlanData | null {
     egress: strings(consent.egress),
     credentials: objects(consent.credentials),
     requires: objects(consent.requires),
-    ui: isObject(consent.ui) ? consent.ui : null,
     widened: objects(consent.widened),
     steps: objects(pack.steps),
     adopted: objects(pack.adopted),

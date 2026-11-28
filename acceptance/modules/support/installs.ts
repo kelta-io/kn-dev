@@ -338,7 +338,6 @@ export function permissionsOf(grants: readonly ObjectGrant[], system: readonly s
 export function publishWithBaseUrl(fixture: ModuleFixture, space: FixtureSpace, options: ModuleOptions = {}): Published {
   const transform = options.manifest;
   return publishModule(fixture, {
-    ui: false,
     ...options,
     space: options.space ?? fixture.space(options.label ?? 'module-files'),
     manifest: (manifest) => {

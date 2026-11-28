@@ -8,11 +8,11 @@
 // places by key without props, offers the tenant's `pat.max-lifetime-days`. A `403` for a
 // platform-admin grant holder says only a platform admin manages that user's tokens.
 
+import type { RecordActionProps } from '@kn/blocks';
 import { useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { type ApiPath, fieldErrors, isApiError, type JsonApiResource } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
-import type { RecordActionProps } from '@kn/shell-api';
 import { useMessages } from '@kn/shell-api/setup';
 import {
   Badge,

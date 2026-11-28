@@ -225,8 +225,6 @@ pub(crate) struct Observed {
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     /// The module route proxy, for its budgets (`modules.routes.max-buffered-bytes`).
     pub(crate) module_routes: module_routes::ModuleRoutes,
-    /// The isolated module UI index, for the change deliveries its worker finished.
-    pub(crate) isolated_ui: core_modules::isolated_ui::IsolatedUi,
 }
 
 /// [`service_on`], and what a test observes of the running service.
@@ -248,13 +246,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         wasm,
         warm_renderer,
     } = wiring;
-    // Kn-dev spec p4/14 C2: the issuer base, which the isolated origin may not share.
+    // The issuer base, for the federation redirect URI (spec p5/06).
     let issuer_base: Option<String> = outbound.principal_tokens.as_ref().map(|p| p.issuer_base.clone());
-    let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
-        db.clone(),
-        (*registry).clone(),
-        nats.clone(),
-    ));
+    // Kn-dev spec p4/16: the routes platform modules serve, for the view checks and the manifest.
+    let authorization = Arc::new(
+        core_authz::runtime::TenantAuthorization::new(db.clone(), (*registry).clone(), nats.clone())
+            .with_platform_module_routes(Arc::new(core_modules::routes::PlatformRoutes::new(db.clone()))),
+    );
     let outbox = Outbox::new();
     // Spec p2/11: audit rows have their own queue and relay.
     let audit_outbox = audit::outbox();
@@ -378,34 +376,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     );
     // Spec p3/14 C8 (c): the webhook flows, changed only by `ConfigChanged` on `flows`.
     let webhook_registry = webhooks::WebhookRegistry::new(db.clone(), tenants.clone());
-    // Kn-dev spec p4/08 C6: the registry versions' UI files, loaded by the startup task `module ui
-    // index` and changed only by `ConfigChanged` on `module-versions`.
-    let module_ui =
-        core_modules::ui_files::UiFiles::of(db.clone(), Arc::new(core_modules::store::PgBlobs), settings.clone());
-    // Kn-dev spec p4/14 C7, C9: the tenant versions' isolated UI, loaded by the startup task `module
-    // isolated ui index` and changed only by `ConfigChanged` on `tenant-modules` and `tenants`. Its
-    // handlers only queue their work for the index's own worker, so no store read holds back the
-    // dispatcher's later handlers (authorization's among them); registering them here puts its
-    // `ui-isolated-modules` name among those the hub follows.
-    let isolated_ui = core_modules::isolated_ui::IsolatedUi::of(
-        db.clone(),
-        Arc::new(core_modules::store::PgBlobs),
-        tenants.clone(),
-        module_ui.clone(),
-        settings.clone(),
-        issuer_base.clone(),
-        outbox.clone(),
-        auth.clone(),
-    );
-    let observed_isolated_ui = isolated_ui.clone();
     let dispatcher = realtime::follow(
-        isolated_ui.follow(settings::follow_authorization(
+        settings::follow_authorization(
             settings::follow_quotas(
                 settings::authorization_dispatcher(&settings, &tenants, &collections, &authorization, &realtime),
                 &quotas,
             ),
             &authorization,
-        )),
+        ),
         &registry,
         &realtime,
     );
@@ -417,7 +395,6 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // by `ConfigChanged` on `module-signing-keys`.
     let module_rings = core_modules::signing::Rings::new(db.clone(), field_keys.clone());
     let dispatcher = module_rings.follow(dispatcher);
-    let dispatcher = module_ui.follow(dispatcher);
     // Kn-dev spec p4/06 C20: this replica's open module route streams, checked again after every
     // other handler applied a change (rule 3), with the realtime socket's revocation view.
     let module_streams = module_routes::streams::Streams::new(
@@ -581,11 +558,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     .with_authorization(authorization.clone())
     .with_security_preparation(preparation.clone())
     .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
-    .with_records(records.clone())
-    // Kn-dev spec p4/08 C7: the manifest's module bundles, each UI from the index.
-    .with_module_bundles(Arc::new(module_ui.clone()))
-    // Kn-dev spec p4/14 C9: the manifest's isolated modules, each version from the isolated index.
-    .with_isolated_modules(Arc::new(isolated_ui.clone()));
+    .with_records(records.clone());
     // Spec p3/14: the webhook receiver, its verify-only capability and its run start.
     let webhook_state = webhooks::WebhookState::new(
         auth.clone(),
@@ -659,8 +632,6 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         Arc::new(core_modules::fetch::Fetcher::new(module_egress, module_policy)),
         Arc::new(core_modules::store::PgBlobs),
     )
-    // Kn-dev spec p4/14 C2: the "off" decision compares the isolated origin with the issuer's.
-    .with_issuer(issuer_base.clone())
     // Kn-dev spec p4/03: the install routes and the lifecycle notices, on the workers' queue so an
     // apply that enqueues a notice wakes them.
     .with_installs(core_modules::installs::api::InstallParts::new(
@@ -815,9 +786,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             internal_token.clone(),
         ),
         ApiState::new(
-            // Kn-dev spec p4/14 C2: the isolated origin may not share the issuer's.
-            SettingsService::new(db.clone(), settings.clone(), pipeline.clone(), dispatcher.clone())
-                .with_issuer(issuer_base.clone()),
+            SettingsService::new(db.clone(), settings.clone(), pipeline.clone(), dispatcher.clone()),
             Arc::new(auth.clone()),
         )
         .with_quotas(quotas.clone())
@@ -862,8 +831,6 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         modules_state,
         module_signing,
         module_route_proxy,
-        module_ui.clone(),
-        isolated_ui.clone(),
         internal_calls,
         connected_apps::AppsState::new(db.clone(), registry.clone(), tenants.clone(), internal_token.clone()),
         federation,
@@ -926,8 +893,6 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         .startup_task(startup::audit_stream_check(nats.clone(), migrate_command))
         .startup_task(settings_load)
         .startup_task(module_signing::startup(module_rings))
-        .startup_task(module_ui.startup())
-        .startup_task(isolated_ui.startup())
         .background_task(module_rotation)
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
             let relay = relay.clone();
@@ -1078,7 +1043,6 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         Observed {
             authorization,
             module_routes: observed_routes,
-            isolated_ui: observed_isolated_ui,
         },
     ))
 }

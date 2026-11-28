@@ -41,10 +41,6 @@ function sourceOf(vector: string, keepPath: boolean): string {
   }
   writeFileSync(join(dir, 'kn-module.src.json'), `${JSON.stringify(source, null, 2)}\n`);
   cpSync(join(VECTORS, vector, 'package'), join(dir, 'package'), { recursive: true });
-  // A native platform module carries its built UI bundle beside the package (kn-dev spec p5/17 C22).
-  if (existsSync(join(VECTORS, vector, 'ui'))) {
-    cpSync(join(VECTORS, vector, 'ui'), join(dir, 'ui'), { recursive: true });
-  }
   return dir;
 }
 
@@ -75,35 +71,34 @@ describe('packModule', () => {
     }
   });
 
-  it('fills ui.manifest.sha256 and copies ui/', () => {
+  // kn-dev spec p4/16 C2 (f): a module's UI is catalog views, so a source with UI code is refused.
+  it('refuses a ui directory', () => {
+    const words =
+      "A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code.";
     const dir = sourceOf(vectors[0] ?? '', true);
+    mkdirSync(join(dir, 'ui/assets'), { recursive: true });
+    writeFileSync(join(dir, 'ui/assets/components-abc.js'), 'export const a = 1;\n');
+    const out = fresh();
+    expect(() => packModule(dir, out)).toThrow(words);
+    expect(existsSync(out)).toBe(false);
+    // The CLI says the same and exits 1.
+    const cli = spawnSync(process.execPath, [resolve(import.meta.dirname, '../node/pack-cli.js'), dir, fresh()], {
+      encoding: 'utf8',
+    });
+    expect(cli.status).toBe(1);
+    expect(cli.stderr).toContain(words);
+    // A manifest `ui` member is refused as well, with no ui/ directory.
+    rmSync(join(dir, 'ui'), { recursive: true });
     const src = JSON.parse(readFileSync(join(dir, 'kn-module.src.json'), 'utf8')) as Record<string, unknown>;
     writeFileSync(
       join(dir, 'kn-module.src.json'),
       JSON.stringify({ ...src, ui: { manifest: { path: 'ui/ui-manifest.json' } } }),
     );
-    mkdirSync(join(dir, 'ui/assets'), { recursive: true });
-    writeFileSync(join(dir, 'ui/assets/components-abc.js'), 'export const a = 1;\n');
-    writeFileSync(join(dir, 'ui/ui-manifest.json'), `${JSON.stringify({ name: src.id, version: src.version })}\n`);
-    const out = fresh();
-    packModule(dir, out);
-    const manifest = JSON.parse(readFileSync(join(out, 'kn-module.json'), 'utf8')) as {
-      ui: { manifest: { path: string; sha256: string } };
-    };
-    expect(manifest.ui.manifest).toEqual({
-      path: 'ui/ui-manifest.json',
-      sha256: sha256(readFileSync(join(dir, 'ui/ui-manifest.json'))),
-    });
-    expect(readFileSync(join(out, 'ui/assets/components-abc.js'), 'utf8')).toBe('export const a = 1;\n');
-    expect(readFileSync(join(out, 'ui/ui-manifest.json'))).toEqual(readFileSync(join(dir, 'ui/ui-manifest.json')));
+    expect(() => packModule(dir, fresh())).toThrow(words);
   });
 
-  it('refuses a UI manifest of another module or version, a link, binary content and a used output', () => {
+  it('refuses a link, binary content and a used output', () => {
     const dir = sourceOf(vectors[0] ?? '', true);
-    mkdirSync(join(dir, 'ui'), { recursive: true });
-    writeFileSync(join(dir, 'ui/ui-manifest.json'), JSON.stringify({ name: 'other', version: '9.9.9' }));
-    expect(() => packModule(dir, fresh())).toThrow(/not /);
-    rmSync(join(dir, 'ui'), { recursive: true });
     symlinkSync('/etc/hostname', join(dir, 'package/link.json'));
     expect(() => packModule(dir, fresh())).toThrow(/not a regular file/);
     rmSync(join(dir, 'package/link.json'));

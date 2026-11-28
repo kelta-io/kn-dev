@@ -4,7 +4,8 @@
 // vectors.
 //
 // Order: a `protocolVersion` that is an integer other than 2 is `UNSUPPORTED_PROTOCOL_VERSION` and
-// nothing else is checked; then the schema, each violation its own `INVALID_MANIFEST`; then, on a
+// nothing else is checked; then a `ui` member is `uiCodeRetired` at `/ui` and nothing else is
+// checked (kn-dev spec p4/16 C1); then the schema, each violation its own `INVALID_MANIFEST`; then, on a
 // manifest the schema accepts, the cross-references (`unique`, `wasmComponentUnknown`,
 // `baseUrlRequired`, kn-dev spec p4/07 C1's `portNamespace` and `portSelf`, and spec p4/02 C15a's `permissions` keys, and kn-dev spec p5/01 C2's `permissions.delegated` keys: `unique`, `apiAccessImplied`, and kn-dev spec p5/16 C1's direct actions: `directNeedsPermission`, `directNeedsOwnPermission`, `directNotAsync`),
 // each its own `INVALID_MANIFEST`; then, when those pass too, the source
@@ -179,6 +180,9 @@ export function manifestProblems(manifest, source, validate, registryIds = new S
   }
   const protocol = manifest.protocolVersion
   if (Number.isInteger(protocol) && protocol !== 2) return [{ code: 'UNSUPPORTED_PROTOCOL_VERSION', pointer: '/protocolVersion' }]
+  // Kn-dev spec p4/16 C1: a module's UI is catalog views in its package, so a `ui` member is one
+  // named refusal, never the schema's generic `additionalProperties`.
+  if (Object.hasOwn(manifest, 'ui')) return [{ code: 'INVALID_MANIFEST', constraint: 'uiCodeRetired', pointer: '/ui' }]
   // An `if` keyword's own error only says its `then` failed, which that failure reports itself.
   if (!validate(manifest)) return validate.errors.filter((error) => error.keyword !== 'if').map(schemaProblem)
   const references = crossReferenceProblems(manifest)

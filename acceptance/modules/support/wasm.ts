@@ -11,7 +11,7 @@
  * p4/01's (spec p4/01 C1, C3, C6, C8, C16, Annex A). The hook, validator and component fields are
  * spec p4/11's (→ Capabilities in the manifest), and `permissions`, the principal's requested
  * grants, is spec p4/02's. Once p4/01's `support/modules.ts` is on main, `serveStubModule` can build
- * on its `publishModule` (`ui: false` plus a `manifest` transform).
+ * on its `publishModule` (plus a `manifest` transform).
  *
  * The install routes are slice p4/03's (spec p4/03 C1–C3, ./installs.ts): an install plans a stored
  * version (`POST /api/tenant-module-plans`, `200`), then applies with the admin's consent to that

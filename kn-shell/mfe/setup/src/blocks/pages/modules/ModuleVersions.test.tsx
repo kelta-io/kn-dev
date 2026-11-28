@@ -8,7 +8,6 @@ import {
   MODULE_ROWS,
   NEXT_VERSION_ID,
   ROUTES,
-  UI_DISCLOSURE,
   VERSION_ID,
   versionResource,
 } from './fixtures.ts';
@@ -182,8 +181,7 @@ describe('kn.module-versions (kn-dev spec p4/09 C8)', () => {
         withdrawn = (request.body as { data: { attributes: { withdrawn: boolean } } }).data.attributes.withdrawn;
         return jsonApi(200, { data: registry()[1] });
       },
-      'POST /api/admin/module-versions': () =>
-        jsonApi(201, { data: registry()[1], meta: { disclosure: UI_DISCLOSURE } }),
+      'POST /api/admin/module-versions': () => jsonApi(201, { data: registry()[1] }),
     });
     await screen.findByTestId(`module-version-${DIST_ID}`);
     expect(screen.queryByTestId(`module-version-${DIST_ID}-withdraw`)).toBeNull();
@@ -194,10 +192,11 @@ describe('kn.module-versions (kn-dev spec p4/09 C8)', () => {
     await view.user.click(screen.getByTestId('module-version-confirm'));
     expect(await screen.findByTestId(`module-version-${VERSION_ID}-withdrawn`)).toBeVisible();
     expect(screen.getByTestId(`module-version-${VERSION_ID}-restore`)).toBeVisible();
-    // A registration shows the server's disclosure and opens no install plan.
+    // A registration opens no install plan, and shows no UI disclosure (kn-dev spec p4/16 C15).
     await view.user.type(screen.getByTestId('module-versions-url'), 'https://modules.example.com/kn-module.json');
     await view.user.click(screen.getByTestId('module-versions-fetch'));
-    expect(await screen.findByTestId('module-versions-disclosure')).toHaveTextContent(UI_DISCLOSURE);
+    await waitFor(() => expect(screen.getByTestId('module-versions-url')).toHaveValue(''));
+    expect(screen.queryByTestId('module-versions-disclosure')).toBeNull();
     expect(view.router.state.location.pathname).toBe('/');
     expect(view.requests.some((request) => request.path === '/api/tenant-modules')).toBe(false);
   });

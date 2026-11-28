@@ -66,12 +66,12 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        44,
+        45,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
          spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`, spec p4/13 \
          C19 the three collection-name ones (a leading hyphen, a space, upper case), spec p5/01 C2 \
          `delegated-api-access`, spec p5/14 C5 `user-collections-not-delegated`, spec p5/16 C1, C6 the four \
-         `actions-direct-*` ones, kn-dev spec p6/08 C16 the three quota ones"
+         `actions-direct-*` ones, kn-dev spec p6/08 C16 the three quota ones, kn-dev spec p4/16 C1 `ui-code`"
     );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
@@ -94,8 +94,8 @@ fn annex_d_fixtures() {
     let valid = expectations("valid");
     assert_eq!(
         valid.len(),
-        14,
-        "the eight earlier examples, spec p4/13 C19's two hyphenated collection names, spec p5/01 C2's \
+        13,
+        "the seven earlier examples (kn-dev spec p4/16 C1 moved `with-ui` to the invalid ones), spec p4/13 C19's two hyphenated collection names, spec p5/01 C2's \
          `with-delegated`, spec p5/14 C5's `with-delegated-user-collections`, spec p5/16's \
          `actions-direct` and kn-dev spec p6/08 C16's `quotas`"
     );
@@ -222,7 +222,6 @@ fn rules_by_source() {
     let manifest = check(&bytes(&base("platform")), Source::Registered).unwrap();
     assert_eq!(manifest.tier, Tier::Platform);
     assert_eq!(manifest.package.path, "kn-package.json");
-    assert_eq!(manifest.ui, None);
 }
 
 /// C7: a `kn-` id is the platform's: refused only on a tenant fetch.
@@ -379,10 +378,37 @@ fn paths_stay_under_the_manifest() {
             );
         }
     }
-    let mut document = base("tenant");
-    document["ui"] = json!({ "manifest": { "path": "../ui/ui-manifest.json", "sha256": DIGEST } });
-    let found = problems(&document, Source::Fetched);
-    assert!(invalid_at(&found, "/ui/manifest/path", "pattern"), "{found:?}");
+}
+
+/// Kn-dev spec p4/16 C1: a manifest with a `ui` member is refused for every source with one
+/// error, `uiCodeRetired` at `/ui`, before the schema's `additionalProperties` (and before any
+/// other schema problem); the detail says what to ship instead.
+#[test]
+fn ui_member_is_ui_code_retired() {
+    for ui in [
+        json!({ "manifest": { "path": "ui/ui-manifest.json", "sha256": DIGEST } }),
+        json!({ "manifest": { "path": "../ui/ui-manifest.json", "sha256": DIGEST } }),
+        json!(null),
+        json!({}),
+    ] {
+        for source in [Source::Seed, Source::Registered, Source::Fetched] {
+            let mut document = base("platform");
+            document["ui"] = ui.clone();
+            document["id"] = json!("Bad");
+            let found = problems(&document, source);
+            assert_eq!(found.len(), 1, "{source:?} {ui}: {found:?}");
+            assert_eq!(found[0].code(), "INVALID_MANIFEST");
+            assert_eq!(found[0].pointer(), "/ui");
+            assert!(invalid_at(&found, "/ui", UI_CODE_RETIRED), "{found:?}");
+            assert_eq!(UI_CODE_RETIRED, "uiCodeRetired");
+            assert_eq!(
+                found[0].detail(),
+                "A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and \
+                 ui-messages in its package, with no UI code."
+            );
+        }
+    }
+    assert!(problems(&base("tenant"), Source::Fetched).is_empty());
 }
 
 /// C1, C2: the protocol version comes first; a manifest that is no JSON object is refused at the root.

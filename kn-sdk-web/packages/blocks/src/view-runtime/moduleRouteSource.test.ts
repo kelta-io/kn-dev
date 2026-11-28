@@ -41,8 +41,8 @@ interface Seen {
   readonly query: URLSearchParams;
   readonly headers: Readonly<Record<string, string>>;
 }
-/** Answers a call with a status and a JSON:API document, or `undefined` for a dropped call. */
-type Answer = (call: Seen) => readonly [number, unknown] | undefined;
+/** Answers a call with a status and a JSON:API document, `undefined` for a dropped call, or `'hang'`. */
+type Answer = (call: Seen) => readonly [number, unknown] | undefined | 'hang';
 
 function setup(definition: ViewDefinition, answer: Answer, routes: readonly ModuleRouteRef[] = ROUTES) {
   const server = sampleServer({});
@@ -52,6 +52,9 @@ function setup(definition: ViewDefinition, answer: Answer, routes: readonly Modu
     const one: Seen = { method: call.method, path: call.path, query, headers: { ...(call.headers ?? {}) } };
     seen.push(one);
     const answered = answer(one);
+    if (answered === 'hang') {
+      return new Promise<never>(() => undefined);
+    }
     if (answered === undefined) {
       return Promise.reject(new Error('dropped'));
     }
@@ -106,6 +109,14 @@ describe('module-route source (kn-dev spec p4/16 G1)', () => {
     expect(codes({ module: 'Not A Module' })).toEqual(['VIEW_SOURCE_INVALID /sources/items/module']);
     expect(codes({ route: '' })).toEqual(['VIEW_SOURCE_INVALID /sources/items/route']);
     expect(codes({ query: { 'bad name': 'x' } })).toContain('VIEW_SOURCE_INVALID /sources/items/query/bad name');
+    // A query name is a name or one bracketed member; `page` and `page[…]` are the runtime's.
+    expect(codes({ query: { 'filter[from]': 'x', status: 'open' } })).toEqual([]);
+    expect(codes({ query: { 'page[size]': '5' } })).toEqual(['VIEW_SOURCE_INVALID /sources/items/query/page[size]']);
+    expect(codes({ query: { page: '5' } })).toEqual(['VIEW_SOURCE_INVALID /sources/items/query/page']);
+    expect(codes({ query: { 'filter[a][b]': 'x' } })).toEqual([
+      'VIEW_SOURCE_INVALID /sources/items/query/filter[a][b]',
+    ]);
+    expect(codes({ query: { pageSize: 'x', 'filter[page]': 'y' } })).toEqual([]);
   });
 
   it('module-route pages by links.next and exposes error code', async () => {
@@ -167,5 +178,76 @@ describe('module-route source (kn-dev spec p4/16 G1)', () => {
     await settled();
     expect(slash.calls()).toHaveLength(0);
     expect(slash.controller.sourceStatus('items')).toEqual({ kind: 'missing' });
+  });
+
+  it('a query binding of null or empty leaves its parameter out; params stay strict', async () => {
+    const definition = (query: Readonly<Record<string, unknown>>, params?: readonly unknown[]) =>
+      ({
+        schemaVersion: 1,
+        state: {
+          none: { schema: { type: ['string', 'null'] }, default: null },
+          blank: { schema: { type: 'string' }, default: '' },
+          from: { schema: { type: 'string' }, default: '2026-11-01' },
+        },
+        sources: {
+          items: {
+            kind: 'module-route',
+            activation: 'control',
+            module: 'kn-sample',
+            route: params === undefined ? 'items' : 'item',
+            query,
+            ...(params === undefined ? {} : { params }),
+          },
+        },
+        actions: {},
+        nodes: [],
+      }) as unknown as ViewDefinition;
+
+    const omitted = setup(
+      definition({ 'filter[from]': { $state: 'from' }, 'filter[to]': { $state: 'none' }, q: { $state: 'blank' } }),
+      () => [200, { data: [] }],
+    );
+    await settled();
+    expect(omitted.calls()).toHaveLength(1);
+    expect([...(omitted.calls()[0]?.query.entries() ?? [])]).toEqual([['filter[from]', '2026-11-01']]);
+    expect(omitted.controller.sourceStatus('items').kind).toBe('value');
+
+    // A param of null or empty still leaves the source missing: no request.
+    for (const state of ['none', 'blank']) {
+      const strict = setup(definition({}, [{ $state: state }]), () => [200, { data: {} }]);
+      await settled();
+      expect(strict.calls()).toHaveLength(0);
+      expect(strict.controller.sourceStatus('items')).toEqual({ kind: 'missing' });
+    }
+  });
+
+  it('a query binding that is loading or failed holds the read', async () => {
+    const definition = {
+      schemaVersion: 1,
+      state: {},
+      sources: {
+        other: { kind: 'module-route', activation: 'control', module: 'kn-sample', route: 'item', params: ['o'] },
+        items: {
+          kind: 'module-route',
+          activation: 'control',
+          module: 'kn-sample',
+          route: 'items',
+          query: { 'filter[owner]': { $source: 'other', path: ['data', 'id'] } },
+        },
+      },
+      actions: {},
+      nodes: [],
+    } as unknown as ViewDefinition;
+    const isItems = (call: Seen): boolean => call.path.endsWith('/items');
+
+    const loading = setup(definition, (call) => (isItems(call) ? [200, { data: [] }] : 'hang'));
+    await settled();
+    expect(loading.calls().filter(isItems)).toHaveLength(0);
+    expect(loading.controller.sourceStatus('items').kind).toBe('pending');
+
+    const failed = setup(definition, (call) => (isItems(call) ? [200, { data: [] }] : undefined));
+    await settled();
+    expect(failed.calls().filter(isItems)).toHaveLength(0);
+    expect(failed.controller.sourceStatus('items').kind).toBe('error');
   });
 });

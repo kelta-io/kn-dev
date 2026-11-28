@@ -1,6 +1,7 @@
 //! The module routes (kn-dev spec p6/04 → Routes, C7): `/attachments` (`GET` list, `POST`
 //! create), `/attachments/{id}` (`GET`, `DELETE`), `/attachments/{id}/completions` and
-//! `/attachments/{id}/download-links`, answered as JSON:API 1.1 (rule 2). The tenant and the
+//! `/attachments/{id}/download-links`, answered as JSON:API 1.1 (rule 2), and
+//! `/attachments/{id}/content`, the bytes streamed as a download (kn-dev spec p4/16 C9). The tenant and the
 //! caller come only from the verified call ([`caller`]). `Cache-Control: no-store` is the edge's
 //! `module` profile (spec p4/06 C11), which every module route answers under. **Security path**.
 use crate::attachments::{Attachment, Creator};
@@ -20,6 +21,8 @@ pub const ATTACHMENT: &str = "attachment";
 pub const COMPLETIONS: &str = "completions";
 /// See [`ATTACHMENTS`].
 pub const DOWNLOAD_LINKS: &str = "download-links";
+/// See [`ATTACHMENTS`]: the attachment's bytes, streamed (kn-dev spec p4/16 C9).
+pub const CONTENT: &str = "content";
 /// The resource type.
 pub const TYPE: &str = "attachments";
 /// The download link's resource type.
@@ -37,9 +40,10 @@ impl Api {
         Self { files }
     }
 
-    /// The four route keys, registered on `builder`.
+    /// The five route keys, registered on `builder`.
     pub fn register(self, builder: kn_module::Builder) -> kn_module::Builder {
-        let (a, b, c, d) = (self.clone(), self.clone(), self.clone(), self);
+        let (a, b, c, d) = (self.clone(), self.clone(), self.clone(), self.clone());
+        let e = self;
         builder
             .route(ATTACHMENTS, move |call| {
                 let api = a.clone();
@@ -56,6 +60,10 @@ impl Api {
             .route(DOWNLOAD_LINKS, move |call| {
                 let api = d.clone();
                 async move { api.download_links(call).await }
+            })
+            .route(CONTENT, move |call| {
+                let api = e.clone();
+                async move { api.content(call).await }
             })
     }
 
@@ -125,13 +133,18 @@ impl Api {
             .await
         {
             Ok(page) => {
+                // After the read check passed: whether attach and delete would pass (C9).
+                let editable = match self.files.editable(&caller, &collection, &record).await {
+                    Ok(editable) => editable,
+                    Err(e) => return error(&e),
+                };
                 let base = own_path(&call);
                 let data: Vec<Value> = page
                     .rows
                     .iter()
                     .map(|row| resource(row, &base).build().unwrap_or(Value::Null))
                     .collect();
-                let mut document = Document::collection(data);
+                let mut document = Document::collection(data).meta("editable", json!(editable));
                 if let Some(next) = page.next {
                     let mut query = url::form_urlencoded::Serializer::new(String::new());
                     query
@@ -198,6 +211,33 @@ impl Api {
                     .attribute("url", link.link.url.as_str())
                     .attribute("expiresAt", link.link.expires_at.to_string()),
             ),
+            Err(e) => error(&e),
+        }
+    }
+}
+
+impl Api {
+    /// The attachment's bytes as a download (kn-dev spec p4/16 C9): the parent read check, then
+    /// the object streamed from the store with its size, `application/octet-stream` (a type every
+    /// module route may answer) and `Content-Disposition: attachment` with the cleaned name.
+    async fn content(&self, call: RouteCall) -> RouteAnswer {
+        let Some(caller) = caller(&call) else {
+            return no_member();
+        };
+        let Some(id) = id_of(&call) else {
+            return error(&FilesError::NotFound);
+        };
+        match self.files.content(&caller, id).await {
+            Ok((row, stream)) => {
+                let mut answer = RouteAnswer::stream(
+                    StatusCode::OK,
+                    crate::sniff::OCTET_STREAM,
+                    stream.size,
+                    stream.body,
+                );
+                answer.content_disposition = Some(crate::names::content_disposition(&row.name));
+                answer
+            }
             Err(e) => error(&e),
         }
     }

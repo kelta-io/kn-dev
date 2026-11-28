@@ -35,7 +35,6 @@ pub mod provides;
 pub mod routes;
 pub mod subscriptions;
 pub mod templates;
-pub mod ui;
 pub mod wasm;
 
 use std::collections::BTreeSet;
@@ -240,7 +239,6 @@ mod tests {
         let manifest = json!({
             "subscriptions": [{"key": "orders"}],
             "provides": [],
-            "ui": {"manifest": {"url": "https://modules.example.com/ui.json"}},
             "hooks": [{"key": "before"}],
             "validators": null,
             "egress": {"hosts": ["api.example.com:443"]},
@@ -248,8 +246,7 @@ mod tests {
         });
         let found = unsupported(&manifest);
         let pointers: Vec<&str> = found.iter().filter_map(|f| f.pointer.as_deref()).collect();
-        // Kn-dev spec p4/05 lifted `subscriptions`, p4/07 `provides`, p4/08 `ui` (its
-        // contributor's checks) and p4/11 `hooks`, `validators` and `wasmComponents`.
+        // Kn-dev spec p4/05 lifted `subscriptions`, p4/07 `provides` and p4/11 `hooks`, `validators` and `wasmComponents`.
         assert_eq!(pointers, Vec::<&str>::new());
         assert!(found.iter().all(|f| f.code == "MODULE_CAPABILITY_UNSUPPORTED"));
     }

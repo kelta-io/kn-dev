@@ -325,11 +325,8 @@ impl NativeClient {
         Ok(built)
     }
 
-    /// Signs and sends `request` within `limits` (`connect` the connection's deadline, `total` the
-    /// call's, `max_body` the answer's cap): the answer, or why there is none, as an `http` call's
-    /// ([`CallError`]), so each call kind maps it as it maps an `http` one. A module without an
-    /// address here is [`CallError::Egress`] `Unreachable`; callers check [`admit`] first.
-    pub async fn send(&self, request: NativeRequest<'_>, limits: Limits) -> Result<Response, CallError> {
+    /// The URL, headers and body of `request`, signed (C15).
+    fn prepare(&self, request: &NativeRequest<'_>) -> Result<(String, HeaderMap, Option<Bytes>), CallError> {
         let address = self
             .addresses
             .get(request.module_id)
@@ -340,7 +337,7 @@ impl NativeClient {
         let ring = self.rings.ring(Purpose::ModuleCall).ok_or(CallError::Signing)?;
         let claims = bind(
             &issuer,
-            &request,
+            request,
             jiff::Timestamp::now().as_second(),
             lifetime,
             Uuid::new_v4().to_string(),
@@ -348,7 +345,6 @@ impl NativeClient {
         let assertion = claims.sign(ring.current()).map_err(|_| CallError::Signing)?;
         self.metrics.signed(Purpose::ModuleCall);
         let url = target(address, request.path, request.query);
-        let http = self.http(limits.connect)?;
         let mut headers = HeaderMap::new();
         for (name, value) in &request.headers {
             if !crate::call::RESERVED.contains(&name.as_str()) {
@@ -385,7 +381,44 @@ impl NativeClient {
             }
             None => None,
         };
+        Ok((url, headers, body))
+    }
+
+    /// Signs and sends `request` within `limits` (`connect` the connection's deadline, `total` the
+    /// call's, `max_body` the answer's cap): the answer, or why there is none, as an `http` call's
+    /// ([`CallError`]), so each call kind maps it as it maps an `http` one. A module without an
+    /// address here is [`CallError::Egress`] `Unreachable`; callers check [`admit`] first.
+    pub async fn send(&self, request: NativeRequest<'_>, limits: Limits) -> Result<Response, CallError> {
+        let (url, headers, body) = self.prepare(&request)?;
+        let http = self.http(limits.connect)?;
         exchange(&http, request.method.clone(), &url, headers, body, limits).await
+    }
+
+    /// Kn-dev spec p4/16: [`Self::send`] of a platform module's `responseMode: stream` route
+    /// call: the head within `limits.head`, then the body streamed, never collected, under
+    /// `limits` (`idle`, `total`, `max_body`; a `Content-Length` over `max_body` is
+    /// [`EgressError::TooLarge`] before any byte), as `kn-egress`'s streaming send bounds it.
+    ///
+    /// # Errors
+    /// [`CallError`], as an `http` call's.
+    pub async fn send_streaming(
+        &self,
+        request: NativeRequest<'_>,
+        limits: kn_egress::StreamLimits,
+    ) -> Result<kn_egress::Streamed, CallError> {
+        let (url, headers, body) = self.prepare(&request)?;
+        let http = self.http(limits.connect)?;
+        let mut builder = http.request(request.method.clone(), &url).headers(headers);
+        if let Some(body) = body {
+            builder = builder.body(body);
+        }
+        let started = tokio::time::Instant::now();
+        let head = limits.total.map_or(limits.head, |total| total.min(limits.head));
+        let answer = tokio::time::timeout(head, builder.send())
+            .await
+            .map_err(|_| CallError::Egress(EgressError::Timeout))?
+            .map_err(failure)?;
+        kn_egress::streamed_answer(answer, limits, started).map_err(CallError::Egress)
     }
 }
 

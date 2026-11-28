@@ -48,17 +48,15 @@ pub const CHECK_TIMEOUT: &str = "files.core.check-timeout-ms";
 pub const PUBLIC_BASE_URL: &str = "platform.public-base-url";
 /// The shell's origin, when it is not the public base (C3).
 pub const UI_BASE_URL: &str = "platform.ui-base-url";
-/// The isolated module UI origin (spec p4/14), a platform origin (C3).
-pub const ISOLATED_UI_ORIGIN: &str = "edge.isolated-ui.origin";
 
 /// The platform origin settings the site check compares the store's public endpoint with (C3).
 /// The issuer base is kn-identity's bootstrap value, which kn-files cannot read: an issuer on
 /// another site than these is the operator's to keep apart (`.claude/docs/operations.md`).
-pub const PLATFORM_ORIGINS: [&str; 3] = [PUBLIC_BASE_URL, UI_BASE_URL, ISOLATED_UI_ORIGIN];
+pub const PLATFORM_ORIGINS: [&str; 2] = [PUBLIC_BASE_URL, UI_BASE_URL];
 
 /// The layers this service reads: its own namespace, core's audit capacity and outbox relay
 /// knobs, the knobs every service follows, and the platform origins.
-pub const PREFIXES: [&str; 10] = [
+pub const PREFIXES: [&str; 9] = [
     "files.",
     "audit.",
     "events.outbox.",
@@ -68,7 +66,6 @@ pub const PREFIXES: [&str; 10] = [
     "events.subscribe.",
     PUBLIC_BASE_URL,
     UI_BASE_URL,
-    ISOLATED_UI_ORIGIN,
 ];
 
 /// The package's setting definitions (kn-protocol `modules/kn-files/`).
@@ -432,16 +429,13 @@ pub(crate) mod tests {
             &url("https://files.example.net"),
             &[url("https://kn.example.net")]
         ));
-        // The origins come from the three settings.
+        // The origins come from the two settings.
         let registry = Registry::from_layers(layers(&[
             (
                 PUBLIC_BASE_URL,
                 Value::String("https://kn.example.com".into()),
             ),
-            (
-                ISOLATED_UI_ORIGIN,
-                Value::String("https://isolated.example.dev".into()),
-            ),
+            (UI_BASE_URL, Value::String("https://ui.example.dev".into())),
         ]));
         let values = Values::of_registry(registry);
         let origins = values.platform_origins();

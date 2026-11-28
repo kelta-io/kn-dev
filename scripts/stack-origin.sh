@@ -42,9 +42,7 @@
 #                    test stack, `github-stand-in:443` in net.egress.allowed-hosts, so kn-core
 #                    reaches the GitHub stand-in (compose/github-stand-in.yaml, spec p3/15 C18).
 #                    4: `module-fixture:8443` there too, so kn-core fetches module versions from
-#                    the module fixture (compose.p4.test.yaml, spec p4/01 C24), and
-#                    `edge.isolated-ui.origin` set to `module-ui.localhost` on STACK_ORIGIN's
-#                    scheme and port, the isolated module UI host (spec p4/14 C21).
+#                    the module fixture (compose.p4.test.yaml, spec p4/01 C24).
 #                    5: `mailpit-relay:587` there too, so kn-notify reaches the tenant relay
 #                    stand-in (compose/mailpit-relay.yaml, spec p5/12), `sns-fixture:8444`
 #                    there and in notify.feedback.ses.cert-hosts, with `sns-fixture` in
@@ -358,28 +356,6 @@ if ((KN_PHASE >= 5)); then
       say "set $key to $url"
     fi
   done
-fi
-
-# The isolated origin (spec p4/14 C21): isolated module UI runs on a host of its own,
-# `module-ui.localhost` on the stack's one port, so it needs no second port, DNS name or
-# certificate (browsers resolve `*.localhost` to loopback). A value that is already this one is
-# not written. A stack whose core does not know the setting yet (a pin before p4/14) answers 404 to
-# its read and is left alone.
-if ((KN_PHASE >= 4)); then
-  [[ "$STACK_ORIGIN" =~ ^(https?)://[^/:]+(:([0-9]+))?$ ]] || die "STACK_ORIGIN '$STACK_ORIGIN' has no host to share"
-  isolated_origin="${BASH_REMATCH[1]}://module-ui.localhost${BASH_REMATCH[2]}"
-  status="$(http "$WORK/isolated" GET "$api_base/api/admin/settings/edge.isolated-ui.origin" "${api[@]}")"
-  if [[ "$status" == 404 ]]; then
-    say "edge.isolated-ui.origin is not a setting of this stack: isolated module UI stays off"
-  elif [[ "$status" != 200 ]]; then
-    die "GET edge.isolated-ui.origin answered $status ($(jq -c '.errors // empty' "$WORK/isolated" 2>/dev/null))"
-  elif jq -e --arg o "$isolated_origin" '.data.attributes.value == $o' "$WORK/isolated" >/dev/null; then
-    say "edge.isolated-ui.origin is already $isolated_origin"
-  else
-    jq -n --arg o "$isolated_origin" '$o' >"$WORK/isolated.next"
-    write_setting edge.isolated-ui.origin "$WORK/isolated.next"
-    say "set edge.isolated-ui.origin to $isolated_origin"
-  fi
 fi
 
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.

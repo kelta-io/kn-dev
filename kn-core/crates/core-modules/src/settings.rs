@@ -22,12 +22,6 @@ pub const MANIFEST_MAX_BYTES: &str = "modules.manifest.max-bytes";
 pub const PACKAGE_MAX_BYTES: &str = "modules.package.max-bytes";
 /// `modules.package.max-files` (platform).
 pub const PACKAGE_MAX_FILES: &str = "modules.package.max-files";
-/// `modules.ui.max-file-bytes` (platform).
-pub const UI_MAX_FILE_BYTES: &str = "modules.ui.max-file-bytes";
-/// `modules.ui.max-bytes` (platform): every asset plus the UI manifest.
-pub const UI_MAX_BYTES: &str = "modules.ui.max-bytes";
-/// `modules.ui.max-files` (platform).
-pub const UI_MAX_FILES: &str = "modules.ui.max-files";
 /// `modules.wasm.max-component-bytes` (per tenant; spec p4/11 → Install checks).
 pub const WASM_MAX_COMPONENT_BYTES: &str = "modules.wasm.max-component-bytes";
 /// `modules.version.max-bytes` (platform): every file of one version.
@@ -48,7 +42,7 @@ pub const NOTICE_MAX_ATTEMPTS: &str = "modules.notices.max-attempts";
 pub const NOTICE_BACKOFF_SECONDS: &str = "modules.notices.backoff-seconds";
 
 /// Every `modules.*` key and `quota.module-versions`, in C19's order.
-pub const KEYS: [&str; 16] = [
+pub const KEYS: [&str; 13] = [
     CONNECT_TIMEOUT_MS,
     TIMEOUT_MS,
     DEADLINE_MS,
@@ -57,9 +51,6 @@ pub const KEYS: [&str; 16] = [
     MANIFEST_MAX_BYTES,
     PACKAGE_MAX_BYTES,
     PACKAGE_MAX_FILES,
-    UI_MAX_FILE_BYTES,
-    UI_MAX_BYTES,
-    UI_MAX_FILES,
     WASM_MAX_COMPONENT_BYTES,
     VERSION_MAX_BYTES,
     REGISTRY_MAX_VERSIONS,
@@ -87,12 +78,6 @@ pub struct Limits {
     pub package_bytes: usize,
     /// File count of the package document.
     pub package_files: usize,
-    /// Byte cap of one UI file.
-    pub ui_file_bytes: usize,
-    /// Byte cap of the UI bundle.
-    pub ui_bytes: usize,
-    /// File count of the UI bundle.
-    pub ui_files: usize,
     /// Byte cap of one wasm component.
     pub wasm_component_bytes: usize,
     /// Byte cap of every file of the version.
@@ -109,9 +94,6 @@ impl Limits {
             manifest_bytes: size(platform, MANIFEST_MAX_BYTES, 262_144),
             package_bytes: size(platform, PACKAGE_MAX_BYTES, 4_194_304),
             package_files: size(platform, PACKAGE_MAX_FILES, 10_000),
-            ui_file_bytes: size(platform, UI_MAX_FILE_BYTES, 5_242_880),
-            ui_bytes: size(platform, UI_MAX_BYTES, 20_971_520),
-            ui_files: size(platform, UI_MAX_FILES, 500),
             wasm_component_bytes: size(tenant, WASM_MAX_COMPONENT_BYTES, 4_194_304),
             version_bytes: size(platform, VERSION_MAX_BYTES, 67_108_864),
         }

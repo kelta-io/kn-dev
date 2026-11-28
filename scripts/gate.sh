@@ -485,11 +485,10 @@ cmd_run() {
   # p3/15 C18): env.sh's kn-automation keeps it over its local default.
   if ((PHASE >= 3)); then phase_env+=(-e GITHUB_STAND_IN_URL=http://github-stand-in:8080); fi
   # Phase 4 (spec p4/15 C3): core fetches and calls the module fixture, which the modules suite's
-  # worker runs in this container, as `module-fixture` on the stack's network; a probe's curl
-  # reaches the isolated module UI origin (spec p4/14 C21) through loopback.mjs, as Chromium does.
+  # worker runs in this container, as `module-fixture` on the stack's network.
   local runner_net=()
   if ((PHASE >= 4)); then
-    runner_net+=(--network-alias module-fixture --add-host module-ui.localhost:127.0.0.1)
+    runner_net+=(--network-alias module-fixture)
   fi
   # Phase 5 (spec p5/23 C4): kn-notify fetches the SNS fixture, which the platform-modules suite's
   # worker runs in this container, as `sns-fixture` on the stack's network; the suites reach Keycloak

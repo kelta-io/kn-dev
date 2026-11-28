@@ -3,7 +3,10 @@
 //! The body limit is the route's `maxBodyBytes` when it has one, else the request context's
 //! `edge.request.max-body-bytes` (the tenant's value, which needs the platform-admin grant, else
 //! the tier's, else the platform's). Upstream timeouts are the route's `timeouts` over the
-//! `edge.upstream.*` defaults; `sse` routes get an idle timeout. `http` routes have no total cap.
+//! `edge.upstream.*` defaults; `sse` routes get an idle timeout. `http` routes have no total cap,
+//! and an `http` route that declares `timeouts.idleMs` (a module route whose `responseMode` is
+//! `stream`, kn-dev spec p4/16) waits that long for each read instead of `readMs`, so a long
+//! download is bounded by core's stream limits, never cut by the edge's read timeout.
 
 use std::time::Duration;
 
@@ -20,7 +23,8 @@ pub struct UpstreamTimeouts {
     pub read: Duration,
     /// Write.
     pub write: Duration,
-    /// Idle, for `sse` (and later `ws`) streams; `None` on `http` routes.
+    /// Idle: the wait for each read of an `sse` or `ws` stream, and of an `http` route that
+    /// declares `timeouts.idleMs` (a streamed download); `None` on other `http` routes.
     pub idle: Option<Duration>,
 }
 
@@ -33,7 +37,7 @@ pub fn max_body_bytes(route: &Route, values: &Values) -> u64 {
 pub fn timeouts(route: &Route, values: &Values) -> UpstreamTimeouts {
     let ms = |over: Option<u64>, key: &str| over.map_or_else(|| values.millis(key), Duration::from_millis);
     let idle = match route.kind {
-        Kind::Http => None,
+        Kind::Http => route.timeouts.idle_ms.map(Duration::from_millis),
         Kind::Sse => Some(ms(route.timeouts.idle_ms, SSE_IDLE_TIMEOUT)),
         Kind::Ws => Some(ms(route.timeouts.idle_ms, WS_IDLE_TIMEOUT)),
     };
@@ -105,6 +109,20 @@ mod tests {
         assert_eq!(timeouts(&route, &values).idle, Some(Duration::from_millis(300_000)));
         route.timeouts.idle_ms = Some(10_000);
         assert_eq!(timeouts(&route, &values).idle, Some(Duration::from_millis(10_000)));
+    }
+
+    /// kn-dev spec p4/16: a streamed module download (`http` with `idleMs`) waits the declared
+    /// idle for each read, as a stream does; a plain `http` route keeps `readMs` alone.
+    #[test]
+    fn http_routes_with_an_idle_timeout_read_by_it() {
+        let values = testing::values_with(&[]);
+        let mut route = testing::route("module.acc-x.file", "/modules/acc-x/file");
+        route.timeouts.read_ms = Some(15_000);
+        assert_eq!(timeouts(&route, &values).idle, None);
+        route.timeouts.idle_ms = Some(kn_routes::module::STREAM_IDLE_MS);
+        let t = timeouts(&route, &values);
+        assert_eq!(t.idle, Some(Duration::from_millis(86_400_000)));
+        assert_eq!(t.read, Duration::from_millis(15_000));
     }
 
     #[test]

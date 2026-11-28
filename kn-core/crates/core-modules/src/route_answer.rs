@@ -34,8 +34,11 @@ pub enum Invalid {
     ContentType,
     /// A `Content-Encoding` other than `identity`.
     ContentEncoding,
-    /// A body over `modules.routes.max-response-bytes`.
+    /// A body over `modules.routes.max-response-bytes`, or a `responseMode: stream` answer's
+    /// `Content-Length` over `modules.routes.max-stream-bytes` (kn-dev spec p4/16).
     TooLarge,
+    /// Kn-dev spec p4/16: a `responseMode: stream` route's `2xx` without a `Content-Length`.
+    ContentLength,
     /// A `101` that is not the handshake's answer (C19).
     Handshake,
 }
@@ -48,6 +51,7 @@ impl Invalid {
             Self::ContentType => "CONTENT_TYPE",
             Self::ContentEncoding => "CONTENT_ENCODING",
             Self::TooLarge => "TOO_LARGE",
+            Self::ContentLength => "CONTENT_LENGTH",
             Self::Handshake => "HANDSHAKE",
         }
     }

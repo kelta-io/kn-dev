@@ -219,8 +219,6 @@ struct Target {
     version: Version,
     manifest: Value,
     files: Vec<TreeFile>,
-    /// The stored UI manifest of a registered version with a `ui` (kn-dev spec p4/08 C15).
-    ui: Option<bytes::Bytes>,
     /// What `core_wasm::check` refuses of the version's code now (kn-dev spec p4/11 → Install
     /// checks, at the plan: the engine may have changed since the fetch).
     code: Vec<Finding>,
@@ -343,27 +341,11 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
 async fn target_of(state: &ModulesState, scope: &kn_db::TenantScope, version: Version) -> Result<Target, ApiError> {
     let manifest = version.manifest.clone().unwrap_or(Value::Null);
     let files = files_of(state, scope, &version).await?;
-    // Kn-dev spec p4/08 C15, p4/14 C17: a registered version's UI manifest, or a tenant
-    // version's from the tenant's own store; both partitions are checked.
-    let ui = match version.files.iter().find(|f| f.kind == Kind::UiManifest) {
-        Some(entry) => crate::store::file(
-            state.db(),
-            state.blobs.as_ref(),
-            scope,
-            version.id,
-            Kind::UiManifest,
-            &entry.path,
-        )
-        .await
-        .map_err(|e| versions::internal(&e))?,
-        _ => None,
-    };
     let code = code_findings(state, scope, &version, &manifest).await?;
     Ok(Target {
         version,
         manifest,
         files,
-        ui,
         code,
     })
 }
@@ -558,7 +540,6 @@ fn side<'a>(version: &'a Version, manifest: &'a Value) -> Side<'a> {
     Side {
         manifest,
         base_url: version.base_url.as_deref(),
-        ui_sha256: version.ui_sha256.as_deref(),
         source: version.partition.as_str(),
     }
 }
@@ -765,7 +746,7 @@ async fn assemble(
         ));
     }
 
-    // C5, C9–C12, C25: grants, capabilities, egress, credentials, ports, the UI, widening.
+    // C5, C9–C12, C25: grants, capabilities, egress, credentials, ports, widening.
     let declared = target.map(|t| grants::declared(&t.manifest)).unwrap_or_default();
     // Kn-dev spec p5/01 C2, C3: what the module may use for a caller, and its acting routes.
     let delegated = target
@@ -804,19 +785,9 @@ async fn assemble(
             // Kn-dev spec p4/04 C2, C15, C16: an action and its `flow-tools` row, a job and its
             // `job-types` row, the package's own schedules.
             let permissions: BTreeSet<String> = catalog.permissions.keys().cloned().collect();
-            // Kn-dev spec p4/08 C15: whether the UI bundle fits this platform's shell.
-            let ui_plan = contributors::ui::plan(&contributors::ui::Input {
-                module_id: &module_id,
-                manifest: &t.manifest,
-                registered: t.version.partition == Partition::Platform,
-                // Kn-dev spec p4/14 C2: a tenant version's UI needs isolated UI on.
-                isolation: state.isolated_origin().is_some(),
-                ui: t.ui.as_deref(),
-                files: &t.version.files,
-                items: &items,
-                budget: contributors::ui::Budget::read(&state.settings().platform()),
-                surface: contributors::ui::Surface::platform(),
-            });
+            // Kn-dev spec p4/16 C6: a retired version (its manifest has a `ui`) is never
+            // installed, upgraded to or enabled.
+            blockers.extend(plan::retired_ui(&t.manifest));
             for planned in [
                 contributors::actions::plan(&module_id, &t.manifest, &items, &permissions),
                 contributors::jobs::plan(&module_id, &t.manifest, &items),
@@ -827,7 +798,6 @@ async fn assemble(
                     blockers: plan::packaged_rules(&items),
                     ..contributors::Planned::default()
                 },
-                ui_plan,
             ] {
                 contributed.blockers.extend(planned.blockers);
                 contributed.warnings.extend(planned.warnings);
@@ -880,9 +850,6 @@ async fn assemble(
             if let (Operation::Upgrade, Some(old)) = (operation, &before.installed) {
                 let old_manifest = old.manifest.clone().unwrap_or(Value::Null);
                 widened = plan::widened(&side(old, &old_manifest), &side(&t.version, &t.manifest));
-                // Kn-dev spec p4/08 C17: no breaking change under a kept component key.
-                let installed_items = plan::items(&before.installed_files, &module_id, session.types());
-                blockers.extend(plan::component_breaking(&installed_items, &items));
                 // Spec p4/06 C6. A file that does not check is the contributor's blocker.
                 widened.extend(plan::route_widening(
                     package::module_routes(&before.installed_files).ok().flatten().as_ref(),
@@ -904,12 +871,6 @@ async fn assemble(
                 "egress": plan::egress(&t.manifest, t.version.base_url.as_deref()),
                 "credentials": credentials,
                 "requires": requires,
-                "ui": plan::ui(
-                    &t.manifest,
-                    t.version.ui_sha256.as_deref(),
-                    t.version.partition == Partition::Platform,
-                    &items,
-                ),
                 "widened": widened,
             });
             // Kn-dev spec p5/01 C3, C4: `consent.delegated` when the version declares delegated

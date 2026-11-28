@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// The module UI SDK's release check (kn-dev spec p4/08 C23), run on each `sdk-web/v*` tag of the
-// monorepo (root `.github/workflows/sdk-web-release-check.yml`, spec ops/monorepo D9):
+// The web SDK's release check (kn-dev spec p4/08 C23, p4/16 C16), run on each `sdk-web/v*` tag of
+// the monorepo (root `.github/workflows/sdk-web-release-check.yml`, spec ops/monorepo D9):
 // `@kn/shell-api` and `@kn/mfe-vite` build from the tag, their `package.json` versions equal the
 // tag, and a scratch module installs them (with `@kn/ui`, `@kn/blocks`, `@kn/sdk` and
-// `@kn/formula`) the way a module repo does and builds with `knModule`, then packs with
-// `kn-module-pack`. Plain JavaScript, so it runs before anything is built.
+// `@kn/formula`) the way a module repo does, packs its package with `kn-module-pack`, and sees a
+// `ui/` directory refused: a module's UI is catalog views, with no UI code. Plain JavaScript, so it
+// runs before anything is built.
 //
 //   node scripts/release-check.mjs <sdk-web/vX.Y.Z | vX.Y.Z>
 //
@@ -65,7 +66,7 @@ step('@kn/mfe-vite loads under Node', () => {
     [
       '--input-type=module',
       '-e',
-      `const m = await import(${JSON.stringify(join(root, 'packages/mfe-vite/node/index.js'))}); for (const n of ['knModule', 'packModule', 'knMfe', 'knShellHost', 'SHARED_SPECIFIERS']) if (!(n in m)) throw new Error(n); console.log('loaded');`,
+      `const m = await import(${JSON.stringify(join(root, 'packages/mfe-vite/node/index.js'))}); for (const n of ['packModule', 'knMfe', 'knShellHost', 'SHARED_SPECIFIERS']) if (!(n in m)) throw new Error(n); if ('knModule' in m) throw new Error('knModule is exported'); console.log('loaded');`,
     ],
     root,
   );
@@ -73,12 +74,15 @@ step('@kn/mfe-vite loads under Node', () => {
     throw new Error(out);
   }
 });
-step('@kn/shell-api has its three entries', () => {
+step('@kn/shell-api has its two entries', () => {
   const { exports } = readJson(join(root, 'packages/shell-api/package.json'));
-  for (const entry of ['.', './setup', './isolated']) {
+  for (const entry of ['.', './setup']) {
     if (typeof exports[entry] !== 'string' || !existsSync(join(root, 'packages/shell-api', exports[entry]))) {
       throw new Error(`no ${entry}`);
     }
+  }
+  if (Object.keys(exports).length !== 2) {
+    throw new Error(`entries ${Object.keys(exports).join(', ')}`);
   }
 });
 
@@ -133,65 +137,7 @@ const FILES = {
         '@tanstack/react-query': pin('@tanstack/react-query'),
         react: pin('react'),
         'react-dom': pin('react-dom'),
-        vite: pin('vite'),
       },
-    },
-    null,
-    2,
-  )}\n`,
-  'vite.config.ts': [
-    "import { knModule } from '@kn/mfe-vite';",
-    '',
-    'export default {',
-    '  plugins: [',
-    '    knModule({',
-    "      id: 'release-check',",
-    "      version: '1.0.0',",
-    "      components: 'src/components.ts',",
-    "      descriptors: 'src/descriptors',",
-    "      outDir: 'module/ui',",
-    "      componentsOut: 'module/package/records/components.json',",
-    '    }),',
-    '  ],',
-    '};',
-    '',
-  ].join('\n'),
-  'src/components.ts': [
-    "import { registerComponent } from '@kn/shell-api';",
-    "import { Card } from './Card.ts';",
-    '',
-    "export const card = registerComponent('release-check.card', Card);",
-    '',
-  ].join('\n'),
-  'src/Card.ts': [
-    "import type { ModuleComponentProps } from '@kn/shell-api';",
-    "import { useWorkspace } from '@kn/shell-api';",
-    "import { useT } from '@kn/ui';",
-    "import { createElement } from 'react';",
-    '',
-    'export function Card({ testId }: ModuleComponentProps) {',
-    '  const t = useT();',
-    "  return createElement('p', { 'data-testid': testId }, t('module.release-check.card'), useWorkspace().name);",
-    '}',
-    '',
-  ].join('\n'),
-  'src/descriptors/card.json': `${JSON.stringify(
-    {
-      key: 'release-check.card',
-      displayName: 'Card',
-      description: 'The release check component.',
-      category: 'modules',
-      icon: null,
-      version: '1.0.0',
-      placements: ['view'],
-      bundle: null,
-      authorPermission: null,
-      codeExport: null,
-      propsSchema: { type: 'object', additionalProperties: false, properties: {} },
-      events: [],
-      slots: [],
-      testIds: { root: null, parts: [] },
-      a11y: { pattern: 'none', keyboard: [], notes: null },
     },
     null,
     2,
@@ -204,7 +150,6 @@ const FILES = {
       name: 'Release check',
       tier: 'tenant',
       package: { path: 'kn-package.json' },
-      ui: { manifest: { path: 'ui/ui-manifest.json' } },
     },
     null,
     2,
@@ -220,35 +165,26 @@ try {
   step('a module installs the packed packages', () => {
     run('pnpm', ['install', '--ignore-workspace', '--config.minimum-release-age=0'], scratch);
   });
-  const vite = join(scratch, 'node_modules/vite/bin/vite.js');
-  step('it builds with knModule', () => {
-    run(process.execPath, [vite, 'build'], scratch);
-    const manifest = readJson(join(scratch, 'module/ui/ui-manifest.json'));
-    if (manifest.name !== 'release-check' || manifest.exposes['release-check.card']?.kind !== 'block') {
-      throw new Error(JSON.stringify(manifest));
-    }
-    for (const specifier of ['@kn/shell-api', '@kn/ui', 'react']) {
-      if (manifest.shared[specifier] === undefined) {
-        throw new Error(`no shared ${specifier}`);
-      }
-    }
-    if (readJson(join(scratch, 'module/package/records/components.json')).records.length !== 1) {
-      throw new Error('components.json');
-    }
-  });
-  step('vite build -- --check passes on the fresh components.json', () => {
-    // Vite refuses an unknown option before `--`; knModule reads `--check` after it.
-    run(process.execPath, [vite, 'build', '--', '--check'], scratch);
-  });
+  const pack = join(scratch, 'node_modules/.bin/kn-module-pack');
   step('kn-module-pack packs it', () => {
-    run(join(scratch, 'node_modules/.bin/kn-module-pack'), ['module', 'out'], scratch);
+    run(pack, ['module', 'out'], scratch);
     const manifest = readJson(join(scratch, 'out/kn-module.json'));
-    if (
-      !/^[0-9a-f]{64}$/.test(manifest.package?.sha256 ?? '') ||
-      !/^[0-9a-f]{64}$/.test(manifest.ui?.manifest?.sha256 ?? '')
-    ) {
+    if (!/^[0-9a-f]{64}$/.test(manifest.package?.sha256 ?? '') || manifest.ui !== undefined) {
       throw new Error(JSON.stringify(manifest));
     }
+  });
+  step('kn-module-pack refuses a ui directory', () => {
+    mkdirSync(join(scratch, 'module/ui'), { recursive: true });
+    writeFileSync(join(scratch, 'module/ui/index.js'), 'export {};\n');
+    try {
+      run(pack, ['module', 'refused'], scratch);
+    } catch (error) {
+      if (error?.status === 1 && String(error.stderr).includes("A module's UI is catalog views")) {
+        return;
+      }
+      throw error;
+    }
+    throw new Error('a ui directory was packed');
   });
 } finally {
   rmSync(scratch, { recursive: true, force: true });

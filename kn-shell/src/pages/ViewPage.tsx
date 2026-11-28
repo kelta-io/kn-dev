@@ -30,7 +30,6 @@ import type { ViewBlockLoader, ViewTargetProps } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { ViewRouteSlots } from '../slots/slots.tsx';
 import { VIEW_ADAPTERS } from '../views/adapters.ts';
-import { ModuleViewBlocks } from '../views/moduleBlocks.tsx';
 import { withShellBlocks } from '../views/shellBlocks.tsx';
 import { BundleUnavailable } from './status.tsx';
 import { useViewBlocks } from './viewBlocks.ts';
@@ -71,20 +70,12 @@ const SetupLoader = createContext<ViewBlockLoader | null>(null);
 export function DraftViewBlocks({ view, base, children }: ViewBlocksProps): ReactNode {
   const blocks = useContext(SetupLoader);
   if (view.area !== 'setup' || blocks === null) {
-    return (
-      <ModuleViewBlocks view={view} base={withShellBlocks(base)}>
-        {children}
-      </ModuleViewBlocks>
-    );
+    return children(withShellBlocks(base));
   }
   return (
     <PreviewOutletContext.Provider value={true}>
       <SetupViewBlocks view={view} blocks={blocks}>
-        {(registry) => (
-          <ModuleViewBlocks view={view} base={withShellBlocks(registry)}>
-            {children}
-          </ModuleViewBlocks>
-        )}
+        {(registry) => children(withShellBlocks(registry))}
       </SetupViewBlocks>
     </PreviewOutletContext.Provider>
   );
@@ -181,24 +172,19 @@ function ViewHost({
             : {})}
         />
       );
-      // Every view resolves module keys (kn-dev spec p4/08 C10), after the compiled table, the shell's
-      // own blocks (kn-dev spec p6/09 C18) and, on a setup row, the setup bundle's blocks.
+      // A view's keys resolve from the compiled table, the shell's own blocks (kn-dev spec p6/09 C18)
+      // and, on a setup row, the setup bundle's blocks; any other key is the runtime's unknown-key
+      // status (kn-dev spec p4/16 C15).
       const view = state.view;
       const page =
         view.area === 'setup' && blocks !== undefined ? (
           <SetupLoader.Provider value={blocks}>
             <SetupViewBlocks view={view} blocks={blocks}>
-              {(registry) => (
-                <ModuleViewBlocks view={view} base={withShellBlocks(registry)}>
-                  {runtime}
-                </ModuleViewBlocks>
-              )}
+              {(registry) => runtime(withShellBlocks(registry))}
             </SetupViewBlocks>
           </SetupLoader.Provider>
         ) : (
-          <ModuleViewBlocks view={view} base={withShellBlocks()}>
-            {runtime}
-          </ModuleViewBlocks>
+          runtime(withShellBlocks())
         );
       // A route that asks for slots gives them to the view's record block (spec p2/34 R19).
       return routeParams.slots === true ? (

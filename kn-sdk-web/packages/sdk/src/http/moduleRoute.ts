@@ -1,15 +1,16 @@
 /**
- * The module route call (kn-dev spec p4/14 C15, spec p4/06): how the shell's bridge host calls a
- * module's own routes as the signed-in person, for a module UI that runs isolated.
+ * The module route call (kn-dev spec p4/14 C15, spec p4/06, p4/16 G1): how a view calls a module's
+ * own routes as the signed-in person (the module-route source, `kn.module-route-button`,
+ * `kn.data-table`'s row actions).
  *
  * - Destination: only `/{slug}/modules/<moduleId>` and `/{slug}/modules/<moduleId>/…` on the
  *   client's own origin and slug. Every other path, an absolute URL or another slug is refused
  *   before `fetch` (`refused`). Each segment is RFC 3986 `pchar`; no dot segment, no empty
  *   segment, no `?`, `#`, `\` or control character, and no percent-encoded `/`, `\` or `.`, so the
  *   path cannot leave the module's prefix however it is decoded.
- * - The query is a list of `[name, value]` pairs, sent in order as
- *   `encodeURIComponent(name)=encodeURIComponent(value)` joined by `&` (spec p4/06 forwards it
- *   byte for byte).
+ * - The query is a list of `[name, value]` pairs, sent in order as `name=value` joined by `&`
+ *   (spec p4/06 forwards it byte for byte): the value is `encodeURIComponent`'s, the name too
+ *   except its brackets, which stay as written (`filter[from]`, `page[size]`; spec p4/16 G1).
  * - Request headers: only `content-type`, `accept` and `idempotency-key`; `Authorization` is the
  *   client's own, sent only here and to the workspace API.
  * - No `401` handling: an answer is returned as answered, a `401` included. The call never
@@ -20,7 +21,8 @@
  *   sent: `session-ended`.
  * - The client's timeout covers the fetch and the body read; the caller's signal is combined.
  *   A `text/event-stream` answer is aborted (`unsupported`), and a body over `maxBodyBytes` is
- *   aborted (`too-large`).
+ *   aborted (`too-large`). A body shorter than its `Content-Length` (with no `Content-Encoding`,
+ *   whose decoded bytes the length does not count) was cut off: `network`, never a short body.
  */
 import type { ApiSession } from './client.ts';
 import { type Destination, SLUG_PATTERN } from './destination.ts';
@@ -33,7 +35,7 @@ export type ModuleRouteMethod = (typeof MODULE_ROUTE_METHODS)[number];
 export const MODULE_ROUTE_HEADERS = ['content-type', 'accept', 'idempotency-key'] as const;
 export type ModuleRouteHeader = (typeof MODULE_ROUTE_HEADERS)[number];
 
-/** `ui-bridge.v1`'s answer body limit, the default of `maxBodyBytes`. */
+/** The default answer body limit (`maxBodyBytes`), 4 MiB. */
 export const MODULE_ROUTE_MAX_BODY_BYTES = 4_194_304;
 
 /** Annex A's module id grammar. */
@@ -114,7 +116,7 @@ export function moduleRouteUrl(
     if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || typeof pair[1] !== 'string') {
       throw refused('Refused: the query is a list of [name, value] pairs');
     }
-    pairs.push(`${encodeURIComponent(pair[0])}=${encodeURIComponent(pair[1])}`);
+    pairs.push(`${queryName(pair[0])}=${encodeURIComponent(pair[1])}`);
   }
   const search = pairs.length === 0 ? '' : `?${pairs.join('&')}`;
   const url = new URL(`${destination.origin}${path}${search}`);
@@ -123,6 +125,11 @@ export function moduleRouteUrl(
     throw refused('Refused: the path does not stay under the module route prefix');
   }
   return url;
+}
+
+/** A query name as sent: `encodeURIComponent`'s, with `[` and `]` as written. */
+function queryName(name: string): string {
+  return encodeURIComponent(name).replace(/%5B/g, '[').replace(/%5D/g, ']');
 }
 
 function requestHeaders(headers: Readonly<Record<string, string>> | undefined): Headers {
@@ -215,6 +222,11 @@ async function readLimited(response: Response, limit: number, controller: AbortC
       throw new ApiError({ kind: 'too-large', status: response.status });
     }
     parts.push(value);
+  }
+  // A transfer cut off before its declared length is a failed call, never a short answer.
+  const encoding = response.headers.get('Content-Encoding')?.trim().toLowerCase() ?? '';
+  if (Number.isFinite(declared) && (encoding === '' || encoding === 'identity') && size !== declared) {
+    throw new ApiError({ kind: 'network', status: response.status, message: 'the answer was cut off' });
   }
   const body = new Uint8Array(size);
   let offset = 0;

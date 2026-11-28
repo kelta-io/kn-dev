@@ -18,7 +18,6 @@ import type { UiSlotRow } from '../boot/loads.ts';
 import { Loading } from '../pages/status.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
 import { routeNames, text, textList } from '../router/params.ts';
-import { ModuleRecordActions } from '../router/recordActions.tsx';
 import { parseTarget, resolveBindings, targetKey } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 
@@ -102,12 +101,7 @@ function SlotTarget({
   if (target.kind !== 'component' || Item === undefined) {
     return <SlotPlaceholder componentKey={targetKey(target)} />;
   }
-  // A slot component's module record actions (kn-dev spec p4/08 C10): the strings of its params.
-  return (
-    <ModuleRecordActions source={target.params}>
-      <Item {...(resolveBindings(target.params, pathParams) as SlotProps)} />
-    </ModuleRecordActions>
-  );
+  return <Item {...(resolveBindings(target.params, pathParams) as SlotProps)} />;
 }
 
 /** One row, inside its own error boundary. */
@@ -263,21 +257,19 @@ export function ViewRouteSlots({
   const pageSlot = RECORD_BLOCKS[block.type] ?? null;
   const view = pageSlot === null ? null : slots.page(pageSlot);
   return (
-    <ModuleRecordActions source={block.props.actions}>
-      <RecordPageProvider
-        routes={routeNames(block.props.routes) ?? undefined}
-        actions={textList(block.props.actions)}
-        slotActions={slots.actions}
-        tabs={slots.tabs}
-        tab={tab}
-        onTabChange={onTabChange}
-        rail={slots.rail}
-        toolbar={slots.toolbar}
-        sections={slots.sections}
-      >
-        {view === null ? children : <AssignedView name={view.name} area={view.area} notFound={children} />}
-      </RecordPageProvider>
-    </ModuleRecordActions>
+    <RecordPageProvider
+      routes={routeNames(block.props.routes) ?? undefined}
+      actions={textList(block.props.actions)}
+      slotActions={slots.actions}
+      tabs={slots.tabs}
+      tab={tab}
+      onTabChange={onTabChange}
+      rail={slots.rail}
+      toolbar={slots.toolbar}
+      sections={slots.sections}
+    >
+      {view === null ? children : <AssignedView name={view.name} area={view.area} notFound={children} />}
+    </RecordPageProvider>
   );
 }
 

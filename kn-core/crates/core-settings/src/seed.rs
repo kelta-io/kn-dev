@@ -266,6 +266,14 @@ mod tests {
             "platform",
             false,
         ),
+        // Kn-dev spec p4/16: a `responseMode: stream` answer's Content-Length cap.
+        (
+            "modules.routes.max-stream-bytes",
+            r#"5368709120"#,
+            "P",
+            "platform",
+            false,
+        ),
         (
             "modules.routes.response-media-types",
             r#"["application/json","application/*+json","text/event-stream","text/plain","text/csv","application/pdf","application/octet-stream","image/png","image/jpeg","image/gif","image/webp"]"#,
@@ -679,11 +687,6 @@ mod tests {
         ("modules.manifest.max-bytes", r#"262144"#, "P", "platform", false),
         ("modules.package.max-bytes", r#"4194304"#, "P", "platform", false),
         ("modules.package.max-files", r#"10000"#, "P", "platform", false),
-        ("modules.ui.max-file-bytes", r#"5242880"#, "P", "platform", false),
-        ("modules.ui.max-bytes", r#"20971520"#, "P", "platform", false),
-        ("modules.ui.max-files", r#"500"#, "P", "platform", false),
-        // Kn-dev spec p4/08 C25.
-        ("modules.ui.cache-bytes", r#"67108864"#, "P", "platform", false),
         // Kn-dev spec p4/07 C8, C13.
         ("modules.ports.max-calls-per-minute", r#"600"#, "P", "platform", false),
         ("modules.ports.max-payload-bytes", r#"262144"#, "P", "platform", false),
@@ -1541,6 +1544,12 @@ mod tests {
         for (key, min, max, default) in [
             ("modules.routes.max-body-bytes", 1024_u64, 4_194_304_u64, 4_194_304_u64),
             ("modules.routes.max-response-bytes", 1024, 67_108_864, 16_777_216),
+            (
+                "modules.routes.max-stream-bytes",
+                1_048_576,
+                5_497_558_138_880,
+                5_368_709_120,
+            ),
             ("modules.routes.stream-idle-timeout-ms", 1000, 3_600_000, 300_000),
             ("modules.routes.stream-max-seconds", 60, 86_400, 3600),
             ("modules.routes.ws-max-message-bytes", 1024, 16_777_216, 1_048_576),

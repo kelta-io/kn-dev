@@ -745,54 +745,6 @@
       "exposure": "platform"
     },
     {
-      "key": "modules.ui.max-file-bytes",
-      "label": "Module UI file max bytes",
-      "description": "P4/01 C12: the byte cap of one UI bundle file (ui-manifest.json or an asset); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
-      "category": "modules",
-      "schema": {
-        "type": "integer",
-        "minimum": 4096,
-        "maximum": 16777216
-      },
-      "default": 5242880,
-      "allowedScopes": [
-        "platform"
-      ],
-      "exposure": "platform"
-    },
-    {
-      "key": "modules.ui.max-bytes",
-      "label": "Module UI max bytes",
-      "description": "P4/01 C6: the byte cap of a UI bundle, all assets plus ui-manifest.json; past it INVALID_UI_BUNDLE TOO_LARGE.",
-      "category": "modules",
-      "schema": {
-        "type": "integer",
-        "minimum": 65536,
-        "maximum": 104857600
-      },
-      "default": 20971520,
-      "allowedScopes": [
-        "platform"
-      ],
-      "exposure": "platform"
-    },
-    {
-      "key": "modules.ui.max-files",
-      "label": "Module UI max files",
-      "description": "P4/01 C6: the most assets a UI bundle's ui-manifest.json may list; past it INVALID_UI_BUNDLE TOO_MANY_FILES.",
-      "category": "modules",
-      "schema": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 2000
-      },
-      "default": 500,
-      "allowedScopes": [
-        "platform"
-      ],
-      "exposure": "platform"
-    },
-    {
       "key": "modules.wasm.max-component-bytes",
       "label": "Module wasm component max bytes",
       "description": "P4/01 C12, P4/11 install checks: the byte cap of one wasm component a module version pins; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE. Only the platform admin sets a tenant's value.",
@@ -1303,6 +1255,23 @@
       "guard": true
     },
     {
+      "key": "modules.routes.max-stream-bytes",
+      "label": "Module stream answer cap",
+      "description": "P4/16: the largest Content-Length of a module route's answer under `responseMode: stream` (a GET download core and the edge pass through unbuffered). A stream answer without Content-Length, or with one over this cap, is 502 MODULE_RESPONSE_INVALID (CONTENT_LENGTH, or TOO_LARGE with meta.limit) before any byte goes.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 5497558138880
+      },
+      "default": 5368709120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "modules.routes.response-media-types",
       "label": "Module route answer media types",
       "description": "P4/06 C16: the media type essences (type/subtype, lower case, no parameters) a module route's answer may have; `type/*+suffix` allows a structured suffix. A body of any other type is 502 MODULE_RESPONSE_INVALID (CONTENT_TYPE). Types a browser runs or renders as a document are refused here (the check `passive-media-types`): text/html, application/xhtml+xml, image/svg+xml, every xml type, every javascript type and text/css. text/event-stream is used only by sse routes.",
@@ -1340,7 +1309,7 @@
     {
       "key": "modules.routes.stream-idle-timeout-ms",
       "label": "Module stream idle timeout",
-      "description": "P4/06 C18, C19: an sse stream without a byte from the module, or a socket without a message either way, ends after this long.",
+      "description": "P4/06 C18, C19: an sse stream without a byte from the module, or a socket without a message either way, ends after this long. (P4/16) A stream answer (`responseMode: stream`) without a byte from the module for this long aborts the connection.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1357,7 +1326,7 @@
     {
       "key": "modules.routes.stream-max-seconds",
       "label": "Module stream lifetime",
-      "description": "P4/06 C18, C19: an sse stream or a socket ends this long after it opened.",
+      "description": "P4/06 C18, C19: an sse stream or a socket ends this long after it opened. (P4/16) A stream answer (`responseMode: stream`) still sending this long after its status line aborts the connection.",
       "category": "modules",
       "schema": {
         "type": "integer",

@@ -260,7 +260,8 @@ codes:
     detail: "Setting '<key>' cannot take this value"
     source: pointer
     since: p4/14
-    description: "A settings write whose value passes the definition's schema but conflicts with another stored value (kn-dev spec p4/14 C2). `meta.setting` is the key and `meta.reason` the rule: `ISOLATED_ORIGIN_SHARED`, an `edge.isolated-ui.origin` value whose origin equals `platform.public-base-url`'s or the issuer base's, or whose host is the issuer host, or a `platform.public-base-url` value whose origin equals the stored isolated origin. `source.pointer` is `/data/attributes/value`. Nothing is written."
+    retired: p4/16
+    description: "A settings write whose value passes the definition's schema but conflicts with another stored value (kn-dev spec p4/14 C2). `meta.setting` is the key and `meta.reason` the rule. Its one rule, `ISOLATED_ORIGIN_SHARED` (an `edge.isolated-ui.origin` value sharing the app's or the issuer's origin), is retired by kn-dev spec p4/16 C17 with the setting. (kn-dev spec p4/16) Retired: no rule is left, so nothing answers it. `source.pointer` is `/data/attributes/value`. Nothing is written."
   - code: TENANT_NOT_FOUND
     status: 404
     title: Not Found
@@ -1130,7 +1131,7 @@ codes:
     title: Bad Gateway
     detail: "The module's answer cannot be passed on"
     since: p4/06
-    description: "A route call's answer that breaks the answer rules (kn-dev spec p4/06 C16, C19). `meta.reason`: `STATUS` (a `1xx` other than a socket's `101`, or a `3xx`: no redirect is followed or passed on), `CONTENT_TYPE` (a non-empty body whose `Content-Type` essence is missing or not in `modules.routes.response-media-types`; an `sse` route's `2xx` that is not `text/event-stream`, or `text/event-stream` on any other answer), `CONTENT_ENCODING` (any `Content-Encoding` but `identity`), `TOO_LARGE` (a `Content-Length` past `modules.routes.max-response-bytes`, before anything is sent), `HANDSHAKE` (a `ws` route's `101` with a wrong `Sec-WebSocket-Accept`, a subprotocol the caller did not offer, or an extension). Nothing of the module's answer reaches the caller. (kn-dev spec p5/16 C5) A direct action call's answer that is neither `200 {\"output\"}` within the row's `outputSchema` nor `200 {\"error\"}` with a name the row lists: `meta.status` the module's status (any but `200`, `502`, `503`, `504`), or `meta.reason` `accepted` (a `202`), `shape` (a body of neither shape), `output` (an output outside the schema), `error-name` (an unlisted error name) or `too-large` (past `modules.actions.max-response-bytes`)."
+    description: "A route call's answer that breaks the answer rules (kn-dev spec p4/06 C16, C19). `meta.reason`: `STATUS` (a `1xx` other than a socket's `101`, or a `3xx`: no redirect is followed or passed on), `CONTENT_TYPE` (a non-empty body whose `Content-Type` essence is missing or not in `modules.routes.response-media-types`; an `sse` route's `2xx` that is not `text/event-stream`, or `text/event-stream` on any other answer), `CONTENT_ENCODING` (any `Content-Encoding` but `identity`), `TOO_LARGE` (a `Content-Length` past `modules.routes.max-response-bytes`, or for a `responseMode: stream` route past `modules.routes.max-stream-bytes`, before anything is sent; `meta.limit` is the cap in bytes, kn-dev spec p4/16), `CONTENT_LENGTH` (kn-dev spec p4/16: a `responseMode: stream` route's answer without a `Content-Length`, before anything is sent), `HANDSHAKE` (a `ws` route's `101` with a wrong `Sec-WebSocket-Accept`, a subprotocol the caller did not offer, or an extension). Nothing of the module's answer reaches the caller. A stream answer that overruns its `Content-Length` or hits `modules.routes.stream-idle-timeout-ms` or `modules.routes.stream-max-seconds` after its status line has no error document: the connection is aborted, so the caller sees a failed transfer, never a short file. (kn-dev spec p5/16 C5) A direct action call's answer that is neither `200 {\"output\"}` within the row's `outputSchema` nor `200 {\"error\"}` with a name the row lists: `meta.status` the module's status (any but `200`, `502`, `503`, `504`), or `meta.reason` `accepted` (a `202`), `shape` (a body of neither shape), `output` (an output outside the schema), `error-name` (an unlisted error name) or `too-large` (past `modules.actions.max-response-bytes`)."
   - code: MODULE_ANSWER_REFUSED
     status: 502
     title: Bad Gateway
@@ -1199,7 +1200,7 @@ codes:
     title: Unprocessable Content
     detail: "The module manifest is invalid"
     since: p4/01
-    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, kn-dev spec p4/07's `portNamespace` and `portSelf`, kn-dev spec p5/16's `directNeedsPermission`, `directNeedsOwnPermission` and `directNotAsync`, and kn-dev spec p6/08's `quotasNeedRegistry`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
+    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, kn-dev spec p4/07's `portNamespace` and `portSelf`, kn-dev spec p5/16's `directNeedsPermission`, `directNeedsOwnPermission` and `directNotAsync`, kn-dev spec p6/08's `quotasNeedRegistry`, and kn-dev spec p4/16's `uiCodeRetired`). (kn-dev spec p4/16 C1) A manifest with a `ui` member is one error, `uiCodeRetired` at `/ui`, checked before the schema (never `additionalProperties`), with the detail \"A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code.\" No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
   - code: UNSUPPORTED_PROTOCOL_VERSION
     status: 422
     title: Unprocessable Content
@@ -1235,7 +1236,8 @@ codes:
     title: Unprocessable Content
     detail: "The module's UI bundle is invalid"
     since: p4/01
-    description: "A module version's `ui-manifest.json` fails its checks (kn-dev spec p4/01 C6). `meta.file` is its path, `meta.problem`: `DOCUMENT` (fails `ui-bundle-manifest.v1`), `NAME_MISMATCH` (`name` is not the module id), `VERSION_MISMATCH` (`version` is not the module version), `TOO_MANY_FILES` (past `modules.ui.max-files`), `TOO_LARGE` (the assets and the manifest past `modules.ui.max-bytes`). Nothing is stored."
+    retired: p4/16
+    description: "A module version's `ui-manifest.json` fails its checks (kn-dev spec p4/01 C6). `meta.file` is its path, `meta.problem`: `DOCUMENT` (fails `ui-bundle-manifest.v1`), `NAME_MISMATCH` (`name` is not the module id), `VERSION_MISMATCH` (`version` is not the module version), `TOO_MANY_FILES` (past `modules.ui.max-files`), `TOO_LARGE` (the assets and the manifest past `modules.ui.max-bytes`). Nothing is stored. (kn-dev spec p4/16 C3) Retired: a module version ships no UI bundle (a manifest with `ui` is `INVALID_MANIFEST` `uiCodeRetired`), and the setup bundle is first-party, built and checked in the platform build, so nothing answers it."
   - code: MODULE_VERSION_EXISTS
     status: 409
     title: Conflict
@@ -1684,7 +1686,7 @@ codes:
     detail: "The file store's public endpoint is on the platform's site"
     source: pointer
     since: p6/04
-    description: "A write of `files.store.public-endpoint` (or `files.store.endpoint` while the public endpoint is its default) whose registrable domain (Public Suffix List) equals that of `platform.public-base-url`, `platform.ui-base-url`, `edge.isolated-ui.origin` or the issuer base (kn-dev spec p6/04 C3): links must never serve a tenant's bytes from the app's site. Pointer `/data/attributes/value`. Nothing is written. A later change of one of those settings that makes the stored value same-site leaves kn-files not ready."
+    description: "A write of `files.store.public-endpoint` (or `files.store.endpoint` while the public endpoint is its default) whose registrable domain (Public Suffix List) equals that of `platform.public-base-url`, `platform.ui-base-url` or the issuer base (kn-dev spec p6/04 C3; kn-dev spec p4/16 C13 drops `edge.isolated-ui.origin`): links must never serve a tenant's bytes from the app's site. Pointer `/data/attributes/value`. Nothing is written. A later change of one of those settings that makes the stored value same-site leaves kn-files not ready."
   - code: FILES_STORE_UNSAFE
     status: 422
     title: Unprocessable Content
@@ -2084,6 +2086,9 @@ constraints:
   - code: directNotAsync
     since: p5/16
     description: "A module manifest's action with `direct: true` and `async` (`INVALID_MANIFEST`, kn-dev spec p5/16 C1): a direct call answers in one request. `meta.pointer` is `/actions/<n>/direct`."
+  - code: uiCodeRetired
+    since: p4/16
+    description: "A module manifest with a `ui` member (`INVALID_MANIFEST`, kn-dev spec p4/16 C1): a module's UI is catalog views in its package (`ui-views`, `ui-routes`, `ui-slot-assignments`, `ui-messages`), with no UI code. Checked before the manifest schema, so it is the only error; `meta.pointer` is `/ui`. The error's `detail` says what to ship instead."
   - code: quotasNeedRegistry
     since: p6/08
     description: "A module manifest that declares `quotas` from a source other than the platform operator's registration (`INVALID_MANIFEST`, kn-dev spec p6/08 C16): a tenant admin's fetch or the distribution's seed. A module quota is a platform limit, so only the operator adds one; a distribution module ships its quota definitions as its package's platform content. `meta.pointer` is `/quotas`."
@@ -2252,7 +2257,7 @@ meta:
     description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
   - key: limit
     since: p3/02
-    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`. (kn-dev spec p6/04) The effective size limit of `ATTACHMENT_TOO_LARGE`, the per-record count of `ATTACHMENT_LIMIT_REACHED` and the tenant byte budget of `FILES_STORAGE_FULL`."
+    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`. (kn-dev spec p6/04) The effective size limit of `ATTACHMENT_TOO_LARGE`, the per-record count of `ATTACHMENT_LIMIT_REACHED` and the tenant byte budget of `FILES_STORAGE_FULL`. (kn-dev spec p4/16) The byte cap of `MODULE_RESPONSE_INVALID` `TOO_LARGE`: `modules.routes.max-response-bytes`, or `modules.routes.max-stream-bytes` for a stream route."
   - key: sniffedType
     since: p6/04
     description: "The type kn-files sniffed from an upload's first 8 KiB, when it is outside `files.allowed-types` at completion (`ATTACHMENT_TYPE_NOT_ALLOWED`, kn-dev spec p6/04 C10)."
@@ -2291,7 +2296,7 @@ meta:
     description: "A module problem's own `code`, `^[A-Z][A-Z0-9_]{0,62}$` (`MODULE_REJECTED`, `MODULE_CONFLICT`; kn-dev spec p4/11 C4). The error's `code` stays the platform's."
   - key: file
     since: p4/01
-    description: "The module version's file an error is about, relative to the manifest's directory (`MODULE_FETCH_FAILED`, `MODULE_DIGEST_MISMATCH`, `INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01; `INVALID_WASM_COMPONENT`, kn-dev spec p4/11: the component's path)."
+    description: "The module version's file an error is about, relative to the manifest's directory (`MODULE_FETCH_FAILED`, `MODULE_DIGEST_MISMATCH`, `INVALID_PACKAGE`, and the retired `INVALID_UI_BUNDLE`; kn-dev spec p4/01; `INVALID_WASM_COMPONENT`, kn-dev spec p4/11: the component's path)."
   - key: route
     since: p4/12
     description: "The key of the module route whose answer was refused (`MODULE_ANSWER_REFUSED`, kn-dev spec p4/12 C19)."
@@ -2312,7 +2317,7 @@ meta:
     description: "The module id of the install that already writes the tenant's `user-entitlements` (`ENTITLEMENTS_WRITER_CONFLICT`)."
   - key: reason
     since: p4/01
-    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`, `NOT_DEPLOYED`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`. (kn-dev spec p5/18 C22) Why kn-observability's metrics store refused a route (`TELEMETRY_QUERY_FAILED`): `metric-missing`. (kn-dev spec p5/16 C4, C5) Why a direct action call could not reach its module (`MODULE_UNAVAILABLE`: `degraded`, `unreachable`, `module-status`, `not-deployed`) or its answer was refused (`MODULE_RESPONSE_INVALID`: `accepted`, `shape`, `output`, `error-name`, `too-large`). (kn-dev spec p5/16 C8) Why a delegated request may not write a flow run (`FORBIDDEN`): `delegatedTestRun` (a `test: true` launch), `delegatedRetry` (a `retryOf`)."
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`, `NOT_DEPLOYED`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17; `CONTENT_LENGTH`, kn-dev spec p4/16). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`, retired by kn-dev spec p4/16 C17. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`. (kn-dev spec p5/18 C22) Why kn-observability's metrics store refused a route (`TELEMETRY_QUERY_FAILED`): `metric-missing`. (kn-dev spec p5/16 C4, C5) Why a direct action call could not reach its module (`MODULE_UNAVAILABLE`: `degraded`, `unreachable`, `module-status`, `not-deployed`) or its answer was refused (`MODULE_RESPONSE_INVALID`: `accepted`, `shape`, `output`, `error-name`, `too-large`). (kn-dev spec p5/16 C8) Why a delegated request may not write a flow run (`FORBIDDEN`): `delegatedTestRun` (a `test: true` launch), `delegatedRetry` (a `retryOf`)."
   - key: status
     since: p4/01
     description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16), or a port provider's status other than `200`, `502`, `503` and `504` (`PORT_ANSWER_INVALID`, kn-dev spec p4/07 C12)."
@@ -2327,7 +2332,7 @@ meta:
     description: "A JSON pointer into a fetched module manifest (`INVALID_MANIFEST`, `UNSUPPORTED_PROTOCOL_VERSION`, `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`; kn-dev spec p4/01), or into the package's `module-routes.json` (`INVALID_PACKAGE` `ROUTES`, with `meta.entry`; kn-dev spec p4/06 C2): the fetched document is not the request, so it is not `source.pointer`, and `meta.path` stays the request path. Also a position in a config tree (spec p2/31 R4)."
   - key: problem
     since: p4/01
-    description: "What is wrong with a module version's package document or UI bundle (`INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01), or why its UI does not fit the platform (`MODULE_UI_INVALID`; kn-dev spec p4/08 Annex D, and for an isolated version kn-dev spec p4/14 Annex D: `ISOLATED_KIND`, `ISOLATED_PLACEMENT`, `ISOLATED_SLOTS`, `ISOLATED_SHARED`, `ISOLATED_BINDING`). (kn-dev spec p4/11) The check code of `INVALID_WASM_COMPONENT`: `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH` or `WASM_IMPORT_NOT_ALLOWED`."
+    description: "What is wrong with a module version's package document (`INVALID_PACKAGE`; kn-dev spec p4/01). The retired `INVALID_UI_BUNDLE` and `MODULE_UI_INVALID` (kn-dev spec p4/16 C3, C17) used it for a UI bundle's and a module UI's problems. (kn-dev spec p4/11) The check code of `INVALID_WASM_COMPONENT`: `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH` or `WASM_IMPORT_NOT_ALLOWED`."
   - key: entry
     since: p4/01
     description: "The package document's tree file a `STRUCTURE`, `ROUTES` (`module-routes.json`) or `PLATFORM_CONTENT_NOT_ALLOWED` (`routes.json`, `route-policies.cedar`) problem is about (`INVALID_PACKAGE`; kn-dev spec p4/06 C2)."
@@ -2419,17 +2424,19 @@ findings:
     kinds: [blocker]
     detail: "This platform does not run the module's '<list>' yet"
     since: p4/03
-    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`, `/ui`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `module-routes.json` (`meta.file`) (kn-dev spec p4/03 C10, amended by kn-dev spec p4/06 C5: the file was `routes.json`, which no fetched version may hold). Each later slice lifts its list's blocker; slice p4/06's routes contributor lifts the routes file's. (kn-dev spec p4/08 C1, C15) The `ui` contributor lifts `/ui` for a registered version only: a tenant version's `ui` kept this blocker until slice p4/14. (kn-dev spec p4/14 C17) The `ui` contributor's tenant branch lifts it for a tenant version too: its `ui` runs isolated, or is `MODULE_UI_ISOLATION_UNAVAILABLE` while isolated UI is off."
+    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `module-routes.json` (`meta.file`) (kn-dev spec p4/03 C10, amended by kn-dev spec p4/06 C5: the file was `routes.json`, which no fetched version may hold). Each later slice lifts its list's blocker; slice p4/06's routes contributor lifts the routes file's. (kn-dev spec p4/16 C6) A version with a `ui` is `MODULE_UI_RETIRED`, never this."
   - code: MODULE_UI_INVALID
     kinds: [blocker]
     detail: "The module's UI does not fit this platform"
     since: p4/08
-    description: "A registered version's UI that would not load in this platform's shell (kn-dev spec p4/08 C14, C15, Annex D), checked at each install, upgrade and enable plan against the running platform's module surface. `pointer` is `/ui`; `meta.problem` is `EXPOSE_KIND` (`meta.key`: an expose of kind `page` or `chrome`), `EXPOSE_KEY` (`meta.key` outside `<moduleId>.` or off the component key grammar), `SHARED_SPECIFIER` (`meta.specifier` not on the surface), `SHARED_NAME` (`meta.specifier`, `meta.names` the surface does not list), `SHARED_RANGE` (`meta.specifier`, `meta.range`, `meta.surfaceVersion`: a range the surface version does not satisfy), `DESCRIPTOR_MISSING` (`meta.key`: an expose with no `components` item), `EXPOSE_MISSING` (`meta.key`, `meta.file`: a `components` item with no expose, or a package with `components` and no `ui`), `PLACEMENT` (`meta.key`: placements empty, holding `route`, mixing `record-action` with another, or not matching the expose's kind), `DESCRIPTOR_CODE` (`meta.key`: `codeExport` or `bundle` not null) or `BUNDLE_BUDGET` (`meta.limit`: past a `modules.ui.*` limit at its current value). (kn-dev spec p4/14 C17, Annex D) A tenant version's UI, which runs isolated, is checked by U1, U2 and U6–U10 (U3–U5 do not apply) and by I1–I5: `ISOLATED_KIND` (`meta.key`: an expose of kind `action`), `ISOLATED_PLACEMENT` (`meta.key`: a descriptor whose `placements` hold `record-action`), `ISOLATED_SLOTS` (`meta.key`: a descriptor with a non-empty `slots`), `ISOLATED_SHARED` (`meta.specifiers`: a non-empty `shared` in the UI manifest) or `ISOLATED_BINDING` (`meta.key` the block, `meta.type` and `meta.name` the row, `meta.pointer` the JSON pointer of the binding or event in the row: a packaged `ui-views` or `ui-slot-assignments` row that places one of the module's own blocks and gives its props a `$source`, `$state`, `$route` or `$formula` binding anywhere in the value, or wires one of its events)."
+    retired: p4/16
+    description: "A registered version's UI that would not load in this platform's shell (kn-dev spec p4/08 C14, C15, Annex D), checked at each install, upgrade and enable plan against the running platform's module surface. `pointer` is `/ui`; `meta.problem` is `EXPOSE_KIND` (`meta.key`: an expose of kind `page` or `chrome`), `EXPOSE_KEY` (`meta.key` outside `<moduleId>.` or off the component key grammar), `SHARED_SPECIFIER` (`meta.specifier` not on the surface), `SHARED_NAME` (`meta.specifier`, `meta.names` the surface does not list), `SHARED_RANGE` (`meta.specifier`, `meta.range`, `meta.surfaceVersion`: a range the surface version does not satisfy), `DESCRIPTOR_MISSING` (`meta.key`: an expose with no `components` item), `EXPOSE_MISSING` (`meta.key`, `meta.file`: a `components` item with no expose, or a package with `components` and no `ui`), `PLACEMENT` (`meta.key`: placements empty, holding `route`, mixing `record-action` with another, or not matching the expose's kind), `DESCRIPTOR_CODE` (`meta.key`: `codeExport` or `bundle` not null) or `BUNDLE_BUDGET` (`meta.limit`: past a `modules.ui.*` limit at its current value). (kn-dev spec p4/14 C17, Annex D) A tenant version's UI, which runs isolated, is checked by U1, U2 and U6–U10 (U3–U5 do not apply) and by I1–I5: `ISOLATED_KIND` (`meta.key`: an expose of kind `action`), `ISOLATED_PLACEMENT` (`meta.key`: a descriptor whose `placements` hold `record-action`), `ISOLATED_SLOTS` (`meta.key`: a descriptor with a non-empty `slots`), `ISOLATED_SHARED` (`meta.specifiers`: a non-empty `shared` in the UI manifest) or `ISOLATED_BINDING` (`meta.key` the block, `meta.type` and `meta.name` the row, `meta.pointer` the JSON pointer of the binding or event in the row: a packaged `ui-views` or `ui-slot-assignments` row that places one of the module's own blocks and gives its props a `$source`, `$state`, `$route` or `$formula` binding anywhere in the value, or wires one of its events). (kn-dev spec p4/16 C17) Retired: a version with a `ui` is `MODULE_UI_RETIRED`; no module UI is checked against a surface."
   - code: MODULE_UI_ISOLATION_UNAVAILABLE
     kinds: [blocker]
     detail: "This platform has no isolated origin for module screens"
     since: p4/14
-    description: "A tenant version with a `ui` while isolated UI is off (kn-dev spec p4/14 C2, C17): the platform setting `edge.isolated-ui.origin` is empty or refused, or the stored `edge.response-headers` has no `isolated-ui` profile. `pointer` is `/ui`. The platform operator sets the origin (and the profile); the admin then plans again. It is the only blocker of the `ui` contributor's tenant branch while isolated UI is off."
+    retired: p4/16
+    description: "A tenant version with a `ui` while isolated UI is off (kn-dev spec p4/14 C2, C17): the platform setting `edge.isolated-ui.origin` is empty or refused, or the stored `edge.response-headers` has no `isolated-ui` profile. `pointer` is `/ui`. The platform operator sets the origin (and the profile); the admin then plans again. It is the only blocker of the `ui` contributor's tenant branch while isolated UI is off. (kn-dev spec p4/16 C17) Retired with the isolated origin: a version with a `ui` is `MODULE_UI_RETIRED`."
   - code: MODULE_NAME_NOT_ALLOWED
     kinds: [blocker]
     detail: "'<type>' '<key>' is outside the module's namespace"
@@ -2439,7 +2446,13 @@ findings:
     kinds: [blocker]
     detail: "Component '<key>' changes its contract without a new version"
     since: p4/08
-    description: "An upgrade whose package changes a component the installed version also holds (kn-dev spec p4/08 C17), by spec p2/09 K8's rules (`schemas/ui/component-compat-vectors.json`): a contract change (`propsSchema`, `events`, `slots`, `placements`, `testIds`) without a higher `version`, or a breaking change (a removed prop, event, slot, placement or test-id part, a changed root test id, a newly required prop, a narrowed type or enum) at any version. A breaking change ships a new key. `meta.key` and `meta.changes` (the changed members, or each breaking change as a sentence)."
+    retired: p4/16
+    description: "An upgrade whose package changes a component the installed version also holds (kn-dev spec p4/08 C17), by spec p2/09 K8's rules (`schemas/ui/component-compat-vectors.json`): a contract change (`propsSchema`, `events`, `slots`, `placements`, `testIds`) without a higher `version`, or a breaking change (a removed prop, event, slot, placement or test-id part, a changed root test id, a newly required prop, a narrowed type or enum) at any version. A breaking change ships a new key. `meta.key` and `meta.changes` (the changed members, or each breaking change as a sentence). (kn-dev spec p4/16 C17) Retired: a module package writes no `components` rows (kn-dev spec p4/16 C5), so no upgrade changes one."
+  - code: MODULE_UI_RETIRED
+    kinds: [blocker]
+    detail: "This version ships UI code, which Kelta no longer runs. Install a version without it."
+    since: p4/16
+    description: "A plan to install, upgrade to or enable a retired version: a stored version (registry or tenant store) whose manifest has a `ui` (kn-dev spec p4/16 C6). Stored versions are immutable, so the row stays; it installs no UI. `pointer` is `/ui`. An active install of a retired version keeps its routes, actions, jobs and subscriptions; the admin installs a version without `ui`."
   - code: MODULE_ROW_IN_USE
     kinds: [blocker]
     detail: "'<type>' '<key>' is still used by the tenant's configuration"
@@ -2639,32 +2652,40 @@ protocolCodes:
   - code: BRIDGE_INVALID
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A port message off `schemas/ui/ui-bridge.v1.schema.json` or past its limits (kn-dev spec p4/14 C13, Annex B). A message with an `id` gets this `reply`; one without is dropped. An unknown `type` is this code (C16)."
+    retired: p4/16
+    description: "A port message off `schemas/ui/ui-bridge.v1.schema.json` or past its limits (kn-dev spec p4/14 C13, Annex B). A message with an `id` gets this `reply`; one without is dropped. An unknown `type` is this code (C16). (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
   - code: BRIDGE_NOT_ALLOWED
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A request outside the module's reach (kn-dev spec p4/14 C14, C15): a `call.path` off the host's path grammar (checked before any request), a header the bridge does not pass, an `emit` of an event its contract does not declare, a `navigate` to a route name outside `<moduleId>.`, or a `navigate` without the person's activation (the frame element not focused, or one `navigate` already honored in this focus)."
+    retired: p4/16
+    description: "A request outside the module's reach (kn-dev spec p4/14 C14, C15): a `call.path` off the host's path grammar (checked before any request), a header the bridge does not pass, an `emit` of an event its contract does not declare, a `navigate` to a route name outside `<moduleId>.`, or a `navigate` without the person's activation (the frame element not focused, or one `navigate` already honored in this focus). (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
   - code: BRIDGE_BUSY
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A `call` while the frame already has the most calls in flight the protocol allows (4, Annex B → Limits). Nothing is sent."
+    retired: p4/16
+    description: "A `call` while the frame already has the most calls in flight the protocol allows (4, Annex B → Limits). Nothing is sent. (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
   - code: BRIDGE_TOO_LARGE
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A `call` whose answer body passes the limit (4194304 bytes, Annex B → Limits): the answer is aborted."
+    retired: p4/16
+    description: "A `call` whose answer body passes the limit (4194304 bytes, Annex B → Limits): the answer is aborted. (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
   - code: BRIDGE_UNSUPPORTED
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A `call` whose answer's `Content-Type` is `text/event-stream`: the answer is aborted (kn-dev spec p4/14 C15). The bridge carries no streams."
+    retired: p4/16
+    description: "A `call` whose answer's `Content-Type` is `text/event-stream`: the answer is aborted (kn-dev spec p4/14 C15). The bridge carries no streams. (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
   - code: ROUTE_UNKNOWN
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A `navigate` to a route name under `<moduleId>.` that is not in the tenant's route table (kn-dev spec p4/14 C14). Checked after the prefix and before activation."
+    retired: p4/16
+    description: "A `navigate` to a route name under `<moduleId>.` that is not in the tenant's route table (kn-dev spec p4/14 C14). Checked after the prefix and before activation. (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
   - code: SESSION_ENDED
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A `call` with no session to send it with: the shell is signed out, or the refresh of an access token past its `exp` failed. Nothing is sent. Never for a module's `401`, which reaches the frame as the reply's `status` (kn-dev spec p4/14 C15)."
+    retired: p4/16
+    description: "A `call` with no session to send it with: the shell is signed out, or the refresh of an access token past its `exp` failed. Nothing is sent. Never for a module's `401`, which reaches the frame as the reply's `status` (kn-dev spec p4/14 C15). (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
   - code: NETWORK
     protocol: ui-bridge.v1
     since: p4/14
-    description: "A `call` whose fetch failed: no answer reached the shell (kn-dev spec p4/14 C15)."
+    retired: p4/16
+    description: "A `call` whose fetch failed: no answer reached the shell (kn-dev spec p4/14 C15). (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."

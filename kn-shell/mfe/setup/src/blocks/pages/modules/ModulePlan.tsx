@@ -412,8 +412,6 @@ export function ModulePlan({ props }: ViewComponentProps): ReactNode {
       : operation === 'uninstall'
         ? t('setup.modules.plan.reviewUninstall')
         : t('setup.modules.plan.reviewInstall');
-  const ui = data?.ui ?? null;
-  const uiDisclosure = str(ui?.disclosure);
 
   return (
     <div data-testid="module-plan" className="flex flex-col gap-4">
@@ -565,21 +563,6 @@ export function ModulePlan({ props }: ViewComponentProps): ReactNode {
               </ul>
             </Section>
           )}
-          {ui === null ? null : (
-            <Section title={t('setup.modules.plan.ui')} testId="module-plan-ui">
-              <div className="flex flex-col gap-1 text-sm">
-                <span>
-                  <Badge tone={ui.runs === 'same-origin' ? 'warning' : 'neutral'}>{shown(ui.runs)}</Badge>
-                </span>
-                {objects(ui.components).map((component) => (
-                  <span key={shown(component.key)} className="font-mono">
-                    {shown(component.key)} {strings(component.placements).join(', ')}
-                  </span>
-                ))}
-                {uiDisclosure === null ? null : <p>{uiDisclosure}</p>}
-              </div>
-            </Section>
-          )}
           {data.widened.length === 0 ? null : (
             <Section title={t('setup.modules.plan.widened')} testId="module-plan-widened">
               <div className="rounded border border-warning p-2">
@@ -668,7 +651,6 @@ export function ModulePlan({ props }: ViewComponentProps): ReactNode {
                   <Lines items={data.widened.map(widenedLine)} />
                 </Section>
               )}
-              {uiDisclosure === null ? null : <p>{uiDisclosure}</p>}
               {destructive.length === 0 ? null : (
                 <Section title={t('setup.modules.plan.destructive')}>
                   <Lines items={destructive.map(stepLine)} />

@@ -1,8 +1,10 @@
+import { ApiError } from '@kn/sdk';
 import { I18nProvider } from '@kn/ui';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BlocksNavigation } from '../context.tsx';
+import type { Files, FileToSave } from '../files.ts';
 import type { ModuleRouteRef } from '../module-route-button/redirect.ts';
 import type { FakeServer } from '../testing/fakeServer.ts';
 import { FakeBlocks, sampleServer } from '../testing/harness.tsx';
@@ -35,6 +37,7 @@ function mount(
     readonly server?: FakeServer;
     readonly routes?: readonly ModuleRouteRef[];
     readonly navigation?: BlocksNavigation;
+    readonly files?: Files;
     readonly onLoadMore?: (name: string) => void;
     readonly onReread?: () => void;
   } = {},
@@ -45,6 +48,7 @@ function mount(
         server={options.server ?? sampleServer()}
         moduleRoutes={options.routes ?? []}
         {...(options.navigation === undefined ? {} : { navigation: options.navigation })}
+        {...(options.files === undefined ? {} : { files: options.files })}
       >
         <StaticSources
           sources={{ files: options.source ?? { data: ROWS, meta: null, error: null } }}
@@ -163,6 +167,123 @@ describe('kn.data-table (kn-dev spec p4/16 G2)', () => {
     });
     await waitFor(() => expect(screen.getByTestId('data-table-action-error').textContent).toBe('The file is in use.'));
     expect(onReread).toHaveBeenCalledTimes(1);
+  });
+
+  describe('row actions: save a module route file', () => {
+    const routes: ModuleRouteRef[] = [
+      { module: 'sample-files', key: 'content', path: '/files/*/content', methods: ['GET'] },
+    ];
+    const SAVE: NonNullable<DataTableProps['rowActions']>[number] = {
+      kind: 'moduleRoute',
+      label: 'Download',
+      module: 'sample-files',
+      route: 'content',
+      save: true,
+      params: [['id']],
+      fileName: ['name'],
+    };
+
+    function recordingFiles() {
+      const saved: FileToSave[] = [];
+      const files: Files = {
+        pick: () => Promise.resolve([]),
+        save: vi.fn((file: FileToSave) => {
+          saved.push(file);
+          return Promise.resolve();
+        }),
+      };
+      return { files, saved };
+    }
+
+    function fileAnswer(headers: Record<string, string>, bytes: Uint8Array) {
+      return {
+        status: 200,
+        headers: new Headers(headers),
+        body: bytes.slice().buffer as ArrayBuffer,
+        requestId: null,
+      };
+    }
+
+    async function clickFirst(): Promise<void> {
+      await act(async () => {
+        fireEvent.click(screen.getAllByTestId('data-table-action')[0] as HTMLElement);
+      });
+    }
+
+    it('a save names the file from Content-Disposition', async () => {
+      const bytes = new Uint8Array([37, 80, 68, 70]);
+      const { server, moduleRoute } = withModuleRoutes(sampleServer(), () =>
+        fileAnswer(
+          {
+            'content-type': 'application/pdf; charset=binary',
+            'content-disposition': `attachment; filename="x.pdf"; filename*=UTF-8''..%2F%E2%82%ACreport.pdf`,
+          },
+          bytes,
+        ),
+      );
+      const { files, saved } = recordingFiles();
+      mount({ rowActions: [SAVE] }, { server, routes, files });
+      await clickFirst();
+      await waitFor(() => expect(saved).toHaveLength(1));
+      const call = moduleRoute.mock.calls[0]?.[0];
+      expect(call?.method).toBe('GET');
+      expect(call?.path).toBe(`/${server.client.slug}/modules/sample-files/files/f1/content`);
+      // The name drops path separators; the type drops its parameters.
+      expect(saved[0]?.name).toBe('..\u20acreport.pdf');
+      expect(saved[0]?.type).toBe('application/pdf');
+      expect(Array.from(saved[0]?.data as Uint8Array)).toEqual([37, 80, 68, 70]);
+      expect(screen.queryByTestId('data-table-action-error')).toBeNull();
+    });
+
+    it("a save with no Content-Disposition is named by the row's path", async () => {
+      const { server } = withModuleRoutes(sampleServer(), () =>
+        fileAnswer({ 'content-type': 'application/pdf' }, new Uint8Array([1])),
+      );
+      const { files, saved } = recordingFiles();
+      mount({ rowActions: [SAVE] }, { server, routes, files });
+      await clickFirst();
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]?.name).toBe('report.pdf');
+    });
+
+    it('a cut-off body saves nothing and shows the error', async () => {
+      // moduleRoute refuses a body shorter than its Content-Length as a network error.
+      const { server } = withModuleRoutes(sampleServer(), () => {
+        throw new ApiError({ kind: 'network', status: 200, message: 'the answer was cut off' });
+      });
+      const { files, saved } = recordingFiles();
+      mount({ rowActions: [SAVE] }, { server, routes, files });
+      await clickFirst();
+      await waitFor(() =>
+        expect(screen.getByTestId('data-table-action-error').textContent).toBe(MESSAGES['blocks.moduleRoute.failed']),
+      );
+      expect(saved).toHaveLength(0);
+    });
+
+    it('a 4xx shows the error and saves nothing', async () => {
+      const { server } = withModuleRoutes(sampleServer(), () =>
+        moduleAnswer(404, { errors: [{ status: '404', code: 'FILE_GONE', detail: 'The file is gone.' }] }),
+      );
+      const { files, saved } = recordingFiles();
+      mount({ rowActions: [SAVE] }, { server, routes, files });
+      await clickFirst();
+      await waitFor(() => expect(screen.getByTestId('data-table-action-error').textContent).toBe('The file is gone.'));
+      expect(saved).toHaveLength(0);
+    });
+
+    it('a GET without save, or a save that is not a GET, shows no control', () => {
+      const { server } = withModuleRoutes(sampleServer(), () => moduleAnswer(200, undefined));
+      mount(
+        {
+          rowActions: [
+            { ...SAVE, save: false, method: 'GET' },
+            { ...SAVE, method: 'POST' },
+          ],
+        },
+        { server, routes, files: recordingFiles().files },
+      );
+      expect(screen.queryByTestId('data-table-action')).toBeNull();
+    });
   });
 
   it('row actions: a route the user may not call shows no control', () => {

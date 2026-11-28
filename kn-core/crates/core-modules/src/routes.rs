@@ -41,6 +41,14 @@ fn route(definition: Value) -> Result<Route, RouteStoreError> {
     serde_json::from_value(definition).map_err(|e| RouteStoreError::Definition(e.to_string()))
 }
 
+/// Kn-dev spec p4/16: whether a derived route is a `responseMode: stream` download. The derived
+/// route is all a platform module's call reads (its `edge_route` row), and
+/// [`kn_routes::module::compile`] gives an `http` route an idle timeout only in that mode, so the
+/// mode is read from it: an `http` route with `timeouts.idleMs`.
+pub fn streams_answer(route: &Route) -> bool {
+    route.kind == kn_routes::Kind::Http && route.timeouts.idle_ms.is_some()
+}
+
 /// The key of a derived route: what follows `module.<moduleId>.` in its id.
 pub fn key_of<'a>(module_id: &str, route: &'a Route) -> Option<&'a str> {
     route
@@ -330,4 +338,82 @@ pub async fn platform_served(
         version: version.version,
         routes,
     }))
+}
+
+/// The routes distribution platform modules serve every tenant ([`platform_served`]), for the
+/// view checks and the UI manifest's `moduleRoutes` (kn-dev spec p4/16): one source, so the
+/// client and the server agree. Each read opens its own labelled `PlatformTx`: `edge_route` and
+/// `module_version` have no tenant policy.
+#[derive(Clone, Debug)]
+pub struct PlatformRoutes {
+    db: kn_db::Db,
+}
+
+impl PlatformRoutes {
+    /// The provider over `db`.
+    #[must_use]
+    pub fn new(db: kn_db::Db) -> Self {
+        Self { db }
+    }
+
+    async fn read(&self, modules: Option<&[String]>) -> Result<Vec<core_authz::views::PlatformRoute>, String> {
+        let distribution: Vec<String> = match modules {
+            Some(modules) => modules.to_vec(),
+            None => crate::seed::distribution()
+                .map(|set| set.iter().map(|m| m.id.clone()).collect())
+                .unwrap_or_default(),
+        };
+        let mut ptx = self
+            .db
+            .begin_platform_read(crate::store::REGISTRY_READ)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for module in &distribution {
+            let Some(served) = platform_served(&mut ptx, module).await.map_err(|e| e.to_string())? else {
+                continue;
+            };
+            for route in served.routes {
+                let definition = serde_json::to_value(&route.route).map_err(|e| e.to_string())?;
+                out.push((served.module_id.clone(), route.key, definition));
+            }
+        }
+        ptx.commit().await.map_err(|e| e.to_string())?;
+        Ok(out)
+    }
+}
+
+impl core_authz::views::PlatformModuleRoutes for PlatformRoutes {
+    fn served<'a>(
+        &'a self,
+        modules: Option<&'a [String]>,
+    ) -> futures::future::BoxFuture<'a, Result<Vec<core_authz::views::PlatformRoute>, String>> {
+        Box::pin(self.read(modules))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Kn-dev spec p4/16: a `responseMode: stream` route's derived route streams its answer; a
+    /// buffered `http` route and an `sse` route do not.
+    #[test]
+    fn stream_mode_is_read_from_the_derived_route() {
+        let file = |mode: Option<&str>, kind: &str| {
+            let mut route = json!({"key": "content", "path": "/content", "methods": ["GET"],
+                "auth": "required", "permission": "API_ACCESS", "kind": kind});
+            if let Some(mode) = mode {
+                route["responseMode"] = json!(mode);
+            }
+            let bytes = serde_json::to_vec(&json!({"formatVersion": 1, "routes": [route]})).unwrap();
+            kn_routes::module::compile("acc-x", &kn_routes::module::check(&bytes).unwrap())
+        };
+        assert!(streams_answer(&file(Some("stream"), "http")[0]));
+        assert!(!streams_answer(&file(Some("buffered"), "http")[0]));
+        assert!(!streams_answer(&file(None, "http")[0]));
+        assert!(!streams_answer(&file(None, "sse")[0]));
+    }
 }

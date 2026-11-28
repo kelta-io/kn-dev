@@ -115,15 +115,7 @@ describe('setup messages', () => {
   });
 
   it("the bundle's keys are its own: none is also a shell message", () => {
-    // The one exception: the isolated attribution line (kn-dev spec p4/14 C18), which the shell
-    // renders in app views too, so it holds its own copy, and which kn-core seeds from this file.
-    const shared = ['shell.module.isolatedSource'];
-    expect(Object.keys(SETUP_MESSAGES).filter((key) => Object.hasOwn(MESSAGES, key) && !shared.includes(key))).toEqual(
-      [],
-    );
-    for (const key of shared) {
-      expect(SETUP_MESSAGES[key]).toBe(MESSAGES[key as keyof typeof MESSAGES]);
-    }
+    expect(Object.keys(SETUP_MESSAGES).filter((key) => Object.hasOwn(MESSAGES, key))).toEqual([]);
   });
 
   it('en.json is the canonical file: a flat map, sorted keys, two-space indent, a final newline', () => {

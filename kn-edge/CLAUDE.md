@@ -29,7 +29,7 @@ auto-merges.
 | `admission` | rate admission (kn-dev spec p2/18): the context supervisor, sequences, the deny memo, the five-echo reply check and the rate headers; [`docs/operations.md`](docs/operations.md) → Rate admission | kn-dev p2/18 |
 | `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, implemented by `admission::LedgerGuests`; [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, `delegated` for a delegated token, `app` for a connected app's user token (kn-dev spec p5/08 C17), or `none` for a guest; `Policies::check_as`; a delegated token's two-sided check is `TenantPolicies::check_delegated`, below); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat`, `service`, `delegated` or `app`, from the credential, and `act` with `delegated`; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10; on an acting module route the source credential, `cexp` with `cjti` or, for a PAT, `cpid`, kn-dev p5/01 C13); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{connectOrigins}` (kn-dev p6/04 C16, `edge.connect-origins`), `{scriptHashes}` and `{isolatedUiOrigin}` (kn-dev p4/14 C8: the isolated origin or `'none'`, never empty; the edge's own replies always `'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat`, `service`, `delegated` or `app`, from the credential, and `act` with `delegated`; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10; on an acting module route the source credential, `cexp` with `cjti` or, for a PAT, `cpid`, kn-dev p5/01 C13); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{connectOrigins}` (kn-dev p6/04 C16, `edge.connect-origins`) and `{scriptHashes}` (p4/16 C13 retired `{isolatedUiOrigin}`; the shell profile has `frame-src 'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters (`kn_edge_request_duration_seconds`, kn-dev spec p5/17 C2: `Edge::record_duration`, called by the adapter for every answer) | Settings; Internal calls; Observability |
 | `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot; `authMethod` `jwt`, `pat`, `service`, `delegated` or `app`, a delegated denial keyed by its actor too); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). A link to kn-protocol `modules/kn-edge/package/` (kn-dev spec ops/monorepo D6): one file each | Route registry contract; Settings |
@@ -321,30 +321,29 @@ kn-dev spec p4/06 C8–C12; [`docs/routes.md`](docs/routes.md) → Module routes
   `routing::tests` (the match), `pipeline::tests` (each step), `tenant_policies::tests` (the
   member), `proxy_it::module_sse_route_streams_under_the_module_profile`.
 
-## P4/14 the isolated host
+## P4/16 no module code UI
 
-kn-dev spec p4/14 C2, C3, C6, C8; [`docs/operations.md`](docs/operations.md) → The isolated host.
+kn-dev spec p4/16 C13 retired p4/14's isolated host: there is no `isolated-ui` base, no
+`edge.isolated-ui.origin` setting, no `{isolatedUiOrigin}` placeholder and no `isolated-ui`
+profile, and `/{slug}/module-ui` is an ordinary tenant path (the shell's catch-all). The seeded
+`shell` profile has `frame-src 'none'`; `kn.html-document`'s frame is a `srcdoc` document, which
+`frame-src` does not govern. A stored `edge.response-headers` value that still holds
+`{isolatedUiOrigin}` breaks the brace rule, so the edge logs it and keeps the compiled default
+until kn-core's migration rewrites it.
 
-- `settings::isolated_host` parses `edge.isolated-ui.origin` (the issuer base's URL rule, no path)
-  and refuses one equal to the issuer's origin or host or to `platform.public-base-url`'s origin
-  (`PREFIXES` reads that one kn-core key). `Parsed.isolated` is `None` (isolated UI off) for an
-  empty or refused value, or when the effective `edge.response-headers` has no `isolated-ui`
-  profile; a refusal logs its reason, never the value, once per settings snapshot.
-- `Edge::decide`, right after step 4: a request whose normalized `Host` is the isolated host loses
-  `Authorization` and `Cookie`, answers in the `isolated-ui` profile, and any method but
-  `GET`/`HEAD` is `405`. `routing::locate(.., on_isolated_host, ..)` gives it only `/robots.txt`
-  (root, tenantless) or `Base::IsolatedUi` tenant routes; after the find, any other match is `404`.
-  On every other host `/{slug}/module-ui` and below is `Scope::NotFound` in `locate`.
-- `headers::Fills::isolated_ui_origin` fills `{isolatedUiOrigin}`; `Profiles::upstream_templates`
-  holds every value an upstream's answer fills differently from an edge reply (`{scriptHashes}` or
-  `{isolatedUiOrigin}`), and `has_script_hashes` drives the unused-hash warning.
-  `ResponseEdits.upstream_allow_origin` (`route.cors == Cors::Upstream`) keeps an upstream's
+- `Profiles::upstream_templates` holds the values that hold `{scriptHashes}` (filled per upstream
+  answer); `has_script_hashes` drives the unused-hash warning. `ResponseEdits.upstream_allow_origin`
+  (`route.cors == Cors::Upstream`, kn-identity's routes) keeps an upstream's
   `Access-Control-Allow-Origin`; every other route removes it.
-- Tests: `settings::tests::isolated_*`, `routing::tests::isolated_*`, `::module_ui_paths_*`,
-  `::no_isolated_host_when_unset`, `::cookies_and_authorization_dropped_on_the_isolated_host`,
-  `::upstream_allow_origin_passes_only_on_isolated_ui_routes`, `headers::tests::isolated_*`,
-  `::script_hashes_fill_isolated_ui`, `::frame_src_none_*`, `::edge_replies_frame_src_none`;
-  `testing::route_feed` carries `core.ui.isolated`.
+- A module route whose `responseMode` is `stream` (a download) derives `timeouts.idleMs`
+  (`kn_routes::module::STREAM_IDLE_MS`) on a `kind: http` route: `limits::timeouts` makes it the
+  per-read upstream timeout instead of `readMs`, so core's stream limits (the idle and total
+  timeouts, the size cap) decide, never the edge's read timeout. The proxy never collects,
+  compresses or caps a response body: Pingora passes it through, bounded per read upstream and per
+  write downstream.
+- Tests: `headers::tests::shell_frame_src_is_none`, `routing::tests::no_isolated_base`,
+  `routing::tests::upstream_allow_origin_passes_only_on_cors_upstream_routes`,
+  `limits::tests::http_routes_with_an_idle_timeout_read_by_it`.
 
 ## P2/25 guest admission
 

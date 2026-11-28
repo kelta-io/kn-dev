@@ -101,10 +101,6 @@ export const moduleVersionsDescriptor: SetupDescriptor = {
         description:
           'One version. Its controls add a suffix: `-install`, `-upgrade`, `-installed`, `-delete`, `-withdraw`, `-restore`, `-withdrawn`.',
       },
-      {
-        id: 'module-versions-disclosure',
-        description: "What a registered version's UI can reach, as the server wrote it.",
-      },
       { id: 'module-versions-empty', description: 'Shown with no version.' },
       { id: 'module-versions-fetch', description: 'Fetches or registers the version.' },
       { id: 'module-versions-fetch-error', description: 'Why the fetch was refused.' },
@@ -179,7 +175,6 @@ export const modulePlanDescriptor: SetupDescriptor = {
       { id: 'module-plan-routes', description: 'The routes the module serves.' },
       { id: 'module-plan-settings', description: "The module's settings." },
       { id: 'module-plan-summary', description: 'The module, its versions, source, base URL and author.' },
-      { id: 'module-plan-ui', description: "How the module's UI runs, and its disclosure." },
       { id: 'module-plan-warning-{code}', description: 'One warning.' },
       { id: 'module-plan-warnings', description: 'The warnings.' },
       { id: 'module-plan-widened', description: 'What an upgrade widens.' },

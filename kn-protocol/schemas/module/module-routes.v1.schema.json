@@ -71,6 +71,11 @@
           "default": 30000,
           "description": "The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream."
         },
+        "responseMode": {
+          "enum": ["buffered", "stream"],
+          "default": "buffered",
+          "description": "(kn-dev spec p4/16) How core passes an `http` route's answer on. `buffered`: the answer rules of C16, within `modules.routes.max-response-bytes`. `stream`, only on an `http` route whose `methods` are exactly `[\"GET\"]` (a download): the module's answer must carry `Content-Length`, at most the platform setting `modules.routes.max-stream-bytes`; `timeoutMs` bounds the wait for the status line; after it the body is bounded by `modules.routes.stream-idle-timeout-ms` between chunks and `modules.routes.stream-max-seconds` in total; core and the edge pass the bytes through unbuffered. A missing `Content-Length` (`502 MODULE_RESPONSE_INVALID`, `meta.reason` `CONTENT_LENGTH`) or one past the cap (`TOO_LARGE`, with `meta.limit`) is an error answer before any byte goes. A body that overruns its `Content-Length`, or hits a timeout, aborts the connection, so the client sees a failed transfer and never a short file. The other answer rules (status, media type, encoding) hold as for `buffered`."
+        },
         "maxBodyBytes": {
           "type": "integer",
           "minimum": 1,
@@ -120,6 +125,10 @@
         {
           "if": { "required": ["kind"], "properties": { "kind": { "const": "ws" } } },
           "then": { "properties": { "methods": { "const": ["GET"] }, "actsFor": false } }
+        },
+        {
+          "if": { "not": { "required": ["methods"], "properties": { "methods": { "const": ["GET"] }, "kind": { "const": "http" } } } },
+          "then": { "properties": { "responseMode": { "const": "buffered" } } }
         },
         {
           "if": { "required": ["kind"], "properties": { "kind": { "const": "sse" } } },

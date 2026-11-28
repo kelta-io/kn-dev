@@ -62,21 +62,21 @@ A version's sources are a directory:
 - `kn-module.src.json`: the manifest (`manifest.v2`) without digests;
 - `package/**`: the metadata package (tool rows, job types, collections, `module-routes.json`,
   `module-settings.json`, …);
-- `ui/**`: the UI bundle, optional (`.js` and `.json` only, spec p4/08 C4);
+- no `ui/**`: a module's UI is catalog views in `package/**`; the packer refuses a `ui/`
+  directory or a manifest `ui` member (`INVALID_MANIFEST`, `uiCodeRetired`, kn-dev spec p4/16);
 - `wasm/**`: wasm components and JavaScript bundles named by `wasmComponents[].path`, optional
   (spec p4/11).
 
 The packer (`kn_module::pack::pack`, also the binary `kn-module-pack <src> <out>`) builds the
 package document `kn-package.json` (RFC 8785 canonical, byte for byte what kn-protocol's builder
-makes), fills `package.sha256`, `ui.manifest.sha256` and each `wasmComponents[].sha256`, and
+makes), fills `package.sha256` and each `wasmComponents[].sha256`, and
 refuses what the platform would refuse: the manifest schema and its cross-references, the reserved
-ids, `module-routes.json` (`kn_routes::module::check`), `module-settings.json`, the UI file types
-and digests. `check_manifest(manifest, Source::Fetched)` gives the answer a tenant admin's fetch
+ids, `module-routes.json` (`kn_routes::module::check`), `module-settings.json` and the digests. `check_manifest(manifest, Source::Fetched)` gives the answer a tenant admin's fetch
 would.
 
 A service packs at startup with its own base URL, so the manifest it serves names the base it
 verifies against. It serves the version files unauthenticated: `/.well-known/kn-module.json`,
-the package document, `/ui/**` and `/wasm/**`, with fixed types and `Cache-Control: no-cache`.
+the package document and `/wasm/**`, with fixed types and `Cache-Control: no-cache`.
 Nothing else is unauthenticated.
 
 ## Configuration (C4)
@@ -150,6 +150,9 @@ p5/14 C18), counted from when the call arrived; `call.platform()` never waits pa
   settings. A route that answers with a page the browser must open declares
   `answer: {kind: "redirect", hosts: […]}` in `module-routes.json` and answers a JSON:API document
   with `data.attributes.url` on one of those hosts; the platform checks it.
+  A download answers `RouteAnswer::stream(status, content_type, content_length, body)` (a byte
+  stream with its exact length; `.header(...)` adds `Content-Disposition`) on a `GET` route that
+  declares `responseMode: "stream"`; a body that runs over or short of the length aborts.
 - **Health** `health(f)`: default `200 {"status": "ok"}`.
 
 ## Calling the platform (C24)

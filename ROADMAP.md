@@ -417,10 +417,10 @@ carries over).
 | **Custom component** | MFE export registered in the catalog with its own descriptor; then usable *inside* declarative views by `type` | yes | first-party (third-party once the iframe host exists) |
 | **Custom screen** | MFE component bound to a route as an escape hatch | yes | first-party |
 
-Most module UI should be declarative views: billing plans, mailbox admin and campaign lists are
-lists, forms and detail pages over the module's own collections. Code is for what the catalog
-cannot express (video visit, flow designer canvas), and once registered it becomes a component
-every other view can reuse.
+A module's UI is declarative views only (spec p4/16; Craig, 2026-11-27): billing plans, mailbox
+admin, attachments, the request log and campaign lists are views of catalog components over the
+module's own collections and routes. A module ships no UI code, so the same metadata renders on
+the web and in native apps; a gap a module hits becomes a generic catalog component.
 
 **View runtime** (in the shell): data sources = collection query, record by route param, module
 route (`/api/modules/{id}/x/…`), service port, flow run; actions = navigate, run flow, call
@@ -485,7 +485,8 @@ Suspense; unknown `type` renders a visible placeholder, never a blank page.
   per shell build, inline in `index.html`, and maps each shared specifier to a facade exporting
   exactly what the bundles import; the edge adds its hash to `script-src` from the shell's
   `Kn-Script-Hashes` response header (`{scriptHashes}`). The bundle, `@kn/shell-api` and
-  `@kn/mfe-vite` start in kn-shell's pnpm workspace; module UI (Phase 4) uses the same loader.
+  `@kn/mfe-vite` start in kn-shell's pnpm workspace. Module UI bundles (Phase 4, spec p4/08)
+  used the same loader until spec p4/16 retired them: only first-party bundles load.
 - **Pinning:** at install/upgrade core fetches the build, checks each file's SHA-256 against
   `ui-manifest.json`, stores it in object storage, and serves it from the Kelta origin at
   `/ui/modules/{moduleId}/{version}/…`; the shell preloads each file with `integrity` from the
@@ -503,7 +504,8 @@ Suspense; unknown `type` renders a visible placeholder, never a blank page.
 `@kn/shell-api` (for custom components): `useApi()` (tenant-scoped `@kn/sdk`), `useAuth()`,
 `usePermissions()`, `useI18n()` (module namespace), `useTheme()`, `useRealtime()`,
 `useNavigate()` / `useRoute(id)` (navigate by route id, so tenant renames never break links),
-`useModuleSettings()`, `toast`, `registerComponent(descriptor, impl)`, typed props per slot.
+`useModuleSettings()`, `toast`, typed props per slot. It is the first-party shell API: spec p4/16
+removed `registerComponent`, so no module registers code.
 
 ### Module protocol v2 (the expanded interface)
 
@@ -947,7 +949,8 @@ first, plain git over HTTPS later (spec p2 → Decisions, Q4).
 
 **Phase 4 — Module host v2 + SDKs**: everything in protocol v2 incl. the **wasm runtime mode**
 (WIT world `kn:extension`, Rust + JS guest SDKs), edge module routing incl.
-streaming, module UI on Phase 2's bundle loader (pinning in object storage, `registerComponent`),
+streaming, module UI on Phase 2's bundle loader (pinning in object storage, `registerComponent`;
+retired by spec p4/16: a module's UI is views),
 module default routes/views/slots provisioned with provenance, `@kn/shell-api` and `@kn/mfe-vite`
 published from kn-sdk-web for modules, `kn-module`, `kn-conformance`,
 Modules page with consent; `kn-billing` (9f's Rust module on v2, UI as declarative views).

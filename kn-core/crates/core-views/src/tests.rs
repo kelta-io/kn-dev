@@ -1004,6 +1004,33 @@ fn flow_launch_bound_flow_is_invalid() {
     );
 }
 
+/// Kn-dev spec p4/16 G1: a `module-route` source's query key is `name` or `name[name]`; `page`
+/// and `page[...]` are the runtime's, and a deeper bracket is refused.
+#[test]
+fn a_module_route_query_key_is_a_name_or_one_bracket() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let check = |key: &str| {
+        let mut view = definition(json!([]));
+        view["sources"] = json!({ "rows": {"kind": "module-route", "module": "kn-sample", "route": "items",
+                                            "query": { key: "x" }} });
+        run(&view, &catalog, true, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| (item.code, item.pointer))
+            .collect::<Vec<_>>()
+    };
+    assert!(check("filter[from]").is_empty(), "{:?}", check("filter[from]"));
+    assert!(check("status").is_empty());
+    for key in ["page[size]", "page", "filter[a][b]", "filter[", "filter[]", "Filter[x]"] {
+        assert_eq!(
+            check(key),
+            [("VIEW_SOURCE_INVALID", format!("/sources/rows/query/{key}"))],
+            "{key}"
+        );
+    }
+}
+
 /// Kn-dev spec p4/16 G1: a `module-route` source names a readable route the tenant serves and
 /// fills its `*` segments; anything else is refused at its pointer.
 #[test]

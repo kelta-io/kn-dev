@@ -1,6 +1,9 @@
 //! `kn-files migrate` (kn-dev spec p6/04 C1): the schema `files` ([`migrations`]), the durable
 //! consumer of record deletes ([`PROVISION_CONSUMER`], C11), then [`SEED_MODULE`], which
-//! registers this build's module version as kn-notify's step does (spec p4/07 C27). `serve`
+//! registers this build's module version as kn-notify's step does (spec p4/07 C27), then
+//! kn-core's `retire-module-ui` (kn-dev spec p4/16 C7, C8): kn-files' migrate is the last of every
+//! topology's (`kn migrate`'s steps, the split stacks' one-shots), so every seeder has registered
+//! its version and installed its package before module UI placements are rewritten. `serve`
 //! creates none of them.
 use kn_db::migrate::{Failures, Migrations, Step};
 use kn_nats::{Nats, NatsOptions};
@@ -19,9 +22,14 @@ pub fn migrations() -> Migrations {
     Migrations::new("files", sqlx::migrate!("./migrations"))
 }
 
-/// The migrate steps: [`PROVISION_CONSUMER`], then [`SEED_MODULE`].
+/// The migrate steps: [`PROVISION_CONSUMER`], then [`SEED_MODULE`], then kn-core's
+/// [`kn_core::migrate::RETIRE_MODULE_UI`].
 pub fn steps(nats: kn_config::Nats, binary: &'static str) -> Vec<Step> {
-    vec![consumer_step(nats, binary), seed_step()]
+    vec![
+        consumer_step(nats, binary),
+        seed_step(),
+        kn_core::migrate::retire_module_ui_step(Arc::new(print_line)),
+    ]
 }
 
 /// [`SEED_MODULE`]: kn-core's `module_seed::seeder_step` over this build's version
@@ -92,10 +100,17 @@ mod tests {
             servers: Vec::new(),
             credentials_file: None,
         };
-        let names: Vec<String> = super::steps(nats, "t")
+        let names: Vec<&str> = super::steps(nats, "t")
             .iter()
-            .map(|step| format!("{step:?}"))
+            .map(kn_db::migrate::Step::name)
             .collect();
-        assert_eq!(names.len(), 2);
+        assert_eq!(
+            names,
+            [
+                super::PROVISION_CONSUMER,
+                super::SEED_MODULE,
+                kn_core::migrate::RETIRE_MODULE_UI
+            ]
+        );
     }
 }

@@ -129,8 +129,6 @@
 /kn-core/scripts/build-renderer.sh @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-metadata/src/writable_by.rs @cklinker
-# spec rule 10: kn-core security path (rule 10)
-/kn-core/crates/core-settings/src/validators.rs @cklinker
 # spec rule 10: kn-sdk-rust security path (rule 10)
 /kn-sdk-rust/crates/kn-service/src/assertion.rs @cklinker
 # spec rule 10: kn-sdk-rust security path (rule 10)
@@ -173,10 +171,6 @@
 /kn-observability/crates/kn-observability/src/backends/credential.rs @cklinker
 # spec p5/17: the backends' credential: read from the vault, never logged, sent only to the configured backends (kn-dev spec p5/17 C18).
 /kn-observability/crates/kn-observability/src/backends/credential/ @cklinker
-# spec p5/17: the request log and log viewer render values anyone can write into a tenant's telemetry, on the app origin (kn-dev spec p5/17 C26).
-/kn-observability/ui/ @cklinker
-# spec p5/17: the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26).
-/kn-protocol/modules/kn-observability/ui/ @cklinker
 # spec p6/04: kn-files whole: presigned upload and download links, the store credential, the parent access checks through core and the record-delete cleanup (kn-dev spec p6/04).
 /kn-files/ @cklinker
 # spec p6/04: kn-files' manifest and package: its routes' permission, its port and its settings' guards (kn-dev spec p6/04 C4, C7, C9).
@@ -189,7 +183,7 @@
 /kn-notify/crates/kn-notify/src/feedback/ @cklinker
 # spec p4/11: Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths).
 /kn-protocol/wit/ @cklinker
-# spec p1/11: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): the HTTP client every token passes through, the module UI SDK (spec p4/08 C19: `@kn/mfe-vite` decides what a bundle
+# spec p1/11: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): the HTTP client every token passes through; `@kn/mfe-vite`, which builds the first-party setup bundle, and `@kn/shell-api`, the first-party shell API (module UI code is retired, spec p4/16)
 /kn-sdk-web/packages/sdk/src/http/ @cklinker
 # spec rule 10: kn-sdk-web security path (rule 10)
 /kn-sdk-web/packages/mfe-vite/ @cklinker
@@ -225,10 +219,6 @@
 /kn-shell/src/pages/viewBlocks.ts @cklinker
 # spec rule 10: kn-shell security path (rule 10)
 /kn-shell/src/router/recordActions.tsx @cklinker
-# spec rule 10: kn-shell security path (rule 10)
-/kn-shell/src/views/moduleBlocks.tsx @cklinker
-# spec rule 10: kn-shell security path (rule 10)
-/kn-shell/scripts/module-scope.mjs @cklinker
 # spec p5/19: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p5/19): sign-in and tokens, the credential store, self-update, the HTTP client and the one command that sends a session's toke
 /kn-cli/src/auth/ @cklinker
 # spec rule 10: kn-cli security path (rule 10)

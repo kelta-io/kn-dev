@@ -269,52 +269,36 @@ fn public_or_streaming_platform_routes_are_refused() {
     }
 }
 
-/// Kn-dev spec p5/17 C22: a native platform version carries its UI bundle, each file by its
-/// digest; another version carries none, and a file its manifest does not pin is refused.
+/// Kn-dev spec p4/16 C2 (c): the distribution seed refuses a version whose manifest has a `ui`,
+/// every tier, with C1's error naming the module, so `kn migrate` fails before anything is
+/// written; a seeder's extra file is refused too, and a stored version with a `ui` is retired.
 #[test]
-fn a_native_platform_version_carries_its_ui_bundle() {
-    let asset = b"export const x = 1;\n".to_vec();
-    let sri = format!(
-        "sha256-{}",
-        base64::Engine::encode(
-            &base64::engine::general_purpose::STANDARD,
-            <sha2::Sha256 as sha2::Digest>::digest(&asset)
-        )
-    );
-    let ui = serde_json::to_vec(&json!({
-        "name": "acme-insights", "version": "1.0.0", "shared": {},
-        "exposes": { "acme-insights.panel": { "kind": "block", "file": "assets/panel.js", "export": "Panel", "imports": [] } },
-        "files": { "assets/panel.js": sri },
-    }))
-    .unwrap();
-    let with_ui = |tier: &str| {
+fn seed_refuses_a_version_with_ui() {
+    for tier in ["system", "platform", "tenant"] {
         let (manifest, package) = version(tier, json!({}), None);
         let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
-        manifest["ui"] = json!({ "manifest": { "path": "ui/ui-manifest.json", "sha256": sha256_hex(&ui) } });
-        (Bytes::from(serde_json::to_vec(&manifest).unwrap()), package)
-    };
-    let extra = vec![
-        ("ui/ui-manifest.json".to_owned(), Bytes::from(ui.clone())),
-        ("ui/assets/panel.js".to_owned(), Bytes::from(asset.clone())),
-    ];
-    let (manifest, package) = with_ui("platform");
-    let module = check_with_files("acme-insights", manifest, package, &extra).unwrap_or_else(|p| panic!("{p:?}"));
-    let kinds: Vec<(Kind, &str)> = module.files.iter().map(|f| (f.kind, f.path.as_str())).collect();
+        manifest["ui"] = json!({ "manifest": { "path": "ui/ui-manifest.json", "sha256": "a".repeat(64) } });
+        let manifest = Bytes::from(serde_json::to_vec(&manifest).unwrap());
+        assert!(retired(&manifest));
+        let problems = check("acme-insights", manifest.clone(), package.clone()).unwrap_err();
+        assert_eq!(
+            problems,
+            [format!(
+                "module acme-insights: INVALID_MANIFEST at /ui: {}",
+                manifest::UI_CODE_RETIRED_DETAIL
+            )],
+            "{tier}"
+        );
+        let extra = [("ui/ui-manifest.json".to_owned(), Bytes::from_static(b"{}"))];
+        assert!(check_with_files("acme-insights", manifest, package, &extra).is_err());
+    }
+    let (manifest, package) = version("platform", json!({}), None);
+    assert!(!retired(&manifest));
+    let extra = [("ui/ui-manifest.json".to_owned(), Bytes::from_static(b"{}"))];
+    let problems = check_with_files("acme-insights", manifest.clone(), package.clone(), &extra).unwrap_err();
     assert_eq!(
-        kinds,
-        [
-            (Kind::Manifest, MANIFEST_FILE),
-            (Kind::Package, PACKAGE_FILE),
-            (Kind::UiManifest, "ui/ui-manifest.json"),
-            (Kind::UiAsset, "ui/assets/panel.js"),
-        ]
+        problems,
+        ["module acme-insights: ui/ui-manifest.json is not a file of its manifest"]
     );
-    let (manifest, package) = with_ui("system");
-    assert!(check_with_files("acme-insights", manifest, package, &extra).is_err());
-    let (manifest, package) = with_ui("platform");
-    let mut more = extra.clone();
-    more.push(("ui/assets/other.js".to_owned(), Bytes::from_static(b"1")));
-    assert!(check_with_files("acme-insights", manifest, package, &more).is_err());
-    let (manifest, package) = with_ui("platform");
-    assert!(check_with_files("acme-insights", manifest, package, &extra[..1]).is_err());
+    assert!(check_with_files("acme-insights", manifest, package, &[]).is_ok());
 }

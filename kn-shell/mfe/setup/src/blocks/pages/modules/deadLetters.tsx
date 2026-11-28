@@ -5,8 +5,8 @@
 // the letter's own path, when the table has it. `409 MODULE_NOT_ACTIVE` says the module must be
 // active first and keeps the letter. Both need `MANAGE_MODULES`; the server decides.
 
+import type { RecordActionProps } from '@kn/blocks';
 import { useApi } from '@kn/sdk/react';
-import type { RecordActionProps } from '@kn/shell-api';
 import { useNavigation, useRouteTable } from '@kn/shell-api';
 import { useT } from '@kn/ui';
 import type { ReactNode } from 'react';

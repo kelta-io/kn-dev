@@ -83,6 +83,20 @@ pub enum Access {
     Public,
 }
 
+/// How core passes an `http` route's answer on (kn-dev spec p4/16, module-routes.v1
+/// `responseMode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ResponseMode {
+    /// The answer rules of spec p4/06 C16, within core's buffered cap.
+    #[default]
+    Buffered,
+    /// A download, passed through unbuffered: only on an `http` route whose methods are exactly
+    /// `[GET]`. The module's answer carries `Content-Length`; core bounds it by its stream caps and
+    /// idle timeouts, and the derived edge route has [`STREAM_IDLE_MS`] as its idle timeout, as an
+    /// `sse` or `ws` route does, so core's limits decide first.
+    Stream,
+}
+
 /// The most hosts a redirect answer may declare.
 pub const MAX_ANSWER_HOSTS: usize = 8;
 
@@ -242,6 +256,8 @@ pub struct ModuleRoute {
     /// A declared answer kind (kn-dev spec p4/12 C19); `None`: the module's own bytes, under
     /// spec p4/06 C16's rules.
     pub answer: Option<Answer>,
+    /// `buffered` (the default) or `stream` (kn-dev spec p4/16).
+    pub response_mode: ResponseMode,
 }
 
 impl ModuleRoute {
@@ -468,7 +484,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 11] = [
+const MEMBERS: [&str; 12] = [
     "key",
     "path",
     "methods",
@@ -480,6 +496,7 @@ const MEMBERS: [&str; 11] = [
     "timeoutMs",
     "maxBodyBytes",
     "answer",
+    "responseMode",
 ];
 
 /// A member that must be a string: `Err` when it is something else (reported), `Ok(None)` when
@@ -751,6 +768,30 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     }
 
+    // Kn-dev spec p4/16: `stream` only on an http route whose methods are exactly [GET].
+    let response_mode = match object.get("responseMode") {
+        None => ResponseMode::Buffered,
+        Some(Value::String(mode)) if mode == "buffered" => ResponseMode::Buffered,
+        Some(Value::String(mode)) if mode == "stream" => {
+            if kind != Some(Kind::Http) || methods.as_ref().is_some_and(|m| m.as_slice() != [Method::Get]) {
+                problems.push(problem(
+                    "enum",
+                    format!("{at}/responseMode"),
+                    "responseMode stream is only on an http route whose methods are exactly [GET]",
+                ));
+            }
+            ResponseMode::Stream
+        }
+        Some(_) => {
+            problems.push(problem(
+                "enum",
+                format!("{at}/responseMode"),
+                "responseMode must be buffered or stream",
+            ));
+            ResponseMode::Buffered
+        }
+    };
+
     if problems.len() != before {
         return None;
     }
@@ -771,6 +812,7 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         timeout_ms: timeout_ms?,
         max_body_bytes: max_body_bytes?,
         answer,
+        response_mode,
     })
 }
 
@@ -914,7 +956,7 @@ pub fn route_id(module_id: &str, key: &str) -> String {
 }
 
 fn derive(module_id: &str, route: &ModuleRoute) -> Route {
-    let stream = route.kind != Kind::Http;
+    let stream = route.kind != Kind::Http || route.response_mode == ResponseMode::Stream;
     Route {
         id: route_id(module_id, &route.key),
         owner: owner(module_id),
@@ -1193,6 +1235,45 @@ mod tests {
                 .map(|p| json!({"constraint": p.constraint, "pointer": p.pointer}))
                 .collect();
             assert_eq!(found, [expected[&name].clone()], "{name}");
+        }
+    }
+
+    /// Kn-dev spec p4/16: `responseMode` `stream` only on an http route whose methods are exactly
+    /// `[GET]`; its derived route gets the stream idle timeout, a buffered one none.
+    #[test]
+    fn response_mode_stream_only_on_an_http_get() {
+        let route = |extra: Value| {
+            let mut route = json!({"key": "content", "path": "/content", "methods": ["GET"],
+                "auth": "required", "permission": "API_ACCESS"});
+            for (k, v) in extra.as_object().unwrap() {
+                route[k] = v.clone();
+            }
+            route
+        };
+        let checked = check_value(&file(json!([route(json!({"responseMode": "stream"}))]))).unwrap();
+        assert_eq!(checked.routes[0].response_mode, ResponseMode::Stream);
+        let derived = compile("acc-x", &checked);
+        assert_eq!(derived[0].kind, Kind::Http);
+        assert_eq!(derived[0].timeouts.idle_ms, Some(STREAM_IDLE_MS));
+        assert_eq!(
+            derived[0].timeouts.read_ms,
+            Some(DEFAULT_TIMEOUT_MS + EDGE_READ_MARGIN_MS)
+        );
+        check_document(&derived, ApiPrefixes::contract()).unwrap();
+        for extra in [json!({}), json!({"responseMode": "buffered"})] {
+            let checked = check_value(&file(json!([route(extra)]))).unwrap();
+            assert_eq!(checked.routes[0].response_mode, ResponseMode::Buffered);
+            assert_eq!(compile("acc-x", &checked)[0].timeouts.idle_ms, None);
+        }
+        for extra in [
+            json!({"responseMode": "stream", "methods": ["POST"]}),
+            json!({"responseMode": "stream", "methods": ["GET", "HEAD"]}),
+            json!({"responseMode": "stream", "kind": "sse"}),
+            json!({"responseMode": "stream", "kind": "ws"}),
+            json!({"responseMode": "chunked"}),
+            json!({"responseMode": true}),
+        ] {
+            assert_eq!(one(route(extra.clone())), ["enum /routes/0/responseMode"], "{extra}");
         }
     }
 
@@ -2077,7 +2158,7 @@ mod tests {
         // Every other field `compile` fixes is checked too: nothing the edge serves as a
         // module's route can be more than a module may declare.
         type Change = fn(&mut Route);
-        let tamper: [(&str, Change); 13] = [
+        let tamper: [(&str, Change); 12] = [
             ("the owner is not module:acc-a", |r| r.owner = "module:acc-b".into()),
             ("the owner is not module:acc-a", |r| r.owner = "core".into()),
             ("the id is not module.acc-a.<key>", |r| r.id = "core.api".into()),
@@ -2086,10 +2167,6 @@ mod tests {
             }),
             ("a module route is a tenant route on the root base", |r| {
                 r.base = Base::Issuer
-            }),
-            // kn-dev spec p4/14 C3: a module route is never on the isolated host.
-            ("a module route is a tenant route on the root base", |r| {
-                r.base = Base::IsolatedUi
             }),
             ("a module route targets kn-core", |r| {
                 r.target = Target::Service(Service::Identity);

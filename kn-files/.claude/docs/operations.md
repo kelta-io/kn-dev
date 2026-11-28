@@ -13,7 +13,7 @@ its self-test and is on another site than the platform, every route that needs t
 | Setting | Default | What |
 |---|---|---|
 | `files.store.endpoint` | — | The URL kn-files calls (in-cluster). Set it last: the self-test runs once the store is complete. |
-| `files.store.public-endpoint` | the endpoint | The URL links are signed for, reached by browsers and modules. Its registrable domain must differ from every platform origin (`platform.public-base-url`, `platform.ui-base-url`, `edge.isolated-ui.origin`), else `FILES_STORE_SAME_SITE`. |
+| `files.store.public-endpoint` | the endpoint | The URL links are signed for, reached by browsers and modules. Its registrable domain must differ from every platform origin (`platform.public-base-url`, `platform.ui-base-url`), else `FILES_STORE_SAME_SITE`. |
 | `files.store.bucket` | — | The bucket. |
 | `files.store.region` | `us-east-1` | The SigV4 region. |
 | `files.store.path-style` | `true` | Path-style URLs; `false` for virtual-host buckets. |
@@ -32,11 +32,23 @@ a body whose `x-amz-checksum-sha256` is not the signed one, refuses a second `PU
 `If-None-Match: *`, returns the stored checksum on `HEAD`, and answers `404` for a missing key. A
 store that fails one is `FILES_STORE_UNSAFE`: not used.
 
-**CORS.** Browsers `PUT` and `GET` the store directly. Allow the platform's app origins, the
+**CORS.** Browsers `PUT` uploads to the store directly; a reader of the attachments view
+downloads through kn-files' `content` route instead (below), so a browser `GET`s the store only
+for a presigned link another caller handed out. Allow the platform's app origins, the
 methods `GET`, `PUT` and `HEAD`, the request headers `Content-Type`, `Content-Length`,
 `x-amz-checksum-sha256` and `If-None-Match`, and expose `ETag`. A store without per-bucket CORS
 (MinIO) sets it server-wide. Add the store's public origin to `edge.connect-origins` so the shell's
 CSP lets the browser reach it.
+
+**Downloads (kn-dev spec p4/16 C9).** `GET /modules/kn-files/attachments/{id}/content` checks the
+caller may read the parent (core's record-access check, `404` otherwise), then streams the stored
+object through kn-files and the edge without buffering it: `Content-Length` is the row's size,
+`Content-Type` `application/octet-stream`, `Content-Disposition: attachment` with the cleaned
+name. The store's `GET` has `files.store.connect-timeout-ms` and, per chunk,
+`files.store.request-timeout-ms` as its read timeout, never a total deadline, so a large file is
+not cut off; the module route's own `timeoutMs` bounds the time to the first byte. An object
+whose size differs from its row's is `424 FILES_STORE_UNAVAILABLE`. Each download is audited as
+`files.attachment.download-link-issued`.
 
 ## Limits (C4)
 

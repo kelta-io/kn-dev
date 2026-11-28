@@ -175,7 +175,7 @@ pub fn bind(
     settings: &Settings,
     grants: &Grants,
 ) -> HooksBuilder {
-    bind_authorization(builder, registry, settings, grants, None)
+    bind_authorization(builder, registry, settings, grants, None, None)
 }
 
 fn bind_authorization(
@@ -184,6 +184,7 @@ fn bind_authorization(
     settings: &Settings,
     grants: &Grants,
     authorization: Option<&Arc<core_authz::runtime::TenantAuthorization>>,
+    platform: Option<Arc<dyn core_authz::views::PlatformModuleRoutes>>,
 ) -> HooksBuilder {
     let references = ReferenceGuard::new(Arc::new(core_settings::definitions::DefinitionRows::new(
         settings.clone(),
@@ -211,7 +212,9 @@ fn bind_authorization(
         .unwrap_or_default();
     // Kn-dev spec p3/12 C13: a flow.launch's author limit answers before the view's checks.
     let builder = core_authz::author::flow_launch_hooks(builder);
-    let builder = core_authz::views::hooks(builder, &modules);
+    // Kn-dev spec p4/16: a view's `module-route` source may name a platform module's route.
+    let platform = platform.or_else(|| authorization.and_then(|a| a.platform_module_routes().cloned()));
+    let builder = core_authz::views::hooks(builder, &modules, platform);
     let builder = core_authz::slots::hooks(builder);
     let builder = core_authz::routes::hooks(builder);
     let builder = core_authz::author::hooks(builder);
@@ -309,6 +312,19 @@ pub fn hooks(registry: &SystemCollectionRegistry, settings: &Settings, grants: &
     bind(Hooks::builder(), registry, settings, grants).build(&|name| is_bindable(registry, name))
 }
 
+/// [`hooks`], with the routes platform modules serve for the view checks (kn-dev spec p4/16): what
+/// a write outside the API (`kn migrate`'s view rewrite) uses, so a view's `module-route` source
+/// on a platform module resolves as it does on a tenant admin's write.
+pub fn hooks_with_platform_module_routes(
+    registry: &SystemCollectionRegistry,
+    settings: &Settings,
+    grants: &Grants,
+    platform: Arc<dyn core_authz::views::PlatformModuleRoutes>,
+) -> Result<Hooks, Vec<String>> {
+    bind_authorization(Hooks::builder(), registry, settings, grants, None, Some(platform))
+        .build(&|name| is_bindable(registry, name))
+}
+
 /// Production hooks require the lifecycle-owned Cedar bundle for every ordinary user write.
 pub fn hooks_with_authorization(
     registry: &SystemCollectionRegistry,
@@ -317,7 +333,7 @@ pub fn hooks_with_authorization(
     authorization: &Arc<core_authz::runtime::TenantAuthorization>,
     extensions: Option<Arc<dyn core_metadata::extensions::Extensions>>,
 ) -> Result<Hooks, Vec<String>> {
-    let builder = bind_authorization(Hooks::builder(), registry, settings, grants, Some(authorization));
+    let builder = bind_authorization(Hooks::builder(), registry, settings, grants, Some(authorization), None);
     // Kn-dev spec p4/11: the module-binding runtime, bound to every user collection that has
     // bindings (stages 6b and 8, and before a delete).
     let builder = match extensions {

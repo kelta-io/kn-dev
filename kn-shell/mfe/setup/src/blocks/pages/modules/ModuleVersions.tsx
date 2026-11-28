@@ -109,7 +109,6 @@ export function ModuleVersions({ props }: ViewComponentProps): ReactNode {
   const [url, setUrl] = useState('');
   const [sha256, setSha256] = useState('');
   const [refusal, setRefusal] = useState<FetchRefusal | null>(null);
-  const [disclosure, setDisclosure] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
 
   const versions = useQuery({
@@ -138,12 +137,9 @@ export function ModuleVersions({ props }: ViewComponentProps): ReactNode {
     },
     onMutate: () => {
       setRefusal(null);
-      setDisclosure(null);
     },
     onSuccess: (document) => {
       const stored = readVersion(document.data);
-      const meta = isObject(document.meta) ? document.meta : {};
-      setDisclosure(str(meta.disclosure));
       setUrl('');
       setSha256('');
       void queries.invalidateQueries({ queryKey: versionsKey(client.slug, scope) });
@@ -333,11 +329,6 @@ export function ModuleVersions({ props }: ViewComponentProps): ReactNode {
           </form>
         </Section>
       ) : null}
-      {disclosure === null ? null : (
-        <p data-testid="module-versions-disclosure" role="status" className="rounded border border-warning p-3 text-sm">
-          {disclosure}
-        </p>
-      )}
       {versions.isPending ? (
         <Skeleton className="h-24" />
       ) : versions.isError ? (

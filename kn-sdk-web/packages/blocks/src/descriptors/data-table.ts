@@ -15,10 +15,10 @@ export const dataTableDescriptor: ComponentDescriptor = {
   key: 'kn.data-table',
   displayName: 'Data table',
   description:
-    "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page or call a module route.",
+    "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
   category: 'data',
   icon: 'table',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -106,7 +106,20 @@ export const dataTableDescriptor: ComponentDescriptor = {
                 label: { type: 'string', maxLength: 200, 'x-kn-bindable': true },
                 module: { type: 'string', pattern: '^[a-z][a-z0-9-]{1,62}$' },
                 route: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,55}$' },
-                method: { type: 'string', enum: ['POST', 'DELETE'], default: 'POST' },
+                method: {
+                  type: 'string',
+                  enum: ['GET', 'POST', 'DELETE'],
+                  description: '`POST` by default; `GET` only with `save`, its default.',
+                },
+                save: {
+                  type: 'boolean',
+                  description:
+                    "A GET whose answer is a file, saved on the user's device; named by its Content-Disposition, else by fileName.",
+                },
+                fileName: {
+                  ...PATH,
+                  description: "A save's file name when the answer names none: a path into the row.",
+                },
                 type: { type: 'string', maxLength: 100, description: "A POST's JSON:API data type." },
                 params: {
                   type: 'array',

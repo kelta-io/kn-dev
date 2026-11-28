@@ -9,7 +9,7 @@
     "version.module-routes": "passed",
     "version.settings": "passed",
     "version.tool-rows": "passed",
-    "version.ui": "skipped",
+    "version.no-ui": "passed",
     "version.wasm-components": "skipped",
     "auth.valid": "passed",
     "auth.tampered-body": "passed",
@@ -62,7 +62,6 @@
     "lifecycle.uninstalled-forgets": "passed"
   },
   "skipReasons": {
-    "version.ui": "the version has no UI",
     "version.wasm-components": "the version has no wasm component",
     "action.answer-shape": "the version has no action",
     "action.idempotent": "the version has no action",

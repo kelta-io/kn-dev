@@ -302,6 +302,7 @@ export const blocksMessages: Messages = {
   'blocks.dataTable.actions': 'Actions',
   'blocks.dataTable.empty': 'Nothing to show',
   'blocks.dataTable.failed': 'These rows could not be loaded',
+  'blocks.dataTable.fileName': 'download',
   'blocks.dataTable.loadMore': 'Load more',
   'blocks.dataTable.moreFailed': 'More rows could not be loaded. Try again.',
   'blocks.intervalTree.empty': 'Nothing to show',

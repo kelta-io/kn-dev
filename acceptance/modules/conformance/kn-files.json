@@ -1,6 +1,6 @@
 {
   "target": "kn-files",
-  "description": "kn-files, a native platform module (--native kn-files; kn-dev spec p6/04, p6/11 C6), against kn-files-conformance on the split gate stack only: the twin reads core's internal API for its settings and tenant check. The kit sends a native module no lifecycle notice; kn-files declares json routes, a UI, the sweep job and the kn-files.attachments port, and no module settings, wasm component, action, subscription, sse or ws route. No moduleVersion: kn-files is no module pin. The outcomes are the kit's in-process run (kn-files conformance_tests) at kn-dev 8e02ddda, kit 0.44.0.",
+  "description": "kn-files, a native platform module (--native kn-files; kn-dev spec p6/04, p6/11 C6), against kn-files-conformance on the split gate stack only: the twin reads core's internal API for its settings and tenant check. The kit sends a native module no lifecycle notice; kn-files declares json routes (one streams a download), the sweep job and the kn-files.attachments port, and no UI code (kn-dev spec p4/16 C9), module settings, wasm component, action, subscription, sse or ws route. No moduleVersion: kn-files is no module pin. The outcomes are the kit's in-process run (kn-files conformance_tests) at kn-dev 8e02ddda, kit 0.44.0; version.no-ui from the p4/16 branch's run.",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
@@ -8,7 +8,7 @@
     "version.module-routes": "passed",
     "version.settings": "skipped",
     "version.tool-rows": "passed",
-    "version.ui": "passed",
+    "version.no-ui": "passed",
     "version.wasm-components": "skipped",
     "auth.valid": "passed",
     "auth.tampered-body": "passed",

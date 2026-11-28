@@ -554,6 +554,22 @@ impl Files {
         Ok(Page { rows, next })
     }
 
+    /// Whether the caller may edit the parent record, so a create or delete on it would pass the
+    /// parent check: core's record-access `update`, the same check (kn-dev spec p4/16 C9). The
+    /// route's list answers it as `meta.editable`; the port does not ask.
+    ///
+    /// # Errors
+    /// [`FilesError::AccessUnavailable`].
+    pub async fn editable(
+        &self,
+        caller: &Caller,
+        collection: &str,
+        record: &str,
+    ) -> Result<bool, FilesError> {
+        self.allowed(caller, collection, record, Action::Update)
+            .await
+    }
+
     /// A download link of a `STORED` attachment (→ Download), its event committed first.
     ///
     /// # Errors
@@ -597,6 +613,46 @@ impl Files {
                 link,
             },
         ))
+    }
+
+    /// The bytes of a `STORED` attachment, streamed from the store (kn-dev spec p4/16 C9): the
+    /// same parent read check and audit event as a download link, then the object's stream. The
+    /// size the store answers must be the stored size, or the download is refused.
+    ///
+    /// # Errors
+    /// [`FilesError`]; an object the store does not hold, or of another size, is
+    /// `FilesError::StoreUnavailable`.
+    pub async fn content(
+        &self,
+        caller: &Caller,
+        id: Uuid,
+    ) -> Result<(Attachment, crate::store::ObjectStream), FilesError> {
+        let row = self.row(caller, id, false).await?;
+        if row.status != Status::Stored {
+            return Err(FilesError::NotStored);
+        }
+        let store = self.store()?;
+        let mut tx = self.begin(caller.tenant).await?;
+        let mut staged = Staged::new();
+        staged
+            .enqueue(
+                &self.queue,
+                &mut tx,
+                Change::DownloadLinkIssued,
+                &row,
+                audit::actor(Some(caller.creator)),
+            )
+            .await?;
+        staged.commit(&self.queue, tx).await?;
+        let key = ObjectKey::attachment(caller.tenant.as_uuid(), row.id);
+        let stream = store
+            .get_stream(&key)
+            .await
+            .map_err(|_| FilesError::StoreUnavailable)?;
+        if stream.size != row.size {
+            return Err(FilesError::StoreUnavailable);
+        }
+        Ok((row, stream))
     }
 
     /// Delete (→ Delete): `DELETING` with its event, then the object and the row once the upload

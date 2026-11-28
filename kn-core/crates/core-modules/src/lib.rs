@@ -1,8 +1,8 @@
 //! The module host's core (Phase 4). **Security path** (CODEOWNERS; kn-dev CLAUDE.md rule 10):
 //! module-host code.
 //!
-//! - Spec p4/01: manifest v2 ([`manifest`]), the package document ([`package`]) and the UI
-//!   bundle ([`ui`]) a version pins, the fetch of a version through `kn-egress` ([`fetch`]), the
+//! - Spec p4/01: manifest v2 ([`manifest`]) and the package document ([`package`]) a version
+//!   pins (kn-dev spec p4/16: a manifest with a `ui` is refused), the fetch of a version through `kn-egress` ([`fetch`]), the
 //!   platform registry and a tenant's own versions ([`store`]), the `module-versions` routes
 //!   ([`api`]), the distribution's module seed ([`seed`]) and the `modules.*` settings
 //!   ([`settings`]).
@@ -38,7 +38,6 @@ pub mod fetch;
 pub mod health;
 pub mod health_api;
 pub mod installs;
-pub mod isolated_ui;
 pub mod jobs;
 pub mod keys;
 pub mod manifest;
@@ -61,8 +60,6 @@ pub mod status;
 pub mod store;
 pub mod tasks_api;
 pub mod token;
-pub mod ui;
-pub mod ui_files;
 pub mod uninstall;
 pub mod wasm_settings;
 

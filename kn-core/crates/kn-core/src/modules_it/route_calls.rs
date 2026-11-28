@@ -101,6 +101,21 @@ async fn a_body_over_the_cap_is_cut(pool: PgPoolOptions, connect: PgConnectOptio
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_stream_passes_bytes_unbuffered(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_stream_passes_bytes_unbuffered(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_stream_needs_a_content_length_within_the_cap(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_stream_needs_a_content_length_within_the_cap(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_stream_aborts_when_short_or_idle(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_stream_aborts_when_short_or_idle(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn deadline_before_and_after_the_head(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::deadline_before_and_after_the_head(pool, connect).await;
 }

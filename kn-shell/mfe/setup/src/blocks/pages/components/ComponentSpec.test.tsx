@@ -167,33 +167,11 @@ describe('kn.component-spec and kn.dependants-list', () => {
     expect((await screen.findAllByTestId('not-found-page')).length).toBeGreaterThan(0);
   });
 
-  it('component-source names the module and version, or Kelta', async () => {
-    const core = renderShell(`/components/${ID}`, { api: api() });
-    expect(await screen.findByTestId('component-source')).toHaveTextContent(/^Kelta$/);
-    expect(core.requests.find((r) => r.path === ITEMS)?.query.get('filter[key]')).toBe('kn.record-list');
-    expect(core.requests.some((r) => r.path === '/api/tenant-modules')).toBe(false);
-    core.unmount();
-
-    const module = renderShell(`/components/${ID}`, {
-      api: api({
-        [`GET ${ITEMS}`]: provenance('module:acc-example'),
-        'GET /api/tenant-modules': () =>
-          jsonApi(200, {
-            data: [
-              {
-                type: 'tenant-modules',
-                id: '0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b',
-                attributes: { moduleId: 'acc-example', version: '1.1.0' },
-                links: { self: '/api/tenant-modules/0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b' },
-              },
-            ],
-          }),
-      }),
-    });
-    expect(await screen.findByTestId('component-source')).toHaveTextContent('Provided by acc-example 1.1.0');
-    expect(module.requests.find((r) => r.path === '/api/tenant-modules')?.query.get('filter[moduleId]')).toBe(
-      'acc-example',
-    );
+  it('names no component source: every catalog component is first-party (kn-dev spec p4/16 C15)', async () => {
+    const view = renderShell(`/components/${ID}`, { api: api() });
+    expect(await screen.findByTestId('component-summary')).toBeVisible();
+    expect(screen.queryByTestId('component-source')).toBeNull();
+    expect(view.requests.some((r) => r.path === ITEMS || r.path === '/api/tenant-modules')).toBe(false);
   });
 
   it('labels types and callbacks', () => {

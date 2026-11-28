@@ -411,19 +411,22 @@ adds or removes a Phase 4 case moves `kn-modules`' count in its own PR. `kn-modu
 `OIDC_ISSUER` and `CORS_ORIGIN`; the shell sign-ins `UI_*`, `UI_MEMBER_*` and `UI_PLATFORM_*` with
 `UI_SECURE_ORIGINS=1`; `MODULE_FIXTURE_ORIGIN=https://module-fixture:8443`;
 `CONFORMANCE_STUB_URL=http://kn-module-stub:8080`; `KN_BILLING_URL=http://kn-billing:8080`;
-`PORTAL_TOKEN`; and `probe_common`. `kn-conformance`'s: `COMPOSE` (the gate's, through which it runs
+`PORTAL_TOKEN`; `RETIRED_MODULE_VERSION_ID` (fixtures step 12); and `probe_common`. `kn-conformance`'s: `COMPOSE` (the gate's, through which it runs
 the kit) and `REGISTER_SECRET`, no fixture user; its count is the sum of the targets' expected
 passes (`acceptance/modules/conformance/*.json`). `kn-conformance-notify` (split only,
 `conformance-notify.sh`, C6) adds `TENANT_SLUG`, `MODULE_ISSUER` (`$ORIGIN/api/modules`) and
 `probe_common`'s database values, to copy tenant A's row into kn-notify's replica. From phase 4 `gate.sh`
 starts the runner container with `--network-alias module-fixture`, so core fetches from the
-fixture the suite's worker runs, and `--add-host module-ui.localhost:127.0.0.1`. It also hands
+fixture the suite's worker runs. It also hands
 `compose/test-ca-bundle.test-only.pem` to compose and the runner as `KN_GATE_TEST_CA_BUNDLE`, which
 the Phase 4 gate overlays read. The gate stacks run the module services by digest, and
 `fixtures.sh` with `KN_PHASE=4` first waits for their `/readyz` (`KN_GATE_MODULE_READY`, default
-`kn-module-stub` and `kn-billing` on port 8081; `KN_GATE_MODULE_READY_SECONDS`, default 120), then,
-after `stack-origin.sh`, fails unless `edge.isolated-ui.origin` is `module-ui.localhost` on the
-origin's scheme and port (C8).
+`kn-module-stub` and `kn-billing` on port 8081; `KN_GATE_MODULE_READY_SECONDS`, default 120). No
+isolated UI origin is set any more: module code UI is retired (kn-dev spec p4/16 C19). Its step 12
+stores tenant A's retired module version (`gate-retired-ui` 1.0.0, a manifest with a `ui` member,
+as a version fetched before the slice left it) with `psql` as the database superuser, since no API
+stores one now (C1); a rerun keeps the row. `./env.sh kn-modules` passes its id as
+`RETIRED_MODULE_VERSION_ID`, so the C6 case runs instead of skipping.
 
 ### The Phase 5 list (P5.23)
 

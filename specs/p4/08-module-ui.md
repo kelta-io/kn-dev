@@ -1,5 +1,9 @@
 # P4.08 — Module UI: pinned bundles served same-origin, module components in the catalog, the module UI SDK
 
+> **Superseded in part by [p4/16](16-retire-module-code-ui.md)** (2026-11-27): module code UI is
+> retired. C13 (catalog views and their namespace), C18 and C24 stand; every other change is
+> withdrawn.
+>
 > **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#201 and #204; kn-sdk-web
 > kelta-io/kn-sdk-web#75, #76, #77 and #78; kn-shell kelta-io/kn-shell#108 and #109; kn-core
 > kelta-io/kn-core#242; kn-dev `scripts/distribution.py` module surface check, 2026-11-13). Nothing is

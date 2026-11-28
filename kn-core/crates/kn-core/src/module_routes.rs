@@ -90,6 +90,8 @@ pub mod keys {
     pub const MAX_BODY_BYTES: &str = "modules.routes.max-body-bytes";
     /// An `http` answer's cap.
     pub const MAX_RESPONSE_BYTES: &str = "modules.routes.max-response-bytes";
+    /// A `responseMode: stream` answer's `Content-Length` cap (kn-dev spec p4/16).
+    pub const MAX_STREAM_BYTES: &str = "modules.routes.max-stream-bytes";
     /// The media types a module may answer with.
     pub const RESPONSE_MEDIA_TYPES: &str = "modules.routes.response-media-types";
     /// The longest silence of a stream.
@@ -133,6 +135,8 @@ pub(crate) struct Refusal {
     retry: bool,
     /// `WWW-Authenticate`, on a `401` that tells the client to refresh its token.
     challenge: Option<&'static str>,
+    /// `MODULE_RESPONSE_INVALID` `TOO_LARGE`: [`Refusal::capped`] adds the cap as `meta.limit`.
+    too_large: bool,
 }
 
 /// The challenge of a source token too close to its expiry (kn-dev spec p5/14 C10, RFC 6750 §3.1).
@@ -144,6 +148,7 @@ impl Refusal {
             error: ApiError::new(status, code, detail),
             retry: false,
             challenge: None,
+            too_large: false,
         }
     }
 
@@ -234,12 +239,27 @@ impl Refusal {
     }
 
     pub(crate) fn invalid(reason: Invalid) -> Self {
-        Self::new(
+        let mut refusal = Self::new(
             StatusCode::BAD_GATEWAY,
             "MODULE_RESPONSE_INVALID",
             "The module's answer cannot be passed on",
         )
-        .meta("reason", json!(reason.reason()))
+        .meta("reason", json!(reason.reason()));
+        refusal.too_large = reason == Invalid::TooLarge;
+        refusal
+    }
+
+    /// Kn-dev spec p4/16: a `TOO_LARGE` refusal carries the cap it passed as `meta.limit`
+    /// (`modules.routes.max-response-bytes`, or `max-stream-bytes` on a stream route); any other
+    /// refusal is unchanged.
+    pub(crate) fn capped(self, limit: u64) -> Self {
+        if self.too_large {
+            let mut capped = self.meta("limit", json!(limit));
+            capped.too_large = false;
+            capped
+        } else {
+            self
+        }
     }
 
     fn unavailable(code: &str) -> Self {
@@ -262,6 +282,7 @@ impl From<ApiError> for Refusal {
             error,
             retry: false,
             challenge: None,
+            too_large: false,
         }
     }
 }
@@ -304,6 +325,7 @@ impl From<CallError> for Refusal {
 pub(crate) struct Limits {
     pub(crate) max_body: u64,
     pub(crate) max_response: u64,
+    pub(crate) max_stream: u64,
     pub(crate) media_types: Vec<String>,
     pub(crate) stream_idle: Duration,
     pub(crate) stream_max: Duration,
@@ -327,6 +349,9 @@ impl Limits {
             max_response: view
                 .u64_or(keys::MAX_RESPONSE_BYTES, 16_777_216)
                 .clamp(1024, 67_108_864),
+            max_stream: view
+                .u64_or(keys::MAX_STREAM_BYTES, 5_368_709_120)
+                .clamp(1_048_576, 5_497_558_138_880),
             media_types,
             stream_idle: Duration::from_millis(
                 view.u64_or(keys::STREAM_IDLE_TIMEOUT_MS, 300_000)
@@ -965,17 +990,14 @@ impl ModuleRoutes {
         let started = Instant::now();
         match admission.route.kind {
             Kind::Http => {
+                // Kn-dev spec p4/16: a `responseMode: stream` route's answer is a download, passed
+                // through unbuffered under the stream bounds once its head is in.
+                let download = core_modules::routes::streams_answer(&admission.route);
                 let client = (!admission.required())
                     .then(|| inner.gate.client_ip(&admission.identity).map(|ip| ip.to_string()))
                     .flatten();
                 let call = call_of(&admission, head, &path, false, Vec::new(), client);
-                let limits = StreamLimits {
-                    connect: admission.timeout,
-                    head: admission.timeout,
-                    idle: admission.timeout,
-                    total: Some(admission.timeout),
-                    max_body: admission.limits.max_response,
-                };
+                let limits = download_limits(&admission, download);
                 let answer = send_route(
                     calls,
                     native.as_ref(),
@@ -987,7 +1009,7 @@ impl ModuleRoutes {
                 .await;
                 self.counted(&admission, count_of(answer.as_ref().map(|a| a.status)))
                     .await;
-                let answer = answer?;
+                let answer = answer.map_err(|e| Refusal::from(e).capped(limits.max_body))?;
                 let Admission {
                     route,
                     limits,
@@ -1004,13 +1026,8 @@ impl ModuleRoutes {
                 if let Some(hosts) = redirect_hosts.filter(|_| answer.status.is_success()) {
                     return redirect_of(answer, &hosts, &key, started + timeout, held).await;
                 }
-                let rules = Rules {
-                    sse: false,
-                    required: route.auth != Auth::Public,
-                    media_types: &limits.media_types,
-                    max_bytes: limits.max_response,
-                };
-                answer_of(answer, rules, started + timeout, held, None, None).await
+                let required = route.auth != Auth::Public;
+                ordinary_or_download(answer, required, &limits, download, started, timeout, held).await
             }
             Kind::Sse => {
                 let (admitted, expires_at) = admission
@@ -1059,7 +1076,9 @@ impl ModuleRoutes {
                 // An answer that is not the event stream is an ordinary one: capped here, since
                 // the stream's own read has no cap.
                 let cap = Some(limits.max_response);
-                answer_of(answer, rules, started + timeout, held, Some(open), cap).await
+                answer_of(answer, rules, started + timeout, held, Some(open), cap)
+                    .await
+                    .map_err(|r| r.capped(limits.max_response))
             }
             Kind::Ws => socket::serve(self, head, upgrade, admission, calls, &install, &path).await,
         }
@@ -1105,13 +1124,35 @@ impl ModuleRoutes {
             route: Some(call.route.clone()),
             headers: call.headers.clone(),
         };
+        if core_modules::routes::streams_answer(&admission.route) {
+            // Kn-dev spec p4/16: a platform module's download (kn-files' content route), streamed.
+            let started = Instant::now();
+            let limits = download_limits(&admission, true);
+            let answer = native
+                .send_streaming(request, limits)
+                .await
+                .map_err(|e| Refusal::from(e).capped(limits.max_body))?;
+            let Admission {
+                route,
+                limits,
+                held,
+                reservation,
+                timeout,
+                ..
+            } = admission;
+            drop(reservation);
+            let required = route.auth != Auth::Public;
+            return ordinary_or_download(answer, required, &limits, true, started, timeout, held).await;
+        }
         let limits = kn_egress::Limits {
             connect: admission.timeout,
             total: admission.timeout,
             max_body: usize::try_from(admission.limits.max_response).unwrap_or(usize::MAX),
         };
         let answer = match native.send(request, limits).await {
-            Err(CallError::Egress(EgressError::TooLarge)) => return Err(Refusal::invalid(Invalid::TooLarge)),
+            Err(CallError::Egress(EgressError::TooLarge)) => {
+                return Err(Refusal::invalid(Invalid::TooLarge).capped(admission.limits.max_response));
+            }
             other => other?,
         };
         let Admission {
@@ -1124,7 +1165,8 @@ impl ModuleRoutes {
             media_types: &limits.media_types,
             max_bytes: limits.max_response,
         };
-        let head = route_answer::head(rules, answer.status, &answer.headers)?;
+        let head = route_answer::head(rules, answer.status, &answer.headers)
+            .map_err(|r| Refusal::from(r).capped(limits.max_response))?;
         // Without a media type only an empty body may follow (C16).
         if !head.typed && !answer.body.is_empty() {
             return Err(Refusal::invalid(Invalid::ContentType));
@@ -1172,6 +1214,66 @@ impl ModuleRoutes {
     pub(crate) fn metrics(&self) -> &Metrics {
         &self.inner.metrics
     }
+}
+
+/// An `http` call's stream limits: the route's `timeoutMs` for the head, then for a buffered
+/// answer the same deadline for the whole call and `modules.routes.max-response-bytes`, and for a
+/// `responseMode: stream` download (kn-dev spec p4/16) the stream's idle timeout, its longest
+/// life and `modules.routes.max-stream-bytes`.
+fn download_limits(admission: &Admission, download: bool) -> StreamLimits {
+    if download {
+        StreamLimits {
+            connect: admission.timeout,
+            head: admission.timeout,
+            idle: admission.limits.stream_idle,
+            total: Some(admission.limits.stream_max),
+            max_body: admission.limits.max_stream,
+        }
+    } else {
+        StreamLimits {
+            connect: admission.timeout,
+            head: admission.timeout,
+            idle: admission.timeout,
+            total: Some(admission.timeout),
+            max_body: admission.limits.max_response,
+        }
+    }
+}
+
+/// An `http` answer to the caller: on a stream route a `2xx` is a download ([`download_of`]);
+/// every other answer is an ordinary one ([`answer_of`]) within `modules.routes.max-response-bytes`
+/// and the route's deadline, counted here on a stream route, whose read is bounded by the larger
+/// stream cap.
+async fn ordinary_or_download(
+    answer: Streamed,
+    required: bool,
+    limits: &Limits,
+    download: bool,
+    started: Instant,
+    timeout: Duration,
+    held: Held,
+) -> Result<Response, Refusal> {
+    if download && answer.status.is_success() {
+        let rules = Rules {
+            sse: false,
+            required,
+            media_types: &limits.media_types,
+            max_bytes: limits.max_stream,
+        };
+        return download_of(answer, rules, started + limits.stream_max, held)
+            .await
+            .map_err(|r| r.capped(limits.max_stream));
+    }
+    let rules = Rules {
+        sse: false,
+        required,
+        media_types: &limits.media_types,
+        max_bytes: limits.max_response,
+    };
+    let cap = download.then_some(limits.max_response);
+    answer_of(answer, rules, started + timeout, held, None, cap)
+        .await
+        .map_err(|r| r.capped(limits.max_response))
 }
 
 /// An `http` or `sse` route call through `kn-egress` to `install`'s base URL, or, for an
@@ -1316,6 +1418,7 @@ pub(crate) async fn answer_of(
         let plan = Plan {
             deadline: (!stream).then_some(deadline),
             cap: if stream { None } else { cap },
+            exact: None,
         };
         tokio::spawn(pump(source, first, sender, held, plan, open));
         // A closed receiver answers `None` on every poll, so the body may be polled past its end.
@@ -1330,6 +1433,50 @@ pub(crate) async fn answer_of(
             .headers_mut()
             .insert("x-accel-buffering", HeaderValue::from_static("no"));
     }
+    Ok(response)
+}
+
+/// Kn-dev spec p4/16: a `responseMode: stream` route's `2xx`, a download. Before the status line
+/// goes, the answer rules of C16 hold and the module's `Content-Length` must be there
+/// (`CONTENT_LENGTH`) and within `rules.max_bytes` (`TOO_LARGE`). Then the bytes pass through as
+/// they arrive, never collected, by a task that holds the call's in-flight caps to the end and
+/// counts them: more or fewer than the `Content-Length`, an idle gap past
+/// `modules.routes.stream-idle-timeout-ms` (the egress read's) or a life past `until`
+/// (`modules.routes.stream-max-seconds`) aborts the response, so the caller never gets a short
+/// file that looks complete.
+pub(crate) async fn download_of(
+    answer: Streamed,
+    rules: Rules<'_>,
+    until: Instant,
+    held: Held,
+) -> Result<Response, Refusal> {
+    let head = route_answer::head(rules, answer.status, &answer.headers)?;
+    let length =
+        route_answer::declared_length(&answer.headers).ok_or_else(|| Refusal::invalid(Invalid::ContentLength))?;
+    if !head.typed && length > 0 {
+        // Without a media type only an empty body may follow.
+        return Err(Refusal::invalid(Invalid::ContentType));
+    }
+    let body = if length == 0 {
+        drop((answer.body, held));
+        Body::empty()
+    } else {
+        let (sender, mut receiver) = mpsc::channel::<Result<Bytes, std::io::Error>>(8);
+        let plan = Plan {
+            deadline: Some(until),
+            cap: Some(length),
+            exact: Some(length),
+        };
+        tokio::spawn(pump(answer.body, None, sender, held, plan, None));
+        Body::from_stream(futures::stream::poll_fn(move |cx| receiver.poll_recv(cx)))
+    };
+    let mut response = Response::new(body);
+    *response.status_mut() = head.status;
+    *response.headers_mut() = head.headers;
+    // A download is never buffered on its way out.
+    response
+        .headers_mut()
+        .insert("x-accel-buffering", HeaderValue::from_static("no"));
     Ok(response)
 }
 
@@ -1393,6 +1540,8 @@ fn cut() -> std::io::Error {
 struct Plan {
     deadline: Option<Instant>,
     cap: Option<u64>,
+    /// A download's `Content-Length` (kn-dev spec p4/16): a body that ends short of it is cut.
+    exact: Option<u64>,
 }
 
 async fn pump(
@@ -1447,6 +1596,11 @@ async fn pump(
                 }
                 Some(Err(_)) if open.is_none() => {
                     // Past the cap, the deadline or a reset: the response is never completed.
+                    let _ = sender.send(Err(cut())).await;
+                    break;
+                }
+                None if plan.exact.is_some() && left != Some(0) => {
+                    // A download that ends short of its `Content-Length` is never completed.
                     let _ = sender.send(Err(cut())).await;
                     break;
                 }

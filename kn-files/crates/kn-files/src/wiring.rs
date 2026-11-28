@@ -44,12 +44,15 @@ pub const ATTACHMENT_PATH: &str = "/modules/kn-files/routes/attachments/{id}";
 pub const COMPLETIONS_PATH: &str = "/modules/kn-files/routes/attachments/{id}/completions";
 /// `POST /attachments/{id}/download-links`.
 pub const DOWNLOAD_LINKS_PATH: &str = "/modules/kn-files/routes/attachments/{id}/download-links";
+/// `GET /attachments/{id}/content`: the bytes, streamed (kn-dev spec p4/16 C9).
+pub const CONTENT_PATH: &str = "/modules/kn-files/routes/attachments/{id}/content";
 /// Every route of the package (`module-routes.json`), as the listener mounts it.
-pub const ROUTE_PATHS: [&str; 4] = [
+pub const ROUTE_PATHS: [&str; 5] = [
     ATTACHMENTS_PATH,
     ATTACHMENT_PATH,
     COMPLETIONS_PATH,
     DOWNLOAD_LINKS_PATH,
+    CONTENT_PATH,
 ];
 /// The port's operations (C9).
 pub const PORT_PATH: &str = "/modules/kn-files/ports/kn-files.attachments/{op}";
@@ -105,6 +108,7 @@ pub fn routes(parts: Arc<ModuleParts>) -> Routes {
         .delete(ATTACHMENT_PATH, forward)
         .post(COMPLETIONS_PATH, forward)
         .post(DOWNLOAD_LINKS_PATH, forward)
+        .get(CONTENT_PATH, forward)
         .post(PORT_PATH, forward)
         .post(JOB_PATH, forward)
         .get(HEALTH_PATH, forward)

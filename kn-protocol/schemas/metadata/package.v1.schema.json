@@ -1301,7 +1301,6 @@
       "immutableFields": [
         "key"
       ],
-      "moduleWrite": "host",
       "name": "components",
       "naturalKey": [
         "key"
@@ -4457,10 +4456,6 @@
                 "id": "component-slots"
               },
               {
-                "description": "Where the component comes from: a module and its version, or Kelta.",
-                "id": "component-source"
-              },
-              {
                 "description": "The summary section.",
                 "id": "component-summary"
               },
@@ -5127,7 +5122,7 @@
             "module": "@kn/blocks",
             "name": "DataTable"
           },
-          "description": "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page or call a module route.",
+          "description": "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
           "displayName": "Data table",
           "events": [],
           "icon": "table",
@@ -5252,6 +5247,18 @@
                           "maxLength": 200,
                           "type": "string"
                         },
+                        "fileName": {
+                          "description": "A save's file name when the answer names none: a path into the row.",
+                          "items": {
+                            "type": [
+                              "string",
+                              "integer"
+                            ]
+                          },
+                          "maxItems": 16,
+                          "minItems": 1,
+                          "type": "array"
+                        },
                         "kind": {
                           "const": "moduleRoute"
                         },
@@ -5261,8 +5268,9 @@
                           "x-kn-bindable": true
                         },
                         "method": {
-                          "default": "POST",
+                          "description": "`POST` by default; `GET` only with `save`, its default.",
                           "enum": [
+                            "GET",
                             "POST",
                             "DELETE"
                           ],
@@ -5291,6 +5299,10 @@
                         "route": {
                           "pattern": "^[a-z][a-z0-9-]{0,55}$",
                           "type": "string"
+                        },
+                        "save": {
+                          "description": "A GET whose answer is a file, saved on the user's device; named by its Content-Disposition, else by fileName.",
+                          "type": "boolean"
                         },
                         "type": {
                           "description": "A POST's JSON:API data type.",
@@ -5397,7 +5409,7 @@
             ],
             "root": "data-table"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -6142,13 +6154,16 @@
           "events": [],
           "icon": "info",
           "key": "kn.empty-state",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
               "description": {
                 "title": "Description",
                 "type": "string",
+                "x-kn-bindable": true,
                 "x-kn-order": 1
               },
               "icon": {
@@ -6160,6 +6175,7 @@
               "title": {
                 "title": "Title",
                 "type": "string",
+                "x-kn-bindable": true,
                 "x-kn-order": 0
               }
             },
@@ -6168,6 +6184,9 @@
             ],
             "type": "object"
           },
+          "renderers": [
+            "web"
+          ],
           "slots": [
             {
               "description": "A call to action (a Button).",
@@ -6175,11 +6194,12 @@
               "name": "action"
             }
           ],
+          "surface": "runtime",
           "testIds": {
             "parts": [],
             "root": "empty-state"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -9228,10 +9248,6 @@
                 "id": "module-plan-summary"
               },
               {
-                "description": "How the module's UI runs, and its disclosure.",
-                "id": "module-plan-ui"
-              },
-              {
                 "description": "One warning.",
                 "id": "module-plan-warning-{code}"
               },
@@ -9606,10 +9622,6 @@
               {
                 "description": "One version. Its controls add a suffix: `-install`, `-upgrade`, `-installed`, `-delete`, `-withdraw`, `-restore`, `-withdrawn`.",
                 "id": "module-version-{versionId}"
-              },
-              {
-                "description": "What a registered version's UI can reach, as the server wrote it.",
-                "id": "module-versions-disclosure"
               },
               {
                 "description": "Shown with no version.",
@@ -31155,18 +31167,6 @@
         },
         {
           "area": "setup",
-          "key": "core.components.source",
-          "locale": "en",
-          "text": "Provided by {module} {version}"
-        },
-        {
-          "area": "setup",
-          "key": "core.components.sourceCore",
-          "locale": "en",
-          "text": "Kelta"
-        },
-        {
-          "area": "setup",
           "key": "core.components.summary",
           "locale": "en",
           "text": "Summary"
@@ -38562,12 +38562,6 @@
         },
         {
           "area": "setup",
-          "key": "setup.modules.plan.ui",
-          "locale": "en",
-          "text": "UI"
-        },
-        {
-          "area": "setup",
           "key": "setup.modules.plan.version",
           "locale": "en",
           "text": "Version"
@@ -39345,18 +39339,6 @@
           "key": "setup.sandboxes.widens",
           "locale": "en",
           "text": "(gives more access)"
-        },
-        {
-          "area": "setup",
-          "key": "setup.viewBuilder.isolatedBinding",
-          "locale": "en",
-          "text": "This block's module can receive what you bind into it"
-        },
-        {
-          "area": "setup",
-          "key": "shell.module.isolatedSource",
-          "locale": "en",
-          "text": "Third-party module · {name} ({moduleId})"
         },
         {
           "area": "setup",
@@ -53159,6 +53141,23 @@
             "platform"
           ],
           "category": "modules",
+          "default": 5368709120,
+          "description": "P4/16: the largest Content-Length of a module route's answer under `responseMode: stream` (a GET download core and the edge pass through unbuffered). A stream answer without Content-Length, or with one over this cap, is 502 MODULE_RESPONSE_INVALID (CONTENT_LENGTH, or TOO_LARGE with meta.limit) before any byte goes.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-stream-bytes",
+          "label": "Module stream answer cap",
+          "schema": {
+            "maximum": 5497558138880,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
           "default": [
             "application/json",
             "application/*+json",
@@ -57569,70 +57568,6 @@
           "schema": {
             "maximum": 40000,
             "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "modules",
-          "default": 5242880,
-          "description": "P4/01 C12: the byte cap of one UI bundle file (ui-manifest.json or an asset); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
-          "exposure": "platform",
-          "key": "modules.ui.max-file-bytes",
-          "label": "Module UI file max bytes",
-          "schema": {
-            "maximum": 16777216,
-            "minimum": 4096,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "modules",
-          "default": 20971520,
-          "description": "P4/01 C6: the byte cap of a UI bundle, all assets plus ui-manifest.json; past it INVALID_UI_BUNDLE TOO_LARGE.",
-          "exposure": "platform",
-          "key": "modules.ui.max-bytes",
-          "label": "Module UI max bytes",
-          "schema": {
-            "maximum": 104857600,
-            "minimum": 65536,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "modules",
-          "default": 500,
-          "description": "P4/01 C6: the most assets a UI bundle's ui-manifest.json may list; past it INVALID_UI_BUNDLE TOO_MANY_FILES.",
-          "exposure": "platform",
-          "key": "modules.ui.max-files",
-          "label": "Module UI max files",
-          "schema": {
-            "maximum": 2000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "modules",
-          "default": 67108864,
-          "description": "P4/08 C6, C25: the bytes of module UI files each core process keeps in memory, by digest, least recently used out first; 0 turns the cache off.",
-          "exposure": "platform",
-          "key": "modules.ui.cache-bytes",
-          "label": "Module UI cache bytes",
-          "schema": {
-            "maximum": 1073741824,
-            "minimum": 0,
             "type": "integer"
           }
         },

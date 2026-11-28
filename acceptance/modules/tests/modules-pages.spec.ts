@@ -711,20 +711,20 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     }
   });
 
-  test('(browser) the platform registry registers a version, shows its disclosure and withdraws it', async ({ page, request, moduleFixture }) => {
+  test('(browser) the platform registry registers a version and withdraws it', async ({ page, request, moduleFixture }) => {
     // spec C8
     needBrowser();
     const operator = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
     test.skip(!platformBrowserConfigured(), 'needs UI_PLATFORM_TENANT_SLUG, UI_PLATFORM_USERNAME and UI_PLATFORM_PASSWORD');
     const id = moduleId('pages');
-    const published = publishModule(moduleFixture, { id, ui: true });
+    const published = publishModule(moduleFixture, { id });
     let registered: string | null = null;
     try {
       await signInPlatform(page);
       await page.goto(platformUiPath('/module-registry'));
       await page.getByTestId('module-versions-url').fill(published.url);
       await page.getByTestId('module-versions-fetch').click();
-      await expect(page.getByTestId('module-versions-disclosure')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId(`module-group-${id}`)).toBeVisible({ timeout: 30_000 });
       const [version] = await versionsOf(request, operator, id, REGISTRY);
       registered = version?.id ?? null;
       expect(registered, 'the version is registered').not.toBeNull();

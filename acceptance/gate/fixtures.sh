@@ -46,6 +46,12 @@
 #      test stacks' http store is left out, and only a browser upload from the shell needs it);
 #      and tenant A's `kn-files-sweep` schedule every minute, so the sweep cases finish within
 #      their wait. Before step 1 it waits for MinIO and, on split, kn-files.
+#  12. Phase 4 (spec p4/16 C6): a retired module version in tenant A's own store, the row a
+#      version fetched before the slice left: module `gate-retired-ui` 1.0.0, whose manifest has
+#      a `ui` member, with its manifest, package document and UI manifest as files and blobs
+#      (acceptance/modules RETIRED_MODULE_VERSION_ID; its plan is `MODULE_UI_RETIRED` at `/ui`).
+#      Written with psql as the database superuser, in one transaction: since the slice the fetch
+#      refuses a `ui` member (C1), so no API stores one. A rerun keeps the row it finds.
 #
 # KN_PHASE (default 1) adds later phases' fixtures; each phase keeps every earlier phase's. Phase
 # 2: tenant C (empty), Mailpit as the notification sink, short audit windows, tenant A's limited
@@ -56,8 +62,7 @@
 # module fixture (acceptance/modules/support/module-fixture.mjs), and modules.fetch.max-per-minute
 # 600 (C24 (4)), so the suite's fetches stay under the per-tenant rate. Before any fixture it waits
 # for the module services' readiness probes (spec p4/15 C8), so a missing service fails here and
-# not case by case; after stack-origin.sh it reads `edge.isolated-ui.origin` back (spec p4/14 C21)
-# and fails unless it is `module-ui.localhost` on the origin's scheme and port. Phase 5 (spec p5/12
+# not case by case. Phase 5 (spec p5/12
 # → The relay stand-in): the relay tenant `gate-relay`, which no other case writes, so a relay a
 # failed case leaves set never moves another suite's mail (./env.sh kn-platform-modules), and
 # `mailpit-relay:587` in net.egress.allowed-hosts, so kn-notify reaches the relay stand-in
@@ -138,6 +143,9 @@ TENANT_GIT=gate-git
 # Phase 3: the GitHub stand-in's API as kn-core reaches it (compose/github-stand-in.yaml).
 GITHUB_STAND_IN_HOST=github-stand-in:443
 MODULE_FIXTURE_HOST=module-fixture:8443
+# Phase 4 (spec p4/16 C6): the retired module version of tenant A's own store.
+RETIRED_MODULE=gate-retired-ui
+RETIRED_MODULE_VERSION=1.0.0
 # Phase 5: the tenant relay cases' tenant (acceptance/platform-modules RELAY_TENANT_BASE_URL) and
 # the relay stand-in's SMTP as kn-notify reaches it (compose/mailpit-relay.yaml).
 TENANT_RELAY=gate-relay
@@ -575,15 +583,6 @@ if ((KN_PHASE >= 3)); then
   allow_egress_host "$GITHUB_STAND_IN_HOST"
 fi
 if ((KN_PHASE >= 4)); then
-  # stack-origin.sh set it (spec p4/14 C21), or left isolated module UI off on a stack without the
-  # setting: the gate needs it on.
-  [[ "$ORIGIN" =~ ^(https?)://[^/:]+(:[0-9]+)?$ ]] || die "the origin $ORIGIN has no scheme and port to share"
-  isolated_origin="${BASH_REMATCH[1]}://module-ui.localhost${BASH_REMATCH[2]}"
-  step "edge.isolated-ui.origin is $isolated_origin"
-  status="$(api platform "$WORK/isolated" GET "$PLATFORM_BASE" /api/admin/settings/edge.isolated-ui.origin)"
-  [[ "$status" == 200 ]] || die "GET edge.isolated-ui.origin answered $status $(errors_of "$WORK/isolated")"
-  jq -e --arg o "$isolated_origin" '.data.attributes.value == $o' "$WORK/isolated" >/dev/null \
-    || die "edge.isolated-ui.origin is $(jq -c '.data.attributes.value' "$WORK/isolated" | head -c 200), not \"$isolated_origin\" (stack-origin.sh with KN_PHASE=4)"
   allow_egress_host "$MODULE_FIXTURE_HOST"
   # Spec p4/01 C24 (4): acceptance/modules fetches about 45 versions as one tenant in under a
   # minute, past the seeded 30 a minute. Its rate case sets that tenant's own value to 1.
@@ -850,12 +849,66 @@ if ((KN_PHASE >= 6)); then
   fi
 fi
 
+# --- 12. a retired module version (Phase 4) ---------------------------------------------------
+
+RETIRED_MODULE_VERSION_ID=''
+if ((KN_PHASE >= 4)); then
+  step "tenant $TENANT_A: the retired module version $RETIRED_MODULE $RETIRED_MODULE_VERSION"
+  # The row core-modules' tenant store keeps (`tenant_module_version`, its files and blobs, as
+  # `store::tenant::insert` writes them in fetch order: manifest, package, UI manifest), for a
+  # manifest from before spec p4/16. Blobs are content-addressed and the version is unique by
+  # (tenant, module, version), so a rerun writes nothing and answers the row it finds.
+  RETIRED_MODULE_VERSION_ID="$(PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD" timeout "$HTTP_TIMEOUT" \
+    psql -X -q -A -t -v ON_ERROR_STOP=1 -v slug="$TENANT_A" -v module="$RETIRED_MODULE" \
+      -v version="$RETIRED_MODULE_VERSION" -v url="https://$MODULE_FIXTURE_HOST/gate/$RETIRED_MODULE/kn-module.json" \
+      2>"$WORK/retired.err" <<'SQL'
+BEGIN;
+SELECT id AS tenant FROM public.tenant WHERE slug = :'slug' \gset
+SELECT p AS package, encode(sha256(convert_to(p, 'UTF8')), 'hex') AS package_sha,
+       u AS ui, encode(sha256(convert_to(u, 'UTF8')), 'hex') AS ui_sha
+  FROM (SELECT jsonb_build_object('formatVersion', 1, 'files', jsonb_build_array(jsonb_build_object(
+                 'path', 'package.json',
+                 'content', jsonb_build_object('formatVersion', 1, 'id', :'module', 'settingNamespaces', '[]'::jsonb)::text || E'\n')))::text AS p,
+               jsonb_build_object('name', :'module', 'exposes', '{}'::jsonb, 'files', '{}'::jsonb, 'shared', '{}'::jsonb)::text AS u) AS s \gset
+SELECT m AS manifest, encode(sha256(convert_to(m, 'UTF8')), 'hex') AS manifest_sha
+  FROM (SELECT jsonb_build_object('protocolVersion', 2, 'id', :'module', 'version', :'version',
+                 'name', 'Gate retired UI version', 'description', 'A version stored before spec p4/16 retired module UI code.',
+                 'tier', 'tenant',
+                 'package', jsonb_build_object('path', 'kn-package.json', 'sha256', :'package_sha'),
+                 'ui', jsonb_build_object('manifest', jsonb_build_object('path', 'ui/ui-manifest.json', 'sha256', :'ui_sha')))::text AS m) AS s \gset
+CREATE TEMP TABLE retired_file ON COMMIT DROP AS
+  SELECT ordinal, kind, path, content, encode(sha256(content), 'hex') AS sha256, octet_length(content)::bigint AS bytes
+    FROM (VALUES (0, 'manifest', 'kn-module.json', convert_to(:'manifest', 'UTF8')),
+                 (1, 'package', 'kn-package.json', convert_to(:'package', 'UTF8')),
+                 (2, 'ui-manifest', 'ui/ui-manifest.json', convert_to(:'ui', 'UTF8'))) AS f (ordinal, kind, path, content);
+INSERT INTO public.tenant_module_blob (tenant_id, sha256, content, bytes)
+  SELECT :'tenant', sha256, content, bytes FROM retired_file ON CONFLICT (tenant_id, sha256) DO NOTHING;
+WITH stored AS (
+  INSERT INTO public.tenant_module_version (id, tenant_id, module_id, version, tier, url, base_url, name, description,
+      author, manifest, manifest_sha256, package_sha256, ui_sha256, bytes)
+    SELECT gen_random_uuid(), :'tenant', :'module', :'version', 'tenant', :'url', NULL, m->>'name', m->>'description',
+           NULL, m, :'manifest_sha', :'package_sha', :'ui_sha', (SELECT sum(bytes) FROM retired_file)
+      FROM (SELECT (:'manifest')::jsonb AS m) AS s
+    ON CONFLICT (tenant_id, module_id, version) DO NOTHING
+    RETURNING id)
+INSERT INTO public.tenant_module_version_file (tenant_id, version_id, ordinal, kind, path, sha256, bytes)
+  SELECT :'tenant', stored.id, f.ordinal, f.kind, f.path, f.sha256, f.bytes FROM stored CROSS JOIN retired_file AS f;
+SELECT id FROM public.tenant_module_version
+  WHERE tenant_id = :'tenant' AND module_id = :'module' AND version = :'version' AND manifest ? 'ui';
+COMMIT;
+SQL
+  )" || die "storing the retired module version failed: $(grep -m1 -E 'ERROR|FATAL|no rows' "$WORK/retired.err" || tail -n 1 "$WORK/retired.err")"
+  [[ "$RETIRED_MODULE_VERSION_ID" =~ ^[0-9a-f-]{36}$ ]] \
+    || die "tenant $TENANT_A holds $RETIRED_MODULE $RETIRED_MODULE_VERSION without a ui member: delete that row and run fixtures again"
+fi
+
 # --- the file ----------------------------------------------------------------------------------
 
 step "writing $KN_GATE_SECRETS"
-# Phase 3's (and Phase 5's) names join the file only from that phase, so an earlier phase's file is what it was.
+# Phase 3's (and Phase 4's and 5's) names join the file only from that phase, so an earlier phase's file is what it was.
 later=()
 ((KN_PHASE < 3)) || later+=(TENANT_GIT GIT_ISSUER GIT_USERNAME GIT_PASSWORD)
+((KN_PHASE < 4)) || later+=(RETIRED_MODULE_VERSION_ID)
 ((KN_PHASE < 5)) || later+=(TENANT_RELAY RELAY_TENANT_ISSUER RELAY_TENANT_USERNAME RELAY_TENANT_PASSWORD)
 ((KN_PHASE < 5)) || later+=(DELEGATE_USERNAME DELEGATE_PASSWORD SESSION_USERNAME SESSION_PASSWORD
   GRANT_HOLDER_USERNAME GRANT_HOLDER_USER_ID A_TENANT_ID MCP_SMOKE_USERNAME MCP_SMOKE_PASSWORD

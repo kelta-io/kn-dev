@@ -21,6 +21,22 @@ import { GATE_DIR } from "../lib/list.mjs";
 const run = promisify(execFile);
 const STUBS = path.join(FIXTURES, "stub-platform");
 const SHM = "/dev/shm";
+/** The id the psql stub answers for the retired module version (spec p4/16 C6). */
+const RETIRED_ID = "01900000-0000-4000-8000-000000000201";
+
+/**
+ * A psql on PATH in `bin` (Phase 4 on): it records its arguments, its connection's environment
+ * and its script in `log`, and answers `answer` (default RETIRED_ID) as the script's one row.
+ */
+function psqlStub(bin, log, answer = RETIRED_ID) {
+  execFileSync("mkdir", ["-p", bin]);
+  writeFileSync(path.join(bin, "psql"), `#!/usr/bin/env bash
+{ printf 'psql %s\\n' "$*"; printf 'env %s %s %s %s\\n' "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER"; cat; } >> ${JSON.stringify(log)}
+printf '%s\\n' ${JSON.stringify(answer)}
+`);
+  chmodSync(path.join(bin, "psql"), 0o755);
+  return bin;
+}
 // The file goes on a tmpfs; fixtures.sh needs bash, curl and jq (the runner image has them).
 const skipReason = (() => {
   try {
@@ -102,11 +118,6 @@ function stack(log) {
       }
       if (req.method === "GET" && p === "/dev/api/admin/settings/identity.clients") {
         return send(200, { data: { type: "effective-settings", id: "identity.clients", attributes: { value: SEEDED_CLIENTS } } });
-      }
-      if (req.method === "GET" && p === "/dev/api/admin/settings/edge.isolated-ui.origin") {
-        // Set by stack-origin.sh with KN_PHASE=4 (the stub leaves it to the test).
-        if (!("edge.isolated-ui.origin" in state.settings)) return send(404, { errors: [{ code: "NOT_FOUND" }] });
-        return send(200, { data: { type: "effective-settings", id: "edge.isolated-ui.origin", attributes: { value: state.settings["edge.isolated-ui.origin"] } } });
       }
       if (req.method === "GET" && p === "/dev/api/admin/settings/net.egress.allowed-hosts") {
         // The effective value: the stored platform value, else the seeded default [].
@@ -410,7 +421,9 @@ describe("fixtures.sh", { skip: skipReason }, () => {
   });
 
   test("Phase 1 writes no later phase's fixture", () => {
-    for (const name of ["GATE_TENANT_GIT", "GATE_GIT_ISSUER", "GATE_GIT_USERNAME", "GATE_GIT_PASSWORD"]) assert.equal(name in values, false, name);
+    for (const name of ["GATE_TENANT_GIT", "GATE_GIT_ISSUER", "GATE_GIT_USERNAME", "GATE_GIT_PASSWORD", "GATE_RETIRED_MODULE_VERSION_ID"])
+      assert.equal(name in values, false, name);
+    assert.doesNotMatch(result.stderr, /retired module version/);
     assert.equal("net.egress.allowed-hosts" in fake.stack.state.settings, false);
     assert.equal(readFileSync(fake.log, "utf8").includes("gate-git@"), false);
   });
@@ -522,9 +535,9 @@ describe("fixtures.sh with KN_PHASE=3", { skip: skipReason }, () => {
 });
 
 describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
-  const fake = { stack: null, dir: "", log: "" };
+  const fake = { stack: null, dir: "", log: "", bin: "", psql: "" };
   let result;
-  let isolated;
+  let values;
 
   const phaseEnv = (secrets, extra = {}) => ({
     KN_PHASE: "4",
@@ -541,6 +554,7 @@ describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
     KN_GATE_MODULE_READY_SECONDS: "20",
     STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
     STUB_LOG: fake.log,
+    PATH: `${fake.bin}:${process.env.PATH}`,
     ...extra,
   });
   const fresh = () => path.join(mkdtempSync(path.join(SHM, "kn-gate-fixtures-")), "gate.env");
@@ -548,14 +562,16 @@ describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
   before(async () => {
     fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
     fake.log = path.join(fake.dir, "stub.log");
+    fake.psql = path.join(fake.dir, "psql.log");
     writeFileSync(fake.log, "");
+    writeFileSync(fake.psql, "");
+    fake.bin = psqlStub(path.join(fake.dir, "bin"), fake.psql);
     fake.stack = stack(fake.log);
     await fake.stack.start();
-    isolated = `${new URL(fake.stack.origin).protocol}//module-ui.localhost:${new URL(fake.stack.origin).port}`;
     // The stub stays unready for two probes, kn-billing for one: the wait outlasts both.
     fake.stack.state.ready = { stub: 2, billing: 1 };
-    fake.stack.state.settings["edge.isolated-ui.origin"] = isolated;
     result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
+    if (result.code === 0) values = await sourced(path.join(fake.dir, "gate.env"));
   });
 
   after(async () => {
@@ -563,16 +579,44 @@ describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
     rmSync(fake.dir, { recursive: true, force: true });
   });
 
-  test("phase 4 sets the isolated origin and waits for the module services (spec p4/15 C8)", () => {
+  test("phase 4 waits for the module services (spec p4/15 C8) and reads no isolated origin (spec p4/16 C19)", () => {
     assert.equal(result.code, 0, result.stderr);
     assert.equal(fake.stack.state.readyCalls.stub, 3);
     assert.equal(fake.stack.state.readyCalls.billing, 2);
     const steps = result.stderr.trim().split("\n");
     const wait = steps.findIndex((line) => line.startsWith("fixtures: the module services' readiness: "));
     assert.ok(wait >= 0 && wait < steps.findIndex((line) => line === "fixtures: first access: the platform admin"), "the wait comes before any fixture");
-    assert.match(result.stderr, new RegExp(`^fixtures: edge\\.isolated-ui\\.origin is ${isolated.replace(/[.]/g, "\\.")}$`, "m"));
+    assert.doesNotMatch(result.stderr, /isolated|module-ui/);
     assert.ok(readFileSync(fake.log, "utf8").includes("stack-origin\tphase 4\n"), "stack-origin.sh runs with the phase");
     assert.ok(fake.stack.state.settings["net.egress.allowed-hosts"].includes("module-fixture:8443"));
+  });
+
+  test("phase 4 stores tenant A's retired module version as the superuser and writes its id (spec p4/16 C6)", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(values.GATE_RETIRED_MODULE_VERSION_ID, RETIRED_ID);
+    assert.match(result.stderr, /^fixtures: tenant gate-a: the retired module version gate-retired-ui 1\.0\.0$/m);
+    const log = readFileSync(fake.psql, "utf8");
+    assert.equal(log.match(/^psql /gm).length, 1, "one psql session");
+    assert.match(log, /^psql -X -q -A -t -v ON_ERROR_STOP=1 -v slug=gate-a -v module=gate-retired-ui -v version=1\.0\.0 -v url=https:\/\/module-fixture:8443\/gate\/gate-retired-ui\/kn-module\.json$/m);
+    assert.match(log, /^env postgres 5432 kelta_next postgres$/m, "the stack's database as its superuser");
+    // One transaction; the tenant store's tables, written only when the row is new.
+    assert.match(log, /^BEGIN;$[\s\S]*^COMMIT;$/m);
+    for (const table of ["tenant_module_blob", "tenant_module_version", "tenant_module_version_file"]) assert.match(log, new RegExp(`INSERT INTO public\\.${table} `));
+    assert.match(log, /ON CONFLICT \(tenant_id, module_id, version\) DO NOTHING/);
+    assert.match(log, /'ui', jsonb_build_object\('manifest'/);
+    assert.match(log, /\(2, 'ui-manifest', 'ui\/ui-manifest\.json'/);
+    assert.match(log, /AND manifest \? 'ui';$/m);
+    assert.equal(result.stderr.includes("pg-dev-value-not-secret-here") || log.includes("pg-dev-value-not-secret-here"), false, "the password stays in the environment");
+  });
+
+  test("a stored row without a ui member fails fixtures and writes no file", async () => {
+    const secrets = fresh();
+    const bin = psqlStub(path.join(path.dirname(secrets), "bin"), path.join(path.dirname(secrets), "psql.log"), "");
+    const failed = await fixtures(phaseEnv(secrets, { KN_GATE_MODULE_READY: "", PATH: `${bin}:${process.env.PATH}` }));
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /^fixtures: tenant gate-a holds gate-retired-ui 1\.0\.0 without a ui member: delete that row and run fixtures again$/m);
+    assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
+    rmSync(path.dirname(secrets), { recursive: true, force: true });
   });
 
   test("a module service that never answers fails fixtures and writes no file", async () => {
@@ -583,20 +627,6 @@ describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
     assert.doesNotMatch(failed.stderr, /first access/);
     assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
     rmSync(path.dirname(secrets), { recursive: true, force: true });
-  });
-
-  test("an isolated origin that is missing or wrong fails fixtures", async () => {
-    for (const value of [undefined, "http://module-ui.localhost:1"]) {
-      if (value === undefined) delete fake.stack.state.settings["edge.isolated-ui.origin"];
-      else fake.stack.state.settings["edge.isolated-ui.origin"] = value;
-      const secrets = fresh();
-      const failed = await fixtures(phaseEnv(secrets, { KN_GATE_MODULE_READY: "" }));
-      assert.equal(failed.code, 1);
-      assert.match(failed.stderr, value === undefined ? /^fixtures: GET edge\.isolated-ui\.origin answered 404/m : /^fixtures: edge\.isolated-ui\.origin is "http:\/\/module-ui\.localhost:1", not "/m);
-      assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
-      rmSync(path.dirname(secrets), { recursive: true, force: true });
-    }
-    fake.stack.state.settings["edge.isolated-ui.origin"] = isolated;
   });
 });
 
@@ -616,7 +646,7 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
 `);
     chmodSync(path.join(bin, "compose"), 0o755);
     chmodSync(path.join(bin, "docker"), 0o755);
-    return bin;
+    return psqlStub(bin, path.join(dir, "psql.log"));
   };
 
   const phaseEnv = (secrets, extra = {}) => ({
@@ -648,8 +678,6 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
     await fake.stack.start();
     // Keycloak stays unready for two probes: the wait outlasts it.
     fake.stack.state.ready = { keycloak: 2, lgtm: 0 };
-    const origin = fake.stack.origin;
-    fake.stack.state.settings["edge.isolated-ui.origin"] = `${new URL(origin).protocol}//module-ui.localhost:${new URL(origin).port}`;
     result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
     if (result.code === 0) values = await sourced(path.join(fake.dir, "gate.env"));
   });
@@ -739,7 +767,7 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
 `);
     chmodSync(path.join(bin, "compose"), 0o755);
     chmodSync(path.join(bin, "docker"), 0o755);
-    return bin;
+    return psqlStub(bin, path.join(dir, "psql.log"));
   };
 
   const phaseEnv = (secrets, extra = {}) => ({
@@ -774,8 +802,6 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
     // The store stays unready for one probe: the wait outlasts it.
     fake.stack.state.ready = { keycloak: 0, minio: 1 };
     fake.stack.state.sweep = { name: "kn-files-sweep", jobType: "kn-files.sweep", cron: "*/15 * * * *", active: true };
-    const origin = fake.stack.origin;
-    fake.stack.state.settings["edge.isolated-ui.origin"] = `${new URL(origin).protocol}//module-ui.localhost:${new URL(origin).port}`;
     result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
     fake.stack.state.firstOrder = fake.stack.state.order;
     fake.stack.state.order = [];

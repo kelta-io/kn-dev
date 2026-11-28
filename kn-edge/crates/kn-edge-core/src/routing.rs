@@ -244,51 +244,15 @@ fn owned(rest: &[&str]) -> Vec<String> {
     rest.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// The first segment after a slug that only the isolated host serves (kn-dev spec p4/14 C3).
-pub const MODULE_UI_SEGMENT: &str = "module-ui";
-
-/// The one tenantless `root` path the isolated host serves besides health (kn-dev spec p4/14 C3).
-pub const ROBOTS_SEGMENT: &str = "robots.txt";
-
-/// Picks the base and the slug (step 6, Matching 1–4). `host` is the normalized `Host`;
-/// `on_isolated_host` says it is the isolated host (kn-dev spec p4/14 C3).
-///
-/// On the isolated host only `/robots.txt` (a tenantless `root` route) and the tenant routes of
-/// the `isolated-ui` base can match; anything else is [`Scope::NotFound`]. On every other host a
-/// path `/{slug}/module-ui` or below is [`Scope::NotFound`], before the route table, so the
-/// shell's tenant catch-all never answers it.
+/// Picks the base and the slug (step 6, Matching 1–4). `host` is the normalized `Host`.
 pub fn locate(
     table: &CompiledTable,
     issuer: &IssuerBase,
     host: Option<&str>,
-    on_isolated_host: bool,
     method: Method,
     path: &RequestPath,
 ) -> Location {
     let segments: Vec<&str> = path.segments().iter().map(String::as_str).collect();
-    if on_isolated_host {
-        let scope = match segments.as_slice() {
-            [ROBOTS_SEGMENT] => Scope::Tenantless {
-                base: Base::Root,
-                with_root: false,
-            },
-            [slug, ..] if is_slug(slug) => Scope::Tenant {
-                base: Base::IsolatedUi,
-                slug: (*slug).to_owned(),
-            },
-            _ => Scope::NotFound,
-        };
-        let rest = match &scope {
-            Scope::Tenant { .. } => &segments[1..],
-            _ => &segments[..],
-        };
-        return Location {
-            scope,
-            rest: owned(rest),
-            meta_path: joined(rest),
-            forwarded_target: path.target().to_vec(),
-        };
-    }
     let issuer_segments = issuer.path_segments();
     let own_origin = issuer_segments.is_empty();
     let on_issuer_host = own_origin && host == Some(issuer.normalized_host().as_str());
@@ -350,17 +314,9 @@ pub fn locate(
             forwarded_target,
         };
     }
-    // 3. The tenant. `/{slug}/module-ui` and below answer only on the isolated host.
+    // 3. The tenant.
     if is_slug(rest[0]) {
         let after = &rest[1..];
-        if after.first() == Some(&MODULE_UI_SEGMENT) {
-            return Location {
-                scope: Scope::NotFound,
-                rest: owned(after),
-                meta_path: joined(after),
-                forwarded_target,
-            };
-        }
         return Location {
             scope: Scope::Tenant {
                 base,
@@ -931,206 +887,39 @@ mod tests {
         assert_eq!(builder.core.tenant_policy_calls(), loads + 1);
     }
 
-    // The isolated host (kn-dev spec p4/14 C3).
-
-    const ISOLATED: &str = "modules.example.test";
-    const FRAME: &str = "/acme/module-ui/acc-x/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/frames/acc-x.panel.html";
-
-    fn isolated_builder() -> testing::EdgeBuilder {
-        let builder = testing::EdgeBuilder::new();
-        builder.layers.set_platform_value(
-            crate::settings::ISOLATED_UI_ORIGIN,
-            serde_json::json!(format!("https://{ISOLATED}")),
-        );
-        builder
-    }
-
-    async fn reply(edge: &crate::Edge, method: &str, target: &str, headers: &[(&str, &str)]) -> crate::pipeline::Reply {
-        match edge.decide(&testing::head(method, target, headers), Phase::Ready).await {
-            Decision::Reply(reply) => reply,
-            other => panic!("{method} {target}: not a reply: {other:?}"),
-        }
-    }
-
-    fn csp(headers: &http::HeaderMap) -> &str {
-        headers["content-security-policy"].to_str().unwrap()
-    }
-
+    /// kn-dev spec p4/16 C13: there is no `isolated-ui` base and no isolated host. The old
+    /// isolated `Host` is answered as any other host, and `/{slug}/module-ui` is an ordinary tenant
+    /// path (the shell's catch-all), not an early `404`.
     #[tokio::test]
-    async fn isolated_host_serves_only_isolated_routes() {
-        let builder = isolated_builder();
-        let edge = builder.build_loaded().await;
-        let on = [("host", ISOLATED)];
-        for method in ["GET", "HEAD"] {
-            let plan = forwarded(edge.decide(&testing::head(method, FRAME, &on), Phase::Ready).await);
-            assert_eq!(plan.route_id, "core.ui.isolated");
-            assert_eq!(plan.service, kn_routes::Service::Core);
-            assert_eq!(plan.target, FRAME.as_bytes());
-            assert_eq!(plan.response.profile, "isolated-ui");
-            assert!(csp(&plan.response.set).starts_with("sandbox allow-scripts; default-src 'none';"));
-        }
-        // The host's port and case are normalized like the issuer's.
-        let plan = forwarded(
-            edge.decide(
-                &testing::head("GET", FRAME, &[("host", "Modules.Example.Test.:443")]),
-                Phase::Ready,
-            )
-            .await,
-        );
-        assert_eq!(plan.route_id, "core.ui.isolated");
-        // Root health and robots.txt answer there too.
-        assert!(matches!(
-            edge.decide(&testing::head("GET", "/actuator/health/readiness", &on), Phase::Ready)
-                .await,
-            Decision::Health
-        ));
-        assert_eq!(reply(&edge, "GET", "/robots.txt", &on).await.status, StatusCode::OK);
-        // Nothing else: a core API path, the shell's files, a same-origin module bundle, the
-        // issuer's paths, a tenant page, module routes. Each is the edge's 404 in the profile.
-        for target in [
-            "/acme/api/users",
-            "/api/tenants",
-            "/ui/shell/config.json",
-            "/ui/modules/acc-x/entry.js",
-            "/",
-            "/acme",
-            "/acme/authorize",
-            "/acme/.well-known/openid-configuration",
-            "/.well-known/oauth-authorization-server/acme",
-            "/acme/modules/acc-x/plans",
-            "/acme/dashboard",
-            "/actuator/info/x",
-            "/internal/jwks",
-        ] {
-            let answer = reply(&edge, "GET", target, &on).await;
-            assert_eq!(answer.status, StatusCode::NOT_FOUND, "{target}");
-            assert!(csp(&answer.headers).starts_with("sandbox allow-scripts;"), "{target}");
-            assert!(answer.headers.get("x-frame-options").is_none(), "{target}");
-        }
-        // An unknown tenant is a 404 there too, in the same profile.
-        let answer = reply(&edge, "GET", "/nobody/module-ui/x", &on).await;
-        assert_eq!(answer.status, StatusCode::NOT_FOUND);
-        assert!(csp(&answer.headers).starts_with("sandbox allow-scripts;"));
-        // Any method but GET and HEAD is the edge's 405, on any path of the host.
-        for (method, target) in [
-            ("POST", FRAME),
-            ("OPTIONS", FRAME),
-            ("PUT", "/acme/api/users"),
-            ("DELETE", "/robots.txt"),
-            ("TRACE", "/"),
-            ("BREW", FRAME),
-        ] {
-            let answer = reply(&edge, method, target, &on).await;
-            assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED, "{method} {target}");
-            assert_eq!(answer.headers["allow"], "GET, HEAD", "{method} {target}");
-            assert!(
-                csp(&answer.headers).starts_with("sandbox allow-scripts;"),
-                "{method} {target}"
-            );
-        }
-        // No request there reads a principal or a token.
-        assert_eq!(builder.core.principal_calls(), 0);
-    }
-
-    #[tokio::test]
-    async fn isolated_routes_never_match_another_host() {
-        let edge = isolated_builder().build_loaded().await;
-        for host in [
-            testing::APP_HOST,
-            "auth.example.test",
-            "modules.example.test:8443",
-            "x.modules.example.test",
-            "modules.example",
-        ] {
-            let answer = reply(&edge, "GET", FRAME, &[("host", host)]).await;
-            assert_eq!(answer.status, StatusCode::NOT_FOUND, "{host}");
-            let body: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
-            assert_eq!(body["errors"][0]["code"], "NOT_FOUND", "{host}");
-            // A tenant page on another host still reaches the shell.
-            let plan = forwarded(
-                edge.decide(
-                    &testing::head("GET", "/acme/dashboard", &[("host", host)]),
-                    Phase::Ready,
-                )
-                .await,
-            );
-            assert_ne!(plan.route_id, "core.ui.isolated", "{host}");
-        }
-        // No Host at all is not the isolated host either.
-        let mut head = testing::head("GET", FRAME, &[]);
-        head.headers.remove(http::header::HOST);
-        let Decision::Reply(answer) = edge.decide(&head, Phase::Ready).await else {
-            panic!("forwarded");
-        };
-        assert_eq!(answer.status, StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn module_ui_paths_are_404_on_every_other_host() {
-        for builder in [
-            testing::EdgeBuilder::new(),
-            isolated_builder(),
-            testing::EdgeBuilder::new().issuer("https://app.example.test/auth"),
-        ] {
-            let edge = builder.build_loaded().await;
-            for target in [
-                "/acme/module-ui",
-                "/acme/module-ui/",
-                "/acme/module-ui/acc-x",
-                FRAME,
-                "/acme/module-ui/acc-x/index.html?x=1",
-                // An unknown slug too: decided before the tenant and the route table.
-                "/nobody/module-ui/x",
-            ] {
-                for host in [testing::APP_HOST, "auth.example.test"] {
-                    let answer = reply(&edge, "GET", target, &[("host", host)]).await;
-                    assert_eq!(answer.status, StatusCode::NOT_FOUND, "{target} {host}");
-                    let body: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
-                    assert_eq!(body["errors"][0]["code"], "NOT_FOUND", "{target} {host}");
-                    // Never the shell's `index.html`.
-                    assert!(
-                        !answer.headers["content-security-policy"]
-                            .to_str()
-                            .unwrap()
-                            .contains("script-src 'self' 'wasm-unsafe-eval'"),
-                        "{target} {host}"
-                    );
-                }
+    async fn no_isolated_base() {
+        assert!(serde_json::from_value::<Base>(serde_json::json!("isolated-ui")).is_err());
+        let edge = testing::EdgeBuilder::new().build_loaded().await;
+        for host in [None, Some("modules.example.test"), Some("module-ui.localhost")] {
+            let headers: Vec<(&str, &str)> = host.map(|h| ("host", h)).into_iter().collect();
+            for path in ["/acme/dashboard", "/acme/module-ui", "/acme/module-ui/acc-x/index.html"] {
+                let plan = forwarded(edge.decide(&testing::head("GET", path, &headers), Phase::Ready).await);
+                assert_eq!(plan.route_id, "shell.pages", "{host:?} {path}");
+                assert_eq!(plan.response.profile, "shell");
             }
-            // A neighbour of the segment is a page as before.
-            let plan = forwarded(
-                edge.decide(&testing::head("GET", "/acme/module-uix", &[]), Phase::Ready)
-                    .await,
+            // A write is the shell catch-all's 405, not the isolated host's.
+            assert_eq!(
+                status(&edge, "POST", "/acme/dashboard", &headers).await,
+                StatusCode::METHOD_NOT_ALLOWED
             );
-            assert_eq!(plan.route_id, "shell.pages");
-            let plan = forwarded(
-                edge.decide(&testing::head("GET", "/acme/pages/module-ui", &[]), Phase::Ready)
-                    .await,
-            );
-            assert_eq!(plan.route_id, "shell.pages");
         }
     }
 
     #[tokio::test]
-    async fn no_isolated_host_when_unset() {
+    async fn upstream_allow_origin_passes_only_on_cors_upstream_routes() {
         let builder = testing::EdgeBuilder::new();
         let edge = builder.build_loaded().await;
-        assert!(edge.settings().parsed().isolated.is_none());
-        let on = [("host", ISOLATED)];
-        // The would-be host is an ordinary one: its pages reach the shell, its frame path is 404.
-        let plan = forwarded(
-            edge.decide(&testing::head("GET", "/acme/dashboard", &on), Phase::Ready)
-                .await,
-        );
-        assert_eq!(plan.route_id, "shell.pages");
-        assert_eq!(reply(&edge, "GET", FRAME, &on).await.status, StatusCode::NOT_FOUND);
-        // A refused value is no isolated host either (settings::tests has the cases).
-        builder.layers.set_platform_value(
-            crate::settings::ISOLATED_UI_ORIGIN,
-            serde_json::json!("https://auth.example.test"),
-        );
-        let edge = builder.build_loaded().await;
-        assert!(edge.settings().parsed().isolated.is_none());
+        let upstream = || {
+            let mut headers = http::HeaderMap::new();
+            headers.insert("access-control-allow-origin", http::HeaderValue::from_static("*"));
+            headers.insert("etag", http::HeaderValue::from_static("\"1\""));
+            headers
+        };
+        // kn-identity's `cors: upstream` route keeps its own.
         let plan = forwarded(
             edge.decide(
                 &testing::head("GET", "/acme/authorize", &[("host", "auth.example.test")]),
@@ -1139,67 +928,9 @@ mod tests {
             .await,
         );
         assert_eq!(plan.route_id, "identity.tenant");
-    }
-
-    #[tokio::test]
-    async fn cookies_and_authorization_dropped_on_the_isolated_host() {
-        let builder = isolated_builder();
-        let edge = builder.build_loaded().await;
-        let bearer = format!("Bearer {}", builder.token());
-        for authorization in [bearer.as_str(), "Bearer not-even-a-jwt", "Basic YTpi"] {
-            let plan = forwarded(
-                edge.decide(
-                    &testing::head(
-                        "GET",
-                        FRAME,
-                        &[
-                            ("host", ISOLATED),
-                            ("authorization", authorization),
-                            ("cookie", "session=1"),
-                        ],
-                    ),
-                    Phase::Ready,
-                )
-                .await,
-            );
-            assert!(plan.remove.contains(&http::header::AUTHORIZATION));
-            assert!(plan.remove.contains(&http::header::COOKIE));
-            assert!(plan.set.get(http::header::AUTHORIZATION).is_none());
-            assert!(plan.set.get(http::header::COOKIE).is_none());
-        }
-        // A credential that would be refused anywhere else is never read: nothing checked it.
-        assert_eq!(builder.core.principal_calls(), 0);
-        assert_eq!(builder.core.pat_calls(), 0);
-        // Even on a path no route has, a bad credential is a 404, never a 401.
-        let answer = reply(
-            &edge,
-            "GET",
-            "/acme/api/users",
-            &[("host", ISOLATED), ("authorization", "Bearer not-even-a-jwt")],
-        )
-        .await;
-        assert_eq!(answer.status, StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn upstream_allow_origin_passes_only_on_isolated_ui_routes() {
-        let builder = isolated_builder();
-        let edge = builder.build_loaded().await;
-        let upstream = || {
-            let mut headers = http::HeaderMap::new();
-            headers.insert("access-control-allow-origin", http::HeaderValue::from_static("*"));
-            headers.insert("etag", http::HeaderValue::from_static("\"1\""));
-            headers
-        };
-        // The isolated route keeps core's `*`.
-        let plan = forwarded(
-            edge.decide(&testing::head("GET", FRAME, &[("host", ISOLATED)]), Phase::Ready)
-                .await,
-        );
         let mut answer = upstream();
         plan.response.apply(&mut answer);
         assert_eq!(answer["access-control-allow-origin"], "*");
-        assert_eq!(answer["etag"], "\"1\"");
         // A route whose CORS is the edge's drops it: the shell's pages and core's API.
         for plan in [
             forwarded(

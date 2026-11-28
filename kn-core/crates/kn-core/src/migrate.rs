@@ -22,6 +22,10 @@ use kn_service::BuildInfo;
 use crate::tenancy::CoreSegments;
 use crate::{BUILD, schema};
 
+mod retired_module_ui;
+
+pub use retired_module_ui::{STEP as RETIRE_MODULE_UI, step as retire_module_ui_step};
+
 /// Name of the step that creates or updates the core streams.
 pub const PROVISION_STREAMS: &str = "provision-streams";
 
@@ -42,7 +46,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 
 /// The steps that need only the database, each in its own transactions: slice p1/03's
 /// [`core_metadata::loader::STEP`], which installs the core package into every tenant, then
-/// spec p2/18's [`crate::quota::REMOVE_API_CALL_TIER_SEEDS`], then
+/// spec p2/18's [`crate::quota::REMOVE_API_CALL_TIER_SEEDS`], then kn-dev spec p4/16's
+/// [`crate::settings::REMOVE_MODULE_UI_SETTINGS`] (C4), then
 /// spec p4/01's [`crate::module_seed::SEED_STEP`] (the seeded module versions, then their packages'
 /// platform content),
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
@@ -50,17 +55,18 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then slice
 /// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`] over `segments` (with the issuer base `migrate`
 /// read, spec p1/10 Q7), then spec p4/06's [`crate::tenancy::WARN_UI_ROUTE_SEGMENTS`] (a
-/// `ui-routes` row under a reserved first segment, C9) and
+/// `ui-routes` row under a reserved first segment, C9), kn-dev spec p4/16's
+/// [`crate::edge::RETIRE_ISOLATED_UI_STEP`] (C13: the stored edge settings without isolated
+/// module UI) and
 /// [`crate::edge::WARN_MODULE_PROFILE_STEP`] (a stored `edge.response-headers` without the
-/// `module` profile, C11), kn-dev spec p4/14's [`crate::edge::WARN_ISOLATED_UI_PROFILE_STEP`] (C6)
-/// and [`crate::edge::WARN_SHELL_FRAME_SRC_STEP`] (a stored `shell` profile without `frame-src`,
-/// C8) and kn-dev spec p6/04's [`crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP`] (a stored
+/// `module` profile, C11) and kn-dev spec p6/04's [`crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP`] (a stored
 /// `shell` profile without `{connectOrigins}`, C16), which only warn, then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
 /// Later slices append theirs here.
 pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
         load_core_metadata_package(),
         crate::quota::remove_api_call_tier_seeds_step(),
+        crate::settings::remove_module_ui_settings_step(),
         crate::module_seed::seed_step(Arc::new(print_line)),
         crate::edge::routes_step(Arc::new(print_line)),
         crate::edge::policies_step(Arc::new(print_line)),
@@ -69,9 +75,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::collections::reserved_names_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(segments),
         crate::tenancy::warn_ui_route_segments(),
+        crate::edge::retire_isolated_ui_step(),
         crate::edge::warn_module_profile_step(),
-        crate::edge::warn_isolated_ui_profile_step(),
-        crate::edge::warn_shell_frame_src_step(),
         crate::edge::warn_shell_connect_origins_step(),
         crate::collections::enqueue_search_reindex_step(Arc::new(print_line)),
     ]
@@ -540,6 +545,7 @@ mod tests {
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
+                crate::settings::REMOVE_MODULE_UI_SETTINGS,
                 crate::module_seed::SEED_STEP,
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
@@ -548,9 +554,8 @@ mod tests {
                 crate::collections::RESERVED_NAMES_STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
+                crate::edge::RETIRE_ISOLATED_UI_STEP,
                 crate::edge::WARN_MODULE_PROFILE_STEP,
-                crate::edge::WARN_ISOLATED_UI_PROFILE_STEP,
-                crate::edge::WARN_SHELL_FRAME_SRC_STEP,
                 crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
@@ -637,6 +642,112 @@ mod tests {
         assert_eq!(lacking().await.unwrap(), 0);
     }
 
+    /// Kn-dev spec p4/16 C4: the step deletes every stored platform and tier value of the four
+    /// retired `modules.ui.*` settings, broadcasting each delete, and keeps every other value; a
+    /// second run deletes nothing.
+    #[sqlx::test(migrations = false)]
+    async fn module_ui_settings_are_removed(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let tier: uuid::Uuid = sqlx::query_scalar("SELECT id FROM tier ORDER BY code LIMIT 1")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        for key in crate::settings::RETIRED_MODULE_UI_SETTINGS {
+            sqlx::query(
+                "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+                 VALUES (gen_random_uuid(), 'platform', $1, '1024'::jsonb, now())",
+            )
+            .bind(key)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO setting_platform_value (id, scope, tier_id, key, value, updated_at) \
+             VALUES (gen_random_uuid(), 'tier', $1, 'modules.ui.max-files', '10'::jsonb, now())",
+        )
+        .bind(tier)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+             VALUES (gen_random_uuid(), 'platform', 'modules.routes.max-response-bytes', '2048'::jsonb, now()) \
+             ON CONFLICT DO NOTHING",
+        )
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        async fn count(admin: &mut sqlx::PgConnection, key: &str) -> i64 {
+            sqlx::query_scalar("SELECT count(*) FROM setting_platform_value WHERE key LIKE $1")
+                .bind(key)
+                .fetch_one(admin)
+                .await
+                .unwrap()
+        }
+        assert_eq!(count(&mut admin, "modules.ui.%").await, 5);
+        let kept = count(&mut admin, "modules.routes.max-response-bytes").await;
+        let outbox_before: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_outbox")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+
+        let report = migrate(&tdb.database(), &[crate::settings::remove_module_ui_settings_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::settings::REMOVE_MODULE_UI_SETTINGS]);
+        assert_eq!(count(&mut admin, "modules.ui.%").await, 0);
+        assert_eq!(count(&mut admin, "modules.routes.max-response-bytes").await, kept);
+        let outbox_after: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_outbox")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(outbox_after - outbox_before, 5, "one ConfigChanged per deleted value");
+        assert_eq!(crate::settings::remove_module_ui_settings(&tdb.db()).await.unwrap(), 0);
+    }
+
+    /// Kn-dev spec p4/16 C13: the step deletes the stored `edge.isolated-ui.origin` and rewrites
+    /// a stored `edge.response-headers` without isolated module UI, broadcasting both; a second
+    /// run changes nothing.
+    #[sqlx::test(migrations = false)]
+    async fn isolated_ui_settings_are_retired(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+             VALUES (gen_random_uuid(), 'platform', 'edge.isolated-ui.origin', '\"https://ui.example.test\"'::jsonb, now())",
+        )
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        store_response_headers(
+            &mut admin,
+            r#"{"api":{},"isolated-ui":{"X-Content-Type-Options":"nosniff"},"shell":{"Content-Security-Policy":"default-src 'self'; frame-src {isolatedUiOrigin}"}}"#,
+        )
+        .await;
+        let report = migrate(&tdb.database(), &[crate::edge::retire_isolated_ui_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::edge::RETIRE_ISOLATED_UI_STEP]);
+        let origins: i64 = sqlx::query_scalar("SELECT count(*) FROM setting_platform_value WHERE key = $1")
+            .bind(crate::edge::ISOLATED_UI_ORIGIN)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(origins, 0);
+        let headers: serde_json::Value = sqlx::query_scalar("SELECT value FROM setting_platform_value WHERE key = $1")
+            .bind(crate::edge::RESPONSE_HEADERS)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(
+            headers,
+            serde_json::json!({"api": {}, "shell": {"Content-Security-Policy": "default-src 'self'; frame-src 'none'"}})
+        );
+        assert_eq!(crate::edge::retire_isolated_ui(&tdb.db()).await.unwrap(), 0);
+    }
+
     async fn store_response_headers(admin: &mut sqlx::PgConnection, value: &str) {
         sqlx::query("DELETE FROM setting_platform_value WHERE key = 'edge.response-headers'")
             .execute(&mut *admin)
@@ -650,68 +761,6 @@ mod tests {
         .execute(&mut *admin)
         .await
         .unwrap();
-    }
-
-    /// Kn-dev spec p4/14 C6: a stored `edge.response-headers` value without `isolated-ui` is
-    /// counted (and warned about), as for `module`; none stored, or one with it, is not.
-    #[sqlx::test(migrations = false)]
-    async fn warns_without_isolated_ui_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
-        let tdb = migrated(pool, connect).await;
-        let db = tdb.db();
-        let lacking = || crate::edge::stored_response_headers_without_isolated_ui_profile(&db);
-        assert_eq!(
-            lacking().await.unwrap(),
-            0,
-            "no stored value: the seeded default has it"
-        );
-        let mut admin = tdb.admin().await;
-        store_response_headers(&mut admin, r#"{"api":{},"module":{},"shell":{}}"#).await;
-        assert_eq!(lacking().await.unwrap(), 1);
-        let report = migrate(&tdb.database(), &[crate::edge::warn_isolated_ui_profile_step()])
-            .await
-            .unwrap();
-        assert_eq!(report.steps, [crate::edge::WARN_ISOLATED_UI_PROFILE_STEP]);
-        store_response_headers(
-            &mut admin,
-            r#"{"api":{},"isolated-ui":{"X-Content-Type-Options":"nosniff"}}"#,
-        )
-        .await;
-        assert_eq!(lacking().await.unwrap(), 0);
-    }
-
-    /// Kn-dev spec p4/14 C8: a stored `shell` profile whose CSP has no `frame-src` is counted (and
-    /// warned about); one with it, a value without a `shell` profile, or none stored, is not.
-    #[sqlx::test(migrations = false)]
-    async fn warns_when_shell_profile_has_no_frame_src(pool: PgPoolOptions, connect: PgConnectOptions) {
-        let tdb = migrated(pool, connect).await;
-        let db = tdb.db();
-        let lacking = || crate::edge::stored_shell_profiles_without_frame_src(&db);
-        assert_eq!(
-            lacking().await.unwrap(),
-            0,
-            "no stored value: the seeded shell has frame-src"
-        );
-        let mut admin = tdb.admin().await;
-        store_response_headers(
-            &mut admin,
-            r#"{"shell":{"Content-Security-Policy":"default-src 'self'; img-src data:"}}"#,
-        )
-        .await;
-        assert_eq!(lacking().await.unwrap(), 1);
-        store_response_headers(&mut admin, r#"{"shell":{"X-Frame-Options":"DENY"}}"#).await;
-        assert_eq!(lacking().await.unwrap(), 1, "no CSP at all: no frame-src");
-        let report = migrate(&tdb.database(), &[crate::edge::warn_shell_frame_src_step()])
-            .await
-            .unwrap();
-        assert_eq!(report.steps, [crate::edge::WARN_SHELL_FRAME_SRC_STEP]);
-        store_response_headers(
-            &mut admin,
-            r#"{"shell":{"content-security-policy":"default-src 'self'; frame-src {isolatedUiOrigin}"}}"#,
-        )
-        .await;
-        assert_eq!(lacking().await.unwrap(), 0);
-        store_response_headers(&mut admin, r#"{"api":{}}"#).await;
-        assert_eq!(lacking().await.unwrap(), 0);
     }
 
     /// Kn-dev spec p6/04 C16: while a stored `edge.connect-origins` lists an origin, a stored
@@ -791,6 +840,7 @@ mod tests {
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
+                crate::settings::REMOVE_MODULE_UI_SETTINGS,
                 crate::module_seed::SEED_STEP,
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
@@ -799,9 +849,8 @@ mod tests {
                 crate::collections::RESERVED_NAMES_STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
+                crate::edge::RETIRE_ISOLATED_UI_STEP,
                 crate::edge::WARN_MODULE_PROFILE_STEP,
-                crate::edge::WARN_ISOLATED_UI_PROFILE_STEP,
-                crate::edge::WARN_SHELL_FRAME_SRC_STEP,
                 crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]

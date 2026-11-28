@@ -3545,9 +3545,9 @@
 - id: core.modules.ui-bundles
   name: "Module UI bundles and plugins page"
   area: core.modules
-  decision: change
+  decision: drop
   decisionSource: reviewed
-  why: "one global `__keltaComponentRegistry` bundle → ES-module MFEs with an import map, SHA-256 pinned, served from the Kelta origin; plugins page becomes the component catalog page"
+  why: "module UI is catalog views (spec p4/16); module code UI removed so the same metadata renders natively"
   target: { repo: kn-core, phase: 4 }
   status: complete
   owns:
@@ -3561,9 +3561,9 @@
     - "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle"
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › GET /api/modules/{moduleId}/ui-bundle.js"
     - "kn-acc:ui/tests/admin/plugins/plugins.spec.ts"
-    - "kn-dev:acceptance/modules/tests/module-ui.spec.ts"
-    - "kn-dev:acceptance/modules/tests/isolated-ui.spec.ts"
+    - "kn-dev:acceptance/modules/tests/no-ui-code.spec.ts"
   notes: |
+    dropped: slice p4/16 (2026-11-28): a manifest `ui` is refused (INVALID_MANIFEST uiCodeRetired), the module file route, isolated origin, module loader and `registerComponent` are deleted; kn-files, kn-observability and kn-support ship views of catalog components.
     finding: module UI is same-origin today (the JAR signature is the whole trust model).
     built: slice p4/08 (2026-11-13): registered versions' UI files served same-origin at `/ui/modules/{moduleId}/{uiSha256}/{file}` (kn-core#242), `moduleBundles` in `GET /api/ui/manifest`, the shell's module loader and import-map scope (kn-shell#108, #109), `knModule` and `registerComponent` in kn-sdk-web (#75-#78). Tenant versions' UI stays isolated (slice p4/14).
     Phase 2 delivery (2026-11-02): first-party setup MFE and descriptor/catalog UI are merged (p2/09a, p2/09). Protocol catalog snapshot/config schemas kn-protocol#49/#50 are merged; core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment remains. Third-party module bundles remain Phase 4.
@@ -8189,9 +8189,9 @@
 - id: sdk.plugin-sdk
   name: "Plugin SDK (`@kelta/plugin-sdk`)"
   area: sdk
-  decision: change
+  decision: drop
   decisionSource: reviewed
-  why: "→ `@kn/shell-api` (`registerComponent`, `useApi`, `useRealtime`, `useRoute(id)` …) for MFE custom components"
+  why: "no module UI SDK: a module's UI is views; see `docs/authoring/module-views.md`"
   target: { repo: kn-sdk-web, phase: 4 }
   status: complete
   owns:
@@ -8200,9 +8200,10 @@
   docs:
     - "docs/authoring/api-plugin-sdk.md"
   tests:
-    - "kn-dev:acceptance/modules/tests/module-ui.spec.ts"
+    - "kn-dev:acceptance/modules/tests/no-ui-code.spec.ts"
   notes: |
     planned: slice p4/08
+    dropped: slice p4/16 (2026-11-28): `registerComponent` and `knModule` are deleted.
 
 - id: platform-ops.health-shutdown
   name: "Health endpoints and graceful shutdown"

@@ -6,11 +6,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use kn_egress::{Egress, Policy, Roots};
 use rustls_pki_types::pem::PemObject as _;
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
@@ -165,9 +163,6 @@ fn limits() -> Limits {
         manifest_bytes: 1 << 20,
         package_bytes: 1 << 20,
         package_files: 100,
-        ui_file_bytes: 1 << 20,
-        ui_bytes: 1 << 20,
-        ui_files: 100,
         wasm_component_bytes: 1 << 20,
         version_bytes: 4 << 20,
     }
@@ -175,13 +170,6 @@ fn limits() -> Limits {
 
 fn hex_of(bytes: &[u8]) -> String {
     crate::sha256_hex(bytes)
-}
-
-fn sri(bytes: &[u8]) -> String {
-    format!(
-        "sha256-{}",
-        base64::engine::general_purpose::STANDARD.encode(Sha256::digest(bytes))
-    )
 }
 
 fn package() -> Vec<u8> {
@@ -237,20 +225,11 @@ fn failed(error: &FetchError) -> (&str, Reason) {
     }
 }
 
-/// C10, Annex B 3: every pinned file in order, each digest checked, the UI assets under the UI
-/// manifest's directory, and a path two entries name fetched once.
+/// C10, Annex B 3: every pinned file in order, each digest checked, and a path two entries name
+/// fetched once.
 #[tokio::test]
 async fn fetches_each_file_once() {
-    let asset = b"export const Widget = 1;".to_vec();
     let wasm = VECTOR_WRITE.to_vec();
-    let ui = serde_json::to_vec(&json!({
-        "name": ID,
-        "version": "1.0.0",
-        "shared": {},
-        "exposes": { "acme-example.widget": { "kind": "block", "file": "assets/w.js", "export": "Widget", "imports": [] } },
-        "files": { "assets/w.js": sri(&asset) }
-    }))
-    .unwrap();
     let component = |key: &str| {
         json!({
             "key": key,
@@ -261,43 +240,23 @@ async fn fetches_each_file_once() {
         })
     };
     let mut routes = version(json!({
-        "ui": { "manifest": { "path": "ui/ui-manifest.json", "sha256": hex_of(&ui) } },
         "wasmComponents": [component("a"), component("b")]
     }));
-    routes.insert("/acme/1.0.0/ui/ui-manifest.json".into(), Route::json(ui.clone()));
-    routes.insert("/acme/1.0.0/ui/assets/w.js".into(), Route::bytes(asset.clone()));
     routes.insert("/acme/1.0.0/wasm/c.wasm".into(), Route::bytes(wasm.clone()));
     let (port, log) = serve(routes).await;
 
     let fetched = fetch(port, &limits()).await.unwrap();
     let kinds: Vec<Kind> = fetched.files.iter().map(|f| f.kind).collect();
-    assert_eq!(
-        kinds,
-        [
-            Kind::Manifest,
-            Kind::Package,
-            Kind::UiManifest,
-            Kind::UiAsset,
-            Kind::Wasm,
-            Kind::Wasm
-        ]
-    );
+    assert_eq!(kinds, [Kind::Manifest, Kind::Package, Kind::Wasm, Kind::Wasm]);
     let paths: Vec<&str> = fetched.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(
         paths,
-        [
-            "kn-module.json",
-            "kn-package.json",
-            "ui/ui-manifest.json",
-            "ui/assets/w.js",
-            "wasm/c.wasm",
-            "wasm/c.wasm"
-        ]
+        ["kn-module.json", "kn-package.json", "wasm/c.wasm", "wasm/c.wasm"]
     );
     for file in &fetched.files {
         assert_eq!(file.sha256, hex_of(&file.bytes), "{}", file.path);
     }
-    assert_eq!(fetched.digest(Kind::UiManifest), Some(hex_of(&ui).as_str()));
+    assert_eq!(fetched.digest(Kind::UiManifest), None);
     assert_eq!(fetched.url, url(port).to_string());
     assert_eq!(fetched.manifest.id, ID);
     assert_eq!(fetched.package.package.key(), ID);
@@ -305,13 +264,7 @@ async fn fetches_each_file_once() {
     let requested: Vec<String> = log.lock().unwrap().iter().map(|(path, _)| path.clone()).collect();
     assert_eq!(
         requested,
-        [
-            MANIFEST_PATH,
-            "/acme/1.0.0/kn-package.json",
-            "/acme/1.0.0/ui/ui-manifest.json",
-            "/acme/1.0.0/ui/assets/w.js",
-            "/acme/1.0.0/wasm/c.wasm"
-        ]
+        [MANIFEST_PATH, "/acme/1.0.0/kn-package.json", "/acme/1.0.0/wasm/c.wasm"]
     );
 }
 

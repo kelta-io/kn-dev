@@ -2,8 +2,6 @@
 // by hash, when the view first mounts it. A key no bundle exposes as a block stays out of the
 // registry, so the node shows the runtime's placeholder and requests nothing. The record actions
 // its props name (`kn.record-detail`'s `actions`) load the same way, for the blocks provider.
-// A security path (kn-dev spec p4/08 C10): `nodeTypes` and `propStrings` also feed module key
-// resolution (`views/moduleBlocks.tsx`), and a first-party block here always wins over a module's.
 import type { RecordAction } from '@kn/blocks';
 import {
   type AdmittedView,

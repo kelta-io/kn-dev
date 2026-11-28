@@ -39,7 +39,7 @@ import type { ViewWatchListener } from '../realtime/viewFrames.ts';
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
-import { type ModuleHost, ShellProvider, type ShellValue } from '../shell/context.tsx';
+import { ShellProvider, type ShellValue } from '../shell/context.tsx';
 import { ShellApiBridge } from '../shell/shellApi.tsx';
 import type { UiTheme } from '../theme/apply.ts';
 import { ThemeProvider } from '../theme/provider.tsx';
@@ -389,8 +389,6 @@ export interface ShellOptions {
   readonly userId?: string | null;
   /** `/api/me` `timeZone` (kn-dev spec p2/43 Q1). */
   readonly timeZone?: string | null;
-  /** The module bundles (kn-dev spec p4/08): none by default. */
-  readonly modules?: ModuleHost;
 }
 
 /** A `MediaQueryList` that never changes. */
@@ -482,7 +480,6 @@ export function testShell(options: ShellOptions = {}) {
     now: () => Date.now(),
     signOut,
     reauthenticate,
-    ...(options.modules === undefined ? {} : { modules: options.modules }),
   };
   const queryClient = createQueryClient();
   return {
