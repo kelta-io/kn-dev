@@ -22,7 +22,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/audit-events.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 106,
+    "line": 107,
     "suite": "acceptance/api",
     "rows": [
       "core.audit.login-history",
@@ -97,7 +97,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/field-type-records.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 102,
+    "line": 103,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.extended-field-types",
@@ -108,7 +108,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/field-types.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 100,
+    "line": 101,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.extended-field-types"
@@ -142,10 +142,10 @@
   {
     "id": "kn-dev:acceptance/api/tests/hierarchy.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 98,
+    "line": 99,
     "suite": "acceptance/api",
     "rows": [
-      "query.hierarchy"
+      "core.query.hierarchy"
     ],
     "tags": []
   },
@@ -163,7 +163,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/jsonapi-conformance.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 104,
+    "line": 105,
     "suite": "acceptance/api",
     "rows": [
       "core.query.error-envelope",
@@ -196,7 +196,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/pats.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 103,
+    "line": 104,
     "suite": "acceptance/api",
     "rows": [
       "core.identity-data.pats"
@@ -217,7 +217,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/quota-enforcement.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 105,
+    "line": 106,
     "suite": "acceptance/api",
     "rows": [
       "core.tenancy.governor-limits"
@@ -284,7 +284,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/router-golden.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 99,
+    "line": 100,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.relationships",
@@ -298,7 +298,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/search.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 107,
+    "line": 108,
     "suite": "acceptance/api",
     "rows": [
       "core.search.full-text",
@@ -329,7 +329,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/unique-constraints.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 101,
+    "line": 102,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.unique-constraints"
@@ -922,7 +922,7 @@
     "line": 83,
     "suite": "acceptance/config",
     "rows": [
-      "ui.tree"
+      "shell.tree"
     ],
     "tags": []
   },

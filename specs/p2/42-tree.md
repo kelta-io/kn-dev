@@ -17,8 +17,8 @@
 ## 1. Scope
 
 **Inventory rows**
-- New: `ui.tree` (the `kn.tree` block), `ui.tree-select` (the reference field control) and
-  `query.hierarchy` (the tree filter operators).
+- New: `shell.tree` (the `kn.tree` block), `shell.tree-select` (the reference field control) and
+  `core.query.hierarchy` (the tree filter operators).
 - Changed: `shell.hierarchy` (#741's page) moves onto this slice.
 
 **What this slice makes work.** A tenant defines a tree in configuration, places it on any view,
@@ -171,7 +171,7 @@ recursive level 12 deep.
 **Specs and inventory**
 - p2/22 → Shell → Hierarchy now points here.
 - p2/28's hierarchy note.
-- `inventory/features.yaml` rows `ui.tree`, `ui.tree-select`, `query.hierarchy` and `shell.hierarchy`.
+- `inventory/features.yaml` rows `shell.tree`, `shell.tree-select`, `core.query.hierarchy` and `shell.hierarchy`.
 - This spec's status line.
 
 **Directory docs**

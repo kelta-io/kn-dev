@@ -1,6 +1,6 @@
 /**
  * P2.42 — the tree operators (kn-dev spec specs/p2/42-tree.md → R11–R16, C4, C7; inventory row
- * `query.hierarchy`).
+ * `core.query.hierarchy`).
  *
  * Kelta Next suite. A LOOKUP marked `hierarchical: true` that references its own collection takes
  * `filter[<ref>][ancestorsOf]=<id>` (the path from the root to the record's parent, root first) and

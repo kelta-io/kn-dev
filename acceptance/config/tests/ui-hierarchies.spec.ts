@@ -1,6 +1,6 @@
 /**
  * P2.42 — `ui-hierarchies`, a tree as config (kn-dev spec specs/p2/42-tree.md → C1–C3; inventory
- * row `ui.tree`).
+ * row `shell.tree`).
  *
  * A tree is a config row: plan, apply and export carry it, its levels are checked against
  * kn-protocol's `ui-hierarchy-levels.v1`, and a level holds no join chain, read-model field or

@@ -96,7 +96,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/include.spec.ts` | `core.query.includes`, `core.query.sub-resources` |
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
-| `tests/hierarchy.spec.ts` | `query.hierarchy` |
+| `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
