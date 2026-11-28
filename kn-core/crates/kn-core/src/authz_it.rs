@@ -1884,7 +1884,17 @@ async fn a_define_whose_bundle_closes_at_the_commit_answers_once(pool: PgPoolOpt
                 }
             }
             armed.store(false, Ordering::SeqCst);
-            follower.rebuild(&scope).await.unwrap()
+            // On a loaded runner an echo of the define can still be building when the closing
+            // builds pause: it invalidates this rebuild's ticket, and a superseded build publishes
+            // nothing. Like a resynchronization, try again a few times; one unrivalled build
+            // must publish.
+            for _ in 0..10 {
+                if follower.rebuild(&scope).await.unwrap() {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            false
         })
     };
     let fields = json!([{"name": "title", "type": "STRING"}]);
