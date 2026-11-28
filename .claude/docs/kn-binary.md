@@ -250,6 +250,12 @@ The tests that run `kn serve` (`kn/tests/common`) reach every service through th
 browser or API client does: first access by claim link, the code flow, then the access token
 (`kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user`, spec p1/10 C7, M1).
 None signs a `Kn-Assertion`: the edge strips a client's.
+The tests that run `kn migrate` or `kn serve` (the binaries `config_export`, `edge`, `identity`,
+`listeners`, `live_tenants`, `modules`, `notify`, `process`) share the nextest group
+`kn-platform-fixtures` (`.config/nextest.toml`, four at a time): each is a whole platform with
+~30–45 PostgreSQL connections, so a shard that starts a dozen at once exhausts the test
+cluster's `max_connections` and starves the runner, and kn-identity's bounded KV and core calls
+then answer the sign-in `503` page. A new binary that starts `kn serve` joins the group's filter.
 
 `kn config export --base-url <origin>/<slug> --output <new-directory>` (spec p2/20,
 `kn/src/config_export.rs`) writes the tenant's configuration tree through the public API alone: no
