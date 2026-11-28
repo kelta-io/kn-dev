@@ -6,5 +6,9 @@
     "lineHeight": 1.5
   },
   "spacing": { "unit": 4 },
-  "radius": { "none": 0, "sm": 2, "md": 4, "lg": 6 }
+  "radius": { "none": 0, "sm": 2, "md": 4, "lg": 6 },
+  "chart": {
+    "light": ["#4f46e5", "#0e7490", "#c2410c", "#15803d", "#be185d", "#7c3aed", "#a16207", "#475569"],
+    "dark": ["#818cf8", "#22d3ee", "#fb923c", "#4ade80", "#f472b6", "#c4b5fd", "#facc15", "#94a3b8"]
+  }
 }

@@ -20,6 +20,15 @@
   --kn-color-success: #167348;
   --kn-color-warning: #8a500b;
   --kn-color-ring: #6355df;
+  /* The built-in chart palette (kn-dev spec p2/43 R34): theme-scale-defaults.json's `chart`. */
+  --kn-chart-1: #4f46e5;
+  --kn-chart-2: #0e7490;
+  --kn-chart-3: #c2410c;
+  --kn-chart-4: #15803d;
+  --kn-chart-5: #be185d;
+  --kn-chart-6: #7c3aed;
+  --kn-chart-7: #a16207;
+  --kn-chart-8: #475569;
   /* The built-in scale (kn-dev spec ops/ui-portability R36): kn-protocol's
      ui/theme-scale-defaults.json in logical points, which scale.ts's scaleVariables names and
      tokens.test.ts holds equal. A tenant theme's `scale` sets the same properties. */
@@ -67,6 +76,14 @@
   --kn-color-success: #70d6a2;
   --kn-color-warning: #efc06c;
   --kn-color-ring: #b0a4ff;
+  --kn-chart-1: #818cf8;
+  --kn-chart-2: #22d3ee;
+  --kn-chart-3: #fb923c;
+  --kn-chart-4: #4ade80;
+  --kn-chart-5: #f472b6;
+  --kn-chart-6: #c4b5fd;
+  --kn-chart-7: #facc15;
+  --kn-chart-8: #94a3b8;
   color-scheme: dark;
 }
 
@@ -88,6 +105,14 @@
     --kn-color-success: #70d6a2;
     --kn-color-warning: #efc06c;
     --kn-color-ring: #b0a4ff;
+    --kn-chart-1: #818cf8;
+    --kn-chart-2: #22d3ee;
+    --kn-chart-3: #fb923c;
+    --kn-chart-4: #4ade80;
+    --kn-chart-5: #f472b6;
+    --kn-chart-6: #c4b5fd;
+    --kn-chart-7: #facc15;
+    --kn-chart-8: #94a3b8;
     color-scheme: dark;
   }
 }

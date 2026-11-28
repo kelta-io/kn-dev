@@ -38,6 +38,9 @@ pub struct Descriptor {
     pub slots: Vec<Slot>,
     /// The permission an author must hold now to place it (`authorPermission`, spec p2/41 R16).
     pub author_permission: Option<String>,
+    /// The state initializer the runtime runs before any source starts (`stateInit`, kn-dev
+    /// spec p2/43 R31): `date-range` or none.
+    pub state_init: Option<String>,
 }
 
 impl Descriptor {
@@ -76,6 +79,7 @@ impl Descriptor {
                 .and_then(Value::as_str)
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned),
+            state_init: record.get("stateInit").and_then(Value::as_str).map(str::to_owned),
         })
     }
 }

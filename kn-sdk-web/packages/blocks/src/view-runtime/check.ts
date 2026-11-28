@@ -26,6 +26,8 @@ export interface ViewComponentContract {
   readonly surface?: 'runtime' | 'authoring' | null;
   /** The renderers that draw it (R2); absent reads as web only (R4a). */
   readonly renderers?: readonly string[] | null;
+  /** Its state initializer (kn-dev spec p2/43 R31); absent is none. */
+  readonly stateInit?: string | null | undefined;
 }
 
 /**
@@ -110,8 +112,9 @@ export function bindingRefs(binding: unknown, pointer = ''): BindingRef[] {
 }
 
 /**
- * Every value held in a source's input: a record's `id`, a query's filter values, or a module
- * route's `params` and `query` (kn-dev spec p4/16 G1).
+ * Every value held in a source's input: a record's `id`, a query's or an aggregate's filter values
+ * (and an aggregate's `timeBucket`, kn-dev spec p2/43 R9), or a module route's `params` and `query`
+ * (kn-dev spec p4/16 G1).
  */
 export function sourceInputs(source: unknown): readonly { readonly value: unknown; readonly pointer: string }[] {
   if (!isRecord(source)) {
@@ -128,12 +131,16 @@ export function sourceInputs(source: unknown): readonly { readonly value: unknow
       ...Object.entries(query).map(([name, value]) => ({ value, pointer: `/query/${name}` })),
     ];
   }
-  return Object.entries(isRecord(source.filter) ? source.filter : {}).flatMap(([field, operations]) =>
+  const filters = Object.entries(isRecord(source.filter) ? source.filter : {}).flatMap(([field, operations]) =>
     Object.entries(isRecord(operations) ? operations : {}).map(([operator, value]) => ({
       value,
       pointer: `/filter/${field}/${operator}`,
     })),
   );
+  // An aggregate's `timeBucket` may be bound too (kn-dev spec p2/43 R9).
+  return source.kind === 'aggregate' && source.timeBucket !== undefined
+    ? [...filters, { value: source.timeBucket, pointer: '/timeBucket' }]
+    : filters;
 }
 
 /** The source names a source's input depends on. */
@@ -389,6 +396,70 @@ function recordSourceProblems(source: Readonly<Record<string, unknown>>, pointer
   return problems;
 }
 
+/** `timeBucket`'s units (kn-dev spec p2/43 R1, R6). */
+export const TIME_BUCKETS = ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year', 'auto'] as const;
+const AGGREGATE_MEMBERS = [
+  'kind',
+  'collection',
+  'groupBy',
+  'timeBucket',
+  'sumOf',
+  'avgOf',
+  'minOf',
+  'maxOf',
+  'filter',
+  'activation',
+];
+const MEASURES = ['sumOf', 'avgOf', 'minOf', 'maxOf'] as const;
+
+/**
+ * The shape of an `aggregate` source (kn-dev spec p2/43 R9, R11), each problem at its member.
+ * Whether the collection and fields resolve, and their types, is the server's check.
+ */
+function aggregateProblems(source: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const problems: ViewProblem[] = [];
+  const invalid = (at: string): void => {
+    problems.push({ code: 'VIEW_SOURCE_INVALID', pointer: at });
+  };
+  for (const member of Object.keys(source)) {
+    if (!AGGREGATE_MEMBERS.includes(member)) {
+      invalid(`${pointer}/${member}`);
+    }
+  }
+  if (!isField(source.collection)) {
+    invalid(`${pointer}/collection`);
+  }
+  const fields = (value: unknown, max: number): boolean =>
+    Array.isArray(value) && value.length >= 1 && value.length <= max && value.every(isField);
+  if (source.groupBy !== undefined && !fields(source.groupBy, 5)) {
+    invalid(`${pointer}/groupBy`);
+  }
+  for (const measure of MEASURES) {
+    if (source[measure] !== undefined && !fields(source[measure], 20)) {
+      invalid(`${pointer}/${measure}`);
+    }
+  }
+  if (
+    source.timeBucket !== undefined &&
+    !isBinding(source.timeBucket) &&
+    !(TIME_BUCKETS as readonly unknown[]).includes(source.timeBucket)
+  ) {
+    invalid(`${pointer}/timeBucket`);
+  }
+  if (source.activation !== undefined && source.activation !== 'control' && source.activation !== 'consumer') {
+    invalid(`${pointer}/activation`);
+  }
+  if (source.filter !== undefined && !isRecord(source.filter)) {
+    invalid(`${pointer}/filter`);
+  }
+  for (const [field, operations] of Object.entries(isRecord(source.filter) ? source.filter : {})) {
+    if (!isField(field) || !isRecord(operations) || Object.keys(operations).length === 0) {
+      invalid(`${pointer}/filter/${field}`);
+    }
+  }
+  return problems;
+}
+
 const MODULE_ID = /^[a-z][a-z0-9-]{1,62}$/;
 const ROUTE_KEY = /^[a-z][a-z0-9-]{0,55}$/;
 const MODULE_ROUTE_MEMBERS = ['kind', 'module', 'route', 'params', 'query', 'pageSize', 'activation'];
@@ -449,6 +520,8 @@ function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope
     }
     if (source.kind === 'module-route') {
       problems.push(...moduleRouteProblems(source, pointer));
+    } else if (source.kind === 'aggregate') {
+      problems.push(...aggregateProblems(source, pointer));
     } else if (source.kind !== 'query' && source.kind !== 'record') {
       invalid(`${pointer}/kind`);
       continue;
@@ -797,8 +870,10 @@ export function contractProblems(
     }
     const bindings = propBindingProblems(schema, value, at);
     problems.push(...bindings);
-    if (bindings.length === 0 && !hasBinding(value) && valueProblem(schema, value) !== null) {
-      problems.push({ code: 'VIEW_PROP_INVALID', pointer: at });
+    // At the value that fails, as Core reports it (`/props/presets/1`).
+    const invalid = bindings.length === 0 && !hasBinding(value) ? valueProblem(schema, value, at) : null;
+    if (invalid !== null) {
+      problems.push({ code: 'VIEW_PROP_INVALID', pointer: invalid });
     }
   }
   const slots = isRecord(node.slots) ? node.slots : {};
@@ -905,6 +980,7 @@ export function catalogProblems(
     return [];
   }
   const problems: ViewProblem[] = [];
+  const initialized = new Set<string>();
   for (const { node, pointer } of walkNodes(definition.nodes)) {
     if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
       continue;
@@ -920,7 +996,56 @@ export function catalogProblems(
       problems.push(
         ...sourceRefProblems(node, contract, isRecord(definition.sources) ? definition.sources : {}, pointer),
       );
+      problems.push(...componentRuleProblems(node, contract, initialized, pointer));
     }
+  }
+  return problems;
+}
+
+/** The props of a `date-range` initializer that name the entries it writes (kn-dev spec p2/43 R31). */
+const DATE_RANGE_ENTRIES = ['fromState', 'toState', 'previousFromState', 'previousToState', 'presetState'] as const;
+
+/**
+ * What a props schema cannot say (kn-dev spec p2/43), as Core's `component_rules` reports it: a
+ * `date-range` initializer's entries are written by no earlier initializer of the view
+ * (`VIEW_STATE_ASSIGNMENT`, R31) and its `defaultPreset` is one of its `presets` (R29);
+ * `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13). `initialized`
+ * holds the entries claimed so far, in node order.
+ */
+export function componentRuleProblems(
+  node: Readonly<Record<string, unknown>>,
+  contract: ViewComponentContract,
+  initialized: Set<string>,
+  pointer: string,
+): ViewProblem[] {
+  const props = isRecord(node.props) ? node.props : {};
+  const problems: ViewProblem[] = [];
+  if (contract.stateInit === 'date-range') {
+    for (const name of DATE_RANGE_ENTRIES) {
+      const entry = props[name];
+      if (typeof entry !== 'string' || entry === '') {
+        continue;
+      }
+      if (initialized.has(entry)) {
+        problems.push({ code: 'VIEW_STATE_ASSIGNMENT', pointer: `${pointer}/props/${name}` });
+      }
+      initialized.add(entry);
+    }
+    if (
+      Array.isArray(props.presets) &&
+      typeof props.defaultPreset === 'string' &&
+      !props.presets.includes(props.defaultPreset)
+    ) {
+      problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/defaultPreset` });
+    }
+  }
+  if (
+    contract.key === 'kn.chart' &&
+    Object.hasOwn(props, 'seriesBy') &&
+    Array.isArray(props.measures) &&
+    props.measures.length > 1
+  ) {
+    problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/seriesBy` });
   }
   return problems;
 }

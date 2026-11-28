@@ -277,6 +277,23 @@ One `SELECT … GROUP BY` per request, every value bound: each group is one `jso
 is the first 16 bytes of the SHA-256 of that link, in hex; `relationships.collection` names the
 `collections` record. A repeated field in a list counts once.
 
+### Time buckets (kn-dev spec p2/43 R1–R8)
+
+`timeBucket` (`minute`, `hour`, `day`, `week`, `month`, `quarter`, `year`, `auto`) buckets the
+first `groupBy` field, a `DATE` or `DATETIME`; `timeZone` (IANA or `UTC`, default `UTC`; ignored
+and echoed `null` on a `DATE`) is admitted only with it. Both bounds on that field are required
+(`gte`/`gt` and `lt`/`lte`). `core_query::aggregate::buckets` computes the bucket starts in Rust
+with jiff (`Calendar`: zone and `calendar.week-start`; a DST gap starts at the first instant after
+it), checks their count and the filled group count against `query.aggregate.max-groups` before
+any read (`400 AGGREGATE_TOO_LARGE`), and sends them as bound thresholds: the SQL groups by
+`width_bucket(<field>, ARRAY[…])`, so the database does no calendar arithmetic. The answer is
+filled (every bucket once per combination of the other keys that occurs, `count` 0, measures
+`null`) and ordered by bucket, then the other keys. `auto` takes the smallest unit of the ladder
+with at most `query.aggregate.auto-max-buckets` buckets; the attributes echo `timeBucket` (never
+`auto`) and `timeZone`. Both are in the canonical `links.self` and id. The date range vectors of
+kn-protocol `ui/conformance/date-range/` run against the same calendar
+(`buckets::tests::matches_date_range_vectors`), so "this week" and a week bucket agree.
+
 ## Trees (kn-dev spec p2/42)
 
 A `LOOKUP` field marked `hierarchical: true` that references its own collection (`fields.hierarchical`,

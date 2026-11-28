@@ -2,6 +2,10 @@ export { ActionButton, type ActionButtonProps } from './ActionButton.tsx';
 export { type ApprovalState, approvalState, type PendingApproval } from './approval.ts';
 export { ChoiceInput, type ChoiceInputProps, type ChoiceOption } from './ChoiceInput.tsx';
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog.tsx';
+// kn-dev spec p2/43: charts, KPI tiles and date ranges, and their pure models.
+export { CHART_HEIGHTS, Chart, type ChartHeight, type ChartProps } from './chart/Chart.tsx';
+export { type ChartLayout, chartLayout } from './chart/layout.ts';
+export { type ChartModel, chartIsEmpty, chartSeries, chartSummary } from './chart/model.ts';
 export {
   type BlocksContextValue,
   type BlocksFallbacks,
@@ -29,6 +33,18 @@ export {
   type DataTableProps,
 } from './data-table/DataTable.tsx';
 export { type CellFormat, formatBytes, formatCell, formatDuration } from './data-table/format.ts';
+export { DateRangeInput, type DateRangeInputProps } from './date-range/DateRangeInput.tsx';
+export { dateRangeEntries, initDateRange, rangeEntries, type ViewClock } from './date-range/init.ts';
+export {
+  type CustomRange,
+  customRangeValid,
+  DEFAULT_PRESET,
+  PRESETS,
+  type Preset,
+  presetByKey,
+  type ResolvedRange,
+  resolveRange,
+} from './date-range/model.ts';
 export { FavoriteToggle, type FavoriteToggleProps } from './FavoriteToggle.tsx';
 export { FieldControl, type FieldControlProps } from './FieldControl.tsx';
 export { FieldValue, type FieldValueProps } from './FieldValue.tsx';
@@ -53,6 +69,7 @@ export {
   overLimit,
   type PickedFile,
 } from './files.ts';
+export { type FormatContext, formatValue, MISSING, type ValueFormat } from './format/value.ts';
 export { FormulaEditor, type FormulaEditorProps } from './formula/FormulaEditor.tsx';
 export { htmlText } from './html.ts';
 export { HtmlDocument, type HtmlDocumentProps } from './html-document/HtmlDocument.tsx';
@@ -130,6 +147,8 @@ export {
   type SectionFormFields,
   sectionContent,
 } from './section-content.ts';
+export { type StatDelta, statDelta } from './stat/delta.ts';
+export { Stat, type StatProps } from './stat/Stat.tsx';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
 export {

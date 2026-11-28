@@ -1,6 +1,8 @@
 /** Spec p2/09 K1–K4, K6 for this package (the suite: `scripts/descriptor-suite.tsx`). */
 import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
 import { describeDescriptors } from '../../../../scripts/descriptor-suite.tsx';
+import manifest from '../../package.json' with { type: 'json' };
 import * as runtime from '../index.ts';
 import { DESCRIPTORS } from './index.ts';
 
@@ -61,4 +63,18 @@ describeDescriptors({
       files: "The host's Files port (pick, save, capture, share): code each host provides.",
     },
   },
+});
+
+describe('kn.chart draws with no chart library (kn-dev spec p2/43 C8)', () => {
+  // Inline SVG from `chart/layout.ts`: none of these, in any dependency field.
+  const LIBRARIES =
+    /^(recharts|d3(-.*)?|echarts.*|chart\.js|react-chartjs-2|victory.*|@nivo\/.*|@visx\/.*|plotly.*|highcharts.*|apexcharts|react-apexcharts|vega.*|uplot|@observablehq\/plot)$/;
+
+  it('package.json has none', () => {
+    const fields = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
+    const named = fields.flatMap((field) =>
+      Object.keys((manifest as unknown as Record<string, Record<string, string> | undefined>)[field] ?? {}),
+    );
+    expect(named.filter((name) => LIBRARIES.test(name))).toEqual([]);
+  });
 });

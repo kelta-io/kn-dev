@@ -29,6 +29,22 @@
     },
     "ui-theme-tokens.v1": {
       "$defs": {
+        "chart": {
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/palette"
+            },
+            "light": {
+              "$ref": "#/$defs/palette"
+            }
+          },
+          "required": [
+            "light",
+            "dark"
+          ],
+          "type": "object"
+        },
         "color": {
           "description": "A lower-case #rrggbb color.",
           "pattern": "^#[0-9a-f]{6}$",
@@ -135,6 +151,15 @@
             900
           ],
           "type": "integer"
+        },
+        "palette": {
+          "description": "Eight series colours, in series order.",
+          "items": {
+            "$ref": "#/$defs/color"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
         },
         "radius": {
           "maximum": 32,
@@ -291,8 +316,12 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
       "additionalProperties": false,
-      "description": "A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points.",
+      "description": "A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.",
       "properties": {
+        "chart": {
+          "$ref": "#/$defs/chart",
+          "description": "The optional chart palette (kn-dev spec p2/43 R34): eight colours per mode, both modes present when given. Absent reads as the built-in palette of `ui/theme-scale-defaults.json`'s `chart`."
+        },
         "dark": {
           "$ref": "#/$defs/colorMap",
           "description": "The dark mode's map."
@@ -312,6 +341,10 @@
       ],
       "title": "UI theme tokens v1 (the tokens of a ui-themes row)",
       "type": "object",
+      "x-kn-chart-contrast": {
+        "bg": "surface",
+        "min": 3
+      },
       "x-kn-contrast-pairs": [
         {
           "bg": "bg",

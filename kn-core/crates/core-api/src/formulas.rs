@@ -484,10 +484,7 @@ mod tests {
                 &[(parameter.to_owned(), "Total".to_owned())],
                 &collection,
                 &ReadScope::testing_all(),
-                core_query::aggregate::Limits {
-                    in_max: 200,
-                    max_group_by: 3,
-                },
+                core_query::aggregate::Limits::new(200, 3),
             )
             .unwrap_err();
             assert_eq!(error.parameter, parameter);

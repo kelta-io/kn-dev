@@ -682,8 +682,10 @@ describe('faults', () => {
       [
         'kn.action-button',
         'kn.button',
+        'kn.chart',
         'kn.choice-input',
         'kn.data-table',
+        'kn.date-range-input',
         'kn.favorite-toggle',
         'kn.grid',
         'kn.html-document',
@@ -704,6 +706,7 @@ describe('faults', () => {
         'kn.related-list',
         'kn.section',
         'kn.stack',
+        'kn.stat',
         'kn.table',
         'kn.table-body',
         'kn.table-cell',

@@ -1,0 +1,100 @@
+{
+  "$comment": "The seeded date range presets (kn-dev spec p2/43 R29). A rolling preset ends now and spans its ISO 8601 duration (days are 24 hours); a calendar preset is a whole unit `offset` units back, ending now with `toDate`. `label` is a ui-messages key.",
+  "presets": [
+    {
+      "key": "1h",
+      "label": "kn.date-range.preset.1h",
+      "rolling": "PT1H"
+    },
+    {
+      "key": "6h",
+      "label": "kn.date-range.preset.6h",
+      "rolling": "PT6H"
+    },
+    {
+      "key": "24h",
+      "label": "kn.date-range.preset.24h",
+      "rolling": "PT24H"
+    },
+    {
+      "key": "7d",
+      "label": "kn.date-range.preset.7d",
+      "rolling": "P7D"
+    },
+    {
+      "key": "30d",
+      "label": "kn.date-range.preset.30d",
+      "rolling": "P30D"
+    },
+    {
+      "key": "90d",
+      "label": "kn.date-range.preset.90d",
+      "rolling": "P90D"
+    },
+    {
+      "key": "today",
+      "label": "kn.date-range.preset.today",
+      "calendar": "day",
+      "offset": 0,
+      "toDate": true
+    },
+    {
+      "key": "yesterday",
+      "label": "kn.date-range.preset.yesterday",
+      "calendar": "day",
+      "offset": -1
+    },
+    {
+      "key": "this-week",
+      "label": "kn.date-range.preset.this-week",
+      "calendar": "week",
+      "offset": 0,
+      "toDate": true
+    },
+    {
+      "key": "last-week",
+      "label": "kn.date-range.preset.last-week",
+      "calendar": "week",
+      "offset": -1
+    },
+    {
+      "key": "this-month",
+      "label": "kn.date-range.preset.this-month",
+      "calendar": "month",
+      "offset": 0,
+      "toDate": true
+    },
+    {
+      "key": "last-month",
+      "label": "kn.date-range.preset.last-month",
+      "calendar": "month",
+      "offset": -1
+    },
+    {
+      "key": "this-quarter",
+      "label": "kn.date-range.preset.this-quarter",
+      "calendar": "quarter",
+      "offset": 0,
+      "toDate": true
+    },
+    {
+      "key": "last-quarter",
+      "label": "kn.date-range.preset.last-quarter",
+      "calendar": "quarter",
+      "offset": -1
+    },
+    {
+      "key": "this-year",
+      "label": "kn.date-range.preset.this-year",
+      "calendar": "year",
+      "offset": 0,
+      "toDate": true
+    },
+    {
+      "key": "last-year",
+      "label": "kn.date-range.preset.last-year",
+      "calendar": "year",
+      "offset": -1
+    }
+  ]
+}

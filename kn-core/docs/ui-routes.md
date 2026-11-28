@@ -182,7 +182,11 @@ light and dark maps of the catalog's color tokens (kn-protocol `ui-theme-tokens.
 a pair of the schema's `x-kn-contrast-pairs` below its minimum, in either mode: `400`, code
 `contrast`, one error per pair at `/data/attributes/tokens/<mode>/<foreground>`, with `meta`
 `mode`, `foreground`, `background`, `ratio` (two decimals, rounded down) and `minimum`. The server
-holds no copy of the catalog's tokens.
+holds no copy of the catalog's tokens. The optional `tokens.chart` palette (kn-dev spec p2/43 R34,
+eight colours per mode, both modes or none) is checked the same way against the schema's
+`x-kn-chart-contrast` (`{bg: "surface", min: 3}`): a colour below it is `400` `contrast` at
+`/data/attributes/tokens/chart/<mode>/<index>`. Without it the built-in palette of kn-protocol
+`ui/theme-scale-defaults.json`'s `chart` applies.
 
 `ui.theme.active` (tenant, profile) names the caller's theme by key; it is an `x-kn-ref` with
 `onDelete: restrict`, so the active theme cannot be deleted (`409 IN_USE`). `GET /api/ui/manifest`

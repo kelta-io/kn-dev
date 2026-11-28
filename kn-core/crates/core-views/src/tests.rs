@@ -39,8 +39,15 @@ impl Catalog for Fixture {
             _ => None,
         }
     }
+    /// `collections.name`, and the corpus's `tickets` (kn-dev spec p2/43 R11).
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
-        (collection == "collections" && field == "name").then_some(ValueType::Text)
+        match (collection, field) {
+            ("collections", "name") | ("tickets", "status") => Some(ValueType::Text),
+            ("tickets", "amount") => Some(ValueType::Number),
+            ("tickets", "openedAt") => Some(ValueType::Datetime),
+            ("tickets", "dueOn") => Some(ValueType::Date),
+            _ => None,
+        }
     }
     fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
         self.collections.get(collection).map(Vec::as_slice)
@@ -1104,4 +1111,51 @@ fn an_x_kn_source_prop_names_a_declared_source() {
     view["sources"] = json!({"items": {"kind": "module-route", "module": "kn-sample", "route": "items"}});
     let report = run(&view, &catalog, true, Area::App, Limits::default());
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+}
+
+/// Kn-dev spec p2/43 R11: an aggregate source's fields resolve against a loaded collection, and a
+/// literal `timeBucket` needs a date or date-time field first; `minute` and `hour` not on a `DATE`.
+#[test]
+fn aggregate_source_checks_fields_and_buckets() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let field = |name: &str| CollectionField {
+        name: name.to_owned(),
+        must_supply: false,
+        references: None,
+    };
+    catalog.collections.insert(
+        "tickets".to_owned(),
+        vec![field("status"), field("amount"), field("openedAt"), field("dueOn")],
+    );
+    let check = |source: Value| {
+        let definition = json!({"schemaVersion": 1, "state": {}, "actions": {}, "nodes": [], "sources": {"s": source}});
+        run(&definition, &catalog, true, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| format!("{} {}", item.code, item.pointer))
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["dueOn"], "timeBucket": "month"}))
+            .is_empty()
+    );
+    assert_eq!(
+        check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["dueOn"], "timeBucket": "hour"})),
+        ["VIEW_SOURCE_INVALID /sources/s/timeBucket"]
+    );
+    assert_eq!(
+        check(json!({"kind": "aggregate", "collection": "tickets", "timeBucket": "day"})),
+        ["VIEW_SOURCE_INVALID /sources/s/timeBucket"]
+    );
+    assert_eq!(
+        check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["nope"], "maxOf": ["amount"]})),
+        ["VIEW_SOURCE_UNRESOLVED /sources/s/groupBy/0"]
+    );
+    assert_eq!(
+        check(json!({"kind": "aggregate", "collection": "tickets", "avgOf": ["status"], "minOf": ["openedAt"]})),
+        ["VIEW_SOURCE_INVALID /sources/s/avgOf/0"]
+    );
+    // A bound unit is a run-time answer.
+    assert!(check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["status"], "timeBucket": {"$route": "unit"}})).is_empty());
 }

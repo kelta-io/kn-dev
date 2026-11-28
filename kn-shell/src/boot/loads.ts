@@ -17,6 +17,8 @@ export interface Principal {
   readonly email: string | null;
   readonly displayName: string | null;
   readonly profileId: string | null;
+  /** The zone views compute in (kn-dev spec p2/43 Q1): the user's, else the tenant default; null for the device's. */
+  readonly timeZone: string | null;
 }
 
 /** The `principal-permissions` attributes, as loaded: the object and field maps are checked later. */
@@ -416,6 +418,7 @@ export function readMe(document: unknown): {
       email: str(a.email),
       displayName: str(a.displayName),
       profileId: str(profile.id),
+      timeZone: str(a.timeZone),
     },
     permissions: toPermissions(permissions.attributes),
   };

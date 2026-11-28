@@ -421,6 +421,42 @@
       "exposure": "platform"
     },
     {
+      "key": "query.aggregate.auto-max-buckets",
+      "label": "Most automatic time buckets",
+      "description": "The most buckets timeBucket=auto picks a unit for: the smallest unit of minute, hour, day, week, month, quarter, year with at most this many buckets over the request's bounds.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "calendar.week-start",
+      "label": "First day of the week",
+      "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 7
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "query.aggregate.avg-scale",
       "label": "Average digits",
       "description": "The fractional digits an aggregate's average is rounded to, half to even.",

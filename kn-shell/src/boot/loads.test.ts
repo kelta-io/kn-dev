@@ -37,6 +37,7 @@ describe('boot/loads › the manifest theme (kn-dev spec p2/23)', () => {
       density: 'normal',
       defaultMode: 'light',
       scale: null,
+      chart: null,
     });
   });
 

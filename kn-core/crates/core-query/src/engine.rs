@@ -687,12 +687,27 @@ impl Engine {
         max_groups: u64,
         avg_scale: u32,
     ) -> Result<Vec<aggregate::Group>, EngineError> {
+        // Kn-dev spec p2/43 R7: too many buckets is refused before any row is read.
+        let parameter = if query.bucket.is_some() {
+            "timeBucket"
+        } else {
+            "groupBy"
+        };
+        if query.bucket.as_ref().is_some_and(|b| b.thresholds.is_none()) {
+            return Err(EngineError::AggregateTooLarge {
+                limit: max_groups,
+                parameter,
+            });
+        }
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
         let select = aggregate::select(&source, collection, query, scope, max_groups);
         let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
         aggregate::groups(collection, query, &found, max_groups, avg_scale)
             .map_err(EngineError::internal)?
-            .ok_or(EngineError::AggregateTooLarge { limit: max_groups })
+            .ok_or(EngineError::AggregateTooLarge {
+                limit: max_groups,
+                parameter,
+            })
     }
 
     /// The id of `collection`'s `collections` row in the transaction's tenant (the aggregate's

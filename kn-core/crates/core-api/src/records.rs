@@ -1915,9 +1915,14 @@ async fn perform<G: Gate>(
             }));
         }
         Op::Aggregate => {
+            let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
             let limits = aggregate::Limits {
                 in_max: usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX),
                 max_group_by: usize::try_from(view.u64_or(aggregate::MAX_GROUP_BY, 3)).unwrap_or(usize::MAX),
+                max_groups,
+                // Kn-dev spec p2/43 R8.
+                auto_max_buckets: view.u64_or(aggregate::AUTO_MAX_BUCKETS, 100),
+                week_start: i8::try_from(view.u64_or(aggregate::WEEK_START, 1)).unwrap_or(1),
             };
             let naming = aggregate::naming_parameters();
             state.gate.query_refused(collection.name(), params)?;
@@ -1939,7 +1944,6 @@ async fn perform<G: Gate>(
                 query.canonical.extend(scoped.consumed.iter().cloned());
                 query.canonical.sort_by(|a, b| a.0.cmp(&b.0));
             }
-            let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
             let avg_scale = u32::try_from(view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6);
             let groups = state
                 .engine

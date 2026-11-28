@@ -19,6 +19,8 @@ export interface ViewSourcePort {
   retry(name: string): void;
   /** Every source reads again: a call changed what they read. */
   reread(): void;
+  /** A binding's current value or state, for a deferred prop (kn-dev spec p2/43 R26). */
+  resolve(value: unknown): Resolved;
 }
 
 export const ViewSourceContext = createContext<ViewSourcePort | null>(null);

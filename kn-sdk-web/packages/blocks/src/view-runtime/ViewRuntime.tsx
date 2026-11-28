@@ -39,6 +39,7 @@ import {
   sourceRefs,
   stateRefProblems,
 } from './check.ts';
+import { deviceTimeZone, viewTimeZone } from './clock.ts';
 import {
   type ActionFailure,
   type ActionFailureCode,
@@ -83,6 +84,8 @@ export interface ViewRuntimeProps {
   readonly registry?: ViewRegistry | undefined;
   readonly loadFormula?: FormulaLoader | undefined;
   readonly formulaEnvironment?: (() => FormulaEnvironment) | undefined;
+  /** `calendar.week-start` (kn-dev spec p2/43 R8), 1–7; absent is Monday. */
+  readonly weekStart?: number | undefined;
   /**
    * Preview (spec p2/35 R15): reads are the viewer's own, and nothing else leaves the page.
    * `navigate`, `submitForm` and `invoke` are inert, a block's own write is refused by its client,
@@ -170,7 +173,7 @@ const FAILURE_MESSAGES: Readonly<Record<ActionFailureCode, string>> = {
 };
 
 function defaultEnvironment(): FormulaEnvironment {
-  return { now: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  return { now: new Date().toISOString(), tz: viewTimeZone(null, deviceTimeZone()) };
 }
 
 function stringParams(params: Readonly<Record<string, string | boolean>>): Readonly<Record<string, string>> {
@@ -376,6 +379,11 @@ function resolveProps(
   const props: Record<string, unknown> = {};
   let pending = false;
   for (const [name, value] of Object.entries(node.props)) {
+    // A deferred prop reaches the block as written: it resolves it itself (kn-dev spec p2/43 R26).
+    if (entry.deferred?.includes(name) === true) {
+      props[name] = value;
+      continue;
+    }
     const schema = declared[name] ?? {};
     const resolved = resolveValue(controller, schema, value);
     if (!('value' in resolved)) {
@@ -824,6 +832,8 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
         message: (key, values) => latest.current.message?.(key, values),
         loadFormula: props.loadFormula ?? loadSharedFormula,
         formulaEnvironment: props.formulaEnvironment ?? defaultEnvironment,
+        weekStart: props.weekStart,
+        stateInit: (type) => (props.registry ?? DEFAULT_REGISTRY).get(type)?.stateInit,
         adapters: props.adapters,
         confirm: (prompt) => confirm.current(prompt),
         // Every record read under this tenant: a module's call may have changed any of them.
@@ -863,6 +873,9 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
       value: (name) => controller.stateValue(name),
       schema: (name) => controller.stateSchema(name),
       write: (name, value) => controller.writeState(name, value),
+      writeAll: (values) => controller.writeStates(values),
+      refresh: (names) => controller.refreshState(names),
+      clock: () => controller.clock(),
     }),
     [controller],
   );
@@ -876,6 +889,7 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
       loadMore: (name) => controller.loadMore(name),
       retry: (name) => controller.retrySource(name),
       reread: () => controller.reread(),
+      resolve: (value) => controller.resolve(value),
     }),
     [controller],
   );

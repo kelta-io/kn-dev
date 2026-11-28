@@ -55,6 +55,8 @@ pub(crate) struct Walk<'a> {
     actions: BTreeSet<&'a str>,
     ids: BTreeSet<String>,
     nodes: u64,
+    /// State entries a node's initializer writes (kn-dev spec p2/43 R31): each at most once.
+    initialized: BTreeSet<String>,
 }
 
 impl Walk<'_> {
@@ -93,6 +95,7 @@ pub fn validate(input: &Input<'_>) -> Report {
         actions: BTreeSet::new(),
         ids: BTreeSet::new(),
         nodes: 0,
+        initialized: BTreeSet::new(),
     };
     for name in root.keys() {
         if !matches!(
@@ -221,11 +224,15 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
         check_module_route(name, members, &at, walk);
         return;
     }
+    if kind == Some("aggregate") {
+        check_aggregate(name, members, &at, walk);
+        return;
+    }
     if !matches!(kind, Some("query" | "record")) {
         walk.report.error(
             CODE,
             child(&at, "kind"),
-            "A source reads records or a module route: kind query, record or module-route",
+            "A source reads records, aggregates or a module route: kind query, record, aggregate or module-route",
         );
         return;
     }
@@ -310,6 +317,168 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
     {
         walk.report
             .error(CODE, child(&at, "sort"), "Sort is a short list of field names");
+    }
+}
+
+/// `timeBucket`'s values (kn-dev spec p2/43 R1, R6).
+const TIME_BUCKETS: [&str; 8] = ["minute", "hour", "day", "week", "month", "quarter", "year", "auto"];
+
+/// Kn-dev spec p2/43 R9, R11: an `aggregate` source reads `_aggregate` as the caller. Its shape is
+/// checked here; a field of a collection the walk loaded must exist (`VIEW_SOURCE_UNRESOLVED`),
+/// and the type rules of `_aggregate` hold for every field whose type the catalog knows
+/// (`VIEW_SOURCE_INVALID` at the member). Read scope and field security stay run-time answers.
+fn check_aggregate(name: &str, members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    use core_formula::ValueType;
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    const ALLOWED: [&str; 10] = [
+        "kind",
+        "collection",
+        "groupBy",
+        "timeBucket",
+        "sumOf",
+        "avgOf",
+        "minOf",
+        "maxOf",
+        "filter",
+        "activation",
+    ];
+    for member in members.keys() {
+        if !ALLOWED.contains(&member.as_str()) {
+            walk.report.error(
+                CODE,
+                child(at, member),
+                "This member is not part of an aggregate source",
+            );
+        }
+    }
+    let collection = members
+        .get("collection")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty() && !forbidden(name));
+    if collection.is_none() {
+        walk.report
+            .error(CODE, child(at, "collection"), "A source names a collection");
+    }
+    if !matches!(members.get("activation"), None | Some(Value::String(_)))
+        || !matches!(
+            members.get("activation").and_then(Value::as_str),
+            None | Some("consumer" | "control")
+        )
+    {
+        walk.report
+            .error(CODE, child(at, "activation"), "Activation is consumer or control");
+    }
+    // Each list: 1 to `max` distinct field names.
+    let list = |member: &str, max: usize| -> Option<Vec<&str>> {
+        let items = members.get(member)?.as_array()?;
+        let names: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+        let distinct: BTreeSet<&str> = names.iter().copied().collect();
+        (names.len() == items.len()
+            && (1..=max).contains(&names.len())
+            && distinct.len() == names.len()
+            && names.iter().all(|name| !name.is_empty() && !forbidden(name)))
+        .then_some(names)
+    };
+    let mut fields: Vec<(String, &str)> = Vec::new();
+    let mut group_by: Vec<&str> = Vec::new();
+    if members.contains_key("groupBy") {
+        match list("groupBy", 5) {
+            Some(names) => {
+                for (index, field) in names.iter().enumerate() {
+                    fields.push((child(&child(at, "groupBy"), &index.to_string()), field));
+                }
+                group_by = names;
+            }
+            None => walk
+                .report
+                .error(CODE, child(at, "groupBy"), "groupBy is one to five field names"),
+        }
+    }
+    let mut measures: Vec<(&str, String, &str)> = Vec::new();
+    for measure in ["sumOf", "avgOf", "minOf", "maxOf"] {
+        if !members.contains_key(measure) {
+            continue;
+        }
+        match list(measure, 20) {
+            Some(names) => {
+                for (index, field) in names.into_iter().enumerate() {
+                    let pointer = child(&child(at, measure), &index.to_string());
+                    fields.push((pointer.clone(), field));
+                    measures.push((measure, pointer, field));
+                }
+            }
+            None => walk
+                .report
+                .error(CODE, child(at, measure), "A measure lists field names"),
+        }
+    }
+    let bucket = match members.get("timeBucket") {
+        None => None,
+        Some(value) if is_binding(value) => {
+            binding::check(value, &child(at, "timeBucket"), Position::Source(name), walk);
+            None
+        }
+        Some(Value::String(unit)) if TIME_BUCKETS.contains(&unit.as_str()) => Some(unit.as_str()),
+        Some(_) => {
+            walk.report.error(
+                CODE,
+                child(at, "timeBucket"),
+                "timeBucket is a calendar unit, auto, or a binding",
+            );
+            None
+        }
+    };
+    if let Some(filter) = members.get("filter") {
+        check_filter(name, filter, &child(at, "filter"), walk);
+    }
+    let Some(collection) = collection else {
+        return;
+    };
+    let catalog = walk.input.catalog;
+    if let Some(known) = catalog.collection_fields(collection) {
+        for (pointer, field) in &fields {
+            if !known.iter().any(|item| item.name == *field) {
+                walk.reference(
+                    "VIEW_SOURCE_UNRESOLVED",
+                    pointer,
+                    "This field is not part of the collection",
+                );
+            }
+        }
+    }
+    let type_of = |field: &str| catalog.field_type(collection, field);
+    for (measure, pointer, field) in &measures {
+        let Some(found) = type_of(field) else { continue };
+        let fits = match *measure {
+            "sumOf" | "avgOf" => found == ValueType::Number,
+            _ => matches!(found, ValueType::Number | ValueType::Date | ValueType::Datetime),
+        };
+        if !fits {
+            walk.report
+                .error(CODE, pointer.clone(), "This measure does not apply to the field's type");
+        }
+    }
+    if let Some(unit) = bucket {
+        let first = group_by.first().copied();
+        let pointer = child(at, "timeBucket");
+        match first.and_then(type_of) {
+            Some(ValueType::Date) if matches!(unit, "minute" | "hour") => {
+                walk.report
+                    .error(CODE, pointer, "A DATE field has no minute or hour buckets")
+            }
+            Some(ValueType::Date | ValueType::Datetime) => {}
+            Some(_) => walk.report.error(
+                CODE,
+                pointer,
+                "timeBucket needs a date or date-time field first in groupBy",
+            ),
+            None if first.is_none() => walk.report.error(
+                CODE,
+                pointer,
+                "timeBucket needs a date or date-time field first in groupBy",
+            ),
+            None => {}
+        }
     }
 }
 
@@ -586,6 +755,7 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
     }
     record_actions(descriptor, members.get("props"), &child(at, "props"), walk);
     check_props(descriptor, members.get("props"), &child(at, "props"), walk);
+    component_rules(descriptor, members.get("props"), &child(at, "props"), walk);
     check_slots(descriptor, members.get("slots"), &child(at, "slots"), depth, walk);
     check_events(descriptor, members.get("events"), &child(at, "events"), walk);
 }
@@ -719,6 +889,68 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
             let position = if text { Position::Text } else { Position::Value };
             binding::check(&value, &pointer, position, walk);
         }
+    }
+}
+
+/// The props of a `date-range` initializer that name the entries it writes (kn-dev spec p2/43 R31).
+const DATE_RANGE_ENTRIES: [&str; 5] = [
+    "fromState",
+    "toState",
+    "previousFromState",
+    "previousToState",
+    "presetState",
+];
+
+/// What a props schema cannot say (kn-dev spec p2/43; the client's `componentRuleProblems`
+/// reports the same codes at the same pointers):
+/// - a `date-range` initializer's entries are written by no other initializer of the view
+///   (`VIEW_STATE_ASSIGNMENT`, R31), and its `defaultPreset` is one of its `presets` (R29);
+/// - `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13).
+fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &mut Walk<'_>) {
+    let Some(props) = props.and_then(Value::as_object) else {
+        return;
+    };
+    if descriptor.state_init.as_deref() == Some("date-range") {
+        for name in DATE_RANGE_ENTRIES {
+            let Some(entry) = props
+                .get(name)
+                .and_then(Value::as_str)
+                .filter(|entry| !entry.is_empty())
+            else {
+                continue;
+            };
+            if !walk.initialized.insert(entry.to_owned()) {
+                walk.report.error(
+                    "VIEW_STATE_ASSIGNMENT",
+                    child(at, name),
+                    "Another date range writes this state entry",
+                );
+            }
+        }
+        if let (Some(presets), Some(default)) = (
+            props.get("presets").and_then(Value::as_array),
+            props.get("defaultPreset").and_then(Value::as_str),
+        ) && !presets.iter().any(|key| key.as_str() == Some(default))
+        {
+            walk.report.error(
+                "VIEW_PROP_INVALID",
+                child(at, "defaultPreset"),
+                "The default preset is not one of the presets",
+            );
+        }
+    }
+    if descriptor.key == "kn.chart"
+        && props.contains_key("seriesBy")
+        && props
+            .get("measures")
+            .and_then(Value::as_array)
+            .is_some_and(|measures| measures.len() > 1)
+    {
+        walk.report.error(
+            "VIEW_PROP_INVALID",
+            child(at, "seriesBy"),
+            "seriesBy splits exactly one measure",
+        );
     }
 }
 

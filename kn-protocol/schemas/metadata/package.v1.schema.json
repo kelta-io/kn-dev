@@ -1267,6 +1267,14 @@
           "type": "JSON"
         },
         {
+          "description": "The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none.",
+          "enum": [
+            "date-range"
+          ],
+          "name": "stateInit",
+          "type": "STRING"
+        },
+        {
           "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.",
           "name": "authorPermission",
           "type": "STRING",
@@ -3314,6 +3322,377 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Focuses the chart: one tab stop.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Moves the cursor to the previous or next x value.",
+                "keys": "Left, Right"
+              },
+              {
+                "action": "Moves the cursor to the first or last x value.",
+                "keys": "Home, End"
+              },
+              {
+                "action": "Chooses the cursor's x value.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "A figure captioned by its title. The drawing is role=\"img\", named from the data: kind, series, point count and x range. A polite live region reads the x value under the cursor. Line series differ by dash pattern, and the same series are always in a data table.",
+            "pattern": "figure"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Chart"
+          },
+          "description": "A bar, line or area chart of one view source's result, by paths: the rows, each row's x value and up to eight measures, or one series per key. It always has a data table, and a chosen bar or point can narrow another block through view state.",
+          "displayName": "Chart",
+          "events": [
+            {
+              "description": "A bar or point was chosen.",
+              "name": "select",
+              "payloadSchema": null
+            }
+          ],
+          "icon": "chart-column",
+          "key": "kn.chart",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "default": "md",
+                "enum": [
+                  "sm",
+                  "md",
+                  "lg"
+                ],
+                "title": "Height",
+                "type": "string",
+                "x-kn-order": 15
+              },
+              "kind": {
+                "default": "bar",
+                "enum": [
+                  "bar",
+                  "line",
+                  "area"
+                ],
+                "title": "Kind",
+                "type": "string",
+                "x-kn-order": 2
+              },
+              "maxPoints": {
+                "default": 500,
+                "maximum": 1000,
+                "minimum": 1,
+                "title": "Most x values",
+                "type": "integer",
+                "x-kn-order": 14
+              },
+              "maxSeries": {
+                "default": 8,
+                "maximum": 12,
+                "minimum": 1,
+                "title": "Most series",
+                "type": "integer",
+                "x-kn-order": 13
+              },
+              "measures": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits.",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "datetime",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration only: the unit of the value.",
+                          "enum": [
+                            "ms",
+                            "s",
+                            "min",
+                            "h"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "value": {
+                      "description": "The path, within a row or point, to the value.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "title": "Measures",
+                "type": "array",
+                "x-kn-order": 7
+              },
+              "nulls": {
+                "default": "gap",
+                "description": "gap: a break in a line and no bar; zero: drawn as 0.",
+                "enum": [
+                  "gap",
+                  "zero"
+                ],
+                "title": "Missing values",
+                "type": "string",
+                "x-kn-order": 12
+              },
+              "points": {
+                "description": "When set, each row is one series and its points are at this path.",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Points",
+                "type": "array",
+                "x-kn-order": 10
+              },
+              "rows": {
+                "description": "The path, from the source's result, to the array of rows.",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Rows",
+                "type": "array",
+                "x-kn-order": 3
+              },
+              "selectState": {
+                "description": "A string state entry: choosing a bar or point writes its x value's raw key; choosing it again clears it.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Selection entry",
+                "type": "string",
+                "x-kn-order": 16,
+                "x-kn-state": "string"
+              },
+              "seriesBy": {
+                "description": "With one measure: one series per distinct key at this path within a row.",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Series by",
+                "type": "array",
+                "x-kn-order": 8
+              },
+              "seriesLabel": {
+                "description": "The path to a series' display text.",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Series label",
+                "type": "array",
+                "x-kn-order": 9
+              },
+              "source": {
+                "description": "A source of the view.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Source",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-source": true
+              },
+              "stacked": {
+                "default": false,
+                "description": "Bar and area only.",
+                "title": "Stacked",
+                "type": "boolean",
+                "x-kn-order": 11
+              },
+              "title": {
+                "description": "The figure's caption and accessible name.",
+                "maxLength": 200,
+                "title": "Title",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "x": {
+                "description": "The path, within a row or point, to its x value.",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "X value",
+                "type": "array",
+                "x-kn-order": 4
+              },
+              "xLabel": {
+                "description": "The path to the x value's display text.",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "X label",
+                "type": "array",
+                "x-kn-order": 5
+              },
+              "xType": {
+                "default": "category",
+                "enum": [
+                  "category",
+                  "time"
+                ],
+                "title": "X axis",
+                "type": "string",
+                "x-kn-order": 6
+              }
+            },
+            "required": [
+              "title",
+              "source",
+              "rows",
+              "x",
+              "measures"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "The keyboard cursor's line.",
+                "id": "kn-chart-cursor"
+              },
+              {
+                "description": "No rows, or every value missing.",
+                "id": "kn-chart-empty"
+              },
+              {
+                "description": "The source failed, with Retry.",
+                "id": "kn-chart-error"
+              },
+              {
+                "description": "The legend, with two or more series.",
+                "id": "kn-chart-legend"
+              },
+              {
+                "description": "A legend entry: hides or shows its series.",
+                "id": "kn-chart-legend-item"
+              },
+              {
+                "description": "The placeholder at the final size while the source reads.",
+                "id": "kn-chart-loading"
+              },
+              {
+                "description": "A bar or point target; data-x is its raw key.",
+                "id": "kn-chart-mark"
+              },
+              {
+                "description": "The polite live region: the cursor's x value and series values.",
+                "id": "kn-chart-readout"
+              },
+              {
+                "description": "One series: a path, or the group of its bars.",
+                "id": "kn-chart-series"
+              },
+              {
+                "description": "The data table: visually hidden until shown.",
+                "id": "kn-chart-table"
+              },
+              {
+                "description": "Show or hide the data table.",
+                "id": "kn-chart-table-toggle"
+              },
+              {
+                "description": "The caption when more series or x values exist than are drawn.",
+                "id": "kn-chart-truncated"
+              }
+            ],
+            "root": "kn-chart"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Toggles the checkbox.",
                 "keys": "Space"
               }
@@ -5017,6 +5396,230 @@
               }
             ],
             "root": "data-table"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the presets, the menu, Custom range and Refresh.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Chooses a preset, opens the custom range or refreshes.",
+                "keys": "Enter, Space"
+              }
+            ],
+            "notes": "A labelled group. Presets are toggle buttons with aria-pressed; a refused custom range is announced with role=\"alert\".",
+            "pattern": "group"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "DateRangeInput"
+          },
+          "description": "Presets (the last 24 hours, this month, …) and a custom range that write the range, and optionally the previous range, into view state entries in one commit. Sources bind them in filters; to is exclusive.",
+          "displayName": "Date range",
+          "events": [],
+          "icon": "calendar-range",
+          "key": "kn.date-range-input",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "custom": {
+                "default": true,
+                "title": "Custom range",
+                "type": "boolean",
+                "x-kn-order": 7
+              },
+              "defaultPreset": {
+                "default": "24h",
+                "enum": [
+                  "1h",
+                  "6h",
+                  "24h",
+                  "7d",
+                  "30d",
+                  "90d",
+                  "today",
+                  "yesterday",
+                  "this-week",
+                  "last-week",
+                  "this-month",
+                  "last-month",
+                  "this-quarter",
+                  "last-quarter",
+                  "this-year",
+                  "last-year"
+                ],
+                "title": "Default preset",
+                "type": "string",
+                "x-kn-order": 6
+              },
+              "fromState": {
+                "description": "The state entry of the start, inclusive.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "From entry",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-state": "string"
+              },
+              "granularity": {
+                "default": "datetime",
+                "description": "datetime: RFC 3339 UTC instants; date: YYYY-MM-DD in the view time zone.",
+                "enum": [
+                  "datetime",
+                  "date"
+                ],
+                "title": "Granularity",
+                "type": "string",
+                "x-kn-order": 8
+              },
+              "inlinePresets": {
+                "default": 5,
+                "description": "Presets shown as buttons; the rest are in a menu.",
+                "maximum": 16,
+                "minimum": 0,
+                "title": "Inline presets",
+                "type": "integer",
+                "x-kn-order": 9
+              },
+              "label": {
+                "maxLength": 200,
+                "title": "Accessible name",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 10
+              },
+              "presetState": {
+                "description": "The chosen preset's key; null for a custom range.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Preset entry",
+                "type": "string",
+                "x-kn-order": 4,
+                "x-kn-state": "string"
+              },
+              "presets": {
+                "default": [
+                  "24h",
+                  "7d",
+                  "30d",
+                  "90d"
+                ],
+                "description": "The preset keys offered, in order.",
+                "items": {
+                  "enum": [
+                    "1h",
+                    "6h",
+                    "24h",
+                    "7d",
+                    "30d",
+                    "90d",
+                    "today",
+                    "yesterday",
+                    "this-week",
+                    "last-week",
+                    "this-month",
+                    "last-month",
+                    "this-quarter",
+                    "last-quarter",
+                    "this-year",
+                    "last-year"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "title": "Presets",
+                "type": "array",
+                "uniqueItems": true,
+                "x-kn-order": 5
+              },
+              "previousFromState": {
+                "description": "The previous range's start.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Previous from entry",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-state": "string"
+              },
+              "previousToState": {
+                "description": "The previous range's end.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Previous to entry",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-state": "string"
+              },
+              "toState": {
+                "description": "The state entry of the end, exclusive.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "To entry",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-state": "string"
+              }
+            },
+            "required": [
+              "fromState",
+              "toState"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "stateInit": "date-range",
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Applies the custom range.",
+                "id": "kn-date-range-apply"
+              },
+              {
+                "description": "Opens the custom range.",
+                "id": "kn-date-range-custom"
+              },
+              {
+                "description": "The two fields of the custom range.",
+                "id": "kn-date-range-custom-range"
+              },
+              {
+                "description": "The custom range start.",
+                "id": "kn-date-range-from"
+              },
+              {
+                "description": "The menu of presets past inlinePresets.",
+                "id": "kn-date-range-more"
+              },
+              {
+                "description": "A preset; aria-pressed when chosen.",
+                "id": "kn-date-range-preset-{key}"
+              },
+              {
+                "description": "A custom range whose start is not before its end.",
+                "id": "kn-date-range-problem"
+              },
+              {
+                "description": "Resolves the range again with the current time and rereads.",
+                "id": "kn-date-range-refresh"
+              },
+              {
+                "description": "The custom range end.",
+                "id": "kn-date-range-to"
+              }
+            ],
+            "root": "kn-date-range"
           },
           "version": "1.0.0"
         },
@@ -12804,6 +13407,171 @@
             "root": null
           },
           "version": "1.1.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "The tile's accessible name reads its label, value and delta in that order. The trend has an arrow glyph and text.",
+            "pattern": "region"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Stat"
+          },
+          "description": "A KPI tile: a label, a value and its change against a comparison, as a percent or an amount, with an arrow and text, never colour alone.",
+          "displayName": "Stat",
+          "events": [],
+          "icon": "gauge",
+          "key": "kn.stat",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "compare": {
+                "description": "The comparison value. Its failure hides only the delta.",
+                "maxLength": 100,
+                "title": "Compare with",
+                "type": [
+                  "number",
+                  "string",
+                  "null"
+                ],
+                "x-kn-bindable": true,
+                "x-kn-order": 3
+              },
+              "compareLabel": {
+                "description": "Default: vs previous period.",
+                "maxLength": 200,
+                "title": "Comparison label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 4
+              },
+              "delta": {
+                "default": "percent",
+                "enum": [
+                  "percent",
+                  "absolute"
+                ],
+                "title": "Delta",
+                "type": "string",
+                "x-kn-order": 5
+              },
+              "format": {
+                "additionalProperties": false,
+                "properties": {
+                  "currency": {
+                    "description": "currency only: an ISO 4217 code.",
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "digits": {
+                    "description": "At most this many fractional digits.",
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                    "enum": [
+                      "number",
+                      "integer",
+                      "percent",
+                      "duration",
+                      "bytes",
+                      "currency",
+                      "datetime",
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "duration only: the unit of the value.",
+                    "enum": [
+                      "ms",
+                      "s",
+                      "min",
+                      "h"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "title": "Format",
+                "type": "object",
+                "x-kn-order": 2
+              },
+              "goodDirection": {
+                "default": "up",
+                "description": "Which change is shown as good.",
+                "enum": [
+                  "up",
+                  "down",
+                  "none"
+                ],
+                "title": "Good direction",
+                "type": "string",
+                "x-kn-order": 6
+              },
+              "label": {
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "value": {
+                "description": "A number, a decimal string or null: usually a source binding.",
+                "maxLength": 100,
+                "title": "Value",
+                "type": [
+                  "number",
+                  "string",
+                  "null"
+                ],
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "The delta: data-trend up, down or flat; data-tone positive, negative or neutral.",
+                "id": "kn-stat-delta"
+              },
+              {
+                "description": "The placeholder while the comparison reads.",
+                "id": "kn-stat-delta-loading"
+              },
+              {
+                "description": "The value is not a number.",
+                "id": "kn-stat-not-a-number"
+              },
+              {
+                "description": "The formatted value.",
+                "id": "kn-stat-value"
+              }
+            ],
+            "root": "kn-stat"
+          },
+          "version": "1.0.0"
         },
         {
           "a11y": {
@@ -24436,6 +25204,7 @@
         "bulk",
         "bundle",
         "cache",
+        "calendar",
         "config",
         "credentials",
         "db",
@@ -36107,6 +36876,120 @@
           "key": "core.wizard.title",
           "locale": "en",
           "text": "New collection"
+        },
+        {
+          "area": "app",
+          "key": "kn.chart.empty-key",
+          "locale": "en",
+          "text": "(empty)"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.1h",
+          "locale": "en",
+          "text": "Last hour"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.24h",
+          "locale": "en",
+          "text": "Last 24 hours"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.30d",
+          "locale": "en",
+          "text": "Last 30 days"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.6h",
+          "locale": "en",
+          "text": "Last 6 hours"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.7d",
+          "locale": "en",
+          "text": "Last 7 days"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.90d",
+          "locale": "en",
+          "text": "Last 90 days"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.last-month",
+          "locale": "en",
+          "text": "Last month"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.last-quarter",
+          "locale": "en",
+          "text": "Last quarter"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.last-week",
+          "locale": "en",
+          "text": "Last week"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.last-year",
+          "locale": "en",
+          "text": "Last year"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.this-month",
+          "locale": "en",
+          "text": "This month"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.this-quarter",
+          "locale": "en",
+          "text": "This quarter"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.this-week",
+          "locale": "en",
+          "text": "This week"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.this-year",
+          "locale": "en",
+          "text": "This year"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.today",
+          "locale": "en",
+          "text": "Today"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.yesterday",
+          "locale": "en",
+          "text": "Yesterday"
+        },
+        {
+          "area": "app",
+          "key": "kn.value.false",
+          "locale": "en",
+          "text": "No"
+        },
+        {
+          "area": "app",
+          "key": "kn.value.true",
+          "locale": "en",
+          "text": "Yes"
         },
         {
           "area": "setup",
@@ -51566,6 +52449,42 @@
           "label": "Most aggregate groups",
           "schema": {
             "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "query",
+          "default": 100,
+          "description": "The most buckets timeBucket=auto picks a unit for: the smallest unit of minute, hour, day, week, month, quarter, year with at most this many buckets over the request's bounds.",
+          "exposure": "platform",
+          "key": "query.aggregate.auto-max-buckets",
+          "label": "Most automatic time buckets",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calendar",
+          "default": 1,
+          "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",
+          "exposure": "client",
+          "key": "calendar.week-start",
+          "label": "First day of the week",
+          "schema": {
+            "maximum": 7,
             "minimum": 1,
             "type": "integer"
           }

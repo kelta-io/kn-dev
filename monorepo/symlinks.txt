@@ -2,6 +2,7 @@
 # repository, never through a directory that holds a symlink, and is listed here. One path per line.
 kn-cli/src/commands/mcp/mcp-clients.json
 kn-core/crates/core-modules/module-surface.json
+kn-core/crates/core-query/date-range-vectors
 kn-core/crates/core-wasm/wit
 kn-core/crates/documents-render/wit
 kn-core/metadata/system/records/components.json
@@ -27,7 +28,12 @@ kn-sdk-rust/crates/kn-module/protocol/module
 kn-sdk-rust/crates/kn-module/protocol/modules
 kn-sdk-rust/crates/kn-module/protocol/schemas
 kn-sdk-rust/crates/kn-routes/public-api
+kn-sdk-web/packages/blocks/src/chart/conformance
+kn-sdk-web/packages/blocks/src/date-range/conformance
+kn-sdk-web/packages/blocks/src/date-range/presets.json
+kn-sdk-web/packages/blocks/src/format/conformance
 kn-sdk-web/packages/blocks/src/rich-text-vectors.json
+kn-sdk-web/packages/blocks/src/stat/conformance
 kn-sdk-web/packages/blocks/src/tree/conformance
 kn-sdk-web/packages/mfe-vite/src/component.v1.schema.json
 kn-sdk-web/packages/mfe-vite/src/config-type-schema.v1.schema.json

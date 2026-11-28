@@ -1,0 +1,329 @@
+{
+  "description": "formatValue(value, format, {locale, timeZone}) → text (kn-dev spec p2/43 R33). format is {kind, unit?, currency?, digits?} or null (no format: a JSON number or a decimal string is a number, anything else text). null, and a value a numeric kind cannot read, is '—'. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there.",
+  "cases": [
+    {
+      "name": "no format: a number is a number",
+      "value": 1234.5,
+      "format": null,
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1,234.5"
+    },
+    {
+      "name": "no format: a decimal string is a number, read exactly",
+      "value": "12345678901234567890.123",
+      "format": null,
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "12,345,678,901,234,567,890.123"
+    },
+    {
+      "name": "no format: other text is text",
+      "value": "abc",
+      "format": null,
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "abc"
+    },
+    {
+      "name": "no format: a boolean is text",
+      "value": false,
+      "format": null,
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "false"
+    },
+    {
+      "name": "null is a dash",
+      "value": null,
+      "format": {
+        "kind": "number"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "—"
+    },
+    {
+      "name": "number with digits",
+      "value": 3.14159,
+      "format": {
+        "kind": "number",
+        "digits": 2
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "3.14"
+    },
+    {
+      "name": "number with no digits rounds half away from zero",
+      "value": 2.5,
+      "format": {
+        "kind": "number",
+        "digits": 0
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "3"
+    },
+    {
+      "name": "number keeps fewer digits than the maximum",
+      "value": 1.5,
+      "format": {
+        "kind": "number",
+        "digits": 4
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1.5"
+    },
+    {
+      "name": "number refuses a non-numeric string",
+      "value": "abc",
+      "format": {
+        "kind": "number"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "—"
+    },
+    {
+      "name": "number refuses a boolean",
+      "value": true,
+      "format": {
+        "kind": "number"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "—"
+    },
+    {
+      "name": "integer",
+      "value": "41.6",
+      "format": {
+        "kind": "integer"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "42"
+    },
+    {
+      "name": "percent: the value is a fraction",
+      "value": 0.125,
+      "format": {
+        "kind": "percent"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "12.5%"
+    },
+    {
+      "name": "percent with no digits",
+      "value": 0.125,
+      "format": {
+        "kind": "percent",
+        "digits": 0
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "13%"
+    },
+    {
+      "name": "percent from a decimal string",
+      "value": "0.5",
+      "format": {
+        "kind": "percent"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "50%"
+    },
+    {
+      "name": "duration in ms",
+      "value": 850,
+      "format": {
+        "kind": "duration"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "850 ms"
+    },
+    {
+      "name": "duration in seconds",
+      "value": 1.25,
+      "format": {
+        "kind": "duration",
+        "unit": "s"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1.25 s"
+    },
+    {
+      "name": "duration in minutes",
+      "value": 3,
+      "format": {
+        "kind": "duration",
+        "unit": "min"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "3 min"
+    },
+    {
+      "name": "duration in hours",
+      "value": "2.5",
+      "format": {
+        "kind": "duration",
+        "unit": "h"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "2 h 30 min"
+    },
+    {
+      "name": "bytes below a kilobyte",
+      "value": 512,
+      "format": {
+        "kind": "bytes"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "512 B"
+    },
+    {
+      "name": "bytes are 1000-based",
+      "value": 1500000,
+      "format": {
+        "kind": "bytes"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1.5 MB"
+    },
+    {
+      "name": "bytes with digits",
+      "value": 1234567,
+      "format": {
+        "kind": "bytes",
+        "digits": 1
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1.2 MB"
+    },
+    {
+      "name": "currency",
+      "value": 1234.5,
+      "format": {
+        "kind": "currency",
+        "currency": "USD"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "$1,234.50"
+    },
+    {
+      "name": "currency with digits",
+      "value": "1234.5",
+      "format": {
+        "kind": "currency",
+        "currency": "EUR",
+        "digits": 0
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "€1,235"
+    },
+    {
+      "name": "currency without a code is a number",
+      "value": 1234.5,
+      "format": {
+        "kind": "currency"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1,234.5"
+    },
+    {
+      "name": "currency in de-DE",
+      "value": 1234.5,
+      "format": {
+        "kind": "currency",
+        "currency": "EUR"
+      },
+      "locale": "de-DE",
+      "timeZone": "UTC",
+      "expected": "1.234,50 €"
+    },
+    {
+      "name": "number in de-DE",
+      "value": "1234.5",
+      "format": {
+        "kind": "number"
+      },
+      "locale": "de-DE",
+      "timeZone": "UTC",
+      "expected": "1.234,5"
+    },
+    {
+      "name": "datetime in the zone",
+      "value": "2026-03-10T12:00:00Z",
+      "format": {
+        "kind": "datetime"
+      },
+      "locale": "en-US",
+      "timeZone": "Europe/Berlin",
+      "expected": "Mar 10, 2026, 1:00 PM"
+    },
+    {
+      "name": "datetime crosses the date in the zone",
+      "value": "2026-03-10T00:30:00Z",
+      "format": {
+        "kind": "datetime"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "Mar 9, 2026, 8:30 PM"
+    },
+    {
+      "name": "a date has no zone",
+      "value": "2026-03-01",
+      "format": {
+        "kind": "datetime"
+      },
+      "locale": "en-US",
+      "timeZone": "America/Los_Angeles",
+      "expected": "Mar 1, 2026"
+    },
+    {
+      "name": "datetime refuses what is not an instant",
+      "value": "soon",
+      "format": {
+        "kind": "datetime"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "—"
+    },
+    {
+      "name": "text of a number",
+      "value": 42,
+      "format": {
+        "kind": "text"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "42"
+    },
+    {
+      "name": "text of a string",
+      "value": "<b>x</b>",
+      "format": {
+        "kind": "text"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "<b>x</b>"
+    }
+  ]
+}

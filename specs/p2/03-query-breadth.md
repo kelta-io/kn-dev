@@ -287,6 +287,12 @@ the filter`, `source.parameter` `groupBy`. Without `groupBy` there is exactly on
   SHA-256 of `links.self`: one id per distinct question.
 - No `ETag`, no `included`, no paging.
 
+### Time buckets
+
+Spec p2/43 R1–R8 add `timeBucket` and `timeZone`: calendar buckets of the first `groupBy` field
+(a `DATE` or `DATETIME`) in a zone, required bounds on that field, filled answers ordered by
+bucket, and `auto`. Everything above holds per bucket. The rules and their tests are there.
+
 ### Limits (setting definitions, core's package)
 
 In spec p1/04's table form, in `metadata/system/platform/setting-definitions.json`:

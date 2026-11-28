@@ -132,8 +132,11 @@ fn a_fragment_is_checked_against_its_own_document() {
 /// Kn-dev spec ops/ui-portability R35, R36: kn-protocol's built-in scale, which every renderer
 /// reads and a theme without `scale` uses.
 fn scale_defaults() -> Value {
-    serde_json::from_str(include_str!("../../../../../kn-protocol/ui/theme-scale-defaults.json"))
-        .expect("theme-scale-defaults.json is JSON")
+    let mut file: Value = serde_json::from_str(include_str!("../../../../../kn-protocol/ui/theme-scale-defaults.json"))
+        .expect("theme-scale-defaults.json is JSON");
+    // The file also holds the built-in chart palette (kn-dev spec p2/43 R34): not a scale member.
+    file.as_object_mut().expect("an object").remove("chart");
+    file
 }
 
 #[test]
@@ -189,4 +192,49 @@ fn an_incomplete_or_out_of_range_scale_is_refused_at_its_pointer() {
         at(with(&|scale| scale["radius"]["css"] = json!(4))),
         [(pointer("/radius/css"), "additionalProperties".to_owned())]
     );
+}
+
+/// kn-protocol `ui/theme-scale-defaults.json`'s `chart`, the built-in palette (`@kn/ui`'s
+/// `chart.test.ts` checks the same 3:1 on the client).
+const LIGHT_CHART: [&str; 8] = [
+    "#4f46e5", "#0e7490", "#c2410c", "#15803d", "#be185d", "#7c3aed", "#a16207", "#475569",
+];
+const DARK_CHART: [&str; 8] = [
+    "#818cf8", "#22d3ee", "#fb923c", "#4ade80", "#f472b6", "#c4b5fd", "#facc15", "#94a3b8",
+];
+
+/// Kn-dev spec p2/43 R34: a palette is complete or absent, and a colour under 3:1 against its
+/// mode's surface is refused at its pointer.
+#[test]
+fn chart_palette_contrast() {
+    assert_eq!(
+        chart_contrast(),
+        Some(("surface", 3.0)),
+        "read from x-kn-chart-contrast"
+    );
+    let mut tokens = defaults();
+    assert!(problems_of(&tokens).is_empty(), "no palette: the built-in one");
+    tokens["chart"] = json!({ "light": LIGHT_CHART, "dark": DARK_CHART });
+    assert!(problems_of(&tokens).is_empty(), "the built-in palette passes");
+
+    tokens["chart"]["dark"][5] = json!("#2b3040");
+    let errors = problems_of(&tokens);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].pointer(), "/data/attributes/tokens/chart/dark/5");
+    assert_eq!(errors[0].code(), CONTRAST);
+    assert_eq!(errors[0].meta["background"], json!("surface"));
+
+    // Incomplete: the schema refuses it, before any contrast.
+    tokens["chart"] = json!({ "light": LIGHT_CHART });
+    let errors = problems_of(&tokens);
+    assert!(
+        !errors.is_empty() && errors.iter().all(|e| e.code() != CONTRAST),
+        "{errors:?}"
+    );
+    tokens["chart"] = json!({ "light": &LIGHT_CHART[..7], "dark": DARK_CHART });
+    assert!(!problems_of(&tokens).is_empty());
+}
+
+fn problems_of(tokens: &Value) -> Vec<FieldError> {
+    problems(&row(tokens.clone(), Value::Null))
 }

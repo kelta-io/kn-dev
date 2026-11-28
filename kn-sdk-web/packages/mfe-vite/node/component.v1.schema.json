@@ -100,6 +100,13 @@
       },
       "description": "The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`. Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`). Set exactly when `surface` is."
     },
+    "stateInit": {
+      "enum": [
+        "date-range",
+        null
+      ],
+      "description": "(kn-dev spec p2/43 R31) The state initializer of a placed node: a closed enum of pure functions every renderer implements from shared vectors. At admission, before any source starts, the view runtime runs it over the node's literal props and the clock and writes the state entries the props name, validated against their schemas, in one commit. `date-range` resolves `defaultPreset` (`kn-protocol/ui/date-range-presets.json`) with `now`, the view's zone and `calendar.week-start`, and writes `fromState`, `toState` and, when named, `previousFromState`, `previousToState` and `presetState`. Two nodes that initialize the same entry are `VIEW_STATE_ASSIGNMENT` at save. Absent or null: none. A change is a minor version."
+    },
     "authorPermission": {
       "type": [
         "string",

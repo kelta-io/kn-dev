@@ -589,12 +589,12 @@ impl From<EngineError> for ApiError {
                 &[("limit", &limit.to_string())],
             )
             .with_source(Source::Parameter("include".into())),
-            EngineError::AggregateTooLarge { limit } => Self::worded(
+            EngineError::AggregateTooLarge { limit, parameter } => Self::worded(
                 StatusCode::BAD_REQUEST,
                 "AGGREGATE_TOO_LARGE",
                 &[("limit", &limit.to_string())],
             )
-            .with_source(Source::Parameter("groupBy".into())),
+            .with_source(Source::Parameter(parameter.into())),
             EngineError::StaleDefinition(name) => Self::busy(&format!("the definition of {name} changed twice")),
             EngineError::Busy(cause) => Self::busy(&cause),
             EngineError::Timeout => Self::timeout(),

@@ -1,0 +1,302 @@
+{
+  "description": "statDelta(value, compare, mode, goodDirection) → {absolute, ratio, shown, percentText, trend, tone} or null (kn-dev spec p2/43 R24). Exact decimal: absolute = value − compare, ratio = absolute / |compare| (12 fractional digits, half-even), percentText = ratio × 100 with one fractional digit rounded half-even once from the exact quotient. compare 0: ratio and percentText null, shown absolute. A null, missing or non-numeric side: null.",
+  "cases": [
+    {
+      "name": "up by half",
+      "value": 3,
+      "compare": 2,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "1",
+        "ratio": "0.5",
+        "shown": "percent",
+        "percentText": "50.0",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "compare 0 has no ratio and shows the absolute",
+      "value": 5,
+      "compare": 0,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "5",
+        "ratio": null,
+        "shown": "absolute",
+        "percentText": null,
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "both 0 is flat with no ratio",
+      "value": 0,
+      "compare": 0,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "0",
+        "ratio": null,
+        "shown": "absolute",
+        "percentText": null,
+        "trend": "flat",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "decimal strings are exact",
+      "value": "0.1",
+      "compare": "0.3",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "-0.2",
+        "ratio": "-0.666666666667",
+        "shown": "percent",
+        "percentText": "-66.7",
+        "trend": "down",
+        "tone": "negative"
+      }
+    },
+    {
+      "name": "a JSON number and a decimal string mix",
+      "value": 0.3,
+      "compare": "0.1",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "0.2",
+        "ratio": "2",
+        "shown": "percent",
+        "percentText": "200.0",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "the percent rounds half-even below a tie",
+      "value": "1.12345",
+      "compare": "1",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "0.12345",
+        "ratio": "0.12345",
+        "shown": "percent",
+        "percentText": "12.3",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "an exact tie rounds to the even digit (down)",
+      "value": "1.1225",
+      "compare": "1",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "0.1225",
+        "ratio": "0.1225",
+        "shown": "percent",
+        "percentText": "12.2",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "an exact tie rounds to the even digit (up)",
+      "value": "1.1235",
+      "compare": "1",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "0.1235",
+        "ratio": "0.1235",
+        "shown": "percent",
+        "percentText": "12.4",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "a negative tie rounds to the even digit",
+      "value": "0.8775",
+      "compare": "1",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "-0.1225",
+        "ratio": "-0.1225",
+        "shown": "percent",
+        "percentText": "-12.2",
+        "trend": "down",
+        "tone": "negative"
+      }
+    },
+    {
+      "name": "good direction down: a fall is positive",
+      "value": 80,
+      "compare": 100,
+      "mode": "percent",
+      "goodDirection": "down",
+      "expected": {
+        "absolute": "-20",
+        "ratio": "-0.2",
+        "shown": "percent",
+        "percentText": "-20.0",
+        "trend": "down",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "good direction down: a rise is negative",
+      "value": 120,
+      "compare": 100,
+      "mode": "percent",
+      "goodDirection": "down",
+      "expected": {
+        "absolute": "20",
+        "ratio": "0.2",
+        "shown": "percent",
+        "percentText": "20.0",
+        "trend": "up",
+        "tone": "negative"
+      }
+    },
+    {
+      "name": "good direction none is neutral",
+      "value": 3,
+      "compare": 2,
+      "mode": "percent",
+      "goodDirection": "none",
+      "expected": {
+        "absolute": "1",
+        "ratio": "0.5",
+        "shown": "percent",
+        "percentText": "50.0",
+        "trend": "up",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "equal values are flat and neutral",
+      "value": "7.50",
+      "compare": 7.5,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "0",
+        "ratio": "0",
+        "shown": "percent",
+        "percentText": "0.0",
+        "trend": "flat",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "absolute mode shows the absolute, the percent still computed",
+      "value": 3,
+      "compare": 2,
+      "mode": "absolute",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "1",
+        "ratio": "0.5",
+        "shown": "absolute",
+        "percentText": "50.0",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "a negative comparison divides by its magnitude",
+      "value": 1,
+      "compare": -2,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "3",
+        "ratio": "1.5",
+        "shown": "percent",
+        "percentText": "150.0",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "an exponent decimal string",
+      "value": "1.5e3",
+      "compare": "1e3",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "500",
+        "ratio": "0.5",
+        "shown": "percent",
+        "percentText": "50.0",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "beyond float precision",
+      "value": "12345678901234567890.5",
+      "compare": "12345678901234567890",
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": {
+        "absolute": "0.5",
+        "ratio": "0",
+        "shown": "percent",
+        "percentText": "0.0",
+        "trend": "up",
+        "tone": "positive"
+      }
+    },
+    {
+      "name": "null value has no delta",
+      "value": null,
+      "compare": 2,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": null
+    },
+    {
+      "name": "null compare has no delta",
+      "value": 2,
+      "compare": null,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": null
+    },
+    {
+      "name": "a non-numeric string has no delta",
+      "value": "abc",
+      "compare": 2,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": null
+    },
+    {
+      "name": "a boolean has no delta",
+      "value": true,
+      "compare": 1,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": null
+    },
+    {
+      "name": "an object has no delta",
+      "value": {
+        "v": 1
+      },
+      "compare": 1,
+      "mode": "percent",
+      "goodDirection": "up",
+      "expected": null
+    }
+  ]
+}

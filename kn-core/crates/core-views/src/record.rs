@@ -102,6 +102,19 @@ pub fn record_collections(definition: &Value) -> BTreeSet<String> {
     for node in definition.get("nodes").and_then(Value::as_array).into_iter().flatten() {
         walk(node, &mut out);
     }
+    // An aggregate source's fields are checked against its collection too (kn-dev spec p2/43 R11).
+    for source in definition
+        .get("sources")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|map| map.values())
+    {
+        if source.get("kind").and_then(Value::as_str) == Some("aggregate")
+            && let Some(collection) = source.get("collection").and_then(Value::as_str)
+        {
+            out.insert(collection.to_owned());
+        }
+    }
     out
 }
 

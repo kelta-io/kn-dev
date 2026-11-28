@@ -36,7 +36,10 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
  * dialog is a lazy chunk outside the walk.
  */
 // Hierarchy navigation and record view controls measured 962,776 bytes; the optional directory and PDF renderers load on demand.
-export const END_USER_JS_BUDGET = 1_001_287;
+// Kn-dev spec p2/43 raised it to its measured 1,008,006 plus 4%: the view contracts of `kn.chart`, `kn.stat` and
+// `kn.date-range-input` in `compiled.json`, their `blocks.*` messages and `@kn/ui`'s chart palette; the blocks
+// themselves are view-runtime code outside the walk.
+export const END_USER_JS_BUDGET = 1_048_326;
 
 /**
  * The module facades' JavaScript budget, uncompressed bytes (kn-dev spec p4/08 B16): the module

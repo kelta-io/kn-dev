@@ -1,0 +1,425 @@
+{
+  "description": "resolveRange(preset or custom, now, timeZone, weekStart) → {from, to, previousFrom, previousTo} (kn-dev spec p2/43 R27–R30). Every `to` is exclusive. `datetime` states are RFC 3339 UTC instants with second precision; `date` states are local dates, and a `to` that is not a local midnight rounds up to the next date. A local midnight that does not exist is the first instant after it. kn-core's `core_query::aggregate::buckets` runs the calendar cases against its bucket boundaries.",
+  "cases": [
+    {
+      "name": "rolling 24h in UTC",
+      "preset": {
+        "key": "24h",
+        "label": "kn.date-range.preset.24h",
+        "rolling": "PT24H"
+      },
+      "now": "2026-03-10T12:34:56Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-09T12:34:56Z",
+        "to": "2026-03-10T12:34:56Z",
+        "previousFrom": "2026-03-08T12:34:56Z",
+        "previousTo": "2026-03-09T12:34:56Z"
+      }
+    },
+    {
+      "name": "rolling 1h in Berlin",
+      "preset": {
+        "key": "1h",
+        "label": "kn.date-range.preset.1h",
+        "rolling": "PT1H"
+      },
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-10T11:00:00Z",
+        "to": "2026-03-10T12:00:00Z",
+        "previousFrom": "2026-03-10T10:00:00Z",
+        "previousTo": "2026-03-10T11:00:00Z"
+      }
+    },
+    {
+      "name": "rolling 7d across a DST switch is 168 hours",
+      "preset": {
+        "key": "7d",
+        "label": "kn.date-range.preset.7d",
+        "rolling": "P7D"
+      },
+      "now": "2026-03-31T12:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-24T12:00:00Z",
+        "to": "2026-03-31T12:00:00Z",
+        "previousFrom": "2026-03-17T12:00:00Z",
+        "previousTo": "2026-03-24T12:00:00Z"
+      }
+    },
+    {
+      "name": "rolling 90d",
+      "preset": {
+        "key": "90d",
+        "label": "kn.date-range.preset.90d",
+        "rolling": "P90D"
+      },
+      "now": "2026-03-31T00:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2025-12-31T00:00:00Z",
+        "to": "2026-03-31T00:00:00Z",
+        "previousFrom": "2025-10-02T00:00:00Z",
+        "previousTo": "2025-12-31T00:00:00Z"
+      }
+    },
+    {
+      "name": "today on a DST day in Berlin (23 local hours)",
+      "preset": {
+        "key": "today",
+        "label": "kn.date-range.preset.today",
+        "calendar": "day",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-03-29T12:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-28T23:00:00Z",
+        "to": "2026-03-29T12:00:00Z",
+        "previousFrom": "2026-03-27T23:00:00Z",
+        "previousTo": "2026-03-28T13:00:00Z"
+      }
+    },
+    {
+      "name": "today on the fall-back day in Berlin",
+      "preset": {
+        "key": "today",
+        "label": "kn.date-range.preset.today",
+        "calendar": "day",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-10-25T12:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-10-24T22:00:00Z",
+        "to": "2026-10-25T12:00:00Z",
+        "previousFrom": "2026-10-23T22:00:00Z",
+        "previousTo": "2026-10-24T11:00:00Z"
+      }
+    },
+    {
+      "name": "yesterday in UTC",
+      "preset": {
+        "key": "yesterday",
+        "label": "kn.date-range.preset.yesterday",
+        "calendar": "day",
+        "offset": -1
+      },
+      "now": "2026-03-10T08:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-09T00:00:00Z",
+        "to": "2026-03-10T00:00:00Z",
+        "previousFrom": "2026-03-08T00:00:00Z",
+        "previousTo": "2026-03-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "today where midnight is a DST gap starts at the first instant after it",
+      "preset": {
+        "key": "today",
+        "label": "kn.date-range.preset.today",
+        "calendar": "day",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-09-06T15:00:00Z",
+      "timeZone": "America/Santiago",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-09-06T04:00:00Z",
+        "to": "2026-09-06T15:00:00Z",
+        "previousFrom": "2026-09-05T04:00:00Z",
+        "previousTo": "2026-09-05T16:00:00Z"
+      }
+    },
+    {
+      "name": "this week, week start Monday",
+      "preset": {
+        "key": "this-week",
+        "label": "kn.date-range.preset.this-week",
+        "calendar": "week",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-03-04T09:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-02T00:00:00Z",
+        "to": "2026-03-04T09:00:00Z",
+        "previousFrom": "2026-02-23T00:00:00Z",
+        "previousTo": "2026-02-25T09:00:00Z"
+      }
+    },
+    {
+      "name": "this week, week start Sunday",
+      "preset": {
+        "key": "this-week",
+        "label": "kn.date-range.preset.this-week",
+        "calendar": "week",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-03-04T09:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 7,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-01T00:00:00Z",
+        "to": "2026-03-04T09:00:00Z",
+        "previousFrom": "2026-02-22T00:00:00Z",
+        "previousTo": "2026-02-25T09:00:00Z"
+      }
+    },
+    {
+      "name": "last week, week start Sunday",
+      "preset": {
+        "key": "last-week",
+        "label": "kn.date-range.preset.last-week",
+        "calendar": "week",
+        "offset": -1
+      },
+      "now": "2026-03-01T09:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 7,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-02-22T00:00:00Z",
+        "to": "2026-03-01T00:00:00Z",
+        "previousFrom": "2026-02-15T00:00:00Z",
+        "previousTo": "2026-02-22T00:00:00Z"
+      }
+    },
+    {
+      "name": "last week, week start Monday on a Sunday",
+      "preset": {
+        "key": "last-week",
+        "label": "kn.date-range.preset.last-week",
+        "calendar": "week",
+        "offset": -1
+      },
+      "now": "2026-03-01T09:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-02-16T00:00:00Z",
+        "to": "2026-02-23T00:00:00Z",
+        "previousFrom": "2026-02-09T00:00:00Z",
+        "previousTo": "2026-02-16T00:00:00Z"
+      }
+    },
+    {
+      "name": "this month to date on 31 March compares with 1–28 February",
+      "preset": {
+        "key": "this-month",
+        "label": "kn.date-range.preset.this-month",
+        "calendar": "month",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-03-31T10:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-02-28T23:00:00Z",
+        "to": "2026-03-31T10:00:00Z",
+        "previousFrom": "2026-01-31T23:00:00Z",
+        "previousTo": "2026-02-28T11:00:00Z"
+      }
+    },
+    {
+      "name": "last month in a leap year",
+      "preset": {
+        "key": "last-month",
+        "label": "kn.date-range.preset.last-month",
+        "calendar": "month",
+        "offset": -1
+      },
+      "now": "2028-03-15T12:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2028-02-01T00:00:00Z",
+        "to": "2028-03-01T00:00:00Z",
+        "previousFrom": "2028-01-01T00:00:00Z",
+        "previousTo": "2028-02-01T00:00:00Z"
+      }
+    },
+    {
+      "name": "this quarter to date",
+      "preset": {
+        "key": "this-quarter",
+        "label": "kn.date-range.preset.this-quarter",
+        "calendar": "quarter",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-05-20T12:00:00Z",
+      "timeZone": "America/New_York",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-04-01T04:00:00Z",
+        "to": "2026-05-20T12:00:00Z",
+        "previousFrom": "2026-01-01T05:00:00Z",
+        "previousTo": "2026-02-20T13:00:00Z"
+      }
+    },
+    {
+      "name": "last quarter",
+      "preset": {
+        "key": "last-quarter",
+        "label": "kn.date-range.preset.last-quarter",
+        "calendar": "quarter",
+        "offset": -1
+      },
+      "now": "2026-01-10T00:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2025-10-01T00:00:00Z",
+        "to": "2026-01-01T00:00:00Z",
+        "previousFrom": "2025-07-01T00:00:00Z",
+        "previousTo": "2025-10-01T00:00:00Z"
+      }
+    },
+    {
+      "name": "this year to date on 29 February clamps the previous year",
+      "preset": {
+        "key": "this-year",
+        "label": "kn.date-range.preset.this-year",
+        "calendar": "year",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2028-02-29T12:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2028-01-01T00:00:00Z",
+        "to": "2028-02-29T12:00:00Z",
+        "previousFrom": "2027-01-01T00:00:00Z",
+        "previousTo": "2027-02-28T12:00:00Z"
+      }
+    },
+    {
+      "name": "last year",
+      "preset": {
+        "key": "last-year",
+        "label": "kn.date-range.preset.last-year",
+        "calendar": "year",
+        "offset": -1
+      },
+      "now": "2026-06-01T00:00:00Z",
+      "timeZone": "Asia/Tokyo",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2024-12-31T15:00:00Z",
+        "to": "2025-12-31T15:00:00Z",
+        "previousFrom": "2023-12-31T15:00:00Z",
+        "previousTo": "2024-12-31T15:00:00Z"
+      }
+    },
+    {
+      "name": "a custom range compares with the same length before it",
+      "custom": {
+        "from": "2026-03-01T00:00:00Z",
+        "to": "2026-03-08T00:00:00Z"
+      },
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-03-01T00:00:00Z",
+        "to": "2026-03-08T00:00:00Z",
+        "previousFrom": "2026-02-22T00:00:00Z",
+        "previousTo": "2026-03-01T00:00:00Z"
+      }
+    },
+    {
+      "name": "date granularity: this month in New York",
+      "preset": {
+        "key": "this-month",
+        "label": "kn.date-range.preset.this-month",
+        "calendar": "month",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-03-31T02:00:00Z",
+      "timeZone": "America/New_York",
+      "weekStart": 1,
+      "granularity": "date",
+      "expected": {
+        "from": "2026-03-01",
+        "to": "2026-03-31",
+        "previousFrom": "2026-02-01",
+        "previousTo": "2026-03-01"
+      }
+    },
+    {
+      "name": "date granularity: rolling 7 days",
+      "preset": {
+        "key": "7d",
+        "label": "kn.date-range.preset.7d",
+        "rolling": "P7D"
+      },
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "date",
+      "expected": {
+        "from": "2026-03-03",
+        "to": "2026-03-11",
+        "previousFrom": "2026-02-24",
+        "previousTo": "2026-03-04"
+      }
+    },
+    {
+      "name": "date granularity: last week",
+      "preset": {
+        "key": "last-week",
+        "label": "kn.date-range.preset.last-week",
+        "calendar": "week",
+        "offset": -1
+      },
+      "now": "2026-03-04T09:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "weekStart": 1,
+      "granularity": "date",
+      "expected": {
+        "from": "2026-02-23",
+        "to": "2026-03-02",
+        "previousFrom": "2026-02-16",
+        "previousTo": "2026-02-23"
+      }
+    }
+  ]
+}

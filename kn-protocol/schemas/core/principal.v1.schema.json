@@ -48,6 +48,14 @@
       ],
       "format": "date-time",
       "description": "(kn-dev spec p5/03 C9) When the caller's current email address was verified (`users.emailVerifiedAt`); null while it is not. Core always sends it; optional for readers of earlier answers."
+    },
+    "timeZone": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64,
+      "description": "(kn-dev spec p2/43 Q1) The IANA zone views compute in (time buckets, date ranges, `now`): the user's own `timezone`, else the tenant's `users.timezone.default`; null when neither is set, and the client uses the device's zone. Core always sends it; optional for readers of earlier answers."
     }
   },
   "$defs": {

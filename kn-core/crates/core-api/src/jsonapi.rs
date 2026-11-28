@@ -196,10 +196,17 @@ pub fn aggregate(
         })
         .collect();
     let group_by: Vec<&str> = query.group_by.iter().map(|f| f.name.as_str()).collect();
-    let data = Resource::new("record-aggregates", core_query::aggregate::id_of(&self_link))
+    let mut resource = Resource::new("record-aggregates", core_query::aggregate::id_of(&self_link))
         .attribute("groupBy", json!(group_by))
         .attribute("total", total)
-        .attribute("groups", Value::Array(groups))
+        .attribute("groups", Value::Array(groups));
+    // Kn-dev spec p2/43 R6: the unit used and the zone, only with `timeBucket`.
+    if let Some(bucket) = &query.bucket {
+        resource = resource
+            .attribute("timeBucket", bucket.unit.name())
+            .attribute("timeZone", json!(bucket.zone));
+    }
+    let data = resource
         .relationship(
             "collection",
             Relationship::to_one(Some(Identifier::new("collections", collection_id))),

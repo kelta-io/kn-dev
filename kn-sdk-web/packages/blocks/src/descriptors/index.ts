@@ -5,10 +5,12 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 import { actionButtonDescriptor } from './action-button.ts';
 import { blocksProviderDescriptor } from './blocks-provider.ts';
+import { chartDescriptor } from './chart.ts';
 import { choiceInputDescriptor } from './choice-input.ts';
 import { columnChooserDescriptor } from './column-chooser.ts';
 import { confirmDialogDescriptor } from './confirm-dialog.ts';
 import { dataTableDescriptor } from './data-table.ts';
+import { dateRangeInputDescriptor } from './date-range-input.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
 import { fieldControlDescriptor } from './field-control.ts';
 import { fieldValueDescriptor } from './field-value.ts';
@@ -34,6 +36,7 @@ import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { searchBoxDescriptor } from './search-box.ts';
+import { statDescriptor } from './stat.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
 import { treeDescriptor } from './tree.ts';
@@ -43,10 +46,12 @@ import { uploadButtonDescriptor } from './upload-button.ts';
 export {
   actionButtonDescriptor,
   blocksProviderDescriptor,
+  chartDescriptor,
   choiceInputDescriptor,
   columnChooserDescriptor,
   confirmDialogDescriptor,
   dataTableDescriptor,
+  dateRangeInputDescriptor,
   favoriteToggleDescriptor,
   fieldControlDescriptor,
   fieldValueDescriptor,
@@ -72,6 +77,7 @@ export {
   relatedListDescriptor,
   routeLinkDescriptor,
   searchBoxDescriptor,
+  statDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
   treeDescriptor,
@@ -117,4 +123,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   uploadButtonDescriptor,
   htmlDocumentDescriptor,
   propertyListDescriptor,
+  chartDescriptor,
+  statDescriptor,
+  dateRangeInputDescriptor,
 ];

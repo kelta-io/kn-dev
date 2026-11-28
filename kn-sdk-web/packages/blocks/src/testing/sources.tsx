@@ -26,7 +26,7 @@ export function StaticSources({
   onReread,
   children,
 }: StaticSourcesProps): ReactNode {
-  const port = useMemo<ViewSourcePort>(
+  const port: ViewSourcePort = useMemo<ViewSourcePort>(
     () => ({
       subscribe: () => () => {},
       version: () => 0,
@@ -46,6 +46,23 @@ export function StaticSources({
       loadMore: (name) => onLoadMore?.(name),
       retry: (name) => onRetry?.(name),
       reread: () => onReread?.(),
+      // A `$source` binding with a path, read from the fixed results; anything else is itself.
+      resolve: (value): Resolved => {
+        if (typeof value !== 'object' || value === null || !('$source' in value)) {
+          return { kind: 'value', value };
+        }
+        const binding = value as { $source: string; path?: readonly (string | number)[] };
+        const status = port.status(binding.$source);
+        if (status.kind !== 'value') {
+          return status;
+        }
+        let current: unknown = status.value;
+        for (const segment of binding.path ?? []) {
+          current =
+            typeof current === 'object' && current !== null ? (current as Record<string, unknown>)[segment] : undefined;
+        }
+        return current === undefined ? { kind: 'missing' } : { kind: 'value', value: current };
+      },
     }),
     [sources, paging, onLoadMore, onRetry, onReread],
   );

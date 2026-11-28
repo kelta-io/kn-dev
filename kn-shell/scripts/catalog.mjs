@@ -54,6 +54,7 @@ const DESCRIPTOR_KEYS = new Set([
   'propsSchema',
   'renderers',
   'slots',
+  'stateInit',
   'surface',
   'testIds',
   'version',
