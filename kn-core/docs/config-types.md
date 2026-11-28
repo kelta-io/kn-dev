@@ -283,7 +283,7 @@ G1 refuses a value that names no theme, and G2 keeps the theme a value names.
 
 ## Trees (kn-dev spec p2/42)
 
-`ui-hierarchies` (table `ui_hierarchy`, migration `0113`) is a config type keyed by `name`, read by
+`ui-hierarchies` (table `ui_hierarchy`, migration `0115`) is a config type keyed by `name`, read by
 every member and written with `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA`. `levels` is kn-protocol's
 `ui/ui-hierarchy-levels.v1`: each level a collection (an `x-kn-ref` by key, restrict, so G1 refuses a
 missing collection and G2 keeps a named one), its label, and either `parent: {level, field}` or

@@ -280,7 +280,7 @@ is the first 16 bytes of the SHA-256 of that link, in hex; `relationships.collec
 ## Trees (kn-dev spec p2/42)
 
 A `LOOKUP` field marked `hierarchical: true` that references its own collection (`fields.hierarchical`,
-migration `0112`; the field validator and the package check refuse it anywhere else) is a tree:
+migration `0114`; the field validator and the package check refuse it anywhere else) is a tree:
 
 - `filter[<ref>][ancestorsOf]=<id>` matches the records on the path from the root to `<id>`'s
   parent; with no `sort` the list answers them root first (`core_query::sql::walk_order`, the
