@@ -1047,7 +1047,7 @@ Every §3 row of a spec from Phase 1 through Phase 2 whose "Visible to a client?
 | C9 | **Date range state is plain strings** in named entries (R27), not an object in one entry. | yes (view authors) | `$state` bindings take no path (view.v1 `stateBinding`), so separate entries bind straight into `filter[…]` and module-route `query` values, with the existing `x-kn-state: string` contract. |
 | C10 | **`stateInit`** in `component.v1` (R31): a closed enum of pure initializers. | yes (descriptor contract) | A range relative to now cannot be a static state default. Without it, every source would read twice on load, the first time with a wrong range. A closed enum keeps it data, and every host implements the same functions from shared vectors. |
 | C11 | **Pie charts are not ported** (§4). | yes | A pie is hard to read, and its table fallback is a bar chart's. Bar covers the job. |
-| C12 | **The zone is the view runtime's `tz`** (R10, R16, R30), not the server's, and not one an author picks. | yes | A chart, a formula and a date range on one page must agree on "today". §5 Q1 asks which zone `tz` should be. |
+| C12 | **The zone is the view runtime's `tz`** (R10, R16, R30), not the server's, and not one an author picks. | yes | A chart, a formula and a date range on one page must agree on "today". §5 Q1: `tz` is the profile `timezone`, then `users.timezone.default`, then the device. |
 
 ### 2.44 — Layout and display controls: tabs, accordion, card, alert, stage path, timeline, progress (`specs/p2/44-controls-layout-display.md`)
 
