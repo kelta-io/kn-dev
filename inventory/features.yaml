@@ -7263,7 +7263,7 @@
   tests: []
   notes: |
     finding: no Playwright offline e2e; offline list reads are best-effort.
-    Spec p8/02 R47 and §5 Q3: the native app keeps only the last answers in memory with a stale banner and queues no writes; a replica is a later slice if a field-work tenant needs it.
+    Spec p8/02 R47 and §5 Q3 (Craig 2026-11-28): the native app keeps only the last answers in memory with a stale banner and queues no writes; a replica is a later slice if a field-work tenant needs it.
 
 - id: shell.pwa-native
   name: "PWA and native (Capacitor) shell"
@@ -7297,7 +7297,7 @@
   tests: []
   notes: |
     planned: slice p8/02
-    Kelta Next only: today's Kelta has no native renderer (spec p8/02 → Reference). Depends on `p2/xx-ui-core` (W3) and `p8/xx-native-auth` (W7). The watch companion is spec p8/02 §5 Q1.
+    Kelta Next only: today's Kelta has no native renderer (spec p8/02 → Reference). Depends on `p2/xx-ui-core` (W3) and `p8/xx-native-auth` (W7). The watch companion (renderer id `watch`) is spec p8/02 §2.W (§5 Q1, Craig 2026-11-28).
 
 - id: core.query.hierarchy
   name: "Tree filter operators and the cycle check (ancestorsOf, descendantOf, HIERARCHY_CYCLE)"
