@@ -5,7 +5,7 @@
     "acceptance/auth": 13,
     "acceptance/authz": 15,
     "acceptance/automation": 18,
-    "acceptance/config": 7,
+    "acceptance/config": 8,
     "acceptance/edge": 12,
     "acceptance/identity": 16,
     "acceptance/metadata-contract": 10,

@@ -328,7 +328,7 @@ expression: to_canonical_pretty(schema)
       "title": "classification",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 29
+      "x-kn-order": 30
     },
     "collectionId": {
       "description": "Collection this row belongs to.",
@@ -352,7 +352,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 27
+      "x-kn-order": 28
     },
     "constraints": {
       "description": "JSON validation constraints for the field.",
@@ -388,7 +388,7 @@ expression: to_canonical_pretty(schema)
       "title": "encrypted",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 28
+      "x-kn-order": 29
     },
     "fieldOrder": {
       "description": "Ordinal position of the field within the collection.",
@@ -428,13 +428,21 @@ expression: to_canonical_pretty(schema)
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
     },
+    "hierarchical": {
+      "default": false,
+      "description": "Whether a LOOKUP on its own collection is a tree: the ancestorsOf and descendantOf filters, the cycle check on writes and the tree picker.",
+      "title": "hierarchical",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 23
+    },
     "immutable": {
       "default": false,
       "description": "Whether an update may resend the stored value but never change it.",
       "title": "immutable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 26
+      "x-kn-order": 27
     },
     "indexed": {
       "default": false,
@@ -529,7 +537,7 @@ expression: to_canonical_pretty(schema)
       "title": "searchable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 25
+      "x-kn-order": 26
     },
     "systemMaintained": {
       "default": false,
@@ -537,7 +545,7 @@ expression: to_canonical_pretty(schema)
       "title": "systemMaintained",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 24
+      "x-kn-order": 25
     },
     "trackHistory": {
       "default": false,
@@ -545,7 +553,7 @@ expression: to_canonical_pretty(schema)
       "title": "trackHistory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 23
+      "x-kn-order": 24
     },
     "uniqueConstraint": {
       "default": false,

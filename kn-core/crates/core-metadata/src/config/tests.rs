@@ -50,6 +50,7 @@ fn phase1_types() {
             "scheduled-jobs",
             "setting-values",
             "trigger-types",
+            "ui-hierarchies",
             "ui-menus",
             "ui-messages",
             "ui-routes",

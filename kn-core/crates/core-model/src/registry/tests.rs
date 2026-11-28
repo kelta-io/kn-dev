@@ -43,6 +43,7 @@ fn built_from_embedded_package_without_db() {
             "ui-menus",
             "list-views",
             "ui-themes",
+            "ui-hierarchies",
             "ui-messages",
             "ui-slot-assignments",
             "validation-rules",

@@ -281,6 +281,18 @@ reference a config item: `ui.theme.active`'s definition schema carries an `x-kn-
 definition (`x-kn-schema-from`), so the walker finds the reference in a tenant or profile value.
 G1 refuses a value that names no theme, and G2 keeps the theme a value names.
 
+## Trees (kn-dev spec p2/42)
+
+`ui-hierarchies` (table `ui_hierarchy`, migration `0113`) is a config type keyed by `name`, read by
+every member and written with `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA`. `levels` is kn-protocol's
+`ui/ui-hierarchy-levels.v1`: each level a collection (an `x-kn-ref` by key, restrict, so G1 refuses a
+missing collection and G2 keeps a named one), its label, and either `parent: {level, field}` or
+`recursive: <self lookup>`. The validator `ui-hierarchy-rules` (`core_metadata::hierarchies`)
+checks the shape (a closed schema: no join chain, read-model field or status history, C2, C3) and
+the order: keys unique, the first level has no parent, a parent names an earlier key, every other
+level has a parent or recurses (code `level`, `400`). Field names are not checked at write: a name
+the collection does not serve answers the level's read `400 INVALID_QUERY`.
+
 ## Document templates and assets (kn-dev spec p6/12)
 
 `document-templates` (table `document_template`) and `document-assets` (`document_asset`) are

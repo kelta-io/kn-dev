@@ -520,6 +520,18 @@ fn build(
                 .map(|op| json!({"name":op.as_str(),"operand":op.operand(entry.storage_config.as_ref().is_some_and(|c| c.many))})).collect();
             field.insert("operators".into(), json!(operators));
         }
+        // Kn-dev spec p2/42 C4: a hierarchical self lookup takes the tree operators too.
+        if row.get(crate::fields::HIERARCHICAL).and_then(Value::as_bool) == Some(true) {
+            field.insert(crate::fields::HIERARCHICAL.into(), json!(true));
+            if let Some(Value::Array(operators)) = field.get_mut("operators") {
+                for op in [
+                    core_catalogs::filter::Operator::AncestorsOf,
+                    core_catalogs::filter::Operator::DescendantOf,
+                ] {
+                    operators.push(json!({"name": op.as_str(), "operand": op.operand(false)}));
+                }
+            }
+        }
         if entry.is_some_and(|entry| entry.computed) {
             field.insert("computed".into(), json!(true));
             field.insert("readOnly".into(), json!(true));

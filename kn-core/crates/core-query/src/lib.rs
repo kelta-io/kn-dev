@@ -13,6 +13,7 @@ pub mod error;
 pub mod eval;
 pub mod get;
 pub mod grammar;
+pub mod hierarchy;
 pub mod include;
 pub mod operator;
 pub mod pagination;

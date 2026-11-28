@@ -1,8 +1,10 @@
 # 2.42 — Trees: hierarchies as config, lazy server-side levels, `kn.tree` and `kn.tree-select`
 
-> **Status:** ⚪ Draft (2026-11-27). §5 answered by Craig (2026-11-27); awaiting spec approval.
+> **Status:** 🟡 In progress (2026-11-27). §5 answered by Craig (2026-11-27). Part 1, the server and
+> the contracts (R11–R16, C1–C4, C7, C8), is built; part 2, `kn.tree`, `kn.tree-select` and the
+> shell (R1–R10, R17–R25, C5, C6, C9, C10), is next.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, acceptance · **Extractor session:** this
-> PR's · **Implementer session:** —
+> PR's · **Implementer session:** p2-42-tree
 > **Reference:** `kelta-io/kelta` at `0e1bb42b`. It has no record tree. Its only trees are the
 > menu builder's `MenuTreeView` (`kelta-ui/app/src/pages/MenuBuilderPage/MenuBuilderPage.tsx`) and
 > `parentId` nesting of `ui-menu-items` (`kelta-ui/app/src/utils/bootstrapCache.ts`). The job comes
@@ -122,22 +124,22 @@ All three were answered by Craig on 2026-11-27, each as recommended:
 | R5 | `acceptance/ui/tests/tree/render.spec.ts › breadcrumbs select an ancestor` | Kelta Next suite |
 | R6, R7 | `acceptance/ui/tests/tree/access.spec.ts › unreadable level is empty; hidden field never requested` | Kelta Next suite |
 | R8, R9, R10, C5 | `acceptance/ui/tests/tree/hierarchy-views.spec.ts › seeded hierarchy view: presets, scoped list, home tree` | Kelta Next suite |
-| R11 | `acceptance/api/tests/records/hierarchy.spec.ts › ancestorsOf returns root-first path` | Kelta Next suite |
-| R11 (RLS) | `acceptance/api/tests/records/hierarchy.spec.ts › ancestorsOf stops at an unreadable step and never crosses tenants` | Kelta Next suite |
-| R12 | `acceptance/api/tests/records/hierarchy.spec.ts › operator refused on a non-self lookup` | Kelta Next suite |
-| R13 | `acceptance/api/tests/records/hierarchy.spec.ts › descendantOf scopes a list` | Kelta Next suite |
-| R14 | `core-query::hierarchy::depth_cap_truncates` and `::cycle_in_data_terminates` | kn-core unit |
-| R15, C4 | `acceptance/api/tests/records/hierarchy.spec.ts › cycle write answers 422 HIERARCHY_CYCLE` | Kelta Next suite |
-| R16, C7 | `acceptance/api/tests/records/aggregate.spec.ts › child counts by parent respect read scope` | Kelta Next suite |
+| R11 | `acceptance/api/tests/hierarchy.spec.ts › ancestorsOf returns root-first path` | Kelta Next suite |
+| R11 (RLS) | `acceptance/api/tests/hierarchy.spec.ts › ancestorsOf stops at an unreadable step and never crosses tenants` (tenants); kn-core `records_it::hierarchy::scope_applies_to_every_step` and `core-query::hierarchy::scope_ends_the_walk` (each step's read scope) | Kelta Next suite + kn-core DB |
+| R12 | `acceptance/api/tests/hierarchy.spec.ts › operator refused on a non-self lookup` | Kelta Next suite |
+| R13 | `acceptance/api/tests/hierarchy.spec.ts › descendantOf scopes a list` | Kelta Next suite |
+| R14 | `core-query::hierarchy::depth_cap_truncates` and `::cycle_in_data_terminates`; `records_it::hierarchy::depth_cap_sets_truncated`; `acceptance/api/tests/hierarchy.spec.ts › past max-depth the walk is truncated` | kn-core DB + suite |
+| R15, C4 | `acceptance/api/tests/hierarchy.spec.ts › cycle write answers 422 HIERARCHY_CYCLE` | Kelta Next suite |
+| R16, C7 | `acceptance/api/tests/hierarchy.spec.ts › child counts by parent respect read scope`; kn-core `records_it::hierarchy::child_counts_respect_read_scope` | Kelta Next suite + kn-core DB |
 | R17, R18 | `acceptance/ui/tests/tree/scale.spec.ts › 10k nodes: one level per request, bounded DOM rows` | Kelta Next suite (seed: `acceptance/ui/fixtures/tree-10k`) |
 | R18, C10 | `kn-sdk-web blocks/src/tree/model.test.ts` against `kn-protocol/ui/conformance/tree/*.json` | kn-sdk-web unit |
 | R21 | `kn-sdk-web blocks/src/tree/model.test.ts › checkbox partial` and `acceptance/ui/tests/tree/select.spec.ts` | unit + suite |
 | R22 | `acceptance/ui/tests/tree/reparent.spec.ts › drag and Move to… write the lookup; refused cycle reverts` | Kelta Next suite |
 | R23 | `kn-sdk-web blocks/src/tree/cache.test.ts › change invalidates only the affected parents` | kn-sdk-web unit |
 | R24 | `acceptance/ui/tests/tree/tree-select.spec.ts › picker excludes self and descendants` | Kelta Next suite |
-| C1 | `acceptance/api/tests/config/ui-hierarchies.spec.ts › plan/apply/export round trip; invalid level refused` | Kelta Next suite |
-| C1 (rule 3) | `core-config::ui_hierarchies::change_broadcasts` | kn-core unit |
-| C2, C3 | `acceptance/api/tests/config/ui-hierarchies.spec.ts › schema has no join or history members` | Kelta Next suite |
+| C1 | `acceptance/config/tests/ui-hierarchies.spec.ts › plan/apply/export round trip; invalid level refused` | Kelta Next suite |
+| C1 (rule 3) | `core-metadata::config::tests::phase1_types` (a config type: every write is a version and a `ConfigChanged`) | kn-core unit |
+| C2, C3 | `acceptance/config/tests/ui-hierarchies.spec.ts › schema has no join or history members` | Kelta Next suite |
 | C5 | `kn-shell src/pages/hierarchyMode.test.ts › deprecated prop maps to the seeded view` (deleted with the prop) | kn-shell unit |
 | C6, C8 | covered by R20 and R11/R13 | — |
 

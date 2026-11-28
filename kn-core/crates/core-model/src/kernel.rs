@@ -597,6 +597,11 @@ fn fields() -> CollectionSpec {
                     .references(COLLECTIONS, "Reference Collection")
                     .replace_on_change()
                     .describe("Id of the collection a relationship field points at."),
+                // Kn-dev spec p2/42 C4.
+                field("hierarchical", "BOOLEAN").default_value(json!(false)).describe(
+                    "Whether a LOOKUP on its own collection is a tree: the ancestorsOf and descendantOf filters, \
+                     the cycle check on writes and the tree picker.",
+                ),
                 field("trackHistory", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether value changes are recorded in field history."),

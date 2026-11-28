@@ -243,6 +243,20 @@ fn kernel_matches_reference() {
                     .clone();
                 let at = fields.iter().position(|f| f["name"] == "relationshipName").unwrap() + 1;
                 fields.insert(at, inverse);
+                // Kn-dev spec p2/42 C4: `hierarchical` follows `referenceCollectionId`.
+                let hierarchical = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "hierarchical")
+                    .unwrap()
+                    .clone();
+                let at = fields
+                    .iter()
+                    .position(|f| f["name"] == "referenceCollectionId")
+                    .unwrap()
+                    + 1;
+                fields.insert(at, hierarchical);
                 // Spec p2/40: JSON:API forbids an attribute named `type`; the field is
                 // `fieldType` (column `type`).
                 for field in fields.iter_mut().filter(|x| x["name"] == json!("type")) {

@@ -110,6 +110,7 @@ field is unknown (C15). Every list sorts by `id` last, so pages are stable (C9).
 | `gt`, `gte`, `lt`, `lte` | `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal` | integer, float, decimal, date, date-time, string, text | `>`, `>=`, `<`, `<=` |
 | `contains`, `starts`, `ends` | `starts_with`, `ends_with` | string, text, JSON (as text) | `LIKE` with `%` and `_` escaped (C10) |
 | `icontains`, `istarts`, `iends`, `ieq` | | as `contains` | `LOWER(col) LIKE LOWER($n)` (C11) |
+| `ancestorsOf`, `descendantOf` | | a `hierarchical` self lookup only (kn-dev spec p2/42) | `id IN (WITH RECURSIVE …)`: see Trees below |
 
 A field whose type names a codec (`RICH_TEXT`: a `rich-text.v1` document, kn-dev spec
 ops/ui-portability Q2) takes `isnull` only; search matches its text instead.
@@ -135,6 +136,7 @@ the expected form otherwise, C12); a non-UUID value for `id` or a reference matc
 | `query.aggregate.max-group-by` | 3 | the most `groupBy` fields (platform) |
 | `query.aggregate.max-groups` | 1000 | the most groups (`400 AGGREGATE_TOO_LARGE` past it) |
 | `query.aggregate.avg-scale` | 6 | the digits an average is rounded to (half-even) |
+| `query.hierarchy.max-depth` | 32 | the most steps of an `ancestorsOf` or `descendantOf` walk (`meta.truncated` past it) |
 | `api.request-timeout-seconds` | 25 | the request deadline |
 | `api.retry-after-seconds` | 1 | `Retry-After` on every `503` |
 
@@ -274,6 +276,36 @@ One `SELECT … GROUP BY` per request, every value bound: each group is one `jso
 `links.self` is the canonical request (parameters sorted by name, field lists as sent); its id
 is the first 16 bytes of the SHA-256 of that link, in hex; `relationships.collection` names the
 `collections` record. A repeated field in a list counts once.
+
+## Trees (kn-dev spec p2/42)
+
+A `LOOKUP` field marked `hierarchical: true` that references its own collection (`fields.hierarchical`,
+migration `0112`; the field validator and the package check refuse it anywhere else) is a tree:
+
+- `filter[<ref>][ancestorsOf]=<id>` matches the records on the path from the root to `<id>`'s
+  parent; with no `sort` the list answers them root first (`core_query::sql::walk_order`, the
+  depth subquery). `filter[<ref>][descendantOf]=<id>` matches every record below `<id>`. Neither
+  matches `<id>` itself; a value that is no UUID matches nothing.
+- Each walk is one recursive CTE (`core_query::hierarchy`: `kn_walk(id, parent, depth)`, `CYCLE id
+  SET kn_cycle USING kn_path`) inside the list's or aggregate's statement, in the caller's
+  `TenantTx`. The tenant predicate and the read scope's conditions are on the anchor and on every
+  recursive step (`hierarchy::bind`, called by `core_api::records` after the parse), so an
+  unreadable step ends the walk and an unreadable start answers nothing. A walk that was never
+  bound matches no row (fail closed).
+- The walk stops at `query.hierarchy.max-depth` steps (the tenant's effective value, at least 1).
+  When rows lie beyond, the answer's `meta.truncated` is `true` (`Engine::truncated`, one `EXISTS`
+  probe per walk); otherwise the member is absent. A cycle already in the data ends the walk.
+- Any other field refuses both operators with R14a's `400 INVALID_QUERY` detail, and the
+  operators are in the detail's accepted list. They apply to no storage type
+  (`core_catalogs::filter::Family::Hierarchy`): the collection schema lists them only on a
+  hierarchical field. `core_query::eval` cannot decide a walk, so a realtime event under such a
+  condition is re-read.
+- Writes: pipeline stage 7 (`core_metadata::hierarchy::check`, after picklists) refuses a
+  hierarchical value that is the record itself or one of its descendants with `422
+  HIERARCHY_CYCLE` at `/data/relationships/<ref>`. The check is one recursive read in the write's
+  transaction, not narrowed by the read scope: a cycle through a row the writer cannot read is
+  still a cycle.
+- Child counts are `_aggregate?groupBy=<ref>&filter[<ref>][in]=<ids>` (C7): no tree member.
 
 ## Optimistic locking (R29, R30, C5–C7)
 

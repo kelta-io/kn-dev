@@ -96,6 +96,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/include.spec.ts` | `core.query.includes`, `core.query.sub-resources` |
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
+| `tests/hierarchy.spec.ts` | `query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
@@ -608,6 +609,23 @@ admin: 17 passed. The `pat.*` setting cases need kelta-io/kn-core#48 (`filter[ke
   case grants the platform-admin role to a new user and revokes it.
 - The tenant B case needs `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`.
 - Tokens are never printed; an assertion message shows a status and an error body only.
+
+## Trees (slice p2/42)
+
+Spec: [`specs/p2/42-tree.md`](../../specs/p2/42-tree.md). The tree operators `ancestorsOf` and
+`descendantOf` on a `hierarchical` self lookup, `meta.truncated` past `query.hierarchy.max-depth`,
+`422 HIERARCHY_CYCLE`, and child counts through `_aggregate`. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/hierarchy.spec.ts` | Playwright `request` spec: `› P2.42 tree operators` (its own fixture) | R11–R16, C4, C7 |
+
+Every describe takes `forSlice('p2/42')` (tag `@p2-42`). `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`
+for `› ancestorsOf stops at an unreadable step and never crosses tenants`; `ALLOW_MUTATION=1` and
+`PLATFORM_TOKEN` for `› past max-depth the walk is truncated`, which sets tenant A's
+`query.hierarchy.max-depth` to 2 and removes the value after. The read scope on each step of a walk
+is kn-core's `records_it::hierarchy::scope_applies_to_every_step`. Every collection is a new
+`acc_p242…` user collection, deleted after the describe.
 
 ## Query breadth (slice p2/03)
 

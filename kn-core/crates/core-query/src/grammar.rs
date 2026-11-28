@@ -160,6 +160,10 @@ pub enum Condition {
         /// The approver's pending records of `collection`, when loaded.
         pending: Option<std::sync::Arc<BTreeSet<Uuid>>>,
     },
+    /// `ancestorsOf` or `descendantOf` on a hierarchical self lookup (kn-dev spec p2/42 R11, R13):
+    /// one recursive walk, matching no row until the read path binds it
+    /// ([`crate::hierarchy::bind`]).
+    Hierarchy(crate::hierarchy::Walk),
     /// The row is an `approval-requests` row of `tenant` with an assignment of `approver`, of any
     /// step and status (kn-dev spec p3/11 C13). The access stage's only; no image decides it.
     Assigned {
@@ -402,6 +406,9 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
         )
     })?;
     let op = group.op;
+    if op.is_hierarchy() {
+        return walk(group, collection, field);
+    }
     // The shared scalar/many-string matrix is also published in collection metadata (p2/15).
     if !op.applies_to_field(field.storage, field.config.many, field.codec) {
         return Err(QueryError::new(
@@ -479,6 +486,56 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
             None => Err(wrong_value(parameter, &field)),
         },
     }
+}
+
+/// Whether `name` is a `LOOKUP` of `collection` on `collection` itself, marked `hierarchical`
+/// (kn-dev spec p2/42 R12, C4).
+pub fn hierarchical(collection: &Collection, name: &str) -> bool {
+    collection.field(name).is_some_and(|field| {
+        field.spec.hierarchical
+            && field.spec.type_key == "LOOKUP"
+            && field
+                .spec
+                .reference
+                .as_ref()
+                .and_then(|reference| reference.collection.as_deref())
+                == Some(collection.name())
+    })
+}
+
+/// An `ancestorsOf` or `descendantOf` group (kn-dev spec p2/42 R11–R13): only on a hierarchical
+/// self lookup, else R12's refusal in the matrix's own words. The last value is the start; a
+/// value that is no id matches no row (finding 5).
+fn walk(group: &Group<'_>, collection: &Collection, field: QueryField) -> Result<Condition, QueryError> {
+    use crate::hierarchy::{Direction, Walk};
+    let op = group.op;
+    if !hierarchical(collection, &field.name) {
+        return Err(QueryError::new(
+            group.parameter,
+            format!(
+                "operator '{}' does not apply to field '{}' of type {}",
+                op.as_str(),
+                field.name,
+                field.type_name
+            ),
+        )
+        .at(&field.name));
+    }
+    let last = group.values.last().copied().unwrap_or_default();
+    let Ok(start) = Uuid::try_parse(last.trim()) else {
+        return Ok(Condition::Nothing);
+    };
+    let direction = if op == Operator::AncestorsOf {
+        Direction::Ancestors
+    } else {
+        Direction::Descendants
+    };
+    Ok(Condition::Hierarchy(Walk {
+        field,
+        direction,
+        start,
+        bound: None,
+    }))
 }
 
 /// The `filter[…]` conditions of a request (R13–R17), as the list reads them: the aggregate's

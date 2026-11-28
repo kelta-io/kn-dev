@@ -1383,6 +1383,8 @@ export type RecordListDocument = JsonApiDocumentCollectionDocument & {
  */
 export type RecordListMeta = {
   page: JsonApiDocumentPageMeta;
+  /** Present when an `ancestorsOf` or `descendantOf` walk stopped at `query.hierarchy.max-depth` with rows beyond it (kn-dev spec p2/42 R14). */
+  truncated?: true;
   [key: string]: unknown;
 };
 
@@ -1411,7 +1413,7 @@ export type RecordListLinks = {
  *
  * Source: `openapi/core/records.yaml#/components/schemas/filter-operator`.
  */
-export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "containsAny" | "containsAll" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
+export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "containsAny" | "containsAll" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in" | "ancestorsOf" | "descendantOf";
 
 /**
  * Realtime client message v1

@@ -140,6 +140,16 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/api/tests/hierarchy.spec.ts",
+    "file": "acceptance/api/README.md",
+    "line": 98,
+    "suite": "acceptance/api",
+    "rows": [
+      "query.hierarchy"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/api/tests/include.spec.ts",
     "file": "acceptance/api/README.md",
     "line": 96,
@@ -903,6 +913,16 @@
     "suite": "acceptance/config",
     "rows": [
       "environments.sandboxes"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/config/tests/ui-hierarchies.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 83,
+    "suite": "acceptance/config",
+    "rows": [
+      "ui.tree"
     ],
     "tags": []
   },

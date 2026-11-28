@@ -851,6 +851,12 @@ codes:
     detail: "The rollup value does not fit its field"
     since: p2/27
     description: "A child write would take a parent's `SUM` past `numeric(28,10)` (kn-dev spec p2/27). `meta.field` names the rollup; nothing is stored."
+  - code: HIERARCHY_CYCLE
+    status: 422
+    title: Unprocessable Content
+    detail: "'<field>' cannot be the record itself or one of its descendants: that would make a cycle"
+    since: p2/42
+    description: "A write sets a hierarchical self lookup (`hierarchical: true`) to the record itself or to one of its descendants (kn-dev spec p2/42 R15). `source.pointer` names the lookup; the check runs in the write's transaction and nothing is stored."
   - code: FORMULA_RETURN_TYPE_IMMUTABLE
     status: 400
     title: Validation Error
