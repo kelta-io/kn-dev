@@ -2788,7 +2788,7 @@
       "properties": {
         "collapsed": {
           "default": false,
-          "description": "The state until the user changes it; the browser then keeps theirs.",
+          "description": "The state until the user changes it; then the user's own state wins, on every device.",
           "title": "Collapsed",
           "type": "boolean",
           "x-kn-order": 2
@@ -2827,7 +2827,7 @@
       "parts": [],
       "root": "record-section"
     },
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   {
     "a11y": {

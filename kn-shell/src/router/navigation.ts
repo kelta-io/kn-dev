@@ -123,6 +123,17 @@ export function useShellNavigation(): ShellNavigation {
   return useMemo<ShellNavigation>(() => {
     const path = (route: string, params?: RouteParams): string | null =>
       typeof route === 'string' ? routes.path(route, params) : null;
+    // The web host's way out (kn-dev spec ops/ui-portability R23): a tab without an opener, or a
+    // full load of this page. The caller has checked the URL.
+    const openExternal: BlocksNavigation['openExternal'] = ({ url, newTab, replace }) => {
+      if (newTab) {
+        window.open(url, '_blank', 'noopener');
+      } else if (replace === true) {
+        pageNavigation.replace(url);
+      } else {
+        pageNavigation.assign(url);
+      }
+    };
     return {
       has: (route) => routes.get(route) !== undefined,
       href: (route, params) => {
@@ -136,11 +147,7 @@ export function useShellNavigation(): ShellNavigation {
       navigate: (route, params, options) => {
         const external = externalTarget(routes, route);
         if (external !== null) {
-          if (external.newTab) {
-            window.open(external.url, '_blank', 'noopener');
-          } else {
-            pageNavigation.replace(external.url);
-          }
+          openExternal({ url: external.url, newTab: external.newTab, replace: true });
           return;
         }
         const found = path(route, params);
@@ -157,6 +164,7 @@ export function useShellNavigation(): ShellNavigation {
         const found = recordRouteFor(routes, permissions.systemPermissions, collection, area);
         return found === null ? null : { route: found.route, params: { ...found.params, id } };
       },
+      openExternal,
       current: () => page,
       query: (name) => new URLSearchParams(currentQuery).get(name),
     };

@@ -2,8 +2,10 @@
 // density, applied to `<html>` on boot and whenever any of them changes (a `system` mode follows
 // `prefers-color-scheme` as it changes, R1). A choice in the user menu applies at once (R2) and
 // is written as the caller's own value, which roams (R5, C6); a failed write reaches no one (R6).
+// Resolution is `@kn/ui`'s pure `resolveTheme`; the web host draws it with `webTheme` and caches
+// the mode in its `ThemeCache` (kn-dev spec ops/ui-portability R21).
 import { useApi } from '@kn/sdk/react';
-import { applyThemeMode, readThemeMode, type ThemeMode, writeThemeMode } from '@kn/ui';
+import { resolveTheme, storageThemeCache, type ThemeMode, webTheme } from '@kn/ui';
 import {
   createContext,
   type ReactNode,
@@ -14,9 +16,9 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { applyTheme, applyThemeFor, type Density, type ResolvedMode, storeTheme, type UiTheme } from './apply.ts';
-import { applyDensity, clearDensity, DENSITY_SETTING, effectiveDensity } from './density.ts';
-import { DARK_QUERY, effectiveMode, MODE_SETTING, prefersDark, resolveMode } from './mode.ts';
+import { type Density, type ResolvedMode, storeTheme, type UiTheme } from './apply.ts';
+import { DENSITY_SETTING } from './density.ts';
+import { DARK_QUERY, MODE_SETTING, prefersDark } from './mode.ts';
 import { writeOwnSetting } from './settings.ts';
 
 export interface ThemeValue {
@@ -30,13 +32,13 @@ export interface ThemeValue {
 
 export interface ThemeEnv {
   readonly storage: Storage;
-  readonly root: HTMLElement;
+  /** Where the look is drawn; `<html>` (`@kn/ui`'s web theme) when absent. */
+  readonly root?: HTMLElement | undefined;
   readonly matchMedia: ((query: string) => MediaQueryList) | undefined;
 }
 
 const browserEnv = (): ThemeEnv => ({
   storage: globalThis.localStorage,
-  root: document.documentElement,
   matchMedia: globalThis.matchMedia?.bind(globalThis),
 });
 
@@ -77,35 +79,33 @@ export function ThemeProvider({
 }): ReactNode {
   const api = useApi();
   const { storage, root, matchMedia } = useMemo(() => env ?? browserEnv(), [env]);
+  const host = useMemo(() => webTheme(root), [root]);
+  const cache = useMemo(() => storageThemeCache(storage), [storage]);
   // A choice made in this page wins over the value boot read, which it has replaced on the server.
   const [modeChoice, setModeChoice] = useState<ThemeMode | null>(null);
   const [densityChoice, setDensityChoice] = useState<Density | null>(null);
   const dark = usePrefersDark(matchMedia);
 
-  const mode = modeChoice ?? effectiveMode(settings[MODE_SETTING], theme);
-  const density = densityChoice ?? effectiveDensity(settings[DENSITY_SETTING], theme);
-  const resolved = resolveMode(mode, dark);
+  const modeValue = modeChoice ?? settings[MODE_SETTING];
+  const densityValue = densityChoice ?? settings[DENSITY_SETTING];
+  const look = useMemo(
+    () => resolveTheme({ mode: modeValue, density: densityValue, theme, prefersDark: dark }),
+    [modeValue, densityValue, theme, dark],
+  );
+  const { mode, resolved, density } = look;
 
   useLayoutEffect(() => {
-    applyThemeMode(mode, root);
-    applyThemeFor(theme, resolved, root);
-    applyDensity(density, root);
+    host.apply(look);
     // The server's value now decides; the caches only serve the next page's first paint. No
     // cache is written for a mode it already reads as (nothing cached is system).
-    if (readThemeMode(storage) !== mode) {
-      writeThemeMode(mode, storage);
+    if (cache.readMode() !== mode) {
+      cache.writeMode(mode);
     }
     storeTheme(storage, slug, theme);
-  }, [mode, resolved, density, theme, root, storage, slug]);
+  }, [look, mode, theme, host, cache, storage, slug]);
 
   // Leaving the workspace returns to the built-in look; the cached mode stays on `<html>`.
-  useLayoutEffect(
-    () => () => {
-      applyTheme(null, root);
-      clearDensity(root);
-    },
-    [root],
-  );
+  useLayoutEffect(() => () => host.reset(), [host]);
 
   const chooseMode = useCallback(
     (next: ThemeMode) => {

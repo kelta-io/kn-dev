@@ -7,14 +7,14 @@ import { applyStoredThemeMode, prefersDark, resolveMode } from './mode.ts';
 
 export interface FirstPaintDeps {
   readonly storage: Storage;
-  readonly root: HTMLElement;
+  /** Where the look is drawn; `<html>` (`@kn/ui`'s web theme) when absent. */
+  readonly root?: HTMLElement | undefined;
   readonly pathname: string;
   readonly matchMedia: ((query: string) => MediaQueryList) | undefined;
 }
 
 const browserDeps = (): FirstPaintDeps => ({
   storage: globalThis.localStorage,
-  root: document.documentElement,
   pathname: globalThis.location.pathname,
   matchMedia: globalThis.matchMedia?.bind(globalThis),
 });

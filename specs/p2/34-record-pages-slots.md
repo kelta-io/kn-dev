@@ -141,7 +141,7 @@ tenants' forms already run without them. A reviewed `$form` binding joins 29 whe
 | R1, R2 | `tests/record-pages.spec.ts › with no assignment the generated page renders` | ui-runtime |
 | R3, R10, R16 | `tests/record-pages.spec.ts › the validator refuses a bad page or assignment` | ui-runtime |
 | R4, R5, R6, R8, R9 | `tests/record-pages.spec.ts › an assigned view arranges the record page` | ui-runtime |
-| R7 | `tests/record-pages.spec.ts › a placed field the caller may not read stays hidden` | ui-runtime |
+| R7 | `tests/record-pages.spec.ts › a section whose fields the caller cannot read is not shown` (renamed by spec ops/ui-portability R18) | ui-runtime |
 | R11 | `tests/record-pages.spec.ts › an assigned form saves and refuses a missing required field` | ui-runtime |
 | R12 | `tests/record-pages.spec.ts › a lost view falls back to the default page` | ui-runtime |
 | R13 | `tests/record-pages.spec.ts › inline edit in a view keeps if-match` | ui-runtime |

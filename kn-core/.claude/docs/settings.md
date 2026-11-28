@@ -266,3 +266,12 @@ one `RICH_TEXT` value's document, serialized. Seeded in `core_settings::seed` an
 `core_metadata::pipeline` through `QuotaRules::limit_in` (the write's tenant view), with the seeded
 default when no reader is bound; more answers `400 maxLength` at the field. A protected field's
 value is not measured (it is sealed).
+
+## The `ui.layout.collapsed` user setting (kn-dev spec ops/ui-portability R20)
+
+Seeded in `core_settings::seed` and `metadata/system/platform/setting-definitions.json`: scope
+user only, exposure `client`, `userEditable`, default `{}`, an object from `<view>/<node>` to a
+boolean. kn-core serves it in `GET /api/me/settings` and stores each user's value through
+`/api/me/setting-values` like `ui.list.mode-choices`; `settings.value-max-bytes` bounds it, and
+`@kn/blocks`' `UserPrefs` keeps the newest 500 entries. kn-core reads nothing from it: it is the
+user's section collapse state, read and written only by the UI.

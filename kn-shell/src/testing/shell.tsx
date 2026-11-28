@@ -2,7 +2,7 @@
 // route rows (`test/fixtures/`), the real router, chromes and registry, `@kn/shell-api`, and a
 // `ShellValue` whose moves are recorded. Never imported by app code. A bundle's tests render its
 // pages through it, with `bundles` loading the bundle's source (spec p2/09a).
-import { BlocksProvider, type ModuleRouteRef, type RecordAction } from '@kn/blocks';
+import { BlocksProvider, type Files, type ModuleRouteRef, NO_FILES, type RecordAction } from '@kn/blocks';
 import { createApiClient, type PrincipalPermissions, type UiMenuItems } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
 import { I18nProvider, Toaster } from '@kn/ui';
@@ -565,13 +565,18 @@ const same = (children: ReactNode): ReactNode => children;
 const NO_NAVIGATION = {
   href: () => '#',
   navigate: () => undefined,
+  openExternal: () => undefined,
 };
 const FALLBACKS = { Forbidden: AccessDeniedRoute, NotFound };
 
 /** Renders one component with the shell's providers and a memory router, outside the route tree. */
 export function renderWithShell(
   ui: ReactNode,
-  options: ShellOptions & { readonly recordActions?: Readonly<Record<string, RecordAction>> } = {},
+  options: ShellOptions & {
+    readonly recordActions?: Readonly<Record<string, RecordAction>>;
+    /** The host's files; default none. */
+    readonly files?: Files;
+  } = {},
 ) {
   const harness = testShell(options);
   const router = createMemoryRouter(
@@ -586,6 +591,7 @@ export function renderWithShell(
             fallbacks={FALLBACKS}
             settings={harness.shell.settings}
             userId={harness.shell.principal.userId}
+            files={options.files ?? NO_FILES}
           >
             {ui}
           </BlocksProvider>

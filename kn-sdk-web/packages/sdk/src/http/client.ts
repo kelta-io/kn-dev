@@ -47,7 +47,12 @@ export interface ApiSession {
 export interface ApiClientOptions {
   /** The workspace; the client adds the `/{slug}` prefix itself. */
   slug: string;
-  /** `window.location.origin`. */
+  /**
+   * The workspace's origin: any secure origin (HTTPS, or HTTP on loopback, with no userinfo). The
+   * client sends only there and refuses links to another. The web host passes
+   * `window.location.origin`; a native host passes its configured workspace URL (kn-dev spec
+   * ops/ui-portability R24).
+   */
   origin: string;
   /** `ui.http.timeout-ms`; 30 000 before settings load. */
   timeoutMs: () => number;

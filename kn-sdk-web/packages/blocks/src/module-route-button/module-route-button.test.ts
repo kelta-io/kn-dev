@@ -51,7 +51,7 @@ function mount(
       client,
       messages: { ...MESSAGES, ...options.messages },
       routes: options.routes ?? [ROUTE],
-      openUrl,
+      openExternal: ({ url }: { readonly url: string }) => openUrl(url),
       props: { ...PROPS, ...options.props },
     }),
   );

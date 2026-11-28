@@ -1,7 +1,7 @@
 // The root of the route tree: what every page gets from the shell (the blocks' navigation,
 // permissions, record actions, fallbacks, the signed-in user and the realtime registry; the menus'
 // count slots), the route announcer, and the error page of a failed lazy page (C16).
-import { type BlocksFallbacks, BlocksProvider, type RecordAction } from '@kn/blocks';
+import { type BlocksFallbacks, BlocksProvider, type RecordAction, webFiles } from '@kn/blocks';
 import { ErrorMessage, LiveRegion, Page, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Outlet, useRouteError } from 'react-router';
@@ -45,6 +45,7 @@ export function ShellRoot({
       userId={principal.userId}
       realtime={realtime}
       moduleRoutes={moduleRoutes}
+      files={webFiles}
     >
       <MenuCountContext.Provider value={countSlots}>
         <Outlet />

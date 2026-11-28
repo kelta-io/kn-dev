@@ -7303,8 +7303,19 @@
     - kn-sdk-web/packages/blocks/src/richText.test.ts
     - kn-sdk-web/packages/blocks/src/RichTextEditor.test.tsx
     - "kn-dev:acceptance/api/tests/field-types.spec.ts"
+    - kn-sdk-web/packages/blocks/src/record-page.test.ts
+    - kn-sdk-web/packages/blocks/src/RecordForm.test.tsx
+    - kn-sdk-web/packages/blocks/src/RecordSection.test.tsx
+    - kn-sdk-web/packages/blocks/src/module-route-button/ModuleRouteButton.test.tsx
+    - kn-sdk-web/packages/ui/src/theme.test.ts
+    - kn-sdk-web/packages/sdk/src/http/client.test.ts
+    - kn-shell/src/router/navigation.test.ts
+    - kn-shell/src/views/file-input.test.tsx
+    - kn-shell/src/views/documents.test.tsx
+    - acceptance/ui-runtime/tests/record-pages.spec.ts
+    - acceptance/ui-runtime/tests/routes.spec.ts
   notes: |
-    Built so far (PRs 1, 2 and 5 of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17); the kn-core publish check keyed on `surface` and the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`) with its client mirror (R6–R12); rich text as a `rich-text.v1` document (R25–R32: `kn-rich-text`, the `rich-text` codec, the `rich-text-ast` migrate step, the TS mirror and editor; spec §9). Pending: the ports (R18–R24, R33, R34), the theme scale (R35, R36).
+    Built so far (PRs 1, 2, 3 and 5 of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17); the kn-core publish check keyed on `surface` and the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`) with its client mirror (R6–R12); the host ports (R18–R24, R33, R34): `sectionContent` decides a record section from data, a failed save focuses through a ref, the user setting `ui.layout.collapsed` keeps section collapse (`UserPrefs`), theme resolution is pure behind `Theme.apply`, `openExternal` is required, and files go through the `Files` port (`webFiles` on the web); rich text as a `rich-text.v1` document (R25–R32: `kn-rich-text`, the `rich-text` codec, the `rich-text-ast` migrate step, the TS mirror and editor; spec §9). Pending: the theme scale (R35, R36).
     Spec specs/ops/ui-portability.md (2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
     Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).
 

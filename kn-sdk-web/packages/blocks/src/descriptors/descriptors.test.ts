@@ -28,6 +28,7 @@ describeDescriptors({
     },
     'kn.record-detail': {
       relatedGroups: "The shell's grouped related lists, rendered: never metadata.",
+      railContents: "The rail's children as data, from the runtime.",
     },
     'kn.record-page-provider': {
       slotActions: "The shell's resolved `detail.actions` rows.",
@@ -35,7 +36,8 @@ describeDescriptors({
     },
     'kn.record-section': {
       name: "The view node's id, from the runtime.",
-      storageKey: 'Tenant, view and node id, from the runtime.',
+      prefKey: "The `<view>/<node>` key of the user's collapse state, from the runtime.",
+      contents: "The section's children as data, from the runtime.",
     },
     'kn.blocks-provider': {
       navigation: "The shell's router: href and navigate by route name.",
@@ -44,6 +46,7 @@ describeDescriptors({
       userId: "The signed-in user's id, from the shell's session: never configuration.",
       realtime: "The shell's realtime registry: code the shell provides.",
       moduleRoutes: "The UI manifest's module routes for this user, from the shell's boot load.",
+      files: "The host's Files port (pick, save, capture, share): code each host provides.",
     },
   },
 });

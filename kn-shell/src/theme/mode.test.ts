@@ -4,7 +4,7 @@ import { MemoryStorage } from '../testing/fakes.ts';
 import { THEME } from '../testing/theme.ts';
 import { applyStoredThemeMode, effectiveMode, prefersDark, resolveMode, type ThemeModeDeps } from './mode.ts';
 
-function deps(stored?: string): ThemeModeDeps {
+function deps(stored?: string): ThemeModeDeps & { readonly root: HTMLElement } {
   const storage = new MemoryStorage();
   if (stored !== undefined) {
     storage.setItem(THEME_MODE_KEY, stored);

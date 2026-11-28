@@ -91,6 +91,24 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     await expect(page).toHaveURL('https://example.com/');
   });
 
+  // Kn-dev spec ops/ui-portability R23: the web host's `openExternal` opens a new tab with noopener.
+  test('an external route opens a new tab with noopener', async ({ context, page, request }) => {
+    const out = await makeRoute(request, owned, routeRow(`/${segment()}`, { ...external('https://example.com/'), newTab: true }));
+    const go = { kind: 'component', id: 'go', type: 'kn.action-button', componentVersion: '1.0.0', props: { label: 'Go out', route: out.name }, slots: {}, events: {} };
+    const view = await makeView(request, owned, definition([heading('Leaves in a tab'), go]));
+    const route = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name)));
+    await context.route('https://example.com/**', reply => reply.fulfill({ status: 200, contentType: 'text/html', body: 'outside' }));
+    await signIn(page);
+    await page.goto(shellPath(route.path));
+    await expect(page.getByRole('heading', { name: 'Leaves in a tab' })).toBeVisible();
+    const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'Go out' }).click()]);
+    await tab.waitForLoadState();
+    await expect(tab).toHaveURL('https://example.com/');
+    expect(await tab.evaluate(() => window.opener), 'noopener: the new tab has no opener').toBeNull();
+    await expect(page.getByRole('heading', { name: 'Leaves in a tab' }), 'the app stays where it was').toBeVisible();
+    await tab.close();
+  });
+
   test('a member can neither write nor list routes', async ({ request }) => {
     const member = required('MEMBER_TOKEN');
     expect((await api(request, 'GET', '/api/ui-routes', undefined, { token: member })).status).toBe(403);

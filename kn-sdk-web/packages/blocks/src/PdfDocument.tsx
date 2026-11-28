@@ -1,6 +1,7 @@
 import { useApi } from '@kn/sdk/react';
 import { useT } from '@kn/ui';
 import { useRef, useState } from 'react';
+import { useBlocks } from './context.tsx';
 
 interface Preview {
   name: string;
@@ -23,13 +24,15 @@ function isPreview(value: unknown): value is Preview {
 export function PdfDocument({ value }: { value: unknown }) {
   const t = useT();
   const api = useApi();
+  const { files } = useBlocks();
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   if (!isPreview(value)) return <span>{t('blocks.pdf.unavailable')}</span>;
-  async function download(id: string) {
+  /** The kn-files presigned link (spec p6/04), handed to the host's `Files.save` (ops/ui-portability R34). */
+  async function download(id: string, name: string) {
     setPending(true);
     setError('');
     try {
@@ -42,7 +45,7 @@ export function PdfDocument({ value }: { value: unknown }) {
       if (response.status < 200 || response.status >= 300) throw new Error();
       const link = new URL(JSON.parse(new TextDecoder().decode(response.body)).data.attributes.url);
       if (!['https:', 'http:'].includes(link.protocol)) throw new Error();
-      window.location.assign(link.href);
+      await files.save({ name, type: 'application/pdf', data: { url: link.href } });
     } catch {
       setError(t('blocks.pdf.failure'));
     } finally {
@@ -67,7 +70,7 @@ export function PdfDocument({ value }: { value: unknown }) {
           type="button"
           data-testid="kn-files-download"
           disabled={pending}
-          onClick={() => void download(value.attachmentId)}
+          onClick={() => void download(value.attachmentId, value.name)}
         >
           {t('blocks.pdf.download')}
         </button>

@@ -424,3 +424,11 @@ function matchesPattern(pattern: string, text: string): boolean {
     return true;
   }
 }
+
+/**
+ * The field to focus after a failed save (kn-dev spec ops/ui-portability R19): the first in form
+ * order with an error, decided from the form's data; null when none has one.
+ */
+export function firstInvalidField(order: readonly string[], invalid: (name: string) => boolean): string | null {
+  return order.find(invalid) ?? null;
+}

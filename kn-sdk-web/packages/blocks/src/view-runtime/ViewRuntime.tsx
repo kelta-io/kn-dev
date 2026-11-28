@@ -28,6 +28,7 @@ import {
 import { BlocksProvider, useBlocks } from '../context.tsx';
 import type { RecordFormControls } from '../RecordForm.tsx';
 import { type SectionTab, type SectionTabRegister, SectionTabs } from '../record-page.tsx';
+import type { SectionChild } from '../section-content.ts';
 import { isUserToken } from '../userToken.ts';
 import { compatible, contractProblems, isAuthoring, isBinding, stateRefProblems } from './check.ts';
 import {
@@ -48,6 +49,7 @@ import {
   type ViewRegistryEntry,
 } from './registry.tsx';
 import type { AdmittedView } from './render.ts';
+import { type SectionReader, sectionChildren } from './sections.ts';
 import { ViewStateContext, type ViewStatePort } from './statePort.ts';
 import { isRecord, ownValue, type ValueSchema, valueProblem } from './values.ts';
 
@@ -116,7 +118,11 @@ function PreviewScope({
   const blocks = useBlocks();
   const inner = useMemo(() => readOnlyClient(client, preview.onInert), [client, preview]);
   const navigation = useMemo(
-    () => ({ ...blocks.navigation, navigate: () => preview.onInert('navigate') }),
+    () => ({
+      ...blocks.navigation,
+      navigate: () => preview.onInert('navigate'),
+      openExternal: () => preview.onInert('navigate'),
+    }),
     [blocks.navigation, preview],
   );
   const stayHere = (event: MouseEvent<HTMLDivElement>) => {
@@ -169,6 +175,8 @@ interface RuntimeContext {
   readonly drafts: ViewDraftPort | undefined;
   /** `<tenant>/<view>`: what a browser keeps per node (spec p2/34 R5). */
   readonly storagePrefix: string;
+  /** The view's name: a user preference's key is `<view>/<node>` (ops/ui-portability R20). */
+  readonly viewName: string;
 }
 
 const Runtime = createContext<RuntimeContext | null>(null);
@@ -452,24 +460,64 @@ function isTabGroup(node: ViewDefinitionNode): boolean {
   );
 }
 
+/** The node's registry entry, when this host may render it here (known, compatible, not setup-only). */
+function usableEntry(
+  node: ViewDefinitionComponentNode,
+  registry: ViewRegistry,
+  setupRoute: boolean,
+): ViewRegistryEntry | undefined {
+  const entry = registry.get(node.type);
+  return entry !== undefined && compatible(entry, node.componentVersion) && (!isAuthoring(entry) || setupRoute)
+    ? entry
+    : undefined;
+}
+
+/** The node's contract fails: it shows a node-local error in place of the component. */
+function brokenNode(node: ViewDefinitionComponentNode, entry: ViewRegistryEntry, controller: ViewController): boolean {
+  const raw = node as unknown as Record<string, unknown>;
+  // An input whose entry is undeclared or of another type stays a node-local error (C17).
+  return (
+    contractProblems(raw, entry, '').length > 0 ||
+    stateRefProblems(raw, entry, controller.definition.state, '').length > 0
+  );
+}
+
+/** The slots a block decides from as data (R18): a section's children, the detail's rail. */
+const CONTENT_SLOTS: Readonly<Record<string, readonly string[]>> = {
+  'kn.record-section': ['children'],
+  'kn.record-detail': ['rail'],
+};
+
+function contentsOf(
+  node: ViewDefinitionComponentNode,
+  controller: ViewController,
+  registry: ViewRegistry,
+  setupRoute: boolean,
+): Readonly<Record<string, readonly SectionChild[]>> | undefined {
+  const names = CONTENT_SLOTS[node.type];
+  if (names === undefined) {
+    return undefined;
+  }
+  const reader: SectionReader = {
+    visibility: (child) => controller.visibility(child),
+    resolve: (value) => controller.resolve(value),
+    renders: (child) => {
+      if (child.kind !== 'component') return true;
+      const entry = usableEntry(child, registry, setupRoute);
+      return entry !== undefined && !brokenNode(child, entry, controller);
+    },
+  };
+  return Object.fromEntries(names.map((name) => [name, sectionChildren(node.slots[name] ?? [], reader)]));
+}
+
 function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode }): ReactNode {
   const groupIds = useContext(GroupIds);
-  const { controller, registry, setupRoute, drafts, storagePrefix } = useRuntime();
+  const { controller, registry, setupRoute, drafts, storagePrefix, viewName } = useRuntime();
   const t = useT();
   const testId = `view-node-${node.id}`;
-  const entry = registry.get(node.type);
-  const usable = entry !== undefined && compatible(entry, node.componentVersion) && (!isAuthoring(entry) || setupRoute);
-  const broken = useMemo(() => {
-    if (!usable) {
-      return false;
-    }
-    const raw = node as unknown as Record<string, unknown>;
-    // An input whose entry is undeclared or of another type stays a node-local error (C17).
-    return (
-      contractProblems(raw, entry, '').length > 0 ||
-      stateRefProblems(raw, entry, controller.definition.state, '').length > 0
-    );
-  }, [usable, entry, node, controller]);
+  const entry = usableEntry(node, registry, setupRoute);
+  const usable = entry !== undefined;
+  const broken = useMemo(() => entry !== undefined && brokenNode(node, entry, controller), [entry, node, controller]);
   // A node that cannot render reads nothing.
   useHolds(controller, usable && !broken ? controller.sourcesOf(node) : []);
   const form = useMemo(() => nodeFormControls(controller, drafts, node.id), [controller, drafts, node.id]);
@@ -523,6 +571,7 @@ function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode })
   const on = Object.fromEntries(
     Object.keys(node.events).map((event) => [event, () => void controller.dispatch(node.id, event)]),
   );
+  const contents = contentsOf(node, controller, registry, setupRoute);
   const pending = Object.keys(node.events).some((event) => controller.isPending(node.id, event));
   const rendered = groupIds?.has(node.id) ? (
     <RelatedGroup title={String(outcome.props.title)} collapsed={outcome.props.collapsed === true}>
@@ -533,6 +582,7 @@ function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode })
       testId={testId}
       nodeId={node.id}
       storageKey={`${storagePrefix}/${node.id}`}
+      {...(contents === undefined ? {} : { contents, prefKey: `${viewName}/${node.id}` })}
       props={outcome.props}
       slots={slots}
       on={on}
@@ -779,6 +829,7 @@ function MountedView(props: ViewRuntimeProps): ReactNode {
       setupRoute: props.setupRoute === true,
       drafts: props.drafts,
       storagePrefix: `${props.view.tenantId}/${props.view.name}`,
+      viewName: props.view.name,
     }),
     [controller, props.registry, props.setupRoute, props.drafts, props.view.tenantId, props.view.name],
   );

@@ -1,4 +1,5 @@
 /** Draft P2/34: a record page is a view, and slot assignments place it. No mocked replies. */
+import { memberToken, removeOwnSetting } from '../support/config';
 import { forSlice } from '../support/slices';
 import { api, attributes, definition, expect, required, resource, signIn, test, type Json } from '../support/runtime';
 import { Owned, expectFieldError, expectViewDiagnostic, expectNoReload, grantMemberRead, key, makeRecord, makeSlot, makeView, manifest, markDocument, profileName, rowsOf, shellPath, write } from '../support/routing';
@@ -13,6 +14,14 @@ const formPage = (collection: string, fields = ['subject']): Json => definition(
   { collection, id: { $route: 'id' } },
   { sections: [node('main', 'kn.record-section', { title: 'Fill in' }, { children: fields.map(field => node(`f-${field}`, 'kn.record-control', { field })) })] })]);
 const viewOf = (ref: string) => ({ kind: 'view', ref });
+const button = (id: string, label: string, action: string): Json => ({ kind: 'component', id, type: 'kn.button', componentVersion: '1.0.0', props: {},
+  slots: { children: [{ kind: 'text', id: `${id}Label`, value: label }] }, events: { click: [action] } });
+/** A record page whose one section holds one field, shown only while the view state `show` is true. */
+const ruledPage = (collection: string): Json => ({ ...definition([node('page', 'kn.record-detail',
+  { collection, id: { $route: 'id' } },
+  { body: [button('reveal', 'Reveal', 'reveal'),
+    node('main', 'kn.record-section', { title: 'Ruled' }, { children: [{ ...node('subject', 'kn.record-field', { field: 'subject', label: 'What' }), visible: { $state: 'show' } }] })] })]),
+  state: { show: { schema: { type: 'boolean' }, default: false } }, actions: { reveal: { kind: 'setState', name: 'show', value: true } } });
 /** p2/20's file-name spelling of a natural key (acceptance/config `encodeKey`). */
 const treeKey = (key: string) => Array.from(Buffer.from(key, 'utf8'))
   .map(byte => /[a-z0-9_-]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('');
@@ -61,7 +70,8 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     await expect(page.getByText('Acceptance subject')).toBeVisible();
   });
 
-  test('a placed field the caller may not read stays hidden', async ({ page, request }) => {
+  // Kn-dev spec ops/ui-portability R18 (was "a placed field the caller may not read stays hidden").
+  test('a section whose fields the caller cannot read is not shown', async ({ page, request }) => {
     const fixture = await makeRecord(request, owned);
     const { collection, record } = fixture;
     await grantMemberRead(request, owned, fixture);
@@ -79,6 +89,48 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     await page.goto(recordUrl(collection, record));
     await expect(page.getByRole('heading', { name: 'Arranged' })).toHaveCount(0);
     await expect(page.getByText('Acceptance subject')).toHaveCount(0);
+  });
+
+  // Kn-dev spec ops/ui-portability R18: the section's content is decided from the view's data.
+  test('a section appears when its field\'s rule becomes true', async ({ page, request }) => {
+    const { collection, record } = await makeRecord(request, owned);
+    const view = await makeView(request, owned, ruledPage(collection));
+    await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
+    await signIn(page);
+    await page.goto(recordUrl(collection, record));
+    const reveal = page.getByRole('button', { name: 'Reveal', exact: true });
+    await expect(reveal).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Ruled' })).toHaveCount(0);
+    await reveal.click();
+    await expect(page.getByRole('heading', { name: 'Ruled' })).toBeVisible();
+    await expect(page.getByText('Acceptance subject')).toBeVisible();
+  });
+
+  // Kn-dev spec ops/ui-portability R20: the collapse is the user's setting `ui.layout.collapsed`.
+  test('section collapse follows the user to a new browser context', async ({ browser, page, request }) => {
+    const fixture = await makeRecord(request, owned);
+    const { collection, record } = fixture;
+    await grantMemberRead(request, owned, fixture);
+    const view = await makeView(request, owned, recordPage(collection));
+    await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
+    const other = await browser.newContext();
+    try {
+      await signIn(page, true);
+      await page.goto(recordUrl(collection, record));
+      await expect(page.getByText('Acceptance subject')).toBeVisible();
+      const saved = page.waitForResponse(reply => new URL(reply.url()).pathname.includes('/api/me/setting-values') && reply.request().method() !== 'GET' && reply.ok());
+      await page.getByRole('button', { name: 'Collapse Arranged' }).click();
+      await saved;
+      await expect(page.getByText('Acceptance subject')).not.toBeVisible();
+      const next = await other.newPage();
+      await signIn(next, true);
+      await next.goto(recordUrl(collection, record));
+      await expect(next.getByRole('button', { name: 'Expand Arranged' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(next.getByText('Acceptance subject')).not.toBeVisible();
+    } finally {
+      await other.close();
+      await removeOwnSetting(request, 'ui.layout.collapsed', memberToken());
+    }
   });
 
   test('an assigned form saves and refuses a missing required field', async ({ page, request }) => {

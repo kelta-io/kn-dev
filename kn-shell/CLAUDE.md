@@ -369,5 +369,13 @@ entry).
 - The list is `ShellValue.moduleRoutes`, re-read with every manifest change, and `ShellRoot`
   passes it to `BlocksProvider`. The block does the rest: the call through the client's
   `moduleRoute`, and the host check before it leaves the shell.
-- The shell gives no `BlocksNavigation.openUrl`: the block assigns `window.location`.
+- The block leaves through `BlocksNavigation.openExternal` (kn-dev spec ops/ui-portability R23):
+  `src/router/navigation.ts` opens a tab with `noopener` for `newTab`, else assigns or (for an
+  `external` route) replaces the location. An `external` route target goes the same way.
+- `ShellRoot` passes `files={webFiles}` (R33): `kn.file-input` picks through `Files.pick` and
+  refuses a file over its limit from `size`, before a read; `kn.documents` saves the PDF through
+  `Files.save`. `renderWithShell` takes `files` (default `NO_FILES`).
+- The theme (R21): `src/theme/provider.tsx` resolves with `@kn/ui`'s pure `resolveTheme` and
+  hands the result to `webTheme(root)`; `mode.ts`, `density.ts` and `apply.ts` delegate to
+  `@kn/ui`.
 

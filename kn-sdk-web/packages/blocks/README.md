@@ -3,6 +3,9 @@
 Kelta Next's record blocks (spec kn-dev `specs/p1/11-catalog-shell.md`): `RecordList`,
 `RecordDetail`, `RecordForm`, the record page blocks, `FieldValue`, `FieldControl` and their dialogs. Render them inside
 `BlocksProvider`, `ApiProvider` (`@kn/sdk`), `QueryClientProvider` and `I18nProvider` (`@kn/ui`).
+`BlocksProvider` takes the host's ports (kn-dev spec ops/ui-portability): `navigation` with a
+required `openExternal({url, newTab, replace?})`, and `files` (`Files`: the web host passes
+`webFiles`, a test `NO_FILES` or a fake).
 
 ## Record list
 
@@ -182,7 +185,7 @@ parent's record, never their own:
 
 | Key | What it does |
 | --- | --- |
-| `kn.record-section` | A titled, collapsible grid (`columns` 1 to 4). It shows nothing when no child shows; in `tabs` it is a tab. Collapse is kept per tenant, view and node id |
+| `kn.record-section` | A titled, collapsible grid (`columns` 1 to 4). It shows nothing when no child shows, decided from the view's data (`sectionContent`); in `tabs` it is a tab. Collapse is the user's setting `ui.layout.collapsed`, by view and node id, on every device |
 | `kn.record-field` | One field with its formatter and inline edit. `label`, `help`, `span`, `readOnly`, `required` |
 | `kn.record-control` | One field's control in a form view; the same props |
 | `kn.record-header` | The `h1` from `titleFields`, `avatarField`, `metaFields` |
@@ -259,6 +262,6 @@ module route and sends the window to the page it answers with: a hosted checkout
 - An error document shows the message `module.<module>.error.<CODE>` of the first error's code,
   with each `_` of the code as `-` (a `ui-messages` key holds no underscore), when the catalog has
   one; else the error's `detail` as plain text; else the generic `blocks.moduleRoute.failed`.
-- `BlocksNavigation.openUrl`, when the shell gives one, does the navigation; otherwise the block
-  assigns `window.location`.
+- `BlocksNavigation.openExternal({url, newTab: false})` does the navigation (spec
+  ops/ui-portability R23); the block never touches `window.location`.
 

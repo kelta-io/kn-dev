@@ -27,6 +27,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
 } from 'react';
 import { FieldValue } from './FieldValue.tsx';
 import {
@@ -44,6 +45,7 @@ import {
 import { useRenderers } from './hooks.ts';
 import { PicklistControl } from './PicklistControl.tsx';
 import { documentOf, isEmptyDocument } from './richText.ts';
+import { focusControl } from './web/focus.ts';
 
 // Lexical loads only where a rich-text field is edited.
 const RichTextEditor = lazy(async () => ({ default: (await import('./RichTextEditor.tsx')).RichTextEditor }));
@@ -100,9 +102,11 @@ export function FieldControl({
   const { ready, rendererOf } = useRenderers();
   const renderer = rendererOf(field);
   const keepsWhenBlank = useContext(KeepsWhenBlank) && field.writeOnly === true;
+  // The renderer's own handle on its control (kn-dev spec ops/ui-portability R19).
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusOnMount && ready && !field.computed && !field.readOnly) {
-      document.getElementById(id)?.focus();
+      focusControl(root.current, id);
     }
   }, [focusOnMount, ready, id, field.computed, field.readOnly]);
   if (field.computed) {
@@ -125,7 +129,7 @@ export function FieldControl({
     // The control's kind comes from the field-types catalog; no wrong control flashes first.
     return <Skeleton className="h-9 w-full" />;
   }
-  return (
+  const control = (
     <Field
       id={id}
       label={fieldLabel(field)}
@@ -150,6 +154,13 @@ export function FieldControl({
         />
       )}
     </Field>
+  );
+  return focusOnMount ? (
+    <div ref={root} className="contents">
+      {control}
+    </div>
+  ) : (
+    control
   );
 }
 
