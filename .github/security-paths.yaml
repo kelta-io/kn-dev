@@ -297,6 +297,12 @@ paths:
   - path: /kn-sdk-web/packages/blocks/src/module-route-button/
     spec: p4/12
     reason: "The browser's host check of a module route's redirect answer (kn-dev spec p4/12 C20, C30)."
+  - path: /kn-sdk-web/packages/blocks/src/upload-button/
+    spec: p4/16
+    reason: "kn.upload-button sends a file straight to a presigned link: which headers, no cookie, no redirect, no referrer (kn-dev spec p4/16 G7)."
+  - path: /kn-sdk-web/packages/blocks/src/html-document/
+    spec: p4/16
+    reason: "kn.html-document's frame shows untrusted HTML: the empty sandbox, the srcdoc CSP, parked remote images (kn-dev spec p4/16 G8)."
   - path: /kn-sdk-web/**/package.json
     spec: p1/11
     reason: "kn-sdk-web's dependency manifests"

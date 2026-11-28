@@ -5053,7 +5053,7 @@ export type ComponentDescriptorPropName = string;
 export type ComponentDescriptorPropMap = { [key: string]: ComponentDescriptorProp };
 
 /**
- * One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16) and `x-kn-state` (kn-dev spec p6/06 C17). Every x-kn- keyword is an annotation: it never changes what validates.
+ * One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) and `x-kn-source` (kn-dev spec p4/16 G2). Every x-kn- keyword is an annotation: it never changes what validates.
  *
  * Source: `schemas/ui/component.v1.schema.json#/$defs/prop`.
  */
@@ -5091,6 +5091,8 @@ export type ComponentDescriptorProp = {
   "x-kn-bindable"?: true;
   /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, `string`, with or without `null` (`VIEW_STATE_ASSIGNMENT`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
   "x-kn-state"?: "string";
+  /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
+  "x-kn-source"?: true;
 };
 
 /**

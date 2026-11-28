@@ -1,6 +1,6 @@
 # P4.16 — Retire module code UI: a module's UI is catalog views only (security)
 
-> **Status:** ⚪ Draft, 2026-11-27. §5 answered by Craig (2026-11-27). A security slice (every
+> **Status:** 🟡 In progress, 2026-11-27: PR 1 (G1, G2, G6–G9) open. §5 answered by Craig (2026-11-27). A security slice (every
 > part it deletes is on a rule 10 path): each PR waits for Craig's review and the reviewer bot.
 > **Decision (Craig, 2026-11-27):** module-supplied UI code goes, both same-origin module bundles
 > (spec p4/08) and isolated module frames (spec p4/14), so the same metadata can render on the web
@@ -18,7 +18,7 @@
 > tree: kn-support (a release with no `ui`, D2). kn-billing, kn-alerting and kn-campaigns ship no
 > UI code and need nothing.
 > **Extractor session:** the p4/16 extractor session, 2026-11-27 (started by the UI portability
-> planning session) · **Implementer session:** —
+> planning session) · **Implementer session:** the p4/16 implementer session, 2026-11-27
 > **Reference:** none. Today's Kelta loads module code into its admin UI (spec p4/08 §1); this
 > slice removes the job's code path, not the job. The jobs are spec p4/08 §2's, met by views.
 
@@ -209,6 +209,33 @@ Where the table above leaves a shape open, PR 1 builds this:
   `kn.module-route-button`). A row action is not `invoke`: a module's own route is what C9's
   delete and download call, and `invoke` stays a view action. "Load more" follows the source's
   `links.next` and appends.
+- **G6, the interval tree.** Props: `source` (`x-kn-source`), paths into a row for `id`
+  (default `["id"]`), `parent` (`["parentId"]`), `start` (`["start"]`: milliseconds, or a
+  date-time string), `duration` (`["duration"]`, milliseconds) and `label` (`["name"]`), and
+  `select` (an `x-kn-state` string entry: choosing a row writes its id). Rows show in tree order,
+  each root by start, then its children by start; a row whose parent is absent, or whose parent
+  chain loops back to it, is a root; a row without an id or a start is left out. The axis runs
+  from the first start to the last end, with five ticks.
+- **G7, the upload button.** Props: `module`, `route` (the create, `POST`), `complete` (a `POST`
+  route whose one `*` is the created id), `type`, `label`, `attributes` (bindable, sent beside
+  the file's facts) and `accept`. The file is picked with the browser's file input until
+  `ops/ui-portability`'s Files port (H9) lands; then that port picks it. The create sends
+  `presigned-upload.v1`'s `file` facts (`name`, `size`, `declaredType`, `sha256`); the answer's
+  `meta.upload` must be an absolute `https` URL without userinfo, method `PUT`; only its listed
+  headers are sent (`content-type`, `x-amz-checksum-sha256`, `if-none-match`), with
+  `credentials: omit`, `redirect: error` and no referrer; a file over `maxBytes` is refused
+  before any byte goes. After the complete call's `2xx` the page's sources read again. Both
+  routes must be listed for the user, else no button.
+- **G8, the HTML document.** kn-support's mail body frame, moved and renamed: props `html`,
+  `blockedImages`, `height` (120–2000, default 480) and `title`; `sandbox=""`,
+  `referrerpolicy="no-referrer"`, the srcdoc CSP `default-src 'none'; img-src data:; …` widened
+  only to `img-src data: https:` after **Load images**, which turns each
+  `data-kn-remote-src="` into `src="`. Native (Q1) is in the descriptor's description and a11y
+  note until `ops/ui-portability`'s `renderers` lands.
+- **G9, the property list.** Props: `value` (a bindable object) and `title`; its own entries by
+  name, each value as text (an object or list as its JSON).
+- **Not yet.** The descriptors carry no `surface` or `renderers` until `ops/ui-portability`
+  adds them to `component.v1`; the PR that lands second adds them to these five.
 
 ## 4. Not ported
 
@@ -294,7 +321,7 @@ order below, Q3 keep the fallback.
 | C16 | `shell-api/src/index.test.ts › the root exports no registerComponent` | kn-sdk-web |
 | C17 | kn-protocol `npm run check` (no dangling `$ref`, exports, type names) | kn-protocol |
 | C20 | `scripts/codeowners.py --check` | kn-dev |
-| G1 | `view-runtime/check.test.ts › module-route source needs an installed GET route`; `controller.test.ts › module-route pages by links.next and exposes error code` | kn-sdk-web |
+| G1 | `view-runtime/moduleRouteSource.test.ts › module-route source needs an installed GET route`, `› module-route pages by links.next and exposes error code`; kn-core `core_views::tests::{a_module_route_source_names_a_served_get_route, an_x_kn_source_prop_names_a_declared_source}`; kn-protocol `view-corpus.v1.json` (three cases) | kn-sdk-web, kn-core, kn-protocol |
 | G2 | `DataTable.test.tsx` (formats, load more, row actions) | kn-sdk-web |
 | G6 | `IntervalTree.test.tsx` (nesting, axis, select) | kn-sdk-web |
 | G7 | `UploadButton.test.tsx` (hash, only listed headers, size cap, complete call) | kn-sdk-web |

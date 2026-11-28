@@ -20,6 +20,15 @@ export {
   useBlocks,
   useHeldCollection,
 } from './context.tsx';
+export {
+  DataTable,
+  type DataTableAction,
+  type DataTableColumn,
+  type DataTableModuleRoute,
+  type DataTableNavigate,
+  type DataTableProps,
+} from './data-table/DataTable.tsx';
+export { type CellFormat, formatBytes, formatCell, formatDuration } from './data-table/format.ts';
 export { FavoriteToggle, type FavoriteToggleProps } from './FavoriteToggle.tsx';
 export { FieldControl, type FieldControlProps } from './FieldControl.tsx';
 export { FieldValue, type FieldValueProps } from './FieldValue.tsx';
@@ -46,6 +55,8 @@ export {
 } from './files.ts';
 export { FormulaEditor, type FormulaEditorProps } from './formula/FormulaEditor.tsx';
 export { htmlText } from './html.ts';
+export { HtmlDocument, type HtmlDocumentProps } from './html-document/HtmlDocument.tsx';
+export { IntervalTree, type IntervalTreeProps } from './interval-tree/IntervalTree.tsx';
 export {
   type FormField,
   type FormSchema,
@@ -78,6 +89,7 @@ export {
   useUserPrefs,
   withCollapsed,
 } from './prefs.ts';
+export { PropertyList, type PropertyListProps } from './property-list/PropertyList.tsx';
 export { RecordConflictDialog, type RecordConflictDialogProps } from './RecordConflictDialog.tsx';
 export { RecordControl, type RecordControlProps } from './RecordControl.tsx';
 export { RecordDetail, type RecordDetailProps, useDetailRecord } from './RecordDetail.tsx';
@@ -130,5 +142,6 @@ export {
 } from './Tree.tsx';
 export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
 export type { TreeLevel } from './tree/levels.ts';
+export { UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';
 export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';
