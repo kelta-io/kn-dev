@@ -836,6 +836,11 @@
           "type": "string",
           "x-kn-bindable": true
         },
+        "tree": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
         "view": {
           "maxLength": 100,
           "pattern": "^[a-z][a-z0-9-]*$",
@@ -857,7 +862,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   {
     "bundle": null,
@@ -1192,6 +1197,133 @@
       "required": [
         "state",
         "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
+    "key": "kn.tree",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "breadcrumbs": {
+          "default": false,
+          "type": "boolean"
+        },
+        "collectionState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "height": {
+          "default": 480,
+          "maximum": 2000,
+          "minimum": 120,
+          "type": "integer"
+        },
+        "hierarchy": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "levelState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "pageSize": {
+          "default": 50,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "persistKey": {
+          "maxLength": 150,
+          "type": "string"
+        },
+        "presets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-zA-Z0-9-]*$",
+                "type": "string"
+              },
+              "label": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "level": {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-zA-Z0-9]*$",
+                "type": "string"
+              },
+              "statuses": {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "level",
+              "statuses"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "reparent": {
+          "default": false,
+          "type": "boolean"
+        },
+        "search": {
+          "default": true,
+          "type": "boolean"
+        },
+        "searchLimit": {
+          "default": 50,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "selection": {
+          "default": "single",
+          "enum": [
+            "none",
+            "single",
+            "multi",
+            "checkbox"
+          ],
+          "type": "string"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "hierarchy"
       ],
       "type": "object"
     },

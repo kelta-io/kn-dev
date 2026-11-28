@@ -2533,5 +2533,95 @@
       "core.identity-data.users"
     ],
     "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/access.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 121,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/hierarchy-views.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 122,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/persist.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 120,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/render.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 118,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/reparent.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 125,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/scale.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 123,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/search.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 119,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/select.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 124,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/tree/tree-select.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 126,
+    "suite": "acceptance/ui",
+    "rows": [
+      "shell.tree-select"
+    ],
+    "tags": []
   }
 ]

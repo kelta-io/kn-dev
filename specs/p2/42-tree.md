@@ -1,8 +1,9 @@
 # 2.42 — Trees: hierarchies as config, lazy server-side levels, `kn.tree` and `kn.tree-select`
 
 > **Status:** 🟡 In progress (2026-11-27). §5 answered by Craig (2026-11-27). Part 1, the server and
-> the contracts (R11–R16, C1–C4, C7, C8), is built; part 2, `kn.tree`, `kn.tree-select` and the
-> shell (R1–R10, R17–R25, C5, C6, C9, C10), is next.
+> the contracts (R11–R16, C1–C4, C7, C8), is built. Part 2, `kn.tree`, `kn.tree-select` and the
+> shell (R1–R10, R17–R25, C5, C6, C9, C10), is built; its `acceptance/ui/tests/tree/` cases wait
+> for their first gate run (§8 → Part 2).
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, acceptance · **Extractor session:** this
 > PR's · **Implementer session:** p2-42-tree
 > **Reference:** `kelta-io/kelta` at `0e1bb42b`. It has no record tree. Its only trees are the
@@ -19,7 +20,8 @@
 **Inventory rows**
 - New: `shell.tree` (the `kn.tree` block), `shell.tree-select` (the reference field control) and
   `core.query.hierarchy` (the tree filter operators).
-- Changed: `shell.hierarchy` (#741's page) moves onto this slice.
+- Changed: none. #741's hierarchy page has no inventory row; it is rebuilt on `kn.tree` under
+  `shell.tree`.
 
 **What this slice makes work.** A tenant defines a tree in configuration, places it on any view,
 and it stays fast at any size. It has three parts:
@@ -131,16 +133,16 @@ All three were answered by Craig on 2026-11-27, each as recommended:
 | R14 | `core-query::hierarchy::depth_cap_truncates` and `::cycle_in_data_terminates`; `records_it::hierarchy::depth_cap_sets_truncated`; `acceptance/api/tests/hierarchy.spec.ts › past max-depth the walk is truncated` | kn-core DB + suite |
 | R15, C4 | `acceptance/api/tests/hierarchy.spec.ts › cycle write answers 422 HIERARCHY_CYCLE` | Kelta Next suite |
 | R16, C7 | `acceptance/api/tests/hierarchy.spec.ts › child counts by parent respect read scope`; kn-core `records_it::hierarchy::child_counts_respect_read_scope` | Kelta Next suite + kn-core DB |
-| R17, R18 | `acceptance/ui/tests/tree/scale.spec.ts › 10k nodes: one level per request, bounded DOM rows` | Kelta Next suite (seed: `acceptance/ui/fixtures/tree-10k`) |
+| R17, R18 | `acceptance/ui/tests/tree/scale.spec.ts › 10k nodes: one level per request, bounded DOM rows` | Kelta Next suite (seed: one bulk job, spec p6/09; skips until p6/09 lands) |
 | R18, C10 | `kn-sdk-web blocks/src/tree/model.test.ts` against `kn-protocol/ui/conformance/tree/*.json` | kn-sdk-web unit |
-| R21 | `kn-sdk-web blocks/src/tree/model.test.ts › checkbox partial` and `acceptance/ui/tests/tree/select.spec.ts` | unit + suite |
+| R21 | `kn-sdk-web blocks/src/tree/model.test.ts › checkbox partial` and `acceptance/ui/tests/tree/select.spec.ts › checkbox checks loaded descendants and marks partial` | unit + suite |
 | R22 | `acceptance/ui/tests/tree/reparent.spec.ts › drag and Move to… write the lookup; refused cycle reverts` | Kelta Next suite |
 | R23 | `kn-sdk-web blocks/src/tree/cache.test.ts › change invalidates only the affected parents` | kn-sdk-web unit |
 | R24 | `acceptance/ui/tests/tree/tree-select.spec.ts › picker excludes self and descendants` | Kelta Next suite |
 | C1 | `acceptance/config/tests/ui-hierarchies.spec.ts › plan/apply/export round trip; invalid level refused` | Kelta Next suite |
 | C1 (rule 3) | `core-metadata::config::tests::phase1_types` (a config type: every write is a version and a `ConfigChanged`) | kn-core unit |
 | C2, C3 | `acceptance/config/tests/ui-hierarchies.spec.ts › schema has no join or history members` | Kelta Next suite |
-| C5 | `kn-shell src/pages/hierarchyMode.test.ts › deprecated prop maps to the seeded view` (deleted with the prop) | kn-shell unit |
+| C5 | `kn-shell src/pages/hierarchyMode.test.ts › deprecated prop maps to the tree block (kn-dev spec p2/42 C5)` (deleted with the prop) | kn-shell unit |
 | C6, C8 | covered by R20 and R11/R13 | — |
 
 **Performance budget (R27, recorded in `reports/`).** Seed: three levels, 10,000 nodes, plus a
@@ -161,7 +163,10 @@ recursive level 12 deep.
 - `kn.tree` and the `tree` renderer option for reference fields, in the catalog
   (`kn-shell/catalog/components.json`, `view-runtime/compiled.json`, and the descriptors in
   `kn-sdk-web/packages/blocks/src/descriptors/`).
-- `kn.record-list` 1.8.0: `hierarchy` deprecated.
+- `kn.record-list` 1.8.0: `hierarchy` deprecated, and its `tree` param (which `ui-hierarchies` row a
+  `hierarchy: tree` route shows).
+- `kn.tree` 1.0.0 and `kn.tree-select` 1.0.0 (code only), `kn.field-control` 1.3.0 (`recordId`).
+- The settings catalog: `ui.tree.state` (a user setting, R25).
 - The operator matrix (`kn-core/crates/core-catalogs/src/filter.rs`): two operators in a new
   `Hierarchy` family, allowed only on self lookups.
 - The settings catalog: `query.hierarchy.max-depth`.
@@ -171,7 +176,8 @@ recursive level 12 deep.
 **Specs and inventory**
 - p2/22 → Shell → Hierarchy now points here.
 - p2/28's hierarchy note.
-- `inventory/features.yaml` rows `shell.tree`, `shell.tree-select`, `core.query.hierarchy` and `shell.hierarchy`.
+- `inventory/features.yaml` rows `shell.tree`, `shell.tree-select` and `core.query.hierarchy`
+  (there is no `shell.hierarchy` row).
 - This spec's status line.
 
 **Directory docs**
@@ -180,3 +186,25 @@ recursive level 12 deep.
 - `kn-core/CLAUDE.md`: the query operators.
 
 **Phase index**: `specs/p2/README.md` slice table, row 42.
+
+**Part 2 as built (2026-11-27).** Where the build reads the rules above more narrowly, or
+differently, and why:
+- **C5: the route prop maps onto the block in the shell, not onto a seeded view.** No seeded route
+  uses `hierarchy` (`core.app.home` is `shell.app-home`), so no seeded data migration exists to
+  run. kn-shell's `HierarchyFrame` renders `kn.tree` directly from a `hierarchy: tree` home route
+  (the route's `tree`, else the first `ui-hierarchies` row whose root level reads `collection`)
+  and keeps it beside every app page (R10), with its state under `<tree>:app` (R25). A
+  `hierarchy: scoped` list takes its filter from the tree's own levels (`scopeFilter`: `eq` on a
+  later level's tie, `descendantOf` on the selected recursive level), so `listScopes` is gone. A
+  tenant's route rows move to views at its Phase 7 move; the prop goes one minor after 1.8.0.
+- **R21: the selection reaches a view through its state, not an event.** `kn.tree` writes the
+  selected id (comma-joined for `multi` and `checkbox`), level and collection to the state entries
+  `state`, `levelState` and `collectionState`; `onSelect` (with `partial`) is code only. A view
+  action reads the state, as every view input does (spec p6/06 C17).
+- **R24: `hierarchical: true` alone opens the tree picker.** `FieldControl` gives every
+  `hierarchical` lookup `kn.tree-select`; a renderer option `tree` naming a `ui-hierarchies` entry
+  for a non-self lookup is not built (no lookup needs it yet).
+- **Bundle budget.** `kn.tree` and `kn.tree-select` load lazily (the view registry and
+  `FieldControl`), so the shell's end-user graph stays inside B5.
+- **Not run yet:** `acceptance/ui/tests/tree/` needs a stack built from this branch; it runs in the
+  next gate. The performance budget's numbers come from that run (`reports/p2-42-tree-performance.md`).

@@ -549,6 +549,8 @@ mod tests {
         ("ui.list.mode-choices", r#"{}"#, "U", "client", false),
         // Kn-dev spec ops/ui-portability R20.
         ("ui.layout.collapsed", r#"{}"#, "U", "client", false),
+        // Spec p2/42 R25: a tree's expanded nodes, selection and scroll, per user.
+        ("ui.tree.state", r#"{}"#, "U", "client", false),
         ("jobs.scheduler.tick-seconds", r#"5"#, "P", "platform", false),
         ("jobs.workers", r#"4"#, "P", "platform", false),
         ("jobs.lease-seconds", r#"60"#, "P", "platform", false),

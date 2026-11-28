@@ -7308,11 +7308,18 @@
   docs: []
   tests:
     - "kn-dev:acceptance/config/tests/ui-hierarchies.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/access.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/hierarchy-views.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/persist.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/render.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/reparent.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/scale.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/search.spec.ts"
+    - "kn-dev:acceptance/ui/tests/tree/select.spec.ts"
   notes: |
     Kelta Next only (spec p2/42 C1, C2, C5).
     built: slice p2/42 part 1: the `ui-hierarchies` config type (kn-protocol `ui/ui-hierarchy-levels.v1`, hook `ui-hierarchy-rules`).
-    planned: slice p2/42
-    Part 2 of the slice builds the `kn.tree` block, its pure row model and conformance fixtures, and the shell's hierarchy page on it.
+    built: slice p2/42 part 2: `@kn/blocks`' `kn.tree` 1.0.0 (one level of one parent per read, child counts by `_aggregate`, server search with `ancestorsOf` paths, presets, single/multi/checkbox selection, drag and "Move to…" reparenting, virtualized rows, the user setting `ui.tree.state`), its pure row model against kn-protocol `ui/conformance/tree/`, and kn-shell's hierarchy frame and scoped lists on it (`kn.record-list` `hierarchy` deprecated in 1.8.0, spec C5).
 
 - id: shell.tree-select
   name: "Tree picker for hierarchical reference fields (kn.tree-select)"
@@ -7325,10 +7332,11 @@
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/ui/tests/tree/tree-select.spec.ts"
   notes: |
     Kelta Next only.
-    planned: slice p2/42
+    built: slice p2/42 part 2: `@kn/blocks`' `kn.tree-select` 1.0.0, the control `FieldControl` gives a `hierarchical` lookup (the value's path by `ancestorsOf`; a `kn.tree` picker that hides the edited record and its subtree).
 
 - id: shell.ui-portability
   name: "UI portability contract (one UI on web, desktop and native from the same metadata)"

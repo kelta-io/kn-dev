@@ -1,0 +1,47 @@
+{
+  "description": "kn-dev spec p2/42 R21: checkbox selection covers loaded nodes only. Checking a node checks its loaded descendants; `partial` is true when a checked node has descendants that are not loaded. `state` is each listed node's checkbox after the toggles, in order.",
+  "data": {
+    "nodes": [
+      { "key": "template/t1", "level": "template", "id": "t1", "label": "Alpha", "leaf": false },
+      { "key": "stage/s1", "level": "stage", "id": "s1", "label": "Design", "leaf": false },
+      { "key": "stage/s2", "level": "stage", "id": "s2", "label": "Build", "leaf": false },
+      { "key": "task/k1", "level": "task", "id": "k1", "label": "Sketch", "leaf": true }
+    ],
+    "children": {
+      "": { "nodes": ["template/t1"], "more": false, "loading": false },
+      "template/t1": { "nodes": ["stage/s1", "stage/s2"], "more": false, "loading": false },
+      "stage/s1": { "nodes": ["task/k1"], "more": false, "loading": false }
+    },
+    "counts": { "stage/s2": 4 }
+  },
+  "cases": [
+    {
+      "name": "checking a parent checks its loaded descendants; unloaded children make it partial",
+      "toggle": ["template/t1"],
+      "checked": ["template/t1", "stage/s1", "task/k1", "stage/s2"],
+      "partial": true,
+      "state": { "template/t1": "checked", "stage/s1": "checked", "stage/s2": "checked" }
+    },
+    {
+      "name": "a fully loaded branch is not partial",
+      "toggle": ["stage/s1"],
+      "checked": ["stage/s1", "task/k1"],
+      "partial": false,
+      "state": { "template/t1": "mixed", "stage/s1": "checked", "task/k1": "checked", "stage/s2": "unchecked" }
+    },
+    {
+      "name": "toggling again clears the subtree",
+      "toggle": ["template/t1", "template/t1"],
+      "checked": [],
+      "partial": false,
+      "state": { "template/t1": "unchecked", "stage/s1": "unchecked" }
+    },
+    {
+      "name": "unchecking a child leaves the parent mixed",
+      "toggle": ["template/t1", "task/k1"],
+      "checked": ["template/t1", "stage/s1", "stage/s2"],
+      "partial": true,
+      "state": { "template/t1": "mixed", "stage/s1": "mixed", "task/k1": "unchecked" }
+    }
+  ]
+}

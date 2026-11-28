@@ -27,7 +27,7 @@ describe('list grammar builders', () => {
   });
 
   it("knows spec p1/08's short operators only", () => {
-    expect(FILTER_OPERATORS).toHaveLength(17);
+    expect(FILTER_OPERATORS).toHaveLength(19);
     expect(isFilterOperator('icontains')).toBe(true);
     expect(isFilterOperator('starts_with')).toBe(false);
     expect(isFilterOperator('between')).toBe(false);

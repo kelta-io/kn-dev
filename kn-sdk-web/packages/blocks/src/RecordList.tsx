@@ -126,8 +126,13 @@ export interface RecordListProps {
   readonly views?: boolean | undefined;
   /** With `views`: the `name` of the view a page pins, used when the URL names none. */
   readonly view?: string | undefined;
-  /** The shell reads it: a route's hierarchy presentation, `tree` or `scoped` (kn-dev spec p2/22 → Hierarchy). */
+  /**
+   * Deprecated (1.8.0, kn-dev spec p2/42 C5): the shell reads it, a route's hierarchy presentation,
+   * `tree` or `scoped`; a view places `kn.tree` instead.
+   */
   readonly hierarchy?: 'tree' | 'scoped' | undefined;
+  /** Deprecated with `hierarchy`: the `ui-hierarchies` row a `tree` route shows. */
+  readonly tree?: string | undefined;
 }
 
 /**

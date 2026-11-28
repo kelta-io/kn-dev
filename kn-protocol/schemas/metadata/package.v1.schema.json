@@ -5513,7 +5513,7 @@
                 "keys": "Space"
               },
               {
-                "action": "Open, choose and close a reference's combobox.",
+                "action": "Open, choose and close a reference's combobox; a hierarchical lookup opens a tree.",
                 "keys": "Down, Enter, Escape"
               },
               {
@@ -5595,6 +5595,12 @@
                 "type": "string",
                 "x-kn-order": 2
               },
+              "recordId": {
+                "description": "The record being edited: a hierarchical lookup's picker never offers it or anything under it.",
+                "title": "Record id",
+                "type": "string",
+                "x-kn-order": 9
+              },
               "recordValues": {
                 "description": "Values used by picklist dependency whitelists.",
                 "title": "Current record values",
@@ -5625,7 +5631,7 @@
             ],
             "root": null
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -10127,12 +10133,12 @@
                 "x-kn-order": 6
               },
               "hierarchy": {
-                "description": "A route's hierarchy presentation (the shell reads it; a view node ignores it). `tree`: the page browses the hierarchy that `collection`'s `hierarchy-definition` entry defines, and on the route `core.app.home` the shell keeps that hierarchy beside every app page. `scoped`: the list shows the records of the branch selected in that hierarchy, by the definition's `listScopes` for this route. Absent: a plain list.",
+                "description": "Deprecated since 1.8.0 and removed one minor later (kn-dev spec p2/42 C5): place a kn.tree in a view instead. The shell reads it on a route. `tree`: the page shows the kn.tree of the route's `tree` (or the ui-hierarchies row whose root level reads `collection`) beside the selected record, and on the route `core.app.home` the shell keeps that tree beside every app page. `scoped`: the list shows the records of `collection` under the node selected in that tree. Absent: a plain list.",
                 "enum": [
                   "tree",
                   "scoped"
                 ],
-                "title": "Hierarchy",
+                "title": "Hierarchy (deprecated)",
                 "type": "string",
                 "x-kn-order": 11
               },
@@ -10217,6 +10223,14 @@
                 "type": "string",
                 "x-kn-bindable": true,
                 "x-kn-order": 7
+              },
+              "tree": {
+                "description": "With `hierarchy: tree`: the ui-hierarchies row the page shows; absent, the first whose root level reads `collection`. Deprecated with `hierarchy`.",
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Tree (deprecated)",
+                "type": "string",
+                "x-kn-order": 12
               },
               "view": {
                 "description": "With `views`: the `name` of the view the list opens with when the URL names none.",
@@ -10470,7 +10484,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.7.0"
+          "version": "1.8.0"
         },
         {
           "a11y": {
@@ -13298,6 +13312,435 @@
           "testIds": {
             "parts": [],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves to the next or previous visible row.",
+                "keys": "Down, Up"
+              },
+              {
+                "action": "Expands a collapsed node; on an expanded one, moves to its first child.",
+                "keys": "Right"
+              },
+              {
+                "action": "Collapses an expanded node; otherwise moves to its parent.",
+                "keys": "Left"
+              },
+              {
+                "action": "Moves to the first or last visible row.",
+                "keys": "Home, End"
+              },
+              {
+                "action": "Expands every sibling of the focused node.",
+                "keys": "*"
+              },
+              {
+                "action": "Selects the node (toggles it with multi or checkbox); on Show more, reads the next page.",
+                "keys": "Enter, Space"
+              },
+              {
+                "action": "Moves to the next node whose label starts with the typed text.",
+                "keys": "Typing"
+              }
+            ],
+            "notes": "A WAI-ARIA tree: focus stays on the tree, which names the focused row with aria-activedescendant. Each row is a treeitem with aria-level, aria-setsize and aria-posinset (kept right while only the rows in view are drawn), aria-expanded on a node with children, aria-selected, or aria-checked with checkbox selection. Move to… is the keyboard way to reparent.",
+            "pattern": "tree"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Tree"
+          },
+          "description": "A tree a ui-hierarchies row defines. It reads the root level, then each node's children when it is expanded, a page at a time, with child counts; it draws only the rows in view. Search runs on the server and shows each match with its path. Selecting a node writes its id, level and collection to view state entries.",
+          "displayName": "Tree",
+          "events": [],
+          "icon": "layers",
+          "key": "kn.tree",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "breadcrumbs": {
+                "default": false,
+                "description": "Shows the selected node's ancestor path above the tree; choosing one selects it.",
+                "title": "Breadcrumbs",
+                "type": "boolean",
+                "x-kn-order": 9
+              },
+              "collectionState": {
+                "description": "The view state entry the selected node's collection is written to, for a record block beside the tree.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Selected collection entry",
+                "type": "string",
+                "x-kn-order": 4,
+                "x-kn-state": "string"
+              },
+              "height": {
+                "default": 480,
+                "description": "The row list's height, in pixels.",
+                "maximum": 2000,
+                "minimum": 120,
+                "title": "Height",
+                "type": "integer",
+                "x-kn-order": 12
+              },
+              "hierarchy": {
+                "description": "The ui-hierarchies row, by name.",
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Tree",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-hierarchies"
+                }
+              },
+              "levelState": {
+                "description": "The view state entry the selected node's level key is written to.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Selected level entry",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-state": "string"
+              },
+              "pageSize": {
+                "default": 50,
+                "description": "Each level's page size; a Show more row reads the next page. Clamped to query.page-size.max-http.",
+                "maximum": 200,
+                "minimum": 1,
+                "title": "Page size",
+                "type": "integer",
+                "x-kn-order": 5
+              },
+              "persistKey": {
+                "description": "The key the user's expanded nodes, selection and scroll are kept under, in their own ui.tree.state setting. Absent: the tree's name. Empty: not kept.",
+                "maxLength": 150,
+                "title": "Remembered as",
+                "type": "string",
+                "x-kn-order": 11
+              },
+              "presets": {
+                "description": "Quick filters: a level's nodes whose status field holds one of the statuses, shown with their paths.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "maxLength": 50,
+                      "pattern": "^[a-z][a-zA-Z0-9-]*$",
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "level": {
+                      "maxLength": 50,
+                      "pattern": "^[a-z][a-zA-Z0-9]*$",
+                      "type": "string"
+                    },
+                    "statuses": {
+                      "items": {
+                        "maxLength": 100,
+                        "type": "string"
+                      },
+                      "maxItems": 20,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "label",
+                    "level",
+                    "statuses"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "title": "Presets",
+                "type": "array",
+                "x-kn-order": 10
+              },
+              "reparent": {
+                "default": false,
+                "description": "Lets a user drag a node onto a node of its parent level (or its own, when the level recurses), or use Move to…: one write of the node's parent lookup, under the record's and field's edit permissions. A refused write puts the node back.",
+                "title": "Reparent",
+                "type": "boolean",
+                "x-kn-order": 8
+              },
+              "search": {
+                "default": true,
+                "description": "Shows the search box.",
+                "title": "Search",
+                "type": "boolean",
+                "x-kn-order": 7
+              },
+              "searchLimit": {
+                "default": 50,
+                "description": "The most matches search reads per level.",
+                "maximum": 200,
+                "minimum": 1,
+                "title": "Search limit",
+                "type": "integer",
+                "x-kn-order": 6
+              },
+              "selection": {
+                "default": "single",
+                "description": "none: nodes only expand. single: one node. multi: several. checkbox: checking a node checks its loaded descendants, and the selection says it is partial when some are not loaded.",
+                "enum": [
+                  "none",
+                  "single",
+                  "multi",
+                  "checkbox"
+                ],
+                "title": "Selection",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "state": {
+                "description": "The view state entry the selected record's id is written to; with multi or checkbox, the ids joined by commas.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Selected id entry",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-state": "string"
+              }
+            },
+            "required": [
+              "hierarchy"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "The selected node's path.",
+                "id": "tree-breadcrumbs"
+              },
+              {
+                "description": "The tree has no root nodes.",
+                "id": "tree-empty"
+              },
+              {
+                "description": "The tree could not be read.",
+                "id": "tree-error"
+              },
+              {
+                "description": "A list being read.",
+                "id": "tree-loading"
+              },
+              {
+                "description": "No ui-hierarchies row has that name.",
+                "id": "tree-missing"
+              },
+              {
+                "description": "A Show more row: reads the next page of its list.",
+                "id": "tree-more"
+              },
+              {
+                "description": "Move to…, for the focused node.",
+                "id": "tree-move"
+              },
+              {
+                "description": "The Move to… dialog, with a tree to pick the new parent.",
+                "id": "tree-move-dialog"
+              },
+              {
+                "description": "A refused move's message.",
+                "id": "tree-move-error"
+              },
+              {
+                "description": "Search found nothing.",
+                "id": "tree-no-matches"
+              },
+              {
+                "description": "One node row (role treeitem); `key` is `<level>/<id>`.",
+                "id": "tree-node-{key}"
+              },
+              {
+                "description": "The preset choice.",
+                "id": "tree-preset"
+              },
+              {
+                "description": "The row list (role tree).",
+                "id": "tree-rows"
+              },
+              {
+                "description": "The search box.",
+                "id": "tree-search"
+              },
+              {
+                "description": "A node's expander; `key` is `<level>/<id>`.",
+                "id": "tree-toggle-{key}"
+              },
+              {
+                "description": "Search read the limit: only the first matches show.",
+                "id": "tree-truncated"
+              }
+            ],
+            "root": "tree"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "On Choose…, opens the dialog.",
+                "keys": "Enter, Space"
+              },
+              {
+                "action": "Move through the dialog's tree and expand or collapse a node.",
+                "keys": "Down, Up, Right, Left"
+              },
+              {
+                "action": "Selects the focused node.",
+                "keys": "Enter"
+              },
+              {
+                "action": "Closes the dialog and keeps the value.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "The value's path is an output named by the field's label; the dialog is modal, titled by the field, and holds a WAI-ARIA tree.",
+            "pattern": "dialog"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "TreeSelect"
+          },
+          "description": "A hierarchical lookup's control: the chosen record's path, and a tree of the collection to choose another. The record being edited and its subtree are never offered.",
+          "displayName": "Tree select",
+          "events": [
+            {
+              "description": "The chosen parent's id, or null when cleared.",
+              "name": "change",
+              "payloadSchema": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          ],
+          "icon": "layers",
+          "key": "kn.tree-select",
+          "placements": [],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The collection of the record and of the lookup.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-order": 0
+              },
+              "disabled": {
+                "default": false,
+                "title": "Disabled",
+                "type": "boolean",
+                "x-kn-order": 5
+              },
+              "field": {
+                "description": "The hierarchical self lookup.",
+                "title": "Field",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "fieldLabel": {
+                "description": "The field's visible label, for the dialog's title.",
+                "title": "Field label",
+                "type": "string",
+                "x-kn-order": 6
+              },
+              "id": {
+                "title": "Control id",
+                "type": "string",
+                "x-kn-order": 7
+              },
+              "label": {
+                "description": "The field a node shows: the collection's display field.",
+                "title": "Label field",
+                "type": "string",
+                "x-kn-order": 2
+              },
+              "recordId": {
+                "description": "The record being edited; absent for a new record.",
+                "title": "Record id",
+                "type": "string",
+                "x-kn-order": 4
+              },
+              "value": {
+                "description": "The chosen parent's id, or null.",
+                "title": "Value",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-kn-order": 3
+              }
+            },
+            "required": [
+              "collection",
+              "field",
+              "label",
+              "value",
+              "fieldLabel"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Closes the dialog and keeps the value.",
+                "id": "tree-select-cancel"
+              },
+              {
+                "description": "Clears the value.",
+                "id": "tree-select-clear"
+              },
+              {
+                "description": "Chooses the selected node.",
+                "id": "tree-select-confirm"
+              },
+              {
+                "description": "The dialog with the tree.",
+                "id": "tree-select-dialog"
+              },
+              {
+                "description": "Opens the dialog.",
+                "id": "tree-select-open"
+              },
+              {
+                "description": "The value's path from the root.",
+                "id": "tree-select-path"
+              },
+              {
+                "description": "The dialog's `kn.tree`, with its parts under this id.",
+                "id": "tree-select-tree"
+              }
+            ],
+            "root": "tree-select"
           },
           "version": "1.0.0"
         },
@@ -51528,6 +51971,46 @@
           "schema": {
             "additionalProperties": {
               "type": "boolean"
+            },
+            "type": "object"
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "user"
+          ],
+          "category": "ui",
+          "default": {},
+          "description": "Where a user left each tree (kn-dev spec p2/42 R25): a tree's key (its ui-hierarchies name and view) to the expanded node keys, the selected node key and the scroll offset. The tree writes it; the oldest trees go first past 200. Its size is bounded by settings.value-max-bytes.",
+          "exposure": "client",
+          "key": "ui.tree.state",
+          "label": "Tree state",
+          "schema": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "expanded": {
+                  "items": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                "scroll": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "selected": {
+                  "maxLength": 200,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
             },
             "type": "object"
           },

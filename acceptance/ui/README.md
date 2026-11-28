@@ -115,6 +115,15 @@ form, so it is an entry too.
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/end-user/search.spec.ts` | `core.search.full-text` |
 | `tests/admin/search-settings.spec.ts` | `core.search.search-settings` |
+| `tests/tree/render.spec.ts` | `shell.tree` |
+| `tests/tree/search.spec.ts` | `shell.tree` |
+| `tests/tree/persist.spec.ts` | `shell.tree` |
+| `tests/tree/access.spec.ts` | `shell.tree` |
+| `tests/tree/hierarchy-views.spec.ts` | `shell.tree` |
+| `tests/tree/scale.spec.ts` | `shell.tree` |
+| `tests/tree/select.spec.ts` | `shell.tree` |
+| `tests/tree/reparent.spec.ts` | `shell.tree` |
+| `tests/tree/tree-select.spec.ts` | `shell.tree-select` |
 
 `tests/shell/setup-mfe.spec.ts` has no row: slice p2/09a has none (its spec §1), and the module
 half of bundle loading stays with `core.modules.ui-bundles` (Phase 4).
