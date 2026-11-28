@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { decodeEntities, htmlText, parseHtml, safeHref } from './html.ts';
-import { htmlDocument } from './web/htmlDocument.ts';
 
 describe('html', () => {
   it('reads tags, attributes and entities as data', () => {
@@ -26,17 +25,5 @@ describe('html', () => {
     expect(safeHref('mailto:someone@example.com')).toBe('mailto:someone@example.com');
     expect(safeHref('javascript:alert(1)')).toBeNull();
     expect(safeHref('/relative')).toBeNull();
-  });
-
-  it('builds the editor document from editable elements only', () => {
-    const doc = htmlDocument(
-      '<div><p>A <a href="javascript:alert(1)" onclick="x()">b</a> <a href="https://example.com/">c</a></p></div><section>d</section><img src=x onerror=alert(1)><font>e</font>',
-    );
-    expect(doc.body.querySelector('img, div, font, [onclick]')).toBeNull();
-    const links = doc.body.querySelectorAll('a');
-    expect(links[0]?.hasAttribute('href')).toBe(false);
-    expect(links[1]?.getAttribute('href')).toBe('https://example.com/');
-    expect([...doc.body.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['A b c', 'd']);
-    expect(doc.body.textContent).toBe('A b cde');
   });
 });

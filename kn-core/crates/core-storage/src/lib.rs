@@ -12,6 +12,7 @@
 //! DDL runs only through [`engine::apply`] (one DDL session per change, on the writing pod) and
 //! the reconcile step; nothing else here writes the data schema.
 
+pub mod codec_columns;
 pub mod definition;
 pub mod engine;
 pub mod naming;

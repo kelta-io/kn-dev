@@ -454,6 +454,16 @@ pub enum DdlOp {
         /// The column (not a system column).
         column: String,
     },
+    /// Renames a field column to a name no column has (kn-dev spec ops/ui-portability R31: a
+    /// column converted to another type is built beside the old one, which is then replaced).
+    RenameColumn {
+        /// The table.
+        table: String,
+        /// The column (not a system column).
+        column: String,
+        /// Its new name (not a system column).
+        to: String,
+    },
     /// `fk_<t>_<c>`: `FOREIGN KEY (tenant_id, <column>) REFERENCES <target> (tenant_id, id)`.
     AddReference {
         /// The table.
@@ -652,6 +662,17 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
             let table = table_name(table)?;
             let column = field_column(column)?;
             vec![format!("ALTER TABLE {} DROP COLUMN {}", qualified(&table), q(&column))]
+        }
+        DdlOp::RenameColumn { table, column, to } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            let to = field_column(to)?;
+            vec![format!(
+                "ALTER TABLE {} RENAME COLUMN {} TO {}",
+                qualified(&table),
+                q(&column),
+                q(&to)
+            )]
         }
         DdlOp::AddReference {
             table,
@@ -1337,6 +1358,14 @@ mod tests {
             r#"CREATE UNIQUE INDEX "uq_lines_sku" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."lines" ("tenant_id", "sku")"#
         );
         assert_eq!(
+            one(DdlOp::RenameColumn {
+                table: "orders".into(),
+                column: "notes_v1".into(),
+                to: "notes".into(),
+            }),
+            r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" RENAME COLUMN "notes_v1" TO "notes""#
+        );
+        assert_eq!(
             one(DdlOp::LockTableShare { table: "lines".into() }),
             r#"LOCK TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."lines" IN SHARE MODE"#
         );
@@ -1381,6 +1410,16 @@ mod tests {
             DdlOp::DropColumn {
                 table: "orders".into(),
                 column: "id".into(),
+            },
+            DdlOp::RenameColumn {
+                table: "orders".into(),
+                column: "notes".into(),
+                to: "tenant_id".into(),
+            },
+            DdlOp::RenameColumn {
+                table: "orders".into(),
+                column: "id".into(),
+                to: "notes".into(),
             },
             DdlOp::AddReference {
                 table: "orders".into(),

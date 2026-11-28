@@ -230,6 +230,7 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `companions` | `JSON` | `companions` |  | Extra columns a field of the type stores beside its value, each served as <field>_<suffix>. |
 | `unique` | `BOOLEAN` | `unique` | default `false` | Whether every field of the type has a unique index. |
 | `schema` | `JSON` | `schema` |  | On a json type: a JSON Schema every value meets. |
+| `codec` | `STRING` | `codec` | one of rich-text | On a json type without a schema: the value codec that imports, checks, serves and gives the text of its values. |
 | `aliases` | `JSON` | `aliases` |  | Input names accepted for this key. |
 | `relationship` | `STRING` | `relationship` | one of LOOKUP, MASTER_DETAIL | The relationship of a reference entry. |
 | `renderer` | `STRING` | `renderer` | ≤ 100 chars | UI control key. |

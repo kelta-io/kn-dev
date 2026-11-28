@@ -41,7 +41,7 @@ const ENTRIES: ReadonlyArray<{ key: string; storageType: string; renderer: strin
   { key: 'PHONE', storageType: 'string', renderer: 'phone', alias: 'phone' },
   { key: 'EMAIL', storageType: 'string', renderer: 'email', alias: 'email' },
   { key: 'URL', storageType: 'string', renderer: 'url', alias: 'url' },
-  { key: 'RICH_TEXT', storageType: 'text', renderer: 'rich_text', alias: 'rich_text' },
+  { key: 'RICH_TEXT', storageType: 'json', renderer: 'rich_text', alias: 'rich_text' },
   { key: 'EXTERNAL_ID', storageType: 'string', renderer: 'text', alias: 'external_id' },
   { key: 'ARRAY', storageType: 'json', renderer: 'json', alias: null },
   { key: 'GEOLOCATION', storageType: 'json', renderer: 'geolocation', alias: 'geolocation' },
@@ -256,6 +256,116 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     const sparse = await call(request, tenantA, 'GET', `/api/${owner.name}?fields[${owner.name}]=geo&filter[geo][isnull]=false`);
     expect(sparse.status, show(sparse)).toBe(200);
     expect(resourcesOf(sparse)[0].attributes.geo, 'a sparse fieldset keeps the whole object').toEqual({ latitude: 1, longitude: 2 });
+  });
+
+  /** A rich-text.v1 document of one paragraph. */
+  function paragraph(...children: Array<Record<string, unknown>>): Record<string, unknown> {
+    return { type: 'doc', version: 1, children: [{ type: 'paragraph', children }] };
+  }
+
+  test('rich_text serves a document', async ({ request }) => {
+    // Kn-dev spec ops/ui-portability R25–R27, Q2.
+    const owner = await collection(request, [{ name: 'notes', type: 'RICH_TEXT' }], { canRead: true, canCreate: true });
+    const written = {
+      type: 'doc',
+      version: 1,
+      children: [
+        { type: 'heading', level: 2, children: [{ type: 'text', text: 'Plan' }] },
+        { type: 'paragraph', children: [
+          { type: 'text', text: 'a', marks: ['italic', 'bold'] },
+          { type: 'text', text: 'b', marks: ['bold', 'italic'] },
+          { type: 'text', text: '' },
+          { type: 'break' },
+          { type: 'link', href: 'mailto:someone@example.test', children: [{ type: 'text', text: 'mail' }] },
+        ] },
+        { type: 'list', ordered: true, items: [{ children: [{ type: 'paragraph', children: [{ type: 'text', text: 'one' }] }] }] },
+        { type: 'quote', children: [{ type: 'paragraph', children: [{ type: 'text', text: 'q', marks: ['code'] }] }] },
+        { type: 'paragraph', children: [] },
+      ],
+    };
+    const read = await readAttributes(request, tenantA, owner.name, await record(request, owner, { notes: written }));
+    expect(read.notes, 'served in canonical form').toEqual({
+      type: 'doc',
+      version: 1,
+      children: [
+        { type: 'heading', level: 2, children: [{ type: 'text', text: 'Plan' }] },
+        { type: 'paragraph', children: [
+          { type: 'text', text: 'ab', marks: ['bold', 'italic'] },
+          { type: 'break' },
+          { type: 'link', href: 'mailto:someone@example.test', children: [{ type: 'text', text: 'mail' }] },
+        ] },
+        { type: 'list', ordered: true, items: [{ children: [{ type: 'paragraph', children: [{ type: 'text', text: 'one' }] }] }] },
+        { type: 'quote', children: [{ type: 'paragraph', children: [{ type: 'text', text: 'q', marks: ['code'] }] }] },
+      ],
+    });
+    const empty = await readAttributes(request, tenantA, owner.name, await record(request, owner, { notes: null }));
+    expect(empty.notes).toBeNull();
+    const nulls = await call(request, tenantA, 'GET', `/api/${owner.name}?filter[notes][isnull]=true`);
+    expect(nulls.status, show(nulls)).toBe(200);
+    expect(resourcesOf(nulls).length, show(nulls)).toBe(1);
+    const equal = await call(request, tenantA, 'GET', `/api/${owner.name}?filter[notes][eq]=Plan`);
+    expect(equal.status, `only isnull filters a RICH_TEXT field (Q2): ${show(equal)}`).toBe(400);
+  });
+
+  test('rich_text accepts an HTML string and serves its document', async ({ request }) => {
+    // R27, R28
+    const owner = await collection(request, [{ name: 'notes', type: 'RICH_TEXT' }], { canRead: true, canCreate: true, canEdit: true });
+    const id = await record(request, owner, { notes: '<h2>Plan</h2><ul><li>one</li><li><i>two</i></li></ul>' });
+    expect((await readAttributes(request, tenantA, owner.name, id)).notes).toEqual({
+      type: 'doc',
+      version: 1,
+      children: [
+        { type: 'heading', level: 2, children: [{ type: 'text', text: 'Plan' }] },
+        { type: 'list', ordered: false, items: [
+          { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'one' }] }] },
+          { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'two', marks: ['italic'] }] }] },
+        ] },
+      ],
+    });
+    const patched = await patch(request, tenantA, owner.name, id, { notes: 'plain <b>bold</b>' });
+    expect(patched.status, show(patched)).toBe(200);
+    expect(resourceOf(patched).attributes.notes).toEqual(paragraph({ type: 'text', text: 'plain ' }, { type: 'text', text: 'bold', marks: ['bold'] }));
+  });
+
+  test('rich_text refuses a javascript: href with 400 at its pointer', async ({ request }) => {
+    // R25, R27: a refused document answers at its own pointer, with the type title and detail.
+    const owner = await collection(request, [{ name: 'notes', type: 'RICH_TEXT' }], { canRead: true, canCreate: true });
+    const link = (href: string) => paragraph({ type: 'link', href, children: [{ type: 'text', text: 'x' }] });
+    for (const href of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', 'https://user@example.test/', 'http://']) {
+      expectTypeError(
+        await postRecord(request, tenantA, owner.name, { notes: link(href) }),
+        '/data/attributes/notes/children/0/children/0/href',
+        'RICH_TEXT',
+      );
+    }
+    expectTypeError(
+      await postRecord(request, tenantA, owner.name, { notes: { type: 'doc', version: 2, children: [] } }),
+      '/data/attributes/notes/version',
+      'RICH_TEXT',
+    );
+    expectTypeError(await postRecord(request, tenantA, owner.name, { notes: 3 }), '/data/attributes/notes', 'RICH_TEXT');
+  });
+
+  test('rich_text over the size limit answers maxLength', async ({ request }) => {
+    // R27: records.rich-text.max-bytes, seeded 262144, bounds the serialized document.
+    const owner = await collection(request, [{ name: 'notes', type: 'RICH_TEXT' }], { canRead: true, canCreate: true });
+    const over = await postRecord(request, tenantA, owner.name, { notes: paragraph({ type: 'text', text: 'a'.repeat(262_144) }) });
+    expect(over.status, show(over)).toBe(400);
+    expect(errorAt(over, 'notes', 'maxLength')).toBeDefined();
+    const html = await postRecord(request, tenantA, owner.name, { notes: `<p>${'b'.repeat(262_144)}</p>` });
+    expect(errorAt(html, 'notes', 'maxLength'), 'an HTML string is measured as its document').toBeDefined();
+    await record(request, owner, { notes: paragraph({ type: 'text', text: 'c'.repeat(200_000) }) });
+  });
+
+  test('rich_text import drops script and keeps text', async ({ request }) => {
+    // R28: the importer keeps the subset only and never fails on markup.
+    const owner = await collection(request, [{ name: 'notes', type: 'RICH_TEXT' }], { canRead: true, canCreate: true });
+    const html =
+      '<p onclick="steal()">Hi <script>alert(1)</script><style>p{}</style><img src=x onerror="steal()">' +
+      '<a href="javascript:steal()">there</a> <span style="color:red">you</span><iframe src="https://example.test"></iframe></p>';
+    const read = await readAttributes(request, tenantA, owner.name, await record(request, owner, { notes: html }));
+    expect(read.notes).toEqual(paragraph({ type: 'text', text: 'Hi there you' }));
+    expect(JSON.stringify(read.notes)).not.toMatch(/script|steal|onclick|style|iframe/);
   });
 
   test('ARRAY filters use the JSON operators', async ({ request }) => {

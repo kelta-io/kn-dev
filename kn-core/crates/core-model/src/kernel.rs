@@ -689,6 +689,9 @@ fn field_types() -> CollectionSpec {
                     .default_value(json!(false))
                     .describe("Whether every field of the type has a unique index."),
                 field("schema", "JSON").describe("On a json type: a JSON Schema every value meets."),
+                field("codec", "STRING")
+                    .one_of(&["rich-text"])
+                    .describe("On a json type without a schema: the value codec that imports, checks, serves and gives the text of its values."),
                 field("aliases", "JSON").describe("Input names accepted for this key."),
                 field("relationship", "STRING")
                     .one_of(&["LOOKUP", "MASTER_DETAIL"])

@@ -1,5 +1,6 @@
 //! The generic validator (R8–R16): one implementation for every collection, driven by the
-//! resolved definition and the field's storage type. Nothing switches on a field-type key.
+//! resolved definition, the field's storage type and its entry's codec. Nothing switches on a
+//! field-type key but the entitlements limits (kn-dev spec p4/13 C4).
 //!
 //! Per field, in this order: required → type (the storage type's form, then the entry's type
 //! rules and `schema`, spec p2/05 C1) → the field's own rules (min/max value, min/max length,
@@ -118,6 +119,17 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
     if !field.storage().accepts(&field.config(), value) || !meets_type_rules(field, value) {
         errors.push(FieldError::new(
             name,
+            "type",
+            render("type", &[("type", &field.entry.key)]),
+        ));
+        return false;
+    }
+    // Kn-dev spec ops/ui-portability R27: the entry's codec judges the form, at its pointer.
+    if let Some(codec) = field.entry.codec
+        && let Err(refusal) = codec.check(value)
+    {
+        errors.push(FieldError::new(
+            &format!("{name}{}", refusal.path),
             "type",
             render("type", &[("type", &field.entry.key)]),
         ));

@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use core_catalogs::{StorageConfig, StorageType};
+use core_catalogs::{Codec, StorageConfig, StorageType};
 use core_model::Collection;
 use serde_json::Value;
 use uuid::Uuid;
@@ -29,6 +29,8 @@ pub struct QueryField {
     pub config: StorageConfig,
     /// The type as messages name it: the field-type key, `ID` for `id`.
     pub type_name: String,
+    /// The entry's value codec, which narrows the operators (kn-dev spec ops/ui-portability Q2).
+    pub codec: Option<Codec>,
 }
 
 /// Whether a sparse projection may name this served logical field, including formulas.
@@ -62,6 +64,7 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
             storage: StorageType::Uuid,
             config: StorageConfig::default(),
             type_name: "ID".into(),
+            codec: None,
         });
     }
     let field = collection
@@ -73,6 +76,7 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
         storage: field.storage(),
         config: field.config(),
         type_name: field.spec.type_key.clone(),
+        codec: field.entry.codec,
     })
 }
 
@@ -399,7 +403,7 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
     })?;
     let op = group.op;
     // The shared scalar/many-string matrix is also published in collection metadata (p2/15).
-    if !op.applies_to_column(field.storage, field.config.many) {
+    if !op.applies_to_field(field.storage, field.config.many, field.codec) {
         return Err(QueryError::new(
             parameter,
             format!(

@@ -97,7 +97,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
-| `tests/field-types.spec.ts` | `core.metadata.extended-field-types` |
+| `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
 | `tests/field-type-records.spec.ts` | `core.metadata.extended-field-types`, `core.metadata.unique-constraints` |
 | `tests/pats.spec.ts` | `core.identity-data.pats` |
@@ -508,6 +508,14 @@ companions, tenant field types, and composite unique constraints as the collecti
 `uniqueConstraints`. Kelta Next only: the `field-types` and `collections` admin API may change. The
 record half, record CRUD with the new types and a composite key (R1–R8, R10, R11), is
 `tests/field-type-records.spec.ts` (kn-acceptance's former `@contract` cases, ported).
+
+`RICH_TEXT` is a `rich-text.v1` document (kn-dev spec ops/ui-portability R25–R28, Q2, which
+supersede p2/05 D10): the five `field-types.spec.ts › rich_text …` cases write documents and HTML
+strings, read canonical documents back, and check the `href` refusal at its pointer, the
+`records.rich-text.max-bytes` limit (`maxLength`), the importer's drop of `script` and the
+`isnull`-only filter. A value an earlier release stored as HTML in a `text` column cannot be made
+through the API; the `rich-text-ast` migrate step and the read of such a value are kn-core's DB tests
+(`records_it::rich_text_migration`).
 
 **Run (2026-11-02, slice p2/05 built):** the whole `acceptance/api` suite with `KN_PHASE=2
 KN_SLICES=p2/05` on a local test stack (`compose.yaml` + `compose.test.yaml`). Its `kn` image was

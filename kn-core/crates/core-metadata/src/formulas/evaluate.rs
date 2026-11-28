@@ -31,7 +31,13 @@ fn dependency() -> Diagnostic {
 impl FieldValues for Snapshot<'_> {
     fn read<'a>(&'a self, name: &str, budget: ReadBudget<'_>) -> Result<Option<Cow<'a, Value>>, Diagnostic> {
         if self.formulas.get(name).is_none() {
-            return Ok(self.record.get(name).map(Cow::Borrowed));
+            let value = self.record.get(name);
+            if let (Some(codec), Some(value)) = (self.formulas.codecs.get(name), value)
+                && !value.is_null()
+            {
+                return Ok(Some(Cow::Owned(Value::String(codec.text(value)))));
+            }
+            return Ok(value.map(Cow::Borrowed));
         }
         match self.cache.get(name) {
             Some(Ok(value)) => {
@@ -229,7 +235,11 @@ mod tests {
                 )
             })
             .collect();
-        CollectionFormulas { schema, compiled }
+        CollectionFormulas {
+            schema,
+            compiled,
+            codecs: Arc::default(),
+        }
     }
     fn env() -> Environment {
         Environment::new("2026-11-03T00:30:00.123Z", "America/New_York").unwrap()

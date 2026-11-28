@@ -140,7 +140,9 @@ spec p1/10) runs the edge in front of core and identity:
 `load-core-metadata-package`, `seed-module-registry` (spec p4/01 C22: the distribution's module
 seed, kn-core `metadata/modules/`, as `origin: distribution` platform registry versions, then their
 packages' platform content; it replaced `load-system-module-packages`), `edge-routes`,
-`edge-route-policies`, `reconcile-collection-tables`,
+`edge-route-policies`, `rich-text-ast` (kn-dev spec ops/ui-portability R31: a `text` column of a
+field whose type names a codec becomes its `jsonb` documents, one `TenantTx` per tenant, before
+reconcile would report it `FAILED`), `reconcile-collection-tables`,
 `warn-tenants-on-edge-segments`, `warn-ui-routes-on-reserved-segments` (spec p4/06 C9: a
 `ui-routes` row under a reserved first segment) and `warn-response-headers-without-module-profile`
 (C11: a stored `edge.response-headers` without the `module` profile),

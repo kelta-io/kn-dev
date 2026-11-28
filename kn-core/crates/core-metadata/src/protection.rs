@@ -187,7 +187,7 @@ impl Protected {
                 continue;
             };
             let config = field.config();
-            let coerced = field.storage().coerce(&config, value.expose().clone());
+            let coerced = field.coerce(value.expose().clone());
             if check_value(field, &coerced, &mut errors) {
                 *value = Secret::new(field.storage().normalize(&config, &coerced));
             }

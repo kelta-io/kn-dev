@@ -72,7 +72,7 @@ A field's look is data: its type's `field-types` entry names it.
 | `phone` | `tel` input | `tel:` link |
 | `email` | `email` input | `mailto:` link |
 | `url` | `url` input | link in a new tab, `rel="noopener noreferrer"` (`http`, `https`, `ftp` only) |
-| `rich_text` | Lexical editor reading and writing HTML (loaded lazily) | its text without markup; never HTML |
+| `rich_text` | Lexical editor over a `rich-text.v1` document (loaded lazily); pasted HTML is imported through `importHtml` | on a record's detail, the document as elements (links only for a valid href); elsewhere one line of its text; never HTML |
 | `geolocation` | latitude (−90 to 90) and longitude (−180 to 180) | `lat, lng` with a pin; on a record's detail, a static map (below) |
 
 **Companions** (spec p2/05): an entry's `companions` are attributes served beside the field as

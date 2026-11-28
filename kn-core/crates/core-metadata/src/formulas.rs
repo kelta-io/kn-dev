@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use core_catalogs::StorageType;
+use core_catalogs::{Codec, StorageType};
 use core_formula::{CompiledFormula, Diagnostic, Engine, FieldSchema, FieldType, Limits, ValueType};
 use core_model::{Classification, Collection, FormulaReturnType};
 
@@ -22,6 +22,9 @@ pub struct FormulaProblem {
 pub struct CollectionFormulas {
     schema: Arc<FieldSchema>,
     compiled: BTreeMap<String, CompiledFormula>,
+    /// The fields whose entry names a codec: a formula reads their text (kn-dev spec
+    /// ops/ui-portability R29).
+    codecs: Arc<BTreeMap<String, Codec>>,
 }
 
 impl CollectionFormulas {
@@ -34,6 +37,9 @@ impl CollectionFormulas {
             .map(|field| {
                 let value_type = if field.config().many {
                     ValueType::Json
+                } else if field.entry.codec.is_some() {
+                    // Kn-dev spec ops/ui-portability R29: a codec value reads as its text.
+                    ValueType::Text
                 } else {
                     match field.storage() {
                         StorageType::String | StorageType::Text | StorageType::Uuid | StorageType::Reference => {
@@ -139,7 +145,16 @@ impl CollectionFormulas {
             });
         }
         if problems.is_empty() {
-            Ok(Self { schema, compiled })
+            let codecs = collection
+                .fields
+                .iter()
+                .filter_map(|field| field.entry.codec.map(|codec| (field.name().to_owned(), codec)))
+                .collect();
+            Ok(Self {
+                schema,
+                compiled,
+                codecs: Arc::new(codecs),
+            })
         } else {
             Err(problems)
         }

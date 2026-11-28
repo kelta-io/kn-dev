@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::codec::Codec;
 use crate::json_schema;
 use crate::storage::{StorageConfig, StorageType};
 
@@ -177,7 +178,7 @@ pub enum SearchMode {
     "then" = serde_json::json!({
         "not":{"required":["storageType"]},
         "properties":{
-            "storageConfig":{"type":"null"}, "validation":{"type":"null"}, "schema":{"type":"null"},
+            "storageConfig":{"type":"null"}, "validation":{"type":"null"}, "schema":{"type":"null"}, "codec":{"type":"null"},
             "companions":{"type":["array","null"],"maxItems":0}, "relationship":{"type":"null"},
             "unique":{"enum":[false,null]}, "search":{"enum":["none",null]}
         }
@@ -226,6 +227,10 @@ pub struct FieldTypeEntry {
     /// rule, spec p2/05 D16).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<Value>,
+    /// On a `json` entry without `schema`: the value codec that imports, checks, serves and
+    /// gives the text of its values (kn-dev spec ops/ui-portability R27, R29).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<Codec>,
     /// Input names accepted for this key besides the key itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aliases: Option<Vec<String>>,
@@ -304,8 +309,8 @@ impl FieldTypeEntry {
             if self.search.is_some_and(|mode| mode != SearchMode::None) {
                 problems.push("computed entries cannot be searched".to_owned());
             }
-            if self.validation.is_some() || self.schema.is_some() {
-                problems.push("computed entries have no storage validation or schema".to_owned());
+            if self.validation.is_some() || self.schema.is_some() || self.codec.is_some() {
+                problems.push("computed entries have no storage validation, schema or codec".to_owned());
             }
         } else if self.storage_type.is_none() {
             problems.push("stored entries require storageType".to_owned());
@@ -331,6 +336,17 @@ impl FieldTypeEntry {
                 }
             } else {
                 problems.push("schema: only a json entry has a schema".to_owned());
+            }
+        }
+        if self.codec.is_some() {
+            if self.storage_type != Some(StorageType::Json) {
+                problems.push("codec: only a json entry has a codec".to_owned());
+            }
+            if self.schema.is_some() {
+                problems.push("codec: an entry with a codec has no schema; the codec checks its values".to_owned());
+            }
+            if !self.companions().is_empty() {
+                problems.push("codec: an entry with a codec has no companions".to_owned());
             }
         }
         if self.companions().len() > MAX_COMPANIONS {

@@ -13,6 +13,7 @@ import {
 import type { FieldTypeEntry } from '@kn/sdk/react';
 import type { Translate } from '@kn/ui';
 import { decimalWireValue } from './decimal.ts';
+import { documentOf, isEmptyDocument } from './richText.ts';
 
 /** The four audit attributes every user collection serves (spec p1/08 R7). */
 export const AUDIT_FIELDS: readonly string[] = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
@@ -258,6 +259,11 @@ export function toControlValue(
       return typeof value === 'string' ? toLocalDateTime(value) : '';
     case 'json':
       return value === null || value === undefined ? '' : JSON.stringify(value, null, 2);
+    case 'rich_text': {
+      // The control holds the document's JSON text (ops/ui-portability R32); empty is ''.
+      const document = documentOf(value);
+      return isEmptyDocument(document) ? '' : JSON.stringify(document);
+    }
     default:
       return value === null || value === undefined ? '' : String(value);
   }
@@ -352,6 +358,14 @@ export function fromControlValue(
       return fail('blocks.check.longitude');
     }
     return { ok: true, value: { latitude: lat, longitude: lng } };
+  }
+  if (renderer === 'rich_text') {
+    // A rich-text-v1 document, never HTML (ops/ui-portability R32); an empty one is no value.
+    const document = documentOf(typeof control === 'string' ? control : null);
+    if (isEmptyDocument(document)) {
+      return field.required ? fail('blocks.check.required') : { ok: true, value: null };
+    }
+    return { ok: true, value: document };
   }
   if (control === null || control === false || (typeof control === 'string' && control.trim() === '')) {
     return field.required ? fail('blocks.check.required') : { ok: true, value: null };

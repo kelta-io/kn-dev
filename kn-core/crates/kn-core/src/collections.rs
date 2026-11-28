@@ -94,6 +94,40 @@ pub fn reconcile_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
     })
 }
 
+/// The `migrate` step `rich-text-ast` (kn-dev spec ops/ui-portability R31): every tenant's
+/// `text` column of a field whose entry names a codec becomes its `jsonb` documents, one
+/// `TenantTx` per tenant. It runs before `reconcile-collection-tables`, which reports such a column
+/// `FAILED` (a column of another type than its field's).
+pub fn codec_columns_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    let registry = match crate::wiring::registry() {
+        Ok(registry) => Arc::new(registry),
+        Err(problems) => {
+            return Step::new(core_storage::codec_columns::STEP, move |_db| {
+                let problems = problems.clone();
+                Box::pin(async move {
+                    let mut failures = Failures::new();
+                    for problem in problems {
+                        failures.push(problem);
+                    }
+                    failures.into_result()
+                })
+            });
+        }
+    };
+    Step::new(core_storage::codec_columns::STEP, move |db| {
+        let (registry, out) = (registry.clone(), out.clone());
+        Box::pin(async move {
+            let scopes = tenant_scopes(db).await?;
+            let settings = core_settings::layers::job_registry(db).await;
+            let lock_timeout =
+                View::new(Arc::new(settings), None).millis_or(DDL_LOCK_TIMEOUT_KEY, DDL_LOCK_TIMEOUT_DEFAULT);
+            core_storage::codec_columns::run(db, &registry, &scopes, lock_timeout, &*out)
+                .await
+                .map(drop)
+        })
+    })
+}
+
 /// The `migrate` step `enqueue-search-reindex` (spec p2/32 §9.7): one reindex job for each tenant
 /// that has user collections and has never been indexed, one `TenantTx` per tenant. It runs after
 /// `provision-streams` created the search consumer's durable, so no record write falls between

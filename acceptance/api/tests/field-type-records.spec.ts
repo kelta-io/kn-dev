@@ -107,19 +107,32 @@ test.describe('P2.05 extended field types on a record', forSlice('p2/05'), () =>
     expect((await roundTrip(request, name(), { share: 12.34567 })).share, 'rounded to 4 decimals').toBe(12.3457);
   });
 
-  test('PHONE, EMAIL, URL, RICH_TEXT and EXTERNAL_ID round-trip as strings', async ({ request }) => {
-    // R4, R5
+  test('PHONE, EMAIL, URL and EXTERNAL_ID round-trip as strings; RICH_TEXT serves its document', async ({ request }) => {
+    // R4, R5; RICH_TEXT is a rich-text.v1 document (kn-dev spec ops/ui-portability R27, R28)
     const values = {
       phone: '+1 (555) 010-0199 ext 7',
       mail: 'first.last+tag@example.test',
       site: 'https://example.test/a/b?c=d#e',
-      notes: '<p>Hello <b>there</b> &amp; <a href="https://example.test">welcome</a></p>',
       ext: uniqueName('EXT'),
     };
-    const read = await roundTrip(request, name(), values);
+    const html = '<p>Hello <b>there</b> &amp; <a href="https://example.test">welcome</a></p>';
+    const read = await roundTrip(request, name(), { ...values, notes: html });
     for (const [field, value] of Object.entries(values)) {
       expect(read[field], field).toBe(value);
     }
+    expect(read.notes, 'HTML is imported into its document').toEqual({
+      type: 'doc',
+      version: 1,
+      children: [{
+        type: 'paragraph',
+        children: [
+          { type: 'text', text: 'Hello ' },
+          { type: 'text', text: 'there', marks: ['bold'] },
+          { type: 'text', text: ' & ' },
+          { type: 'link', href: 'https://example.test', children: [{ type: 'text', text: 'welcome' }] },
+        ],
+      }],
+    });
     const ftp = await roundTrip(request, name(), { site: 'ftp://files.example.test/x' });
     expect(ftp.site, 'ftp:// is a URL').toBe('ftp://files.example.test/x');
   });

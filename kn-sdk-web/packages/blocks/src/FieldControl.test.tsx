@@ -226,21 +226,20 @@ describe('FieldControl', () => {
     });
   });
 
-  it('rich_text edits HTML', async () => {
+  it('rich_text edits a document', async () => {
     const changes = vi.fn();
-    renderBlock(
-      <Controlled
-        name="about"
-        initial={'<p>A <b>bright</b> hall<script>alert(1)</script></p><img src="x" onerror="alert(1)">'}
-        onChange={changes}
-      />,
+    // A served HTML string (a value written before rich-text.v1) is imported as data.
+    const initial = toControlValue(
+      'rich_text',
+      '<p>A <b>bright</b> hall<script>alert(1)</script></p><img src="x" onerror="alert(1)">',
     );
+    renderBlock(<Controlled name="about" initial={initial} onChange={changes} />);
     const editor = await screen.findByTestId('field-about');
     expect(editor).toHaveRole('textbox');
     expect(editor).toHaveAttribute('contenteditable', 'true');
     expect(editor).toHaveAccessibleName('About');
     await waitFor(() => expect(editor).toHaveTextContent('A bright hall'));
-    // The value is read as data: the bold text is formatted, the script and the image are not in the editor.
+    // The bold text is formatted; the script and the image are not in the editor.
     expect(editor.querySelector('strong, b')).toHaveTextContent('bright');
     expect(editor.querySelector('script, img')).toBeNull();
     expect(changes).not.toHaveBeenCalled();
@@ -255,17 +254,32 @@ describe('FieldControl', () => {
       });
     });
     await waitFor(() => expect(changes).toHaveBeenCalled());
-    const html = changes.mock.lastCall?.[0] as string;
-    expect(html).toMatch(/^<p[ >]/);
-    expect(html).toContain('bright');
-    expect(html).toContain('hall by the water');
-    expect(html).not.toContain('script');
-    // Emptied, the value is the empty string.
+    const control = changes.mock.lastCall?.[0] as ControlValue;
+    const saved = fromControlValue(fieldOf('about'), 'rich_text', control, t);
+    expect(saved).toEqual({
+      ok: true,
+      value: {
+        type: 'doc',
+        version: 1,
+        children: [
+          {
+            type: 'paragraph',
+            children: [
+              { type: 'text', text: 'A ' },
+              { type: 'text', text: 'bright', marks: ['bold'] },
+              { type: 'text', text: ' hall by the water' },
+            ],
+          },
+        ],
+      },
+    });
+    // Emptied, the field has no value.
     await act(async () => {
       lexical.update(() => {
         $getRoot().clear();
       });
     });
     await waitFor(() => expect(changes).toHaveBeenLastCalledWith(''));
+    expect(fromControlValue(fieldOf('about'), 'rich_text', '', t)).toEqual({ ok: true, value: null });
   });
 });

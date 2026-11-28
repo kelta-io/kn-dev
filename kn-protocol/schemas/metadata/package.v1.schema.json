@@ -23270,6 +23270,7 @@
         "quota",
         "quotas",
         "realtime",
+        "records",
         "retention",
         "sandboxes",
         "scripts",
@@ -23694,12 +23695,13 @@
           "aliases": [
             "rich_text"
           ],
-          "description": "Formatted text, stored as HTML.",
+          "codec": "rich-text",
+          "description": "Formatted text: a rich-text.v1 document. A write may send HTML, imported into the document's subset.",
           "displayName": "Rich Text",
           "key": "RICH_TEXT",
           "renderer": "rich_text",
           "search": "fulltext",
-          "storageType": "text"
+          "storageType": "json"
         },
         {
           "active": true,
@@ -50237,6 +50239,23 @@
           "schema": {
             "maximum": 50,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "records",
+          "default": 262144,
+          "description": "The most bytes of one RICH_TEXT value's document, serialized; more answers 400 maxLength at the field (kn-dev spec ops/ui-portability R27).",
+          "exposure": "admin",
+          "key": "records.rich-text.max-bytes",
+          "label": "Rich text size",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1024,
             "type": "integer"
           }
         },

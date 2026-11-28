@@ -155,7 +155,8 @@ fn filter_problems(collection: &Collection, filters: &[Value], in_max: usize, er
             ));
             continue;
         };
-        let Some(operator) = Operator::parse(op).filter(|o| o.applies_to_column(field.storage, field.config.many))
+        let Some(operator) =
+            Operator::parse(op).filter(|o| o.applies_to_field(field.storage, field.config.many, field.codec))
         else {
             errors.push(FieldError::new(
                 &at("op"),

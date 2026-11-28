@@ -47,7 +47,8 @@ const TYPED: ReadonlyArray<readonly [string, unknown]> = [
   ['PHONE', '+31 6 1234 5678'],
   ['EMAIL', 'protected@example.com'],
   ['URL', 'https://example.com/protected'],
-  ['RICH_TEXT', '<p>protected</p>'],
+  ['RICH_TEXT', { type: 'doc', version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: 'protected' }] }] }],
+  ['RICH_TEXT', '<p>protected <b>html</b></p>'],
 ];
 
 /** A small inline picklist. */

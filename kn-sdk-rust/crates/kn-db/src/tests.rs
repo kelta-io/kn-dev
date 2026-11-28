@@ -1916,6 +1916,44 @@ async fn ddl_session_drop_rolls_back(pool: PgPoolOptions, connect: PgConnectOpti
     assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
 }
 
+/// Kn-dev spec ops/ui-portability R31: `RenameColumn` renames a field column and keeps its values.
+#[sqlx::test(migrations = false)]
+async fn rename_column_keeps_its_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+    ddl.apply(&DdlOp::CreateSchema).await.unwrap();
+    for op in user_table_ops("lines") {
+        ddl.apply(&op).await.unwrap();
+    }
+    ddl.apply(&DdlOp::AddColumn {
+        table: "lines".into(),
+        column: "notes_v1".into(),
+        column_type: ColumnType::Jsonb,
+    })
+    .await
+    .unwrap();
+    ddl.apply(&DdlOp::RenameColumn {
+        table: "lines".into(),
+        column: "notes_v1".into(),
+        to: "notes".into(),
+    })
+    .await
+    .unwrap();
+    let catalog = ddl.catalog().await.unwrap();
+    ddl.finish().await.unwrap();
+    let columns: Vec<&str> = catalog.tables["lines"]
+        .columns
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert!(
+        columns.contains(&"notes") && !columns.contains(&"notes_v1"),
+        "{columns:?}"
+    );
+    tx.commit().await.unwrap();
+}
+
 /// Spec p2/27: `LockTableShare` waits for a writer in flight no longer than the session's
 /// `lock_timeout`, and once granted holds until the transaction ends.
 #[sqlx::test(migrations = false)]

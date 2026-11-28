@@ -378,3 +378,37 @@ fn the_file_name_is_formatted() {
         ]
     );
 }
+
+/// Kn-dev spec ops/ui-portability R29: rich text reaches the renderer as the subset only
+/// (`render-values.v1` `richBlocks`): each block and mark renders as text, and a value outside the
+/// subset (raw HTML, a quote, the `code` mark) is refused before anything is laid out.
+#[test]
+fn rich_text_renders_subset_only() {
+    let body = json!([{"type": "richText", "path": "notes"}]);
+    let subset = json!({"notes": {"type": "richText", "value": [
+        {"type": "heading", "level": 2, "content": [{"type": "text", "text": "Voorwaarden"}]},
+        {"type": "paragraph", "content": [
+            {"type": "text", "text": "Betaal "},
+            {"type": "text", "text": "nu", "marks": ["bold", "italic"]},
+            {"type": "lineBreak"},
+            {"type": "link", "href": "https://example.com/t", "content": [{"type": "text", "text": "<script>x</script>"}]}
+        ]},
+        {"type": "list", "ordered": false, "items": [[{"type": "paragraph", "content": [{"type": "text", "text": "een"}]}]]}
+    ]}});
+    let req = request(template(body.clone()), subset, pdf());
+    let text = page_texts(&document(&req)).concat();
+    for word in ["Voorwaarden", "Betaal", "nu", "<script>x</script>", "een"] {
+        assert!(text.contains(word), "{word} renders as text: {text}");
+    }
+    assert!(render(req).is_ok());
+    let outside = [
+        json!({"type": "paragraph", "content": [{"type": "text", "text": "x", "marks": ["code"]}]}),
+        json!({"type": "quote", "content": []}),
+        json!({"type": "html", "value": "<p>x</p>"}),
+        json!({"type": "paragraph", "content": [], "html": "<p>x</p>"}),
+    ];
+    for block in outside {
+        let values = json!({"notes": {"type": "richText", "value": [block.clone()]}});
+        assert!(render(request(template(body.clone()), values, pdf())).is_err(), "{block}");
+    }
+}

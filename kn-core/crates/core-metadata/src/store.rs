@@ -378,11 +378,7 @@ pub fn to_record(collection: &Collection, row: &str) -> Result<Record, WriteErro
         .filter(|field| !field.entry.computed && !field.spec.encrypted)
     {
         let value = row.get(&field.column).cloned().unwrap_or(Value::Null);
-        let value = if value.is_null() {
-            value
-        } else {
-            field.storage().normalize(&field.config(), &value)
-        };
+        let value = if value.is_null() { value } else { field.served(&value) };
         record.insert(field.name().to_owned(), value);
     }
     Ok(record)

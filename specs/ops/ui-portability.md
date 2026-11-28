@@ -1,8 +1,8 @@
 # ops — UI portability: one UI from the same metadata on every host
 
 > **Status:** 🟡 In progress (implementer, 2026-11-27). §5 answered by Craig (2026-11-27), who asked
-> for the build. Done: PR 1 (R1–R5, R13–R17), PR 2 (R6–R12). Next: PR 3 (ports), PR 4 (theme scale),
-> PR 5 (rich text).
+> for the build. Done: PR 1 (R1–R5, R13–R17), PR 2 (R6–R12), PR 5 (rich text, R25–R32; §9). Next: PR 3
+> (ports), PR 4 (theme scale).
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/`, `kn-sdk-web/`, `kn-shell/`, `scripts/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens the PRs of §7's order.
 > **Reference:** none for the design. Today's Kelta has no native client. It shows the jobs only:
@@ -165,7 +165,7 @@ Craig answered all three on 2026-11-27, each as recommended.
 - **Q1. Who may set the required renderers?** Platform scope only (R7), set by an operator when a
   native app ships. A tenant-scoped value would let one tenant's pages stay web-only while the
   app store app is the same for everyone.
-- **Q2. Filter operators on rich text after the move to `json`.** Only `isNull`/`isNotNull` on
+- **Q2. Filter operators on rich text after the move to `json`.** Only `isnull` (true or false) on
   `/api/<collection>`. Text search goes through `search`, which already indexes rich text as
   `fulltext`. String operators over HTML never matched what users saw, and matching over the
   document needs a derived column.
@@ -209,9 +209,9 @@ Design calls taken here, not questions:
 | R25, R26 | `kn-rich-text tests::schema_vectors`, `::canonical_form`; `blocks` mirror `richText.test.ts` on `rich-text-vectors.json` | units on shared vectors |
 | R27 | `acceptance/api/tests/field-types.spec.ts › rich_text serves a document`, `› rich_text accepts an HTML string and serves its document`, `› rich_text refuses a javascript: href with 400 at its pointer`, `› rich_text over the size limit answers maxLength` | black-box |
 | R28 | `field-types.spec.ts › rich_text import drops script and keeps text`; `kn-rich-text tests::import_vectors` | black-box; unit |
-| R29 | `core-search tokenize::tests::rich_text_indexes_document_text`; `documents-render tests::rich_text_renders_subset_only` | kn-core unit |
+| R29 | `core-search tokenize::tests::rich_text_indexes_document_text`; `documents-render tests::rich_text_renders_subset_only`; `core-documents shape::rich::tests::a_document_maps_onto_the_renderer_blocks`; `kn-rich-text tests::text_vectors`, `::to_html_checks_href_again` | kn-core unit |
 | R30 | `kn-rich-text tests::round_trip_vectors` | unit |
-| R31 | `kn-core records_it::rich_text_migration::converts_each_tenant_in_its_tx`, `::resumes_after_a_crash`, `::emits_no_record_events`; `acceptance/api/tests/field-types.spec.ts › a value written before the migration reads as a document` | kn-core integration; black-box |
+| R31 | `kn-core records_it::rich_text_migration::converts_each_tenant_in_its_tx` (it also reads a legacy value through the record route before the step), `::resumes_after_a_crash`, `::emits_no_record_events`; `kn-db tests::rename_column_keeps_its_values` | kn-core integration |
 | R32 | `RichTextEditor.test.tsx › saves a document, never HTML`, `› paste imports HTML through the mirror`; `FieldValue.test.tsx › rich_text detail shows formatting`, `› list cell shows one line of text` (replaces `› rich_text shows text, never HTML`) | kn-sdk-web unit |
 | R33, R34 | `kn-shell/src/views/file-input.test.tsx › refuses an oversized file before reading`, `› capture shown only when offered`; `documents.test.tsx › download goes through Files.save`; `acceptance/platform-modules/tests/files.spec.ts` stays green | kn-shell unit; black-box |
 | R35 | `acceptance/ui-runtime/tests/themes.spec.ts › a theme's scale applies to body text and radius`, `› an incomplete scale answers 400 at its pointer`, `› a font family outside the enum is refused` | black-box |
@@ -231,8 +231,10 @@ Every test runs on Kelta Next only.
 - `kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json`: `scale`.
   `kn-protocol/ui/theme-scale-defaults.json` (new).
 - `errors.yaml`: `VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`.
-- The `RICH_TEXT` entry of the core package's `field-types.json`: storage `json` with the
-  `rich-text.v1` schema. The OpenAPI record attribute type follows.
+- The `RICH_TEXT` entry of the core package's `field-types.json`: storage `json` and
+  `"codec": "rich-text"` (§9 D1). The catalog's new entry attribute `codec` (the `field-types`
+  kernel collection, the `field_type.codec` column, migration `0113`). The OpenAPI record
+  attribute type follows.
 - Settings seeds: `ui.portability.required-renderers`, `ui.layout.collapsed`,
   `records.rich-text.max-bytes`.
 - Generated: `kn-shell/catalog/components.json`, `kn-shell/catalog/renderer-web.json`,
@@ -267,3 +269,48 @@ Suggested PR order (each one is green alone):
 - Inventory: `shell.ui-portability` gets its tests and goes to `complete` when §6 is green. The
   extended-field-types row and the saved-views/favorites row get `planned:` lines.
 - This status line.
+
+## 9. As built (PR 5, rich text, 2026-11-27)
+
+Corrections and design calls the build made; each is in the code and its tests.
+
+- **D1. A codec, not a schema.** The entry schema subset of p2/05 has no `$ref` or `oneOf`, so it
+  cannot say a recursive document. A catalog entry instead names a **codec** (`codec`, a closed
+  enum in `core_catalogs::Codec`, today only `rich-text`), chosen by data as `x-kn-check` is. The
+  codec coerces a write (HTML imported, a document made canonical), checks it (a refusal at its own
+  pointer under the field), serves a stored value (canonical; a legacy string imported), gives its
+  text (search, formula text, document text) and names its size setting. Only a `json` entry
+  without `schema` or companions, and not computed, may name one; it is a storage attribute, so it
+  never changes after create. No code branches on the `RICH_TEXT` key except documents' existing
+  `richText` block check.
+- **D2. Canonical form, two additions to R26:** adjacent links to the same `href` merge, and a link
+  left without text drops. Text keeps its white space as written; only white-space-only content
+  between blocks is dropped on import.
+- **D3. Importer bounds.** It ports `html.ts`'s tokenizer exactly, with two changes applied to both
+  implementations: at most 128 open elements (deeper ones are unwrapped), and the raw-text end tag
+  is found case-insensitively. A list deeper than 4 splices its items into its parent; a quote
+  flattens its blocks to paragraphs.
+- **D4. Size limit.** `records.rich-text.max-bytes` is read through the write's tenant settings
+  view (the pipeline's limit reader), with the seeded default when none is bound. A protected
+  field's value is not measured.
+- **D5. Q2's operator is `isnull`.** The query grammar spells null tests `isnull` (true or false);
+  a codec field takes no other operator (`Operator::applies_to_field`).
+- **D6. Documents.** `core-documents` maps the document onto the renderer's unchanged
+  `render-values.v1` `richBlocks` with `kn-rich-text` (a legacy string is imported first, at most
+  `documents.max-data-bytes` of it). The renderer keeps its input contract, so the vendored wasm is
+  not rebuilt: a quote's paragraphs are paragraphs, `code` is plain text, and only `https:` and
+  `mailto:` links keep their target. `html5ever` left `core-documents`.
+- **D7. Migration.** The step `rich-text-ast` (`core_storage::codec_columns`) runs before
+  `reconcile-collection-tables`, which would report a `text` column of a `json` field `FAILED`.
+  Per tenant, in one `TenantTx`: a `jsonb` column `kn_codec_building` is added (DDL session), filled
+  in batches of 500 by id from the codec, then the old column is dropped and the new one renamed.
+  The closed DDL set gained **`DdlOp::RenameColumn`** (kn-db). A tenant commits whole, so a crash
+  leaves it converted or untouched and a rerun skips converted tenants. A protected field's column
+  (`bytea`) is not converted: its legacy values are imported on read and stored as documents on
+  their next write, so release N+1 keeps the read path for sealed values until those are rewritten.
+- **D8. No black-box case for a legacy value.** The API cannot store HTML in a `text` column, so
+  "a value written before the migration reads as a document" is kn-core's
+  `records_it::rich_text_migration::converts_each_tenant_in_its_tx` (it reads the legacy value
+  through the record route before the step).
+- **D9. CSV export.** kn-core has no record CSV export today (bulk results are job outcomes);
+  `Codec::text` is the hook for one. List cells use the TS mirror's `toText`.

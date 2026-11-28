@@ -64,6 +64,7 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::module_seed::seed_step(Arc::new(print_line)),
         crate::edge::routes_step(Arc::new(print_line)),
         crate::edge::policies_step(Arc::new(print_line)),
+        crate::collections::codec_columns_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
         crate::collections::reserved_names_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(segments),

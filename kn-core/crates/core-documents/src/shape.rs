@@ -5,7 +5,7 @@
 //! sparse fieldsets ([`crate::templates::plan`]). Every value is typed, never formatted (C12):
 //! decimals and integers as text, a currency with its code, a picklist with its labels and
 //! codes, a date-time converted to the document's zone with its offset (C14, the bundled
-//! `jiff-tzdb`, never the host's), rich text parsed into the allow-listed tree, and every C0 and
+//! `jiff-tzdb`, never the host's), rich text (a `rich-text.v1` document) mapped onto the renderer's blocks, and every C0 and
 //! C1 control character but tab and line feed replaced by U+FFFD (C19, R3).
 //!
 //! A to-one hop whose linkage is set but whose target the snapshot lacks is
@@ -198,10 +198,7 @@ fn typed(
                 .collect();
             return json!({"type": "picklist", "value": shown, "codes": codes});
         }
-        "RICH_TEXT" => {
-            let html = raw.as_str().unwrap_or_default();
-            return json!({"type": "richText", "value": rich::parse(html, max_bytes)});
-        }
+        "RICH_TEXT" => return json!({"type": "richText", "value": rich::shape(raw, max_bytes)}),
         _ => {}
     }
     match field.storage() {

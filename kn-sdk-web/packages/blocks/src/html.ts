@@ -1,9 +1,10 @@
 /**
- * An inert HTML reader for rich text (spec p2/05 D10): a string tokenizer, never the browser's
- * parser. `DOMParser.parseFromString`, `innerHTML` and `<template>` are Trusted Types sinks the
- * shell's `default` policy refuses, and a rich-text value is stored as sent (any HTML), so it is
- * read here as data: tags become a tree, entities are decoded, scripts, styles and comments are
- * dropped. Nothing it returns is ever inserted as HTML.
+ * An inert HTML reader: a string tokenizer, never the browser's parser. `DOMParser.parseFromString`,
+ * `innerHTML` and `<template>` are Trusted Types sinks the shell's `default` policy refuses. HTML
+ * reaches rich text only as an import (a pasted clipboard, a value written before rich-text.v1),
+ * which `richText.ts`'s `importHtml` reads through {@link parseHtml} into a document (kn-dev spec
+ * ops/ui-portability R28, R32): tags become a tree, entities are decoded, scripts, styles and
+ * comments are dropped. Nothing it returns is ever inserted as HTML.
  */
 
 export interface HtmlElement {
@@ -76,7 +77,24 @@ function attributesOf(source: string): Record<string, string> {
   return attributes;
 }
 
-/** Reads HTML into a tree. Unclosed elements close at the end; a stray closing tag is ignored. */
+/** The deepest elements nest (kn-rich-text's `MAX_NESTING`): no input recurses without bound. */
+export const MAX_NESTING = 128;
+
+/** Where `</name` starts at or after `from`, ASCII case-insensitively (no index drift from `toLowerCase`). */
+function rawEnd(html: string, from: number, name: string): number {
+  const needle = `</${name}`;
+  for (let at = html.indexOf('<', from); at !== -1; at = html.indexOf('<', at + 1)) {
+    if (html.slice(at, at + needle.length).replace(/[A-Z]/g, (c) => c.toLowerCase()) === needle) {
+      return at;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Reads HTML into a tree. Unclosed elements close at the end; a stray closing tag is ignored;
+ * a start tag while {@link MAX_NESTING} elements are open is ignored.
+ */
 export function parseHtml(html: string): HtmlNode[] {
   const root: HtmlNode[] = [];
   const stack: HtmlElement[] = [];
@@ -125,14 +143,17 @@ export function parseHtml(html: string): HtmlNode[] {
       continue;
     }
     if (RAW.has(name)) {
-      const close = html.toLowerCase().indexOf(`</${name}`, at);
+      const close = rawEnd(html, at, name);
       const end = close === -1 ? -1 : html.indexOf('>', close);
       at = end === -1 ? html.length : end + 1;
       continue;
     }
     const element: HtmlElement = { kind: 'element', tag: name, attributes: attributesOf(tag[3] ?? ''), children: [] };
-    children().push(element);
-    if (!VOID.has(name) && !(tag[3] ?? '').trimEnd().endsWith('/')) {
+    if (VOID.has(name) || (tag[3] ?? '').trimEnd().endsWith('/')) {
+      children().push(element);
+    } else if (stack.length < MAX_NESTING) {
+      // Deeper than the bound, a start tag is ignored and its content joins its parent.
+      children().push(element);
       stack.push(element);
     }
   }
@@ -203,35 +224,6 @@ export function htmlText(html: string): string {
     .replace(/\n{2,}/g, '\n')
     .replace(/^\n+|\n+$/g, '');
 }
-
-/** The elements the editor imports; any other element is replaced by its content. */
-export const EDITABLE = new Set([
-  'a',
-  'b',
-  'blockquote',
-  'br',
-  'code',
-  'del',
-  'em',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'i',
-  'li',
-  'ol',
-  'p',
-  's',
-  'span',
-  'strike',
-  'strong',
-  'sub',
-  'sup',
-  'u',
-  'ul',
-]);
 
 const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
 

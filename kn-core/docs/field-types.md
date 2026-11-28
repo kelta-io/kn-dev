@@ -29,7 +29,7 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 | `PERCENT` | Percent | `decimal` | `{"precision":8,"scale":4}` |  | percent |  | percent |
 | `PHONE` | Phone | `string` |  | `{"maxLength":40,"pattern":"^([+]?[0-9() \\-.ext]+)?$"}` | phone |  | phone |
 | `PICKLIST` | Picklist | `string` |  |  | picklist |  | picklist |
-| `RICH_TEXT` | Rich Text | `text` |  |  | rich_text |  | rich_text |
+| `RICH_TEXT` | Rich Text | `json` |  |  | rich_text |  | rich_text |
 | `ROLLUP_SUMMARY` | Rollup summary | `decimal` | `{"precision":28,"scale":10}` |  | rollup_summary |  | number |
 | `ROLLUP_SUMMARY_DATE` | Rollup summary (date) | `date` |  |  | rollup_summary_date |  | date |
 | `ROLLUP_SUMMARY_DATETIME` | Rollup summary (date and time) | `datetime` |  |  | rollup_summary_datetime |  | datetime |

@@ -290,6 +290,7 @@ field-types on write key: fields.fieldType
 field-types on write key: fields.name
 field-types on AnyUpdate: field-types.active
 field-types on AnyUpdate: field-types.aliases
+field-types on AnyUpdate: field-types.codec
 field-types on AnyUpdate: field-types.companions
 field-types on AnyUpdate: field-types.computed
 field-types on AnyUpdate: field-types.description

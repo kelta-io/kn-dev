@@ -355,6 +355,8 @@ mod tests {
         // Spec p1/11 → Settings this slice reads or adds (X18).
         ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
         ("ui.manifest.recheck-seconds", r#"60"#, "P T N", "client", false),
+        // Kn-dev spec ops/ui-portability R27: the size of one rich-text document.
+        ("records.rich-text.max-bytes", r#"262144"#, "P N", "admin", false),
         // Spec p2/05 → Map settings: no provider until an operator picks one.
         ("ui.map.image-url", r#"null"#, "P N", "client", false),
         ("ui.map.style", r#"null"#, "P N", "client", false),

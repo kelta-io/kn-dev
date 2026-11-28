@@ -516,7 +516,7 @@ fn build(
             field.insert("operators".into(), json!([]));
         } else if let Some(entry) = entry {
             let operators: Vec<Value> = core_catalogs::filter::Operator::ALL.into_iter()
-                .filter(|op| entry.storage_type.is_some_and(|storage| op.applies_to_column(storage, entry.storage_config.as_ref().is_some_and(|c| c.many))))
+                .filter(|op| entry.storage_type.is_some_and(|storage| op.applies_to_field(storage, entry.storage_config.as_ref().is_some_and(|c| c.many), entry.codec)))
                 .map(|op| json!({"name":op.as_str(),"operand":op.operand(entry.storage_config.as_ref().is_some_and(|c| c.many))})).collect();
             field.insert("operators".into(), json!(operators));
         }
