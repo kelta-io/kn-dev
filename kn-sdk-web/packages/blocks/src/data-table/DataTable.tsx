@@ -321,7 +321,7 @@ function ModuleRouteAction({
           const attributes = (document as { data?: { attributes?: { url?: unknown } } } | null)?.data?.attributes;
           const url = redirectTarget(attributes?.url, found);
           if (url !== null) {
-            (navigation.openUrl ?? ((href: string) => window.location.assign(href)))(url);
+            navigation.openExternal({ url, newTab: false });
             inFlight.current = false;
             setBusy(false);
             return;

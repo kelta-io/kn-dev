@@ -117,7 +117,7 @@ describe('kn.data-table (kn-dev spec p4/16 G2)', () => {
     const navigate = vi.fn();
     mount(
       { rowActions: [{ kind: 'navigate', label: 'Open', route: 'files.detail', params: { id: ['id'] } }] },
-      { navigation: { href: () => '#', navigate } },
+      { navigation: { href: () => '#', navigate, openExternal: vi.fn() } },
     );
     fireEvent.click(screen.getAllByTestId('data-table-action')[1] as HTMLElement);
     expect(navigate).toHaveBeenCalledWith('files.detail', { id: 'f2' });
