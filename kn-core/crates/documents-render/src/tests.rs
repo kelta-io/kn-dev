@@ -409,6 +409,9 @@ fn rich_text_renders_subset_only() {
     ];
     for block in outside {
         let values = json!({"notes": {"type": "richText", "value": [block.clone()]}});
-        assert!(render(request(template(body.clone()), values, pdf())).is_err(), "{block}");
+        assert!(
+            render(request(template(body.clone()), values, pdf())).is_err(),
+            "{block}"
+        );
     }
 }
