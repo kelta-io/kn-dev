@@ -3189,6 +3189,7 @@
     built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): a saved view is a `list-views` row with an owner, on `/api/me/list-views`.
     built: slice p2/23 (UI preferences: `ui.theme.mode` and `ui.density` are user values through `/api/me/setting-values`).
     Spec ops/ui-portability (draft): section collapse state becomes the user value `ui.layout.collapsed`; themes gain a type, spacing and radius scale (C5, C6).
+    built: spec ops/ui-portability PR 4 (C6, R35, R36): a `ui-themes` row's `tokens.scale` sets the theme's type, spacing and radius; none is the built-in scale.
     Phase 2 plan (specs/p2/README.md → Cut or merged): a saved view is a list view with a user owner (slice p2/28); favorites are a personal menu (slice p2/22); UI preferences are user settings (slice p2/23).
 
 - id: core.ui-meta.menus
@@ -7308,6 +7309,9 @@
     - kn-sdk-web/packages/blocks/src/RecordSection.test.tsx
     - kn-sdk-web/packages/blocks/src/module-route-button/ModuleRouteButton.test.tsx
     - kn-sdk-web/packages/ui/src/theme.test.ts
+    - kn-sdk-web/packages/ui/src/tokens.test.ts
+    - kn-shell/src/theme/apply.test.ts
+    - acceptance/ui-runtime/tests/themes.spec.ts
     - kn-sdk-web/packages/sdk/src/http/client.test.ts
     - kn-shell/src/router/navigation.test.ts
     - kn-shell/src/views/file-input.test.tsx
@@ -7315,7 +7319,7 @@
     - acceptance/ui-runtime/tests/record-pages.spec.ts
     - acceptance/ui-runtime/tests/routes.spec.ts
   notes: |
-    Built so far (PRs 1, 2, 3 and 5 of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17); the kn-core publish check keyed on `surface` and the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`) with its client mirror (R6–R12); the host ports (R18–R24, R33, R34): `sectionContent` decides a record section from data, a failed save focuses through a ref, the user setting `ui.layout.collapsed` keeps section collapse (`UserPrefs`), theme resolution is pure behind `Theme.apply`, `openExternal` is required, and files go through the `Files` port (`webFiles` on the web); rich text as a `rich-text.v1` document (R25–R32: `kn-rich-text`, the `rich-text` codec, the `rich-text-ast` migrate step, the TS mirror and editor; spec §9). Pending: the theme scale (R35, R36).
+    Built so far (all five PRs of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17); the kn-core publish check keyed on `surface` and the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`) with its client mirror (R6–R12); the host ports (R18–R24, R33, R34): `sectionContent` decides a record section from data, a failed save focuses through a ref, the user setting `ui.layout.collapsed` keeps section collapse (`UserPrefs`), theme resolution is pure behind `Theme.apply`, `openExternal` is required, and files go through the `Files` port (`webFiles` on the web); rich text as a `rich-text.v1` document (R25–R32: `kn-rich-text`, the `rich-text` codec, the `rich-text-ast` migrate step, the TS mirror and editor; spec §9); the theme scale (R35, R36): `ui-theme-tokens.v1`'s optional `scale`, checked by kn-core, the built-in scale in `kn-protocol/ui/theme-scale-defaults.json`, `@kn/ui`'s CSS variables from it, and the shell applying a theme's scale through `Theme.apply`.
     Spec specs/ops/ui-portability.md (2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
     Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).
 

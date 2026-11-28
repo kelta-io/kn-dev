@@ -1,15 +1,19 @@
 // A theme is data (spec p1/11 → Theming; kn-dev spec p2/23 → Shell, C7): the manifest's
 // `ui-themes` row, whose token map for the resolved mode is applied through CSSOM
 // (`style.setProperty` on `<html>`, allowed by the CSP), never a style element. Null is the
-// built-in theme, which `@kn/ui`'s stylesheet already holds. The last theme is kept per workspace
+// built-in theme, which `@kn/ui`'s stylesheet already holds. A row's `tokens.scale` (kn-dev spec
+// ops/ui-portability R35, R36) sets the type, spacing and radius variables the same way. The last theme is kept per workspace
 // in `localStorage` (`kelta_theme:<slug>`) so the entry module paints it before mount.
 import {
+  applyThemeScale,
   applyThemeTokens,
   COLOR_TOKENS,
   type ColorToken,
   type ResolvedMode,
   type ThemeMode,
+  type ThemeScale,
   type TokenMap,
+  toScale,
 } from '@kn/ui';
 import { readKey, removeKey, themeKey, writeKey } from '../auth/keys.ts';
 
@@ -32,6 +36,8 @@ export interface UiTheme {
   readonly logo: ThemeLogo | null;
   readonly density: Density;
   readonly defaultMode: ThemeMode;
+  /** `tokens.scale`, checked whole; null (none, or malformed) is the built-in scale. */
+  readonly scale: ThemeScale | null;
 }
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -79,8 +85,8 @@ function toLogo(value: unknown): ThemeLogo | null {
 
 /**
  * A `ui-themes` row's attributes, or null when its name or either token map is malformed: a theme
- * the shell cannot apply whole is not applied at all. A bad logo is no logo; an unknown density
- * or mode is the default.
+ * the shell cannot apply whole is not applied at all. A bad logo is no logo, a bad scale the
+ * built-in scale; an unknown density or mode is the default.
  */
 export function toTheme(attributes: unknown): UiTheme | null {
   const a = record(attributes);
@@ -92,7 +98,8 @@ export function toTheme(attributes: unknown): UiTheme | null {
   }
   const density = DENSITIES.find((value) => value === a.density) ?? 'compact';
   const defaultMode = MODES.find((value) => value === a.defaultMode) ?? 'system';
-  return { name: a.name, tokens: { light, dark }, logo: toLogo(a.logo), density, defaultMode };
+  const scale = toScale(tokens?.scale);
+  return { name: a.name, tokens: { light, dark }, logo: toLogo(a.logo), density, defaultMode, scale };
 }
 
 /** Applies `map` over the built-in tokens; `null` returns to them (`@kn/ui`'s `applyThemeTokens`). */
@@ -100,9 +107,10 @@ export function applyTheme(map: Partial<TokenMap> | null, root?: HTMLElement): v
   applyThemeTokens(map, root);
 }
 
-/** The theme's map for `resolved`, or the built-in tokens for no theme. */
+/** The theme's map for `resolved` and its scale, or the built-in tokens and scale for no theme. */
 export function applyThemeFor(theme: UiTheme | null, resolved: ResolvedMode, root?: HTMLElement): void {
   applyTheme(theme === null ? null : theme.tokens[resolved], root);
+  applyThemeScale(theme?.scale ?? null, root);
 }
 
 /** Keeps the theme for the next page's first paint; no theme removes the key. */
@@ -111,7 +119,10 @@ export function storeTheme(storage: Storage, slug: string, theme: UiTheme | null
     removeKey(storage, themeKey(slug));
     return;
   }
-  writeKey(storage, themeKey(slug), JSON.stringify(theme));
+  // Stored in the manifest row's shape (the scale under `tokens`), so `toTheme` reads it back.
+  const { scale, ...rest } = theme;
+  const tokens = scale === null ? theme.tokens : { ...theme.tokens, scale };
+  writeKey(storage, themeKey(slug), JSON.stringify({ ...rest, tokens }));
 }
 
 /** The stored theme, checked as a manifest row is: anything malformed reads as none. */

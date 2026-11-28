@@ -128,3 +128,65 @@ fn a_fragment_is_checked_against_its_own_document() {
         "schema"
     );
 }
+
+/// Kn-dev spec ops/ui-portability R35, R36: kn-protocol's built-in scale, which every renderer
+/// reads and a theme without `scale` uses.
+fn scale_defaults() -> Value {
+    serde_json::from_str(include_str!("../../../../../kn-protocol/ui/theme-scale-defaults.json"))
+        .expect("theme-scale-defaults.json is JSON")
+}
+
+#[test]
+fn the_built_in_scale_is_a_valid_scale() {
+    let mut tokens = defaults();
+    tokens["scale"] = scale_defaults();
+    assert!(problems(&row(tokens, Value::Null)).is_empty());
+}
+
+#[test]
+fn an_incomplete_or_out_of_range_scale_is_refused_at_its_pointer() {
+    let at = |tokens: Value| -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> = problems(&row(tokens, Value::Null))
+            .iter()
+            .map(|error| (error.pointer(), error.code().to_owned()))
+            .collect();
+        found.sort();
+        found
+    };
+    let with = |edit: &dyn Fn(&mut Value)| {
+        let mut tokens = defaults();
+        tokens["scale"] = scale_defaults();
+        edit(&mut tokens["scale"]);
+        tokens
+    };
+    let pointer = |path: &str| format!("/data/attributes/tokens/scale{path}");
+    assert_eq!(
+        at(with(&|scale| {
+            scale["radius"].as_object_mut().unwrap().remove("md");
+        })),
+        [(pointer("/radius"), "required".to_owned())]
+    );
+    assert_eq!(
+        at(with(&|scale| scale["typography"]["size"]["base"] = json!(41))),
+        [(pointer("/typography/size/base"), "maximum".to_owned())]
+    );
+    assert_eq!(
+        at(with(&|scale| scale["typography"]["weight"]["bold"] = json!(650))),
+        [(pointer("/typography/weight/bold"), "enum".to_owned())]
+    );
+    assert_eq!(
+        at(with(&|scale| scale["spacing"]["unit"] = json!(1))),
+        [(pointer("/spacing/unit"), "minimum".to_owned())]
+    );
+    // Fonts stay platform stacks: a family outside the enum is refused (no web font, p2/23).
+    assert_eq!(
+        at(with(
+            &|scale| scale["typography"]["family"]["body"] = json!("Comic Sans")
+        )),
+        [(pointer("/typography/family/body"), "enum".to_owned())]
+    );
+    assert_eq!(
+        at(with(&|scale| scale["radius"]["css"] = json!(4))),
+        [(pointer("/radius/css"), "additionalProperties".to_owned())]
+    );
+}

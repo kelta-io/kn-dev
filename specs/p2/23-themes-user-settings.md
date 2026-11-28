@@ -184,7 +184,7 @@ editor, how an admin block stays out of a non-admin browser, and recovery of a b
 | `user-ui-preferences` | C5 | spec p2 Q1c |
 | `branding.applicationName`, `faviconUrl` | Fixed defaults with no tenant data. The workspace name and product mark do the job (spec p1/11 → Brand). | `UI/utils/bootstrapCache.ts:35` |
 | The local-to-server one-time preference push | No tenant runs on Kelta Next yet, so nothing needs migrating from a browser. | `ARC/1-user-preferences.md` §3 |
-| Fonts and radii in a theme | No job. A font needs `font-src`; the catalog's scale is fixed. | ROADMAP UI §4 lists tokens, logo, density, dark mode |
+| Fonts and radii in a theme | **Superseded by spec ops/ui-portability C6 (R35, R36):** a theme's `tokens.scale` sets platform font stacks (no web font, so no `font-src`), sizes, spacing and radii. Was: no job; a font needs `font-src`; the catalog's scale is fixed. | ROADMAP UI §4 lists tokens, logo, density, dark mode |
 | Sign-in page branding | Q1. | |
 
 ## 5. Resolved product decisions — Craig, 2026-11-06

@@ -1,4 +1,4 @@
-import { COLOR_TOKENS, DARK, LIGHT, tokenVar } from '@kn/ui';
+import { COLOR_TOKENS, DARK, DEFAULT_SCALE, LIGHT, SCALE_VARIABLES, type ThemeScale, tokenVar } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { MemoryStorage } from '../testing/fakes.ts';
 import { THEME } from '../testing/theme.ts';
@@ -46,6 +46,7 @@ describe('theme/apply › the manifest theme', () => {
       logo: { light: 'https://images.example.com/logo.png', dark: 'https://images.example.com/logo.png' },
       density: 'comfortable',
       defaultMode: 'dark',
+      scale: null,
     });
     const both = toTheme(row({ logo: { light: 'https://a.example.com/l.png', dark: 'https://a.example.com/d.png' } }));
     expect(both?.logo).toEqual({ light: 'https://a.example.com/l.png', dark: 'https://a.example.com/d.png' });
@@ -99,5 +100,39 @@ describe('theme/apply › the manifest theme', () => {
     expect(readStoredTheme(storage, 'other-co')).toBeNull();
     storeTheme(storage, 'acme-co', null);
     expect(storage.getItem('kelta_theme:acme-co')).toBeNull();
+  });
+
+  // kn-dev spec ops/ui-portability R35, R36: a theme's scale is data the shell applies whole.
+  const SCALE: ThemeScale = {
+    ...DEFAULT_SCALE,
+    typography: { ...DEFAULT_SCALE.typography, family: { body: 'serif', heading: 'serif', mono: 'mono' } },
+    radius: { none: 0, sm: 3, md: 9, lg: 12 },
+  };
+
+  it("a row's scale is read whole; a malformed one is the built-in scale, the theme still applies", () => {
+    const withScale = (scale: unknown) => row({ tokens: { light: LIGHT, dark: DARK, scale } });
+    expect(toTheme(withScale(SCALE))?.scale).toEqual(SCALE);
+    expect(toTheme(withScale({ ...SCALE, radius: { ...SCALE.radius, md: 33 } }))?.scale).toBeNull();
+    expect(toTheme(withScale({ ...SCALE, extra: 1 }))?.scale).toBeNull();
+    const { radius: _r, ...noRadius } = SCALE;
+    const theme = toTheme(withScale(noRadius));
+    expect(theme?.scale).toBeNull();
+    expect(theme?.tokens.light).toEqual(LIGHT);
+  });
+
+  it('first paint draws the stored scale; no theme returns to the built-in scale', () => {
+    const storage = new MemoryStorage();
+    const themed = { ...THEME, scale: SCALE };
+    storeTheme(storage, 'acme-co', themed);
+    const stored = readStoredTheme(storage, 'acme-co');
+    expect(stored).toEqual(themed);
+    const root = document.createElement('html');
+    applyThemeFor(stored, 'light', root);
+    expect(root.style.getPropertyValue('--kn-radius-md')).toBe('9px');
+    expect(root.style.getPropertyValue('--kn-font-sans')).toContain('serif');
+    applyThemeFor(null, 'light', root);
+    for (const name of SCALE_VARIABLES) {
+      expect(root.style.getPropertyValue(name)).toBe('');
+    }
   });
 });

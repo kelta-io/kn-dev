@@ -353,7 +353,7 @@ export type ListViewModes = {
 /**
  * UI theme tokens v1 (the tokens of a ui-themes row)
  *
- * A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it.
+ * A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points.
  *
  * Source: `schemas/ui/ui-theme-tokens.v1.schema.json`.
  */
@@ -362,6 +362,8 @@ export type UiThemeTokens = {
   light: UiThemeTokensColorMap;
   /** The dark mode's map. */
   dark: UiThemeTokensColorMap;
+  /** The optional type, spacing and radius scale; absent reads as the built-in defaults. */
+  scale?: UiThemeTokensScale;
 };
 
 /**
@@ -2239,6 +2241,69 @@ export type UiThemeTokensColorMap = {
   warning: UiThemeTokensColor;
   ring: UiThemeTokensColor;
 };
+
+/**
+ * The type, spacing and radius scale (kn-dev spec ops/ui-portability R35, C6), the same in both modes. All sizes are logical points (CSS px, iOS pt, Android dp). Complete when present: a theme without it uses kn-protocol's `ui/theme-scale-defaults.json`.
+ *
+ * Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/scale`.
+ */
+export type UiThemeTokensScale = {
+  typography: {
+    family: {
+      body: UiThemeTokensFontFamily;
+      heading: UiThemeTokensFontFamily;
+      mono: UiThemeTokensFontFamily;
+    };
+    /** Text sizes in logical points; `sm` is the working text of records and controls, and each step is the utility of its name (`text-sm`, …). */
+    size: {
+      xs: UiThemeTokensFontSize;
+      sm: UiThemeTokensFontSize;
+      base: UiThemeTokensFontSize;
+      lg: UiThemeTokensFontSize;
+      xl: UiThemeTokensFontSize;
+      "2xl": UiThemeTokensFontSize;
+    };
+    weight: {
+      regular: UiThemeTokensFontWeight;
+      medium: UiThemeTokensFontWeight;
+      semibold: UiThemeTokensFontWeight;
+      bold: UiThemeTokensFontWeight;
+    };
+    /** The body text's line height, a multiple of its size. */
+    lineHeight: number;
+  };
+  spacing: {
+    /** The base spacing step in logical points: every padding, gap and margin is a multiple of it. */
+    unit: number;
+  };
+  /** Corner radii in logical points. */
+  radius: {
+    none: UiThemeTokensRadius;
+    sm: UiThemeTokensRadius;
+    md: UiThemeTokensRadius;
+    lg: UiThemeTokensRadius;
+  };
+};
+
+/**
+ * A platform font stack: `system` (the system UI face), `serif` or `mono`. No web font is loaded, so no `font-src` is needed (spec p2/23).
+ *
+ * Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/fontFamily`.
+ */
+export type UiThemeTokensFontFamily = "system" | "serif" | "mono";
+
+/** Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/fontSize`. */
+export type UiThemeTokensFontSize = number;
+
+/**
+ * A font weight, 100 to 900 in steps of 100.
+ *
+ * Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/fontWeight`.
+ */
+export type UiThemeTokensFontWeight = 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
+
+/** Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/radius`. */
+export type UiThemeTokensRadius = number;
 
 /** Source: `schemas/ui/ui-theme-logo.v1.schema.json#/$defs/url`. */
 export type UiThemeLogoUrl = string;
