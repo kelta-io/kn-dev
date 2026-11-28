@@ -1,6 +1,6 @@
 # ops — UI portability: one UI from the same metadata on every host
 
-> **Status:** ⚪ Draft (extractor, 2026-11-27).
+> **Status:** ⚪ Draft (extractor, 2026-11-27). §5 answered by Craig (2026-11-27); awaiting spec approval.
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/`, `kn-sdk-web/`, `kn-shell/`, `scripts/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** none yet.
 > **Reference:** none for the design. Today's Kelta has no native client. It shows the jobs only:
@@ -155,17 +155,18 @@ It moves no gate suite. It adds cases to `acceptance/ui-runtime`, `acceptance/ap
 | Theme editor UI for the scale | Designer work | W6. This slice ships the contract, the check and the web application. |
 | A rich-text conversion endpoint | Not needed: every host links `kn-rich-text` (server) or gets it through `kn-ui-core` (W3) | — |
 
-## 5. Open questions (product decisions for Craig)
+## 5. Open questions (answered)
 
-- **Q1. Who may set the required renderers?** Recommendation: platform scope only (R7), set by an
-  operator when a native app ships. A tenant-scoped value would let one tenant's pages stay
-  web-only while the app store app is the same for everyone.
-- **Q2. Filter operators on rich text after the move to `json`.** Recommendation: only
-  `isNull`/`isNotNull` on `/api/<collection>`. Text search goes through `search`, which already
-  indexes rich text as `fulltext`. String operators over HTML never matched what users saw, and
-  matching over the document needs a derived column.
-- **Q3. Formatted rich text in record details (C4).** Recommendation: yes, in details; plain text
-  in list cells.
+Craig answered all three on 2026-11-27, each as recommended.
+
+- **Q1. Who may set the required renderers?** Platform scope only (R7), set by an operator when a
+  native app ships. A tenant-scoped value would let one tenant's pages stay web-only while the
+  app store app is the same for everyone.
+- **Q2. Filter operators on rich text after the move to `json`.** Only `isNull`/`isNotNull` on
+  `/api/<collection>`. Text search goes through `search`, which already indexes rich text as
+  `fulltext`. String operators over HTML never matched what users saw, and matching over the
+  document needs a derived column.
+- **Q3. Formatted rich text in record details (C4).** Yes, in details; plain text in list cells.
 
 Design calls taken here, not questions:
 - `surface` beside `bundle` rather than instead of it.
