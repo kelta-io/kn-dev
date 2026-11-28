@@ -8,7 +8,7 @@ export const recordSectionDescriptor: ComponentDescriptor = {
     'A titled, collapsible grid of fields and blocks on a record page or form. It shows nothing when no child shows.',
   category: 'data',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.0.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -37,7 +37,7 @@ export const recordSectionDescriptor: ComponentDescriptor = {
       collapsed: {
         type: 'boolean',
         title: 'Collapsed',
-        description: 'The state until the user changes it; the browser then keeps theirs.',
+        description: "The state until the user changes it; then the user's own state wins, on every device.",
         default: false,
         'x-kn-order': 2,
       },

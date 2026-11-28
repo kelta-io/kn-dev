@@ -35,6 +35,7 @@ import { RecordInput, type RecordInputProps } from '../RecordInput.tsx';
 import { RecordList, type RecordListProps } from '../RecordList.tsx';
 import { RecordSection, type RecordSectionProps } from '../RecordSection.tsx';
 import { RelatedList, type RelatedListProps } from '../RelatedList.tsx';
+import type { SectionChild } from '../section-content.ts';
 import { TextInput, type TextInputProps } from '../TextInput.tsx';
 import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
@@ -52,6 +53,16 @@ export interface ViewComponentProps {
   readonly nodeId: string;
   /** Tenant, view and node id, for what a browser keeps per node. */
   readonly storageKey: string;
+  /**
+   * `<view>/<node>`: the node's key in a user preference (`ui.layout.collapsed`, kn-dev spec
+   * ops/ui-portability R20). Given to the blocks that keep one (`kn.record-section`).
+   */
+  readonly prefKey?: string | undefined;
+  /**
+   * The children of the slots a block decides from, as data (R18): `kn.record-section`'s
+   * `children` and `kn.record-detail`'s `rail`. Only those blocks get it.
+   */
+  readonly contents?: Readonly<Record<string, readonly SectionChild[]>> | undefined;
   /** Resolved and checked against the component's schema. */
   readonly props: Readonly<Record<string, unknown>>;
   /** The rendered children of each slot the node fills. */
@@ -158,7 +169,7 @@ const IMPLEMENTATIONS: Readonly<
   'kn.menu-tree': { Component: ({ props, on }) => <MenuTree id={as<string>(props.id)} onSaved={on.saved} /> },
   'kn.record-list': { Component: ({ props }) => <RecordList {...as<RecordListProps>(props)} /> },
   'kn.record-detail': {
-    Component: ({ props, slots }) => (
+    Component: ({ props, slots, contents }) => (
       <RecordDetail
         collection={as<string>(props.collection)}
         id={as<string>(props.id)}
@@ -169,6 +180,7 @@ const IMPLEMENTATIONS: Readonly<
         relatedGroups={slots.relatedGroups}
         tabs={slots.tabs}
         rail={slots.rail}
+        railContents={contents?.rail}
       />
     ),
   },
@@ -185,8 +197,8 @@ const IMPLEMENTATIONS: Readonly<
     ),
   },
   'kn.record-section': {
-    Component: ({ props, slots, nodeId, storageKey }) => (
-      <RecordSection {...as<RecordSectionProps>(props)} name={nodeId} storageKey={storageKey}>
+    Component: ({ props, slots, nodeId, prefKey, contents }) => (
+      <RecordSection {...as<RecordSectionProps>(props)} name={nodeId} prefKey={prefKey} contents={contents?.children}>
         {slots.children}
       </RecordSection>
     ),

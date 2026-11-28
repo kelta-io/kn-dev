@@ -152,6 +152,8 @@ export const shellMessages = {
   'shell.fileInput.tooLarge': 'The file exceeds the limit of {limit} bytes.',
   'shell.fileInput.reading': 'Reading the file…',
   'shell.fileInput.chosen': 'Chosen: {name}',
+  'shell.fileInput.choose': 'Choose a file',
+  'shell.fileInput.capture': 'Capture',
 
   'shell.documents.title': 'Documents',
   'shell.documents.empty': 'No document has been generated for this record.',

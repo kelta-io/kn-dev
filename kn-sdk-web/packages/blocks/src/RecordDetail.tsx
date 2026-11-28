@@ -57,6 +57,7 @@ import {
 import { includeRefused, type ReferenceLabels, referenceOf, useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { RecordHistory } from './RecordHistory.tsx';
+import { useSectionContext } from './RecordSection.tsx';
 import { RelatedList } from './RelatedList.tsx';
 import {
   RecordContext,
@@ -66,10 +67,10 @@ import {
   type SectionTab,
   type SectionTabRegister,
   SectionTabs,
-  useHasContent,
   useRecordPage,
 } from './record-page.tsx';
 import { RecordVersion, type RecordVersionSelection } from './record-version.ts';
+import { type SectionChild, sectionContent } from './section-content.ts';
 
 export interface RecordDetailProps {
   readonly collection: string;
@@ -90,6 +91,11 @@ export interface RecordDetailProps {
   readonly tabs?: ReactNode;
   /** A column beside the body, shown only when something in it shows. */
   readonly rail?: ReactNode;
+  /**
+   * The rail's children as data, from the view runtime (kn-dev spec ops/ui-portability R18): the
+   * rail takes space only when one of them shows. Without it a given `rail` is taken to show.
+   */
+  readonly railContents?: readonly SectionChild[] | undefined;
 }
 
 /**
@@ -115,6 +121,7 @@ export function RecordDetail({
   relatedGroups,
   tabs,
   rail,
+  railContents,
 }: RecordDetailProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
@@ -149,6 +156,7 @@ export function RecordDetail({
       relatedGroups={relatedGroups}
       tabs={tabs}
       rail={rail}
+      railContents={railContents}
       schema={schema.data}
       record={record.data.record}
       includePaths={include}
@@ -206,7 +214,8 @@ function versionParam(raw: string | null | undefined): number | null {
   return Number.isInteger(version) && version > 0 ? version : null;
 }
 
-interface BodyProps extends Pick<RecordDetailProps, 'header' | 'body' | 'relatedGroups' | 'tabs' | 'rail'> {
+interface BodyProps
+  extends Pick<RecordDetailProps, 'header' | 'body' | 'relatedGroups' | 'tabs' | 'rail' | 'railContents'> {
   readonly collection: string;
   readonly routes: Partial<RouteNames>;
   readonly actions: readonly string[];
@@ -227,6 +236,7 @@ function RecordDetailBody({
   relatedGroups,
   tabs,
   rail,
+  railContents,
   schema,
   record,
   included,
@@ -414,6 +424,8 @@ function RecordDetailBody({
                   {slotRail}
                 </>
               }
+              own={rail === undefined ? [] : (railContents ?? [{ kind: 'block' }])}
+              assigned={slotRail !== undefined && slotRail !== null}
             >
               {content}
               {!schema.systemCollection && (
@@ -546,18 +558,30 @@ function RecordTabs({
   );
 }
 
-/** The body beside its rail, which takes space only once something in it shows (spec p2/34 R21). */
-function WithRail({ rail, children }: { readonly rail: ReactNode; readonly children: ReactNode }): ReactNode {
+/**
+ * The body beside its rail, which takes space only once something in it shows (spec p2/34 R21):
+ * decided from data (kn-dev spec ops/ui-portability R18). A slot assignment's item is a block, so
+ * it shows; the view's own rail shows when one of its children does.
+ */
+function WithRail({
+  rail,
+  own,
+  assigned,
+  children,
+}: {
+  readonly rail: ReactNode;
+  readonly own: readonly SectionChild[];
+  readonly assigned: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
   const t = useT();
-  const items = useRef<HTMLDivElement>(null);
-  const shown = useHasContent(items);
+  const context = useSectionContext();
+  const shown = assigned || sectionContent({ children: own }, context);
   return (
     <div className={cn('grid gap-4', shown && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>
       <aside data-testid="record-rail" aria-label={t('blocks.detail.rail')} hidden={!shown}>
-        <div ref={items} className="flex flex-col gap-3">
-          {rail}
-        </div>
+        <div className="flex flex-col gap-3">{rail}</div>
       </aside>
     </div>
   );

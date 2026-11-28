@@ -10,6 +10,7 @@ export {
   type BlocksProviderProps,
   type BlocksRealtime,
   type ClientSettings,
+  type ExternalTarget,
   type RecordAction,
   type RecordActionProps,
   RouteLink,
@@ -33,6 +34,16 @@ export {
   useFavorites,
 } from './favorites.ts';
 export { type ControlParts, type ControlValue, displayValue, RENDERERS, type Renderer } from './fields.ts';
+export {
+  type CaptureKind,
+  captureKind,
+  type FilePick,
+  type Files,
+  type FileToSave,
+  NO_FILES,
+  overLimit,
+  type PickedFile,
+} from './files.ts';
 export { FormulaEditor, type FormulaEditorProps } from './formula/FormulaEditor.tsx';
 export { htmlText } from './html.ts';
 export {
@@ -59,6 +70,14 @@ export { MenuTree, type MenuTreeProps } from './MenuTree.tsx';
 export { blocksMessages } from './messages.ts';
 export { ModuleRouteButton, type ModuleRouteButtonProps } from './module-route-button/ModuleRouteButton.tsx';
 export type { ModuleRouteRef } from './module-route-button/redirect.ts';
+export {
+  type CollapsedPrefs,
+  LAYOUT_COLLAPSED,
+  MAX_COLLAPSED,
+  type UserPrefs,
+  useUserPrefs,
+  withCollapsed,
+} from './prefs.ts';
 export { RecordConflictDialog, type RecordConflictDialogProps } from './RecordConflictDialog.tsx';
 export { RecordControl, type RecordControlProps } from './RecordControl.tsx';
 export { RecordDetail, type RecordDetailProps, useDetailRecord } from './RecordDetail.tsx';
@@ -92,6 +111,14 @@ export {
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
+export {
+  type SectionChild,
+  type SectionContext,
+  type SectionFields,
+  type SectionFormFields,
+  sectionContent,
+} from './section-content.ts';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
 export { isUserToken, type UserToken, withUser } from './userToken.ts';
+export { webFiles } from './web/files.ts';

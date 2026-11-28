@@ -95,6 +95,7 @@ export function WithRecordActions({
       settings={blocks.settings}
       userId={blocks.userId}
       realtime={blocks.realtime}
+      files={blocks.files}
     >
       {children}
     </BlocksProvider>

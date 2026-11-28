@@ -93,7 +93,7 @@ export function ModuleRouteButton({
         const url = redirectTarget(urlOf(document), found);
         if (url !== null) {
           // The page is leaving: the button stays disabled.
-          (navigation.openUrl ?? ((href: string) => window.location.assign(href)))(url);
+          navigation.openExternal({ url, newTab: false });
           return;
         }
       } else {

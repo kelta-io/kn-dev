@@ -2,11 +2,12 @@
  * The list's settings (spec p2/28 → Settings), read from the shell's boot `GET /api/me/settings`,
  * and the user's own `ui.list.mode-choices`, written through `/api/me/setting-values` (spec p2/23).
  */
-import { type ApiClient, isApiError, type JsonApiResource } from '@kn/sdk';
+import type { ApiClient } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type { ClientSettings } from '../context.tsx';
+import { updateOwnSetting } from '../own-setting.ts';
 import { isListMode, type ListMode } from './state.ts';
 
 /** Used only when the server serves no such setting; equal to the seeded defaults. */
@@ -49,22 +50,6 @@ function choicesOf(value: unknown): ModeChoices {
   return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, ListMode] => isListMode(entry[1])));
 }
 
-interface Row {
-  readonly id: string;
-  readonly value: ModeChoices;
-}
-
-const PATH = '/api/me/setting-values';
-
-async function readRow(client: ApiClient): Promise<Row | null> {
-  const list = await client.get<{ readonly data: readonly JsonApiResource[] }>(PATH, {
-    // kn-core's setting-values routes take `filter[key]` only; `filter[key][eq]` is a 400.
-    query: [['filter[key]', MODE_CHOICES]],
-  });
-  const row = list.data.data.find((item) => item.attributes?.key === MODE_CHOICES);
-  return row === undefined ? null : { id: row.id, value: choicesOf(row.attributes?.value) };
-}
-
 function withChoice(choices: ModeChoices, viewId: string, mode: ListMode): ModeChoices {
   const { [viewId]: _previous, ...others } = choices;
   const entries = [...Object.entries(others), [viewId, mode] as const];
@@ -72,37 +57,9 @@ function withChoice(choices: ModeChoices, viewId: string, mode: ListMode): ModeC
   return Object.fromEntries(entries.slice(Math.max(0, entries.length - MAX_CHOICES)));
 }
 
-async function patch(client: ApiClient, id: string, value: ModeChoices): Promise<void> {
-  await client.patch(`${PATH}/${encodeURIComponent(id)}`, {
-    data: { type: 'setting-values', id, attributes: { value } },
-  });
-}
-
 /** Stores `mode` as the user's choice for `viewId`; the view's row never changes (spec p2/28 R7). */
-export async function writeModeChoice(client: ApiClient, viewId: string, mode: ListMode): Promise<ModeChoices> {
-  const row = await readRow(client);
-  if (row !== null) {
-    const value = withChoice(row.value, viewId, mode);
-    await patch(client, row.id, value);
-    return value;
-  }
-  const value = withChoice({}, viewId, mode);
-  try {
-    await client.post(PATH, { data: { type: 'setting-values', attributes: { key: MODE_CHOICES, value } } });
-    return value;
-  } catch (error) {
-    // Another tab stored the first choice meanwhile: merge into it.
-    if (!isApiError(error) || error.status !== 409) {
-      throw error;
-    }
-    const stored = await readRow(client);
-    if (stored === null) {
-      throw error;
-    }
-    const merged = withChoice(stored.value, viewId, mode);
-    await patch(client, stored.id, merged);
-    return merged;
-  }
+export function writeModeChoice(client: ApiClient, viewId: string, mode: ListMode): Promise<ModeChoices> {
+  return updateOwnSetting(client, MODE_CHOICES, choicesOf, (choices) => withChoice(choices, viewId, mode));
 }
 
 export interface UseModeChoices {

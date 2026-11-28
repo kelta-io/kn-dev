@@ -1,11 +1,9 @@
 // kn-dev spec p6/09 C18: `kn.file-input` reads one file, base64-encodes it into
-// `{name, mediaType, content}`, and refuses a file over `maxBytes` before reading it.
-import { RecordForm } from '@kn/blocks';
-import { I18nProvider } from '@kn/ui';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+// `{name, mediaType, content}`, and refuses a file over `maxBytes` before reading it. The file
+// comes through the host's `Files` port (kn-dev spec ops/ui-portability R33, R34): a fake here.
+import { type CaptureKind, type FilePick, type Files, type PickedFile, RecordForm } from '@kn/blocks';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { MESSAGES } from '../i18n/messages.ts';
 import { jsonApi, list, renderWithShell } from '../testing/shell.tsx';
 import { effectiveLimit, FileInputBlock, FileInputEditor, mediaTypeOf, readFileValue } from './fileInput.tsx';
 import { SHELL_VIEW_BLOCKS, withShellBlocks } from './shellBlocks.tsx';
@@ -23,45 +21,77 @@ const FIELD = {
   systemMaintained: false,
 };
 
-function editor(options: { readonly accept?: readonly string[]; readonly maxBytes?: number | null } = {}) {
+/** A picked file of `text`; `read` counts the reads of its bytes. */
+function picked(text: string | Uint8Array, name: string, type = '') {
+  const data = typeof text === 'string' ? new TextEncoder().encode(text) : text;
+  const read = vi.fn(() => Promise.resolve(data));
+  const file: PickedFile = { name, type, size: data.length, bytes: read };
+  return { file, read };
+}
+
+/** A host whose picker answers the queued files, one per pick, and records each pick's options. */
+function fakeFiles(queue: PickedFile[], capture?: (kind: CaptureKind) => PickedFile | null) {
+  const picks: FilePick[] = [];
+  const kinds: CaptureKind[] = [];
+  const files: Files = {
+    pick: (options) => {
+      picks.push(options);
+      const next = queue.shift();
+      return Promise.resolve(next === undefined ? [] : [next]);
+    },
+    save: () => Promise.resolve(),
+    ...(capture === undefined
+      ? {}
+      : {
+          capture: ({ kind }: { readonly kind: CaptureKind }) => {
+            kinds.push(kind);
+            return Promise.resolve(capture(kind));
+          },
+        }),
+  };
+  return { files, picks, kinds };
+}
+
+function editor(
+  files: Files,
+  options: { readonly accept?: readonly string[]; readonly maxBytes?: number | null } = {},
+) {
   const onChange = vi.fn();
   const onBlur = vi.fn();
-  const user = userEvent.setup();
-  render(
-    <I18nProvider messages={MESSAGES}>
-      <FileInputEditor
-        id="field-file"
-        field={FIELD}
-        value=""
-        onChange={onChange}
-        onBlur={onBlur}
-        disabled={false}
-        recordValues={{}}
-        {...options}
-      />
-    </I18nProvider>,
+  const { user, unmount } = renderWithShell(
+    <FileInputEditor
+      id="field-file"
+      field={FIELD}
+      value=""
+      onChange={onChange}
+      onBlur={onBlur}
+      disabled={false}
+      recordValues={{}}
+      {...options}
+    />,
+    { files },
   );
-  return { onChange, onBlur, user, input: screen.getByTestId('file-input-control') as HTMLInputElement };
+  return { onChange, onBlur, user, unmount, control: screen.getByTestId('file-input-control') };
 }
 
 describe('kn.file-input', () => {
   it('reads a file and base64-encodes it into {name, mediaType, content}', async () => {
-    const file = new File(['id,name\n1,ab\n'], 'rows.csv', { type: 'text/csv' });
+    const { file } = picked('id,name\n1,ab\n', 'rows.csv', 'text/csv');
     expect(await readFileValue(file, null)).toEqual({
       ok: true,
       value: { name: 'rows.csv', mediaType: 'text/csv', content: btoa('id,name\n1,ab\n') },
     });
     // Standard base64 with padding.
-    expect(await readFileValue(new File(['ab'], 'a.json', { type: 'application/json' }), 10)).toMatchObject({
+    expect(await readFileValue(picked('ab', 'a.json', 'application/json').file, 10)).toMatchObject({
       value: { content: 'YWI=' },
     });
     const bytes = new Uint8Array([0, 255, 251, 128, 63]);
-    expect(await readFileValue(new File([bytes], 'b.xlsx', { type: XLSX }), null)).toMatchObject({
+    expect(await readFileValue(picked(bytes, 'b.xlsx', XLSX).file, null)).toMatchObject({
       value: { content: 'AP/7gD8=' },
     });
 
-    const { onChange, onBlur, user, input } = editor();
-    await user.upload(input, file);
+    const { onChange, onBlur, user, control } = editor(fakeFiles([file]).files);
+    await user.click(control);
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(JSON.parse(onChange.mock.calls[0]?.[0] as string)).toEqual({
       name: 'rows.csv',
@@ -78,32 +108,49 @@ describe('kn.file-input', () => {
     expect(mediaTypeOf({ name: 'notes.txt', type: '' })).toBe('');
     expect(mediaTypeOf({ name: 'noextension', type: '' })).toBe('');
     expect(mediaTypeOf({ name: 'rows.csv', type: 'application/vnd.ms-excel' })).toBe('application/vnd.ms-excel');
-    expect(await readFileValue(new File(['[]'], 'records.json'), null)).toMatchObject({
+    expect(await readFileValue(picked('[]', 'records.json').file, null)).toMatchObject({
       value: { name: 'records.json', mediaType: 'application/json' },
     });
   });
 
-  it('refuses a file over maxBytes before reading it', async () => {
-    const read = vi.spyOn(Blob.prototype, 'arrayBuffer');
-    const reader = vi.spyOn(FileReader.prototype, 'readAsArrayBuffer');
-    const big = new File(['12345'], 'rows.csv', { type: 'text/csv' });
-    expect(await readFileValue(big, 4)).toEqual({ ok: false, limit: 4 });
+  it('refuses an oversized file before reading', async () => {
+    const big = picked('12345', 'rows.csv', 'text/csv');
+    expect(await readFileValue(big.file, 4)).toEqual({ ok: false, limit: 4 });
 
-    const { onChange, user, input } = editor({ maxBytes: 4 });
-    await user.upload(input, big);
+    const { onChange, user, control } = editor(fakeFiles([big.file]).files, { maxBytes: 4 });
+    await user.click(control);
     expect(await screen.findByRole('alert')).toHaveTextContent('The file exceeds the limit of 4 bytes.');
     expect(onChange).toHaveBeenCalledWith('');
-    expect(read).not.toHaveBeenCalled();
-    expect(reader).not.toHaveBeenCalled();
+    expect(big.read).not.toHaveBeenCalled();
     // A file at the limit is read.
-    expect(await readFileValue(new File(['1234'], 'rows.csv'), 4)).toMatchObject({ ok: true });
+    const atLimit = picked('1234', 'rows.csv');
+    expect(await readFileValue(atLimit.file, 4)).toMatchObject({ ok: true });
+    expect(atLimit.read).toHaveBeenCalledOnce();
   });
 
-  it('passes accept through to the input element', () => {
-    const { input } = editor({ accept: ['text/csv', 'application/json'] });
-    expect(input).toHaveAttribute('type', 'file');
-    expect(input).toHaveAttribute('accept', 'text/csv,application/json');
-    expect(screen.getByLabelText(/^File/)).toBe(input);
+  it('passes accept and the limit to the host picker, one file at a time', async () => {
+    const host = fakeFiles([]);
+    const { user, control } = editor(host.files, { accept: ['text/csv', 'application/json'], maxBytes: 9 });
+    expect(screen.getByLabelText(/^File/)).toBe(control);
+    await user.click(control);
+    expect(host.picks).toEqual([{ accept: ['text/csv', 'application/json'], maxBytes: 9, multiple: false }]);
+  });
+
+  it('capture shown only when offered', async () => {
+    const none = editor(fakeFiles([]).files, { accept: ['image/png'] });
+    expect(screen.queryByTestId('file-input-capture')).toBeNull();
+    none.unmount();
+
+    const shot = picked('png', 'shot.png', 'image/png');
+    const host = fakeFiles([], () => shot.file);
+    const { onChange, user } = editor(host.files, { accept: ['image/png', 'image/jpeg'] });
+    await user.click(screen.getByTestId('file-input-capture'));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(host.kinds).toEqual(['photo']);
+    expect(JSON.parse(onChange.mock.calls[0]?.[0] as string)).toMatchObject({
+      name: 'shot.png',
+      mediaType: 'image/png',
+    });
   });
 
   it('takes the smaller of maxBytes and the setting', () => {
@@ -136,6 +183,9 @@ describe('kn.file-input', () => {
       ],
     };
     const created = { type: 'imports', id: '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a', attributes: { label: null } };
+    const big = picked('12345', 'big.csv', 'text/csv');
+    const small = picked('a,b', 'small.csv', 'text/csv');
+    const host = fakeFiles([big.file, small.file]);
     const { user, requests } = renderWithShell(
       <RecordForm
         collection="imports"
@@ -154,6 +204,7 @@ describe('kn.file-input', () => {
         }
       />,
       {
+        files: host.files,
         settings: { 'bulk.max-file-bytes': 4 },
         api: {
           'GET /api/field-types': () =>
@@ -182,11 +233,12 @@ describe('kn.file-input', () => {
         },
       },
     );
-    const input = (await screen.findByTestId('file-input-control')) as HTMLInputElement;
-    expect(input).toHaveAttribute('accept', 'text/csv');
-    await user.upload(input, new File(['12345'], 'big.csv', { type: 'text/csv' }));
+    const control = await screen.findByTestId('file-input-control');
+    await user.click(control);
     expect(await screen.findByText('The file exceeds the limit of 4 bytes.')).toBeVisible();
-    await user.upload(input, new File(['a,b'], 'small.csv', { type: 'text/csv' }));
+    expect(host.picks[0]).toMatchObject({ accept: ['text/csv'], maxBytes: 4 });
+    expect(big.read).not.toHaveBeenCalled();
+    await user.click(control);
     expect(await screen.findByText('Chosen: small.csv')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(requests.some((request) => request.method === 'POST')).toBe(true));

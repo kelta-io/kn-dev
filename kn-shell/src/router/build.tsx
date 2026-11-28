@@ -17,7 +17,7 @@ import { BareChromeFrame } from '../chrome/parts.tsx';
 import { BundleUnavailable, Loading, NotFound, UnknownComponent } from '../pages/status.tsx';
 import { useShell } from '../shell/context.tsx';
 import { useManifestRecheck } from './manifest.ts';
-import type { RouteHandle } from './navigation.ts';
+import { type RouteHandle, useShellNavigation } from './navigation.ts';
 import type { PageProps } from './params.ts';
 import { isRebuilt } from './rebuild.ts';
 import { actionKeysIn, ModuleRecordActions, WithRecordActions } from './recordActions.tsx';
@@ -266,13 +266,14 @@ export function HomePage(): ReactNode {
 
 /** `external`: leaves the app in place of this history entry (spec p2/33 R14). */
 function ExternalPage({ row, url }: { readonly row: UiRouteRow; readonly url: string }): ReactNode {
-  const { permissions, navigation } = useShell();
+  const { permissions } = useShell();
+  const { openExternal } = useShellNavigation();
   const open = mayOpen(row, permissions.systemPermissions);
   useEffect(() => {
     if (open) {
-      navigation.replace(url);
+      openExternal({ url, newTab: false, replace: true });
     }
-  }, [open, navigation, url]);
+  }, [open, openExternal, url]);
   return open ? <Loading /> : <NotFound />;
 }
 

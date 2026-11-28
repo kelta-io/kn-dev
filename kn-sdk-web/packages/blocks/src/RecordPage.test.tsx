@@ -244,8 +244,9 @@ describe('a record page view', () => {
     expect(await screen.findByTestId('record-conflict-dialog')).toBeInTheDocument();
   });
 
-  it('keeps collapse per tenant, view and node', async () => {
+  it("keeps the user's collapse in ui.layout.collapsed, by view and node", async () => {
     const user = userEvent.setup();
+    const server = sampleServer();
     const nodes = page({
       body: [
         node(
@@ -256,13 +257,20 @@ describe('a record page view', () => {
         ),
       ],
     });
-    const first = renderBlock(host(nodes));
+    const first = renderBlock(host(nodes), { server });
     await user.click(await screen.findByRole('button', { name: 'Collapse Main' }));
     expect(screen.queryByTestId('record-field-title')).not.toBeVisible();
-    expect(window.localStorage.getItem('kn.record-section:tenant/core.page/main')).toBe('true');
+    // The user's own value, never the browser's storage (kn-dev spec ops/ui-portability R20).
+    await waitFor(() => expect(server.ownSettings()).toHaveLength(1));
+    expect(server.ownSettings()[0]?.attributes).toEqual({
+      key: 'ui.layout.collapsed',
+      value: { 'core.page/main': true },
+    });
+    expect(window.localStorage.length).toBe(0);
     first.unmount();
 
-    renderBlock(host(nodes));
+    // Another device: the boot settings carry the value.
+    renderBlock(host(nodes), { server, settings: { 'ui.layout.collapsed': { 'core.page/main': true } } });
     expect(await screen.findByRole('button', { name: 'Expand Main' })).toHaveAttribute('aria-expanded', 'false');
   });
 

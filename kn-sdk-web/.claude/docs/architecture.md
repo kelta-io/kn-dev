@@ -80,10 +80,13 @@ The client is the only code that holds a token. A change under `http/` is a secu
 `kn.record-detail` reads the record once and hands it down through `RecordContext`;
 `kn.record-form` hands its controls down through `RecordFormContext`, which a view block outside
 the package reads with the exported hook `useRecordForm()` (a hook, so K1 asks no descriptor).
-A section or rail cannot
-know from metadata whether a child shows, since the child decides per caller, so `useHasContent`
-reads the rendered tree and a `MutationObserver` keeps it current. The section stays mounted,
-`hidden`. `RecordPageProvider` carries the host route's names and slot items;
+Whether a section or rail
+shows is decided from data (kn-dev spec ops/ui-portability R18): the view runtime hands it its
+children as `contents` (`view-runtime/sections.ts`: a field, a control, a related list, a nested
+section or another block, leaving out a node whose `visible` binding is false), and
+`sectionContent` reads them against the caller's permissions and the served schema. A section in
+code, with no `contents`, shows. The section stays mounted, `hidden`. Its collapse is the user's
+setting `ui.layout.collapsed` under `<view>/<node>` (`prefKey`, R20). `RecordPageProvider` carries the host route's names and slot items;
 `RecordPageChildren` clears the items under a record block, so a slot's view cannot nest itself.
 
 ## The view runtime (spec p2/29)

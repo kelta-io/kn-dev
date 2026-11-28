@@ -55,6 +55,47 @@ describe('RecordForm', () => {
     expect(screen.getByTestId('field-title')).toHaveFocus();
   });
 
+  it('a failed save focuses the first invalid field in form order', async () => {
+    // Kn-dev spec ops/ui-portability R19: decided from the form's errors, moved through a ref.
+    const user = userEvent.setup();
+    const { server } = renderBlock(<RecordForm collection="tasks" routes={ROUTES} />);
+    await screen.findByTestId('form-fields');
+    await user.type(screen.getByTestId('field-estimate'), '-1');
+    await user.click(screen.getByTestId('save-button'));
+    // Title (required, empty) comes before Estimate in form order.
+    await waitFor(() => expect(screen.getByTestId('field-title')).toHaveFocus());
+
+    await user.type(screen.getByTestId('field-title'), 'Something');
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(screen.getByTestId('field-estimate')).toHaveFocus());
+    expect(requests(server, 'POST')).toHaveLength(0);
+  });
+
+  it("a server's field error after a save focuses that field", async () => {
+    const user = userEvent.setup();
+    const server = sampleServer({
+      intercept: (request) =>
+        request.method === 'POST'
+          ? jsonResponse(400, {
+              errors: [
+                {
+                  status: '400',
+                  code: 'invalid',
+                  title: 'Validation Error',
+                  detail: 'is not allowed',
+                  source: { pointer: '/data/attributes/notes' },
+                  meta: { requestId: 'r1' },
+                },
+              ],
+            })
+          : undefined,
+    });
+    renderBlock(<RecordForm collection="tasks" routes={ROUTES} />, { server });
+    await user.type(await screen.findByTestId('field-title'), 'Something');
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(screen.getByTestId('field-notes')).toHaveFocus());
+  });
+
   it('creates the record without empty fields, then opens its detail', async () => {
     const user = userEvent.setup();
     const { server, navigate } = renderBlock(<RecordForm collection="tasks" routes={ROUTES} />);

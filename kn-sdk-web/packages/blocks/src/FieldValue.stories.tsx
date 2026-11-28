@@ -24,6 +24,7 @@ export const EveryType: Story = () => {
       navigation={{
         href: (route, params) => `#${route}/${params?.id ?? ''}`,
         navigate: () => {},
+        openExternal: () => {},
         recordRoute: (collection, recordId) => ({ route: 'app.record', params: { collection, id: recordId } }),
       }}
     >

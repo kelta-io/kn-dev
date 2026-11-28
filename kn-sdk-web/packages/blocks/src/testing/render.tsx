@@ -5,6 +5,7 @@ import { type RenderResult, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { type Mock, vi } from 'vitest';
 import type { BlocksNavigation, BlocksRealtime, ClientSettings, RecordAction } from '../context.tsx';
+import type { Files } from '../files.ts';
 import { blocksMessages } from '../messages.ts';
 import type { ModuleRouteRef } from '../module-route-button/redirect.ts';
 import { RecordPageProvider } from '../record-page.tsx';
@@ -31,6 +32,8 @@ export function renderBlock(
     readonly realtime?: BlocksRealtime;
     /** The UI manifest's module routes for this user; default none. */
     readonly moduleRoutes?: readonly ModuleRouteRef[];
+    /** The host's files; default none (`NO_FILES`). */
+    readonly files?: Files;
     /** More messages over the blocks' own (data copy a host loads). */
     readonly messages?: Messages;
     /** The page's query parameters. */
@@ -46,6 +49,7 @@ export function renderBlock(
   const navigation: BlocksNavigation = {
     href: (route, params) => `/${route}/${Object.values(params ?? {}).join('/')}`,
     navigate,
+    openExternal: vi.fn<BlocksNavigation['openExternal']>(),
     ...(options.recordRoute === undefined ? {} : { recordRoute: options.recordRoute }),
     query: (name) => options.query?.[name] ?? null,
     ...(options.current === undefined ? {} : { current: () => options.current ?? null }),
@@ -61,6 +65,7 @@ export function renderBlock(
         userId={options.userId}
         realtime={options.realtime}
         moduleRoutes={options.moduleRoutes}
+        files={options.files}
       >
         {options.tab === undefined ? ui : <RecordPageProvider tab={options.tab}>{ui}</RecordPageProvider>}
       </FakeBlocks>

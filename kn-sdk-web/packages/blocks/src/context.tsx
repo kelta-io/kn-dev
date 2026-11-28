@@ -9,6 +9,7 @@ import {
   useEffect,
   useMemo,
 } from 'react';
+import type { Files } from './files.ts';
 import type { ModuleRouteRef } from './module-route-button/redirect.ts';
 
 export type RouteParams = Readonly<Record<string, string>>;
@@ -36,10 +37,22 @@ export interface BlocksNavigation {
   /** A query parameter of the page the shell is on (spec p2/30 R20). */
   query?(name: string): string | null;
   /**
-   * Leaves the shell for an outside page (`kn.module-route-button`, kn-dev spec p4/12 C20). The
-   * block has already checked the URL; without it the block assigns `window.location`.
+   * Leaves for an outside page (kn-dev spec ops/ui-portability R23): an `external` route target, a
+   * `kn.module-route-button` redirect answer (spec p4/12 C20), the shell's links out. The caller
+   * has already checked the URL. The web host opens a tab with `noopener` or assigns the location;
+   * a native host opens the system browser. Required: no block falls back to `window.location`.
    */
-  openUrl?(url: string): void;
+  openExternal(target: ExternalTarget): void;
+}
+
+/** An outside page to open (`BlocksNavigation.openExternal`). */
+export interface ExternalTarget {
+  /** An absolute URL its caller has checked. */
+  readonly url: string;
+  /** A new tab or window; otherwise the page leaves for it. */
+  readonly newTab: boolean;
+  /** Leaving replaces the current history entry (a route that only redirects out). */
+  readonly replace?: boolean | undefined;
 }
 
 export interface RecordActionProps {
@@ -102,6 +115,8 @@ export interface BlocksContextValue {
   readonly realtime: BlocksRealtime | null;
   /** The UI manifest's `moduleRoutes`: the module routes this user may call (spec p4/12 C34). */
   readonly moduleRoutes: readonly ModuleRouteRef[];
+  /** The host's `Files` port: pick, save and, where offered, capture and share (ops/ui-portability R33). */
+  readonly files: Files;
 }
 
 /** Effective `client` settings by key, as `GET /api/me/settings` serves them (spec p1/04). */
@@ -132,6 +147,11 @@ export interface BlocksProviderProps {
    * `kn.module-route-button` shows only for a route listed here; without it none shows.
    */
   readonly moduleRoutes?: readonly ModuleRouteRef[] | undefined;
+  /**
+   * The host's files (kn-dev spec ops/ui-portability R33): the web host passes `webFiles`. A block
+   * never reaches a file picker, a download or a share sheet any other way.
+   */
+  readonly files: Files;
   readonly children: ReactNode;
 }
 
@@ -149,11 +169,12 @@ export function BlocksProvider({
   userId = null,
   realtime = null,
   moduleRoutes = NO_MODULE_ROUTES,
+  files,
   children,
 }: BlocksProviderProps): ReactNode {
   const value = useMemo(
-    () => ({ navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes }),
-    [navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes],
+    () => ({ navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes, files }),
+    [navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes, files],
   );
   return <BlocksContext.Provider value={value}>{children}</BlocksContext.Provider>;
 }

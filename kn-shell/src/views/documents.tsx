@@ -4,7 +4,8 @@
 // `GET /api/document-template-options` answers a template (one generates directly, several open a
 // picker), with one idempotency key per click, so a retried request after a lost answer returns
 // the same document; opens a document in a viewer of its page images; downloads the PDF through
-// the shell's API client (`download`: a plain link would send no token) and saves it; and deletes
+// the shell's API client (`download`: a plain link would send no token) and saves it through the
+// host's `Files.save` (kn-dev spec ops/ui-portability R34); and deletes
 // with a confirm when the caller holds `DELETE_DOCUMENTS`. Every call is the member's own: no
 // flow, no adapter.
 import { ConfirmDialog, useBlocks } from '@kn/blocks';
@@ -78,22 +79,6 @@ export function pageImage(value: unknown): string | null {
 /** A fresh idempotency key: one per click, never reused (C30). */
 export function newIdempotencyKey(): string {
   return crypto.randomUUID();
-}
-
-/** Hands `blob` to the browser's save as `name` (a short-lived object URL, revoked at once). */
-export function saveFile(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.rel = 'noopener';
-  document.body.append(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-    URL.revokeObjectURL(url);
-  }
 }
 
 const keys = {
@@ -316,6 +301,7 @@ export function DocumentsBlock({ props, testId }: ViewComponentProps): ReactNode
 function Viewer({ document: row, onClose }: { readonly document: DocumentRow; readonly onClose: () => void }) {
   const t = useT();
   const client = useApi();
+  const { files } = useBlocks();
   const [number, setNumber] = useState(1);
   const [downloading, setDownloading] = useState(false);
   const id = encodeURIComponent(row.id);
@@ -333,7 +319,11 @@ function Viewer({ document: row, onClose }: { readonly document: DocumentRow; re
     setDownloading(true);
     try {
       const file = await client.download(`/api/documents/${id}/file`, { accept: 'application/pdf' });
-      saveFile(file.blob, file.fileName ?? `${row.name}.pdf`);
+      await files.save({
+        name: file.fileName ?? `${row.name}.pdf`,
+        type: 'application/pdf',
+        data: new Uint8Array(await file.blob.arrayBuffer()),
+      });
     } catch {
       toast(t('shell.documents.downloadFailed'), 'danger');
     } finally {

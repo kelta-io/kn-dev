@@ -1,6 +1,8 @@
 // kn-dev spec p6/12 C30: `kn.documents` lists a record's documents, shows Generate PDF only with a
 // usable template, sends one idempotency key per click, downloads through the API client and
-// shows Delete only with DELETE_DOCUMENTS.
+// shows Delete only with DELETE_DOCUMENTS. The download goes through the host's `Files.save`
+// (kn-dev spec ops/ui-portability R34).
+import type { Files, FileToSave } from '@kn/blocks';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiRequest, jsonApi, list, renderWithShell } from '../testing/shell.tsx';
@@ -42,6 +44,7 @@ function renderBlock(
     readonly templates?: readonly ReturnType<typeof option>[];
     readonly system?: Readonly<Record<string, boolean>>;
     readonly documents?: readonly ReturnType<typeof documentResource>[];
+    readonly files?: Files;
   } = {},
 ) {
   const documents = [...(options.documents ?? [documentResource()])];
@@ -58,6 +61,7 @@ function renderBlock(
     />,
     {
       system: options.system ?? { GENERATE_DOCUMENTS: true, DELETE_DOCUMENTS: true },
+      ...(options.files === undefined ? {} : { files: options.files }),
       api: {
         'GET /api/documents': () => list(documents, '/api/documents'),
         'GET /api/document-template-options': () =>
@@ -165,24 +169,29 @@ describe('kn.documents', () => {
     expect(new Set(keys).size).toBe(2);
   });
 
-  it('download_fetches_with_the_client', async () => {
-    const created = vi.fn(() => 'blob:local/1');
-    const revoked = vi.fn();
-    Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked });
-    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    const { user, requests } = renderBlock();
+  it('download goes through Files.save', async () => {
+    const saved: FileToSave[] = [];
+    const files: Files = {
+      pick: async () => [],
+      save: async (file) => {
+        saved.push(file);
+      },
+    };
+    const created = vi.fn();
+    Object.assign(URL, { createObjectURL: created });
+    const { user, requests } = renderBlock({ files });
     await user.click(await screen.findByRole('button', { name: 'View Invoice INV-1' }));
     const viewer = await screen.findByTestId('documents-viewer');
     expect(await within(viewer).findByTestId('documents-page')).toHaveAttribute('src', PNG);
     await user.click(within(viewer).getByTestId('documents-download'));
-    await waitFor(() => expect(clicked).toHaveBeenCalled());
+    await waitFor(() => expect(saved).toHaveLength(1));
     const file = requests.find((request) => request.path === `/api/documents/${DOC}/file`);
     expect(file?.method).toBe('GET');
     expect(file?.accept).toBe('application/pdf');
-    const link = clicked.mock.contexts[0] as HTMLAnchorElement;
-    expect(link.download).toBe('Invoice INV-1.pdf');
-    expect(link.href).toBe('blob:local/1');
-    expect(revoked).toHaveBeenCalledWith('blob:local/1');
+    expect(saved[0]?.name).toBe('Invoice INV-1.pdf');
+    expect(saved[0]?.type).toBe('application/pdf');
+    expect(saved[0]?.data).toEqual(new Uint8Array([0x25, 0x50, 0x44, 0x46]));
+    expect(created).not.toHaveBeenCalled();
   });
 
   it('delete_shows_only_with_the_permission', async () => {

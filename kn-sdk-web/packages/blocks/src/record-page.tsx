@@ -1,5 +1,5 @@
 import type { CollectionSchema, CollectionSchemaField, JsonApiResource } from '@kn/sdk';
-import { createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { createContext, type ReactNode, useContext, useMemo } from 'react';
 import type { RouteNames, RouteParams } from './context.tsx';
 import type { ReferenceLabels } from './hooks.ts';
 import type { FieldEditor } from './RecordForm.tsx';
@@ -155,39 +155,4 @@ export function sectionGrid(columns: number): string {
 
 export function spanClass(span: number | undefined): string {
   return SPAN[span ?? 1] ?? '';
-}
-
-/** Text, or an element that is neither `hidden` nor only a view node's `contents` wrapper. */
-function hasContent(root: Element): boolean {
-  for (const child of root.childNodes) {
-    if (child.nodeType === Node.TEXT_NODE && (child.textContent ?? '').trim() !== '') {
-      return true;
-    }
-    if (child instanceof Element && !child.hasAttribute('hidden')) {
-      if (!child.classList.contains('contents') || hasContent(child)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Whether anything shows under `ref`. A child decides for itself (a field the caller may not read
- * renders nothing, a related list loads later), so the answer comes from the tree it rendered.
- */
-export function useHasContent(ref: RefObject<HTMLElement | null>): boolean {
-  const [found, setFound] = useState(false);
-  useLayoutEffect(() => {
-    const root = ref.current;
-    if (root === null) {
-      return;
-    }
-    const update = (): void => setFound(hasContent(root));
-    update();
-    const observer = new MutationObserver(update);
-    observer.observe(root, { childList: true, subtree: true, characterData: true, attributeFilter: ['hidden'] });
-    return () => observer.disconnect();
-  }, [ref]);
-  return found;
 }

@@ -3,14 +3,21 @@
 // (`style.setProperty` on `<html>`, allowed by the CSP), never a style element. Null is the
 // built-in theme, which `@kn/ui`'s stylesheet already holds. The last theme is kept per workspace
 // in `localStorage` (`kelta_theme:<slug>`) so the entry module paints it before mount.
-import { applyTokens, COLOR_TOKENS, type ColorToken, type ThemeMode, type TokenMap, tokenVar } from '@kn/ui';
+import {
+  applyThemeTokens,
+  COLOR_TOKENS,
+  type ColorToken,
+  type ResolvedMode,
+  type ThemeMode,
+  type TokenMap,
+} from '@kn/ui';
 import { readKey, removeKey, themeKey, writeKey } from '../auth/keys.ts';
 
 export const DENSITIES = ['compact', 'normal', 'comfortable'] as const;
 export type Density = (typeof DENSITIES)[number];
 
 /** The mode a token map is chosen by: `system` resolved with `prefers-color-scheme`. */
-export type ResolvedMode = 'light' | 'dark';
+export type { ResolvedMode };
 
 export interface ThemeLogo {
   /** `https://` URLs; `dark` is `light` when the row gave none. */
@@ -88,22 +95,13 @@ export function toTheme(attributes: unknown): UiTheme | null {
   return { name: a.name, tokens: { light, dark }, logo: toLogo(a.logo), density, defaultMode };
 }
 
-/** Applies `map` over the built-in tokens; `null` returns to them. */
-export function applyTheme(map: Partial<TokenMap> | null, root: HTMLElement = document.documentElement): void {
-  for (const token of COLOR_TOKENS) {
-    root.style.removeProperty(tokenVar(token));
-  }
-  if (map !== null) {
-    applyTokens(map, root);
-  }
+/** Applies `map` over the built-in tokens; `null` returns to them (`@kn/ui`'s `applyThemeTokens`). */
+export function applyTheme(map: Partial<TokenMap> | null, root?: HTMLElement): void {
+  applyThemeTokens(map, root);
 }
 
 /** The theme's map for `resolved`, or the built-in tokens for no theme. */
-export function applyThemeFor(
-  theme: UiTheme | null,
-  resolved: ResolvedMode,
-  root: HTMLElement = document.documentElement,
-): void {
+export function applyThemeFor(theme: UiTheme | null, resolved: ResolvedMode, root?: HTMLElement): void {
   applyTheme(theme === null ? null : theme.tokens[resolved], root);
 }
 

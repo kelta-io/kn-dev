@@ -22,6 +22,7 @@ import {
   companionValues,
   displayValue,
   fieldLabel,
+  firstInvalidField,
   fromControlValue,
   isEditable,
   type Renderer,
@@ -32,6 +33,7 @@ import { useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
+import { focusControl } from './web/focus.ts';
 
 /**
  * What a field editor gets in place of the field's own control (kn-dev spec p5/05 C14): the form's
@@ -203,7 +205,8 @@ function RecordFormBody({
         ),
       ]),
     );
-  const form = useForm<FormValues>({ defaultValues: valuesOf(loaded) });
+  // Focus after a failed save is the form's own (R19): RHF's would need a ref per input.
+  const form = useForm<FormValues>({ defaultValues: valuesOf(loaded), shouldFocusError: false });
   // A host's draft: what the user typed before a close, offered back on mount.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per mounted form; the draft is only a starting point
   useEffect(() => {
@@ -366,12 +369,36 @@ function RecordFormBody({
     }
   }
 
+  /** Each control's element, by field name: the web renderer's handle for moving focus (R19). */
+  const handles = useRef(new Map<string, HTMLElement>());
+
+  /** After a failed save: the first field in form order with an error gets focus (R19). */
+  const [focusTarget, setFocusTarget] = useState<{ readonly name: string } | null>(null);
+  function focusFirstInvalid(): void {
+    const name = firstInvalidField(
+      fields.map((field) => field.name),
+      (candidate) => form.getFieldState(candidate).invalid,
+    );
+    if (name !== null) {
+      setFocusTarget({ name });
+    }
+  }
+  const submitting = form.formState.isSubmitting;
+  // The controls are disabled while the save runs: focus moves once they are enabled again.
+  useEffect(() => {
+    if (focusTarget !== null && !submitting) {
+      focusControl(handles.current.get(focusTarget.name), controlId(focusTarget.name));
+      setFocusTarget(null);
+    }
+  }, [focusTarget, submitting]);
+
   const saved = useRef(false);
   const onSubmit = form.handleSubmit(async (values) => {
     setSummary([]);
     setFailure(null);
     const shown = await refusedByRules(values);
     if (shown === null) {
+      focusFirstInvalid();
       return;
     }
     try {
@@ -391,8 +418,9 @@ function RecordFormBody({
       afterSave(loaded.record.id);
     } catch (error) {
       showErrors(error);
+      focusFirstInvalid();
     }
-  });
+  }, focusFirstInvalid);
 
   const submit = useRef(onSubmit);
   submit.current = onSubmit;
@@ -434,15 +462,32 @@ function RecordFormBody({
 
   function focusField(event: MouseEvent<HTMLAnchorElement>, name: string): void {
     event.preventDefault();
-    document.getElementById(controlId(name))?.focus();
+    focusControl(handles.current.get(name), controlId(name));
   }
 
   function control(field: CollectionSchemaField, editor?: FieldEditor): ReactNode {
     const renderer = rendererOf(field);
     const Editor = editor ?? fieldControls[field.name]?.editor;
     return (
-      <Controller
+      <div
         key={field.name}
+        className="contents"
+        ref={(element) => {
+          if (element === null) {
+            handles.current.delete(field.name);
+          } else {
+            handles.current.set(field.name, element);
+          }
+        }}
+      >
+        {controller(field, renderer, Editor)}
+      </div>
+    );
+  }
+
+  function controller(field: CollectionSchemaField, renderer: Renderer, Editor: FieldEditor | undefined): ReactNode {
+    return (
+      <Controller
         control={form.control}
         name={field.name}
         rules={{ validate: (value) => check(field, renderer, value) }}

@@ -1,6 +1,9 @@
 import { Button, cn, Icon, Section, TabsPanel, useT } from '@kn/ui';
-import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react';
-import { SectionTabs, sectionGrid, useHasContent } from './record-page.tsx';
+import { type ReactNode, useContext, useLayoutEffect, useState } from 'react';
+import { useBlocks } from './context.tsx';
+import { useUserPrefs } from './prefs.ts';
+import { RecordContext, RecordFormContext, SectionTabs, sectionGrid } from './record-page.tsx';
+import { type SectionChild, type SectionContext, sectionContent } from './section-content.ts';
 
 export interface RecordSectionProps {
   readonly title?: string | undefined;
@@ -11,40 +14,52 @@ export interface RecordSectionProps {
   readonly children?: ReactNode;
   /** The tab's name in `kn.record-detail`'s `tabs` slot: the view node's id. */
   readonly name?: string | undefined;
-  /** Where the browser keeps the collapse state: tenant, view and node id. Without it, nothing is kept. */
-  readonly storageKey?: string | undefined;
+  /**
+   * `<view>/<node>`: the user's collapse state is kept under it in `ui.layout.collapsed`
+   * (kn-dev spec ops/ui-portability R20). Without it, nothing is kept.
+   */
+  readonly prefKey?: string | undefined;
+  /**
+   * The children as data, from the view runtime (R18): the section shows only when one of them
+   * shows. Without it (a section in code) the children are taken to show.
+   */
+  readonly contents?: readonly SectionChild[] | undefined;
   readonly testId?: string | undefined;
 }
 
-const STORAGE_PREFIX = 'kn.record-section:';
-
-function storedCollapse(key: string | undefined): boolean | null {
-  if (key === undefined) {
-    return null;
-  }
-  try {
-    const stored = window.localStorage.getItem(`${STORAGE_PREFIX}${key}`);
-    return stored === null ? null : stored === 'true';
-  } catch {
-    return null;
-  }
-}
-
-function storeCollapse(key: string | undefined, collapsed: boolean): void {
-  if (key === undefined) {
-    return;
-  }
-  try {
-    window.localStorage.setItem(`${STORAGE_PREFIX}${key}`, String(collapsed));
-  } catch {
-    // Blocked storage only loses the preference.
-  }
+/** What decides whether a section's children show: the record blocks around it. */
+export function useSectionContext(): SectionContext {
+  const { permissions } = useBlocks();
+  const record = useContext(RecordContext);
+  const form = useContext(RecordFormContext);
+  return {
+    permissions,
+    detail:
+      record === null
+        ? null
+        : {
+            collection: record.schema.name,
+            defined: record.schema.fields.map((field) => field.name),
+            served: record.fields.map((field) => field.name),
+          },
+    form:
+      form === null
+        ? null
+        : {
+            collection: form.schema.name,
+            defined: form.schema.fields.map((field) => field.name),
+            served: form.visible.map((field) => field.name),
+            editable: form.editable.map((field) => field.name),
+            creating: form.record === null,
+          },
+  };
 }
 
 /**
  * A titled part of a record page (spec p2/34 R5): a grid of `columns` for its children, under a
  * heading that collapses it. It shows nothing when no child shows, so a section of fields the
- * caller may not read leaves no empty heading. In `kn.record-detail`'s `tabs` slot it is a tab.
+ * caller may not read leaves no empty heading; that is decided from data (`sectionContent`), never
+ * from what rendered. In `kn.record-detail`'s `tabs` slot it is a tab.
  */
 export function RecordSection({
   title,
@@ -52,15 +67,19 @@ export function RecordSection({
   collapsed = false,
   children,
   name,
-  storageKey,
+  prefKey,
+  contents,
   testId = 'record-section',
 }: RecordSectionProps): ReactNode {
   const t = useT();
   const register = useContext(SectionTabs);
   const tabName = register === null ? undefined : name;
-  const grid = useRef<HTMLDivElement>(null);
-  const shown = useHasContent(grid);
-  const [closed, setClosed] = useState(() => storedCollapse(storageKey) ?? collapsed);
+  const context = useSectionContext();
+  const shown = contents === undefined || sectionContent({ children: contents }, context);
+  const prefs = useUserPrefs();
+  const [closed, setClosed] = useState(
+    () => (prefKey === undefined ? undefined : prefs.collapsed(prefKey)) ?? collapsed,
+  );
 
   useLayoutEffect(() => {
     if (register !== null && tabName !== undefined) {
@@ -70,9 +89,7 @@ export function RecordSection({
 
   const content = (
     <SectionTabs.Provider value={null}>
-      <div ref={grid} className={sectionGrid(columns)}>
-        {children}
-      </div>
+      <div className={sectionGrid(columns)}>{children}</div>
     </SectionTabs.Provider>
   );
   if (tabName !== undefined) {
@@ -80,7 +97,9 @@ export function RecordSection({
   }
 
   function toggle(): void {
-    storeCollapse(storageKey, !closed);
+    if (prefKey !== undefined) {
+      prefs.setCollapsed(prefKey, !closed);
+    }
     setClosed(!closed);
   }
 

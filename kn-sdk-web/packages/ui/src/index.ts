@@ -100,7 +100,28 @@ export {
   type TableRowProps,
 } from './Table.tsx';
 export { Toaster, type ToastTone, toast } from './Toast.tsx';
-export { applyThemeMode, readThemeMode, THEME_MODE_KEY, THEME_MODES, type ThemeMode, writeThemeMode } from './theme.ts';
+export {
+  applyThemeMode,
+  applyThemeTokens,
+  effectiveDensity,
+  effectiveMode,
+  isThemeMode,
+  type ResolvedMode,
+  type ResolvedTheme,
+  readThemeMode,
+  resolveMode,
+  resolveTheme,
+  storageThemeCache,
+  THEME_MODE_KEY,
+  THEME_MODES,
+  type Theme,
+  type ThemeCache,
+  type ThemeInputs,
+  type ThemeMode,
+  type ThemeSource,
+  webTheme,
+  writeThemeMode,
+} from './theme.ts';
 export type { ColorToken, TokenMap } from './tokens.ts';
 export { applyTokens, COLOR_TOKENS, CONTRAST_PAIRS, contrastRatio, DARK, LIGHT, tokenVar } from './tokens.ts';
 export type { VisuallyHiddenProps } from './VisuallyHidden.tsx';

@@ -1530,6 +1530,24 @@
       "userEditable": true
     },
     {
+      "key": "ui.layout.collapsed",
+      "label": "Collapsed sections",
+      "description": "The sections a user collapsed or expanded (kn-dev spec ops/ui-portability R20): a view and node, as <view>/<node>, to true when collapsed. It wins over the section's own default on every device the user signs in on. Its size is bounded by settings.value-max-bytes; the blocks keep the newest 500.",
+      "category": "ui",
+      "schema": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "boolean"
+        }
+      },
+      "default": {},
+      "allowedScopes": [
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
       "key": "ui.theme.appearance",
       "label": "App appearance",
       "description": "Choose the layout style for app pages in this workspace. Setup and portal pages keep their standard appearance.",

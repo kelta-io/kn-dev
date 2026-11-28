@@ -1,14 +1,23 @@
-// `kn.file-input` (kn-dev spec p6/09 C18): a record form field that reads one file the user picks,
-// in the browser, and sets the field to `{name, mediaType, content}`, `content` the file's bytes in
-// standard base64 with padding (RFC 4648 §4). A file over `maxBytes` (or over the `client` setting
-// `maxBytesSetting` names, the smaller wins) is refused before it is read, with the words of the
-// server's `422`. The form sends the value through the shell's API client like any other field;
-// the server stays the judge of size and type. Generic: any form that sends a small file as an
-// attribute may place it.
-import { type FieldEditor, type FieldEditorProps, useRecordForm } from '@kn/blocks';
+// `kn.file-input` (kn-dev spec p6/09 C18): a record form field that reads one file the user picks
+// and sets the field to `{name, mediaType, content}`, `content` the file's bytes in standard base64
+// with padding (RFC 4648 §4). The file comes through the host's `Files` port (kn-dev spec
+// ops/ui-portability R33, R34): a pick, or a capture where the host offers one. A file over
+// `maxBytes` (or over the `client` setting `maxBytesSetting` names, the smaller wins) is refused
+// from its size, before a byte is read, with the words of the server's `422`. The form sends the
+// value through the shell's API client like any other field; the server stays the judge of size
+// and type. Generic: any form that sends a small file as an attribute may place it.
+import {
+  captureKind,
+  type FieldEditor,
+  type FieldEditorProps,
+  overLimit,
+  type PickedFile,
+  useBlocks,
+  useRecordForm,
+} from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
-import { ErrorMessage, Field, Input, useT } from '@kn/ui';
-import { type ChangeEvent, type ReactNode, useState } from 'react';
+import { Button, ErrorMessage, Field, Icon, useT } from '@kn/ui';
+import { type ReactNode, useState } from 'react';
 import { useShell } from '../shell/context.tsx';
 
 /** What the field holds once a file is read. */
@@ -26,7 +35,7 @@ const BY_EXTENSION: Readonly<Record<string, string>> = {
 };
 
 /** The file's `type`, else the media type of its extension, else `''`. */
-export function mediaTypeOf(file: Pick<File, 'name' | 'type'>): string {
+export function mediaTypeOf(file: Pick<PickedFile, 'name' | 'type'>): string {
   if (file.type !== '') return file.type;
   const dot = file.name.lastIndexOf('.');
   return dot < 0 ? '' : (BY_EXTENSION[file.name.slice(dot + 1).toLowerCase()] ?? '');
@@ -52,12 +61,12 @@ export type FileRead =
   | { readonly ok: true; readonly value: FileValue }
   | { readonly ok: false; readonly limit: number };
 
-/** Reads `file` into its value; a file over `maxBytes` is refused before a byte is read. */
-export async function readFileValue(file: File, maxBytes: number | null): Promise<FileRead> {
-  if (maxBytes !== null && file.size > maxBytes) {
+/** Reads `file` into its value; a file over `maxBytes` is refused from its size, before any read. */
+export async function readFileValue(file: PickedFile, maxBytes: number | null): Promise<FileRead> {
+  if (maxBytes !== null && overLimit(file, maxBytes)) {
     return { ok: false, limit: maxBytes };
   }
-  const content = base64Of(new Uint8Array(await file.arrayBuffer()));
+  const content = base64Of(await file.bytes());
   return { ok: true, value: { name: file.name, mediaType: mediaTypeOf(file), content } };
 }
 
@@ -83,9 +92,9 @@ export interface FileInputOptions {
 }
 
 /**
- * The field editor: a file picker in place of the field's control. The control value is the JSON
- * text of `{name, mediaType, content}` (a `JSON` field's control value is its text), `''` when no
- * file is chosen or the chosen one was refused.
+ * The field editor: a file picker in place of the field's control, and a capture button when the
+ * host offers one. The control value is the JSON text of `{name, mediaType, content}` (a `JSON`
+ * field's control value is its text), `''` when no file is chosen or the chosen one was refused.
  */
 export function FileInputEditor({
   id,
@@ -99,12 +108,19 @@ export function FileInputEditor({
   maxBytes = null,
 }: FieldEditorProps & FileInputOptions): ReactNode {
   const t = useT();
+  const { files } = useBlocks();
   const [refused, setRefused] = useState<number | null>(null);
   const [reading, setReading] = useState(false);
   const name = chosenName(value);
+  const types = accept ?? [];
 
-  async function choose(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.currentTarget.files?.[0];
+  async function choose(chosen: Promise<PickedFile | undefined>): Promise<void> {
+    let file: PickedFile | undefined;
+    try {
+      file = await chosen;
+    } catch {
+      file = undefined;
+    }
     if (file === undefined) return;
     setReading(true);
     try {
@@ -115,13 +131,16 @@ export function FileInputEditor({
       } else {
         setRefused(read.limit);
         onChange('');
-        event.target.value = '';
       }
     } finally {
       setReading(false);
       onBlur();
     }
   }
+
+  const pick = (): Promise<PickedFile | undefined> =>
+    files.pick({ accept: types, maxBytes, multiple: false }).then((picked) => picked[0]);
+  const capture = files.capture?.bind(files);
 
   const shown = refused === null ? error : t('shell.fileInput.tooLarge', { limit: refused });
   return (
@@ -136,14 +155,29 @@ export function FileInputEditor({
       testId="file-input"
     >
       {(control) => (
-        <Input
-          {...control}
-          type="file"
-          accept={accept === undefined || accept.length === 0 ? undefined : accept.join(',')}
-          disabled={disabled || reading}
-          onChange={(event) => void choose(event)}
-          testId="file-input-control"
-        />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            id={control.id}
+            aria-describedby={control['aria-describedby']}
+            variant="secondary"
+            disabled={disabled || reading}
+            onClick={() => void choose(pick())}
+            testId="file-input-control"
+          >
+            <Icon name="file" />
+            {t('shell.fileInput.choose')}
+          </Button>
+          {capture === undefined ? null : (
+            <Button
+              variant="secondary"
+              disabled={disabled || reading}
+              onClick={() => void choose(capture({ kind: captureKind(types) }).then((file) => file ?? undefined))}
+              testId="file-input-capture"
+            >
+              {t('shell.fileInput.capture')}
+            </Button>
+          )}
+        </div>
       )}
     </Field>
   );

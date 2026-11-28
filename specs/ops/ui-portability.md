@@ -1,8 +1,8 @@
 # ops — UI portability: one UI from the same metadata on every host
 
 > **Status:** 🟡 In progress (implementer, 2026-11-27). §5 answered by Craig (2026-11-27), who asked
-> for the build. Done: PR 1 (R1–R5, R13–R17), PR 2 (R6–R12), PR 5 (rich text, R25–R32; §9). Next: PR 3
-> (ports), PR 4 (theme scale).
+> for the build. Done: PR 1 (R1–R5, R13–R17), PR 2 (R6–R12), PR 3 (R18–R24, R33, R34), PR 5 (rich text,
+> R25–R32; §9). Next: PR 4 (theme scale).
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/`, `kn-sdk-web/`, `kn-shell/`, `scripts/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens the PRs of §7's order.
 > **Reference:** none for the design. Today's Kelta has no native client. It shows the jobs only:
@@ -90,22 +90,22 @@ It moves no gate suite. It adds cases to `acceptance/ui-runtime`, `acceptance/ap
 
 | # | Rule | Source |
 |---|---|---|
-| R18 | Whether a record section shows is a pure function, `sectionContent(section, context)` in a logic module. It replaces `useHasContent` and its `MutationObserver`. A section shows when at least one child is visible: <ul><li>a field child is visible when the caller is served the field (field-level security) and its visibility rule holds (`clientRules`);</li><li>a related-list child is visible when the caller may read the related collection (an empty list shows its empty state, which counts);</li><li>any other child block is visible.</li></ul> This matches today's cases. | `record-page.tsx:175-193` |
-| R19 | After a failed save, the field to focus is decided from data: the first field in form order with an error. The renderer moves focus through its own handle (web: an element ref, not `document.getElementById`). | `RecordForm.tsx:437`, `FieldControl.tsx:104` |
+| R18 | Whether a record section shows is a pure function, `sectionContent(section, context)` in a logic module. It replaces `useHasContent` and its `MutationObserver`. A section shows when at least one child is visible: <ul><li>a field child is visible when the caller is served the field (field-level security) and its view node's `visible` binding holds (the view runtime leaves out a node whose binding is false; `clientRules` holds validation rules, not visibility);</li><li>a related-list child is visible when the caller may read the related collection and is served its reference field (an empty list shows its empty state, which counts);</li><li>a nested section is visible when one of its own children is;</li><li>any other child block is visible, and so is a node whose binding is still pending.</li></ul> The view runtime hands the section its children as data (`contents`, built by `view-runtime/sections.ts`); a section placed in code, with no `contents`, shows. `kn.record-detail`'s rail decides the same way. This matches today's cases. | `record-page.tsx:175-193` |
+| R19 | After a failed save, the field to focus is decided from data: the first field in form order with an error. A server's field errors after a save count the same way. The renderer moves focus through its own handle (web: a ref on each control's wrapper, not `document.getElementById`), once the form's controls are enabled again. | `RecordForm.tsx:437`, `FieldControl.tsx:104` |
 
 ### F. H5: preferences and theme through ports
 
 | # | Rule | Source |
 |---|---|---|
-| R20 | Collapse state goes through a `UserPrefs` port backed on every host by a new user value `ui.layout.collapsed`: <ul><li>an object from `<view>/<node>` to a boolean;</li><li>scope user, visibility `client`, `userEditable`, default `{}`;</li><li>bounded by `settings.value-max-bytes`, and `@kn/blocks` keeps the newest 500, as `ui.list.mode-choices` does (p2/28).</li></ul> The state follows the user across browsers and devices. A failed write loses only the preference. | `RecordSection.tsx:26,38`; p2/28 → `ui.list.mode-choices` |
-| R21 | Theme resolution is a pure function. It resolves mode, density and tokens in p2/23's order and hands the result to the host's `Theme.apply`. On the web, `@kn/ui`'s `applyThemeMode` and `applyDensity` implement it and are the only code that touches `document.documentElement`. The pre-sign-in `localStorage` cache is the web host's `ThemeCache`. No visible change on web. | `ui/src/theme.ts`, `density.ts`; p2/23 C6 |
+| R20 | Collapse state goes through a `UserPrefs` port backed on every host by a new user value `ui.layout.collapsed`: <ul><li>an object from `<view>/<node>` to a boolean;</li><li>scope user, visibility `client`, `userEditable`, default `{}`;</li><li>bounded by `settings.value-max-bytes`, and `@kn/blocks` keeps the newest 500, as `ui.list.mode-choices` does (p2/28).</li></ul> The key is the view's name and the node's id, which the view runtime hands the section as `prefKey`; a section placed in code keeps no state. The block's `collapsed` prop is the state until the user changes it. The state follows the user across browsers and devices. A failed write loses only the preference. | `RecordSection.tsx:26,38`; p2/28 → `ui.list.mode-choices` |
+| R21 | Theme resolution is a pure function. It resolves mode, density and tokens in p2/23's order and hands the result to the host's `Theme.apply`. On the web, `@kn/ui`'s `webTheme(root)` implements it with `applyThemeMode`, `applyDensity` and `applyThemeTokens`; they are the only code that touches `document.documentElement`. The pre-sign-in `localStorage` cache is the web host's `ThemeCache` (`storageThemeCache`, key `kelta_theme_mode`). No visible change on web. | `ui/src/theme.ts`, `density.ts`; p2/23 C6 |
 
 ### G. H6: navigation and the API base
 
 | # | Rule | Source |
 |---|---|---|
 | R22 | Blocks name destinations only as `{route, params}`. `BlocksNavigation.href` stays a web-host capability for `<a href>` (middle-click, copy link). No logic module builds or parses a path. | `context.tsx:17-28` |
-| R23 | `BlocksNavigation.openExternal({url, newTab})` replaces the optional `openUrl` and becomes required. Three things go through it: an `external` route target, a module route button's redirect answer, and the shell's links out. The block keeps its URL checks before the intent: <ul><li>`http`, `https`, `mailto` or `tel` (p2/33 R13);</li><li>the module redirect rules of `redirectTarget`, unchanged.</li></ul> No block falls back to `window.location`. The web host opens a tab with `noopener` or assigns the location. A native host opens the system browser. | `ModuleRouteButton.tsx:96`, `navigation.ts:128-146` |
+| R23 | `BlocksNavigation.openExternal({url, newTab, replace?})` replaces the optional `openUrl` and becomes required. `replace` leaves in place of the current history entry: a route that only redirects out. Three things go through it: an `external` route target, a module route button's redirect answer, and the shell's links out. The block keeps its URL checks before the intent: <ul><li>`http`, `https`, `mailto` or `tel` (p2/33 R13);</li><li>the module redirect rules of `redirectTarget`, unchanged.</li></ul> No block falls back to `window.location`. The web host opens a tab with `noopener` or assigns the location. A native host opens the system browser. | `ModuleRouteButton.tsx:96`, `navigation.ts:128-146` |
 | R24 | The API client's base stays explicit and unchanged. Its `origin` is any secure origin (HTTPS, or HTTP on loopback, with no userinfo). It sends only to that origin and refuses links to another. The web host passes `window.location.origin`; a native host passes its configured workspace URL. Only the doc comment changes. | `sdk/src/http/client.ts:50`, `destination.ts` |
 
 ### H. H7: rich text as a portable document
@@ -126,7 +126,7 @@ It moves no gate suite. It adds cases to `acceptance/ui-runtime`, `acceptance/ap
 | # | Rule | Source |
 |---|---|---|
 | R33 | Hosts provide a `Files` port with these members: <ul><li>`pick({accept, maxBytes, multiple})` → `{name, type, size, bytes()}`;</li><li>optional `capture({kind: photo \| video \| document})`;</li><li>`save({name, type, data})`, where `data` is bytes or a presigned `{url}`;</li><li>optional `share`.</li></ul> The size limit (`shell.fileInput.tooLarge`) is decided from `size` before any read. A block shows capture or share only when the host offers it. | `fileInput.tsx`, `documents.tsx` |
-| R34 | The file input, the documents download and `PdfDocument`'s kn-files download link use the port. `<input type="file">`, `FileReader`, `createObjectURL` and `<a download>` appear only in the web host's implementation. The presigned link flow is unchanged and works outside a browser (spec p6/04). | `PdfDocument.tsx:32-49` |
+| R34 | The file input, the documents download and `PdfDocument`'s kn-files download link use the port. `<input type="file">`, `FileReader`, `createObjectURL` and `<a download>` appear only in the web host's implementation. The presigned link flow is unchanged and works outside a browser (spec p6/04). The web host's `webFiles` (`blocks/src/web/files.ts`) offers `pick` and `save`, no capture or share. The setup bundle's package import and inspector keep their own file inputs: authoring screens, not runtime blocks. | `PdfDocument.tsx:32-49` |
 
 ### J. Theme scale tokens
 
@@ -200,11 +200,11 @@ Design calls taken here, not questions:
 | R16 | `kn-sdk-web/scripts/guards.test.ts › a blocks logic module naming window fails lint`, `› globalThis.localStorage fails`, `› a local named document passes`, `› a file under src/web passes` (runs `biome lint` on fixture files at covered and exempt paths) | kn-sdk-web unit, negative on purpose |
 | R17 | Covered by R16's lint over the tree (Biome in CI) | lint |
 | R18 | `blocks/src/record-page.test.ts` (new) `› sectionContent: hidden when every field is unreadable`, `› hidden when the only field's rule is false`, `› shown for a readable related list with no rows`; `acceptance/ui-runtime/tests/record-pages.spec.ts › a section whose fields the caller cannot read is not shown`, `› a section appears when its field's rule becomes true` | unit; black-box (browser) |
-| R19 | `RecordForm.test.tsx › a failed save focuses the first invalid field in form order` | kn-sdk-web unit |
+| R19 | `RecordForm.test.tsx › a failed save focuses the first invalid field in form order`, `› a server's field error after a save focuses that field` | kn-sdk-web unit |
 | R20 | `acceptance/ui-runtime/tests/record-pages.spec.ts › section collapse follows the user to a new browser context`; `RecordSection.test.tsx` (new) `› keeps the newest 500` | black-box (browser); unit |
 | R21 | `acceptance/ui-runtime/tests/themes.spec.ts` stays green; `ui/src/theme.test.ts › resolve is pure and apply is the only DOM write` | black-box; unit |
-| R22 | R16's lint (no path building in logic modules); `navigation.test.ts` (new) `› navigation by route and params` | lint; unit |
-| R23 | `ModuleRouteButton.test.tsx › a redirect answer calls openExternal`, `› a refused URL never reaches openExternal`; `acceptance/ui-runtime/tests/routes.spec.ts › an external route opens a new tab with noopener` | kn-sdk-web unit; black-box |
+| R22 | R16's lint (no path building in logic modules); `kn-shell/src/router/navigation.test.ts` (new) `› navigation by route and params` | lint; kn-shell unit |
+| R23 | `blocks/src/module-route-button/ModuleRouteButton.test.tsx` (new) `› a redirect answer calls openExternal`, `› a refused URL never reaches openExternal`; `acceptance/ui-runtime/tests/routes.spec.ts › an external route opens a new tab with noopener` | kn-sdk-web unit; black-box |
 | R24 | `sdk/src/http/destination.test.ts` and `client.test.ts` stay green; `client.test.ts › a non-browser origin is accepted and other origins' links refused` | kn-sdk-web unit |
 | R25, R26 | `kn-rich-text tests::schema_vectors`, `::canonical_form`; `blocks` mirror `richText.test.ts` on `rich-text-vectors.json` | units on shared vectors |
 | R27 | `acceptance/api/tests/field-types.spec.ts › rich_text serves a document`, `› rich_text accepts an HTML string and serves its document`, `› rich_text refuses a javascript: href with 400 at its pointer`, `› rich_text over the size limit answers maxLength` | black-box |
@@ -213,7 +213,7 @@ Design calls taken here, not questions:
 | R30 | `kn-rich-text tests::round_trip_vectors` | unit |
 | R31 | `kn-core records_it::rich_text_migration::converts_each_tenant_in_its_tx` (it also reads a legacy value through the record route before the step), `::resumes_after_a_crash`, `::emits_no_record_events`; `kn-db tests::rename_column_keeps_its_values` | kn-core integration |
 | R32 | `RichTextEditor.test.tsx › saves a document, never HTML`, `› paste imports HTML through the mirror`; `FieldValue.test.tsx › rich_text detail shows formatting`, `› list cell shows one line of text` (replaces `› rich_text shows text, never HTML`) | kn-sdk-web unit |
-| R33, R34 | `kn-shell/src/views/file-input.test.tsx › refuses an oversized file before reading`, `› capture shown only when offered`; `documents.test.tsx › download goes through Files.save`; `acceptance/platform-modules/tests/files.spec.ts` stays green | kn-shell unit; black-box |
+| R33, R34 | `kn-shell/src/views/file-input.test.tsx › refuses an oversized file before reading`, `› capture shown only when offered`; `› passes accept and the limit to the host picker, one file at a time`; `documents.test.tsx › download goes through Files.save`; `acceptance/platform-modules/tests/files.spec.ts` stays green | kn-shell unit; black-box |
 | R35 | `acceptance/ui-runtime/tests/themes.spec.ts › a theme's scale applies to body text and radius`, `› an incomplete scale answers 400 at its pointer`, `› a font family outside the enum is refused` | black-box |
 | R36 | `ui/src/tokens.test.ts › CSS variables equal theme-scale-defaults.json` | kn-sdk-web unit |
 | C1–C7 | Covered by the rows above (C1 R6; C2 R8; C3 R27; C4 R32; C5 R20; C6 R35; C7 R23) | — |

@@ -539,6 +539,22 @@ describe('typed SDK HTTP contract', () => {
     expect(() => createApiClient({ origin, slug: 'acme', timeoutMs: () => 1000 })).not.toThrow();
   });
 
+  it("a non-browser origin is accepted and other origins' links refused", async () => {
+    // A native host's configured workspace URL: no page and no window, one origin all the same.
+    const workspace = 'https://workspace.example.net';
+    const { fetch, calls } = fakeFetch(() => json(200, { data: [] }));
+    const api = client(fetch, { origin: workspace });
+    await api.get('/api/accounts');
+    await api.getLink(`${workspace}/acme/api/accounts?page[number]=2`);
+    for (const link of [`${ORIGIN}/acme/api/accounts`, 'https://evil.example.com/acme/api/accounts']) {
+      await expect(api.getLink(link)).rejects.toMatchObject({ kind: 'refused' });
+    }
+    expect(calls.map((c) => c.url)).toEqual([
+      `${workspace}/acme/api/accounts`,
+      `${workspace}/acme/api/accounts?page[number]=2`,
+    ]);
+  });
+
   it('a fixed PAT session surfaces a 401 without another request or leaking its token', async () => {
     const unauthorized = vi.fn();
     const token = 'test-only-fixed-token';

@@ -12,6 +12,7 @@ import {
   type ClientSettings,
   type RecordAction,
 } from '../context.tsx';
+import { type Files, NO_FILES } from '../files.ts';
 import type { ModuleRouteRef } from '../module-route-button/redirect.ts';
 import { createFakeServer, type FakeServer, type FakeServerOptions } from './fakeServer.ts';
 import {
@@ -34,6 +35,7 @@ export const ROUTES = { list: 'app.records', detail: 'app.record', new: 'app.rec
 export const STAY: BlocksNavigation = {
   href: (route, params) => `#${route}${params === undefined ? '' : `?${new URLSearchParams(params).toString()}`}`,
   navigate: () => {},
+  openExternal: () => {},
 };
 
 function Forbidden(): ReactNode {
@@ -82,6 +84,7 @@ export interface FakeBlocksProps {
   readonly userId?: string | null | undefined;
   readonly realtime?: BlocksRealtime | null | undefined;
   readonly moduleRoutes?: readonly ModuleRouteRef[] | undefined;
+  readonly files?: Files | undefined;
   readonly children: ReactNode;
 }
 
@@ -94,6 +97,7 @@ export function FakeBlocks({
   userId = null,
   realtime = null,
   moduleRoutes,
+  files = NO_FILES,
   children,
 }: FakeBlocksProps): ReactNode {
   const [queries] = useState(
@@ -110,6 +114,7 @@ export function FakeBlocks({
           userId={userId}
           realtime={realtime}
           moduleRoutes={moduleRoutes}
+          files={files}
           {...(recordActions === undefined ? {} : { recordActions })}
         >
           {children}
