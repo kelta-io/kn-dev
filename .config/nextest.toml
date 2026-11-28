@@ -11,6 +11,9 @@
 docker-fixtures = { max-threads = 8 }
 # kn-sdk-rust's fixtures start real NATS servers; two at a time bound their subnets and I/O.
 sdk-docker-fixtures = { max-threads = 2 }
+# kn's process fixtures: each runs a whole platform (`kn serve`, sometimes two replicas) with its
+# own NATS container and test database. See the `kn` section below.
+kn-platform-fixtures = { max-threads = 4 }
 
 # Run the catalog-sensitive DDL budget first for quick regression feedback. It still reserves
 # the entire test pool, uses the original assertion, and is followed by the complete suite.
@@ -54,6 +57,19 @@ default-filter = '''
       | binary(metadata_docs) | binary(events_doc)))
   | (package(core-settings) & test(seed::tests::))
 '''
+
+# --- kn
+# Each of kn's integration tests that starts `kn migrate`/`kn serve` runs a whole platform: core,
+# identity, notify, the edge and the other services in one process, ~30-45 PostgreSQL connections
+# (two replicas: twice that), argon2 hashing at sign-in, and a NATS container. Unbounded, a shard
+# starts a dozen at once: the shared PostgreSQL (`max_connections=300`) refuses new clients and
+# the runner's CPU is oversubscribed, so kn-identity's bounded calls (`identity.kv.timeout-ms`
+# 1 s, `identity.core-call.timeout-ms` 2 s) time out after readiness and the sign-in answers its
+# `503` page, as it must when its dependencies are late. Four at a time keeps one shard under
+# both limits.
+[[profile.default.overrides]]
+filter = 'package(kn) & (binary(=config_export) | binary(=edge) | binary(=identity) | binary(=listeners) | binary(=live_tenants) | binary(=modules) | binary(=notify) | binary(=process))'
+test-group = 'kn-platform-fixtures'
 
 # --- kn-identity
 # Timing tests measure the code, not the runner: each runs with no other test beside it.
