@@ -13,7 +13,7 @@
  * document-templates: 70579e8b0389cf66ed0a4d38ee7c781bd06bff31fa1e5f416046ebb6502c54d5
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
- * field-types: 6733c01f44284f48ac16c9585c88d43e4d21bf1e558922310d8c7ec98860a2b0
+ * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
  * fields: 8d917cb477a0b41c148dea57a5041e8c5fb511787f45fa460a65c4e70144e46b
  * flow-tools: ff333b73e42d0c81263445a9ad3f424f53d7e2c707f5205ff9c6344438fad911
  * flows: 7efb0d20d0759c1afdc2986f145b80c210b3e67a1d730f28c6891c69d95d5ff2
@@ -2260,6 +2260,11 @@ export interface FieldTypesAttributes {
    */
   readonly schema: NonNullable<JsonValue> | null;
   /**
+   * codec
+   * On a json type without a schema: the value codec that imports, checks, serves and gives the text of its values.
+   */
+  readonly codec: "rich-text" | null;
+  /**
    * aliases
    * Input names accepted for this key.
    */
@@ -2366,6 +2371,11 @@ export interface FieldTypesCreate {
    */
     readonly schema?: NonNullable<JsonValue> | null;
   /**
+   * codec
+   * On a json type without a schema: the value codec that imports, checks, serves and gives the text of its values.
+   */
+    readonly codec?: "rich-text" | null;
+  /**
    * aliases
    * Input names accepted for this key.
    */
@@ -2464,6 +2474,11 @@ export interface FieldTypesUpdate {
    * On a json type: a JSON Schema every value meets.
    */
     readonly schema?: NonNullable<JsonValue> | null;
+  /**
+   * codec
+   * On a json type without a schema: the value codec that imports, checks, serves and gives the text of its values.
+   */
+    readonly codec?: "rich-text" | null;
   /**
    * aliases
    * Input names accepted for this key.

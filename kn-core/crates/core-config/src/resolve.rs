@@ -24,7 +24,7 @@ fn normalized(field: &Field, catalog: &FieldTypeCatalog, value: &Value) -> Value
     if field.target().is_some() {
         return value.clone();
     }
-    let coerced = field.storage().coerce(&field.config(), value.clone());
+    let coerced = field.coerce(value.clone());
     field.storage().normalize(&field.config(), &coerced)
 }
 

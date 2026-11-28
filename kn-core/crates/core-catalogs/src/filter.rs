@@ -2,7 +2,7 @@
 //! types each applies to. The matrix is per storage type, a closed set; a field type gets its
 //! row through its storage type (spec p1/03 field-type catalog).
 
-use crate::StorageType;
+use crate::{Codec, StorageType};
 
 /// A filter operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -155,6 +155,15 @@ impl Operator {
                 );
         }
         self.applies_to(storage)
+    }
+
+    /// Whether it filters a field whose type has `storage`, `many` and `codec`: the codec's rule
+    /// when there is one (kn-dev spec ops/ui-portability Q2), else [`Self::applies_to_column`].
+    pub fn applies_to_field(self, storage: StorageType, many: bool, codec: Option<Codec>) -> bool {
+        match codec {
+            Some(codec) => codec.filters(self),
+            None => self.applies_to_column(storage, many),
+        }
     }
 
     /// Wire operand shape generated for client controls.

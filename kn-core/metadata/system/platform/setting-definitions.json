@@ -334,6 +334,23 @@
       "exposure": "platform"
     },
     {
+      "key": "records.rich-text.max-bytes",
+      "label": "Rich text size",
+      "description": "The most bytes of one RICH_TEXT value's document, serialized; more answers 400 maxLength at the field (kn-dev spec ops/ui-portability R27).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 16777216
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "query.include.max-resources",
       "label": "Most included resources",
       "description": "The most resources the caller may read that one request's include may return; past it the request answers 400 INCLUDE_TOO_LARGE, never a truncated included.",

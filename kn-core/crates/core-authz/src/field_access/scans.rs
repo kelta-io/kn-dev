@@ -523,6 +523,10 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-settings/src/quota.rs",
             "core-settings/src/service.rs",
             "core-settings/src/tiers.rs",
+            // Kn-dev spec ops/ui-portability R31: the `rich-text-ast` step reads a codec field's
+            // legacy text and writes its document back, in the tenant's own transaction; it serves
+            // nothing.
+            "core-storage/src/codec_columns.rs",
             "core-storage/src/definition.rs",
             "core-storage/src/engine.rs",
             "core-storage/src/registry.rs",

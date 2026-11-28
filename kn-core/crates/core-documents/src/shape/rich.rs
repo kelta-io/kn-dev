@@ -1,321 +1,107 @@
-//! Rich text as the renderer takes it (kn-dev spec p6/12 C12): a `RICH_TEXT` value is stored
-//! as written, HTML included, so it is read here by html5ever's tokenizer (inert: no script, no
-//! fetch, no entity beyond HTML's) into an allow-listed tree of paragraphs, headings 1–3, lists,
-//! line breaks, bold, italic, underline, strike and links whose target is `https:` or `mailto:`.
-//! Any other link keeps only its text, any other element becomes its text, and the content of
-//! `script` and `style` is dropped. The input is read up to `documents.max-data-bytes`.
+//! Rich text as the renderer takes it (kn-dev spec p6/12 C12, ops/ui-portability R29): a
+//! `RICH_TEXT` value is a `rich-text.v1` document (a value stored before the `rich-text-ast` step
+//! converted its column is HTML, imported by `kn-rich-text` first, at most
+//! `documents.max-data-bytes` of it read). The document maps onto the renderer's `richBlocks`
+//! (kn-protocol `documents/render-values.v1`), whose shape is unchanged: paragraphs, headings 1–3,
+//! lists, line breaks, bold, italic, underline, strike and links whose target is `https:` or
+//! `mailto:`. A quote's paragraphs are paragraphs, the `code` mark is plain text, and a link to
+//! any other target keeps only its text.
 
-use std::cell::RefCell;
-
-use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::{BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use kn_rich_text::{Block, Document, Inline, Mark, Text};
 use serde_json::{Value, json};
 
 use super::clean_text;
 
-/// A parsed node.
-#[derive(Debug)]
-enum Node {
-    Text(String),
-    Element {
-        name: String,
-        href: Option<String>,
-        children: Vec<Node>,
-    },
-}
-
-#[derive(Default)]
-struct Tree {
-    /// The open elements, innermost last; the root is index 0.
-    stack: Vec<(String, Option<String>, Vec<Node>)>,
-    /// Inside `script` or `style`: text is dropped.
-    raw: bool,
-}
-
-#[derive(Default)]
-struct Sink {
-    tree: RefCell<Tree>,
-}
-
-const VOID: &[&str] = &[
-    "br", "hr", "img", "input", "meta", "link", "wbr", "col", "area", "base", "source",
-];
-
-impl TokenSink for Sink {
-    type Handle = ();
-
-    fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
-        let mut tree = self.tree.borrow_mut();
-        match token {
-            Token::TagToken(tag) => {
-                let name = tag.name.to_ascii_lowercase().to_string();
-                match tag.kind {
-                    TagKind::StartTag => {
-                        if name == "script" || name == "style" {
-                            tree.raw = !tag.self_closing;
-                            return TokenSinkResult::Continue;
-                        }
-                        if VOID.contains(&name.as_str()) || tag.self_closing {
-                            if let Some((_, _, children)) = tree.stack.last_mut() {
-                                children.push(Node::Element {
-                                    name,
-                                    href: None,
-                                    children: Vec::new(),
-                                });
-                            }
-                            return TokenSinkResult::Continue;
-                        }
-                        let href = (name == "a")
-                            .then(|| {
-                                tag.attrs
-                                    .iter()
-                                    .find(|a| &*a.name.local == "href")
-                                    .map(|a| a.value.to_string())
-                            })
-                            .flatten();
-                        tree.stack.push((name, href, Vec::new()));
-                    }
-                    TagKind::EndTag => {
-                        if name == "script" || name == "style" {
-                            tree.raw = false;
-                            return TokenSinkResult::Continue;
-                        }
-                        // Close only an element that is open; the root is never closed.
-                        if let Some(at) = tree.stack.iter().skip(1).rposition(|(open, _, _)| *open == name) {
-                            let at = at + 1;
-                            while tree.stack.len() > at {
-                                close(&mut tree);
-                            }
-                        }
-                    }
-                }
-            }
-            Token::CharacterTokens(text) => {
-                if !tree.raw
-                    && let Some((_, _, children)) = tree.stack.last_mut()
-                {
-                    children.push(Node::Text(text.to_string()));
-                }
-            }
-            Token::NullCharacterToken => {
-                if !tree.raw
-                    && let Some((_, _, children)) = tree.stack.last_mut()
-                {
-                    children.push(Node::Text("\u{FFFD}".to_owned()));
-                }
-            }
-            Token::CommentToken(_) | Token::DoctypeToken(_) | Token::EOFToken | Token::ParseError(_) => {}
-        }
-        TokenSinkResult::Continue
-    }
-}
-
-fn close(tree: &mut Tree) {
-    if let Some((name, href, children)) = tree.stack.pop()
-        && let Some((_, _, parent)) = tree.stack.last_mut()
-    {
-        parent.push(Node::Element { name, href, children });
-    }
-}
-
-/// `html`'s nodes, at most `max_bytes` of it read.
-fn nodes(html: &str, max_bytes: u64) -> Vec<Node> {
-    let limit = usize::try_from(max_bytes).unwrap_or(usize::MAX).min(html.len());
-    let mut end = limit;
-    while !html.is_char_boundary(end) {
-        end -= 1;
-    }
-    let sink = Sink::default();
-    sink.tree.borrow_mut().stack.push((String::new(), None, Vec::new()));
-    let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
-    let input = BufferQueue::default();
-    input.push_back(StrTendril::from_slice(&html[..end]));
-    let _ = tokenizer.feed(&input);
-    tokenizer.end();
-    let mut tree = tokenizer.sink.tree.take();
-    while tree.stack.len() > 1 {
-        close(&mut tree);
-    }
-    tree.stack.pop().map(|(_, _, children)| children).unwrap_or_default()
-}
-
-const BLOCKS: &[&str] = &[
-    "p",
-    "div",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "ul",
-    "ol",
-    "li",
-    "blockquote",
-    "section",
-    "article",
-    "header",
-    "footer",
-    "aside",
-    "nav",
-    "table",
-    "thead",
-    "tbody",
-    "tfoot",
-    "tr",
-    "td",
-    "th",
-    "pre",
-    "hr",
-    "figure",
-    "figcaption",
-    "dl",
-    "dt",
-    "dd",
-    "main",
-    "address",
-    "details",
-    "summary",
-];
-
-fn is_block(node: &Node) -> bool {
-    matches!(node, Node::Element { name, .. } if BLOCKS.contains(&name.as_str()))
-}
-
-fn mark_of(name: &str) -> Option<&'static str> {
-    match name {
-        "b" | "strong" => Some("bold"),
-        "i" | "em" => Some("italic"),
-        "u" | "ins" => Some("underline"),
-        "s" | "strike" | "del" => Some("strike"),
-        _ => None,
-    }
-}
-
-/// A link target the renderer may keep: `https:` or `mailto:`.
+/// A link target the renderer keeps: `https:` or `mailto:`, and valid rich text.
 pub fn allowed_href(href: &str) -> Option<String> {
-    let trimmed = href.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    (lower.starts_with("https://") || lower.starts_with("mailto:")).then(|| clean_text(trimmed))
+    let kept = (href.starts_with("https://") || href.starts_with("mailto:")) && kn_rich_text::href_is_valid(href);
+    kept.then(|| clean_text(href))
 }
 
-fn push_text(out: &mut Vec<Value>, text: &str, marks: &[&'static str]) {
-    if text.is_empty() {
-        return;
-    }
-    let text = clean_text(text);
-    if let Some(last) = out.last_mut()
-        && last.get("type").and_then(Value::as_str) == Some("text")
-        && marks_of(last) == marks
-        && let Some(Value::String(existing)) = last.get_mut("text")
-    {
-        existing.push_str(&text);
-        return;
-    }
-    let mut inline = json!({"type": "text", "text": text});
-    if !marks.is_empty() {
-        inline["marks"] = json!(marks);
-    }
-    out.push(inline);
-}
-
-fn marks_of(inline: &Value) -> Vec<&str> {
-    inline
-        .get("marks")
-        .and_then(Value::as_array)
-        .map(|m| m.iter().filter_map(Value::as_str).collect())
+/// The stored value as a document: a document as it is served, a legacy HTML string imported
+/// from at most `max_bytes` of it, anything else empty.
+fn document(raw: &Value, max_bytes: u64) -> Document {
+    let value = match raw {
+        Value::String(html) => {
+            let mut end = usize::try_from(max_bytes).unwrap_or(usize::MAX).min(html.len());
+            while !html.is_char_boundary(end) {
+                end -= 1;
+            }
+            kn_rich_text::served(&Value::String(html[..end].to_owned()))
+        }
+        other => kn_rich_text::served(other),
+    };
+    kn_rich_text::check(&value)
+        .map(kn_rich_text::canonicalize)
         .unwrap_or_default()
 }
 
-fn inlines(nodes: &[Node], marks: &[&'static str], out: &mut Vec<Value>) {
-    for node in nodes {
-        match node {
-            Node::Text(text) => push_text(out, text, marks),
-            Node::Element { name, href, children } => {
-                if name == "br" {
-                    out.push(json!({"type": "lineBreak"}));
-                    continue;
-                }
-                if name == "a" {
-                    if let Some(href) = href.as_deref().and_then(allowed_href) {
-                        let mut content = Vec::new();
-                        inlines(children, marks, &mut content);
-                        out.push(json!({"type": "link", "href": href, "content": content}));
-                    } else {
-                        inlines(children, marks, out);
-                    }
-                    continue;
-                }
-                let mut inner: Vec<&'static str> = marks.to_vec();
-                if let Some(mark) = mark_of(name)
-                    && !inner.contains(&mark)
-                {
-                    inner.push(mark);
-                    inner.sort_unstable();
-                }
-                inlines(children, &inner, out);
-            }
-        }
-    }
-}
-
-fn flush(pending: &mut Vec<&Node>, out: &mut Vec<Value>) {
-    if pending.is_empty() {
-        return;
-    }
-    let mut content = Vec::new();
-    for node in pending.drain(..) {
-        inlines(std::slice::from_ref(node), &[], &mut content);
-    }
-    let blank = content.iter().all(|i| {
-        i.get("type").and_then(Value::as_str) == Some("text") && i["text"].as_str().is_some_and(|t| t.trim().is_empty())
-    });
-    if !blank {
-        out.push(json!({"type": "paragraph", "content": content}));
-    }
-}
-
-fn blocks(nodes: &[Node]) -> Vec<Value> {
+/// The stored value as the renderer's `richBlocks`.
+pub fn shape(raw: &Value, max_bytes: u64) -> Value {
     let mut out = Vec::new();
-    let mut pending: Vec<&Node> = Vec::new();
-    for node in nodes {
-        if !is_block(node) {
-            pending.push(node);
-            continue;
+    for block in &document(raw, max_bytes).children {
+        block_value(block, &mut out);
+    }
+    Value::Array(out)
+}
+
+fn block_value(block: &Block, out: &mut Vec<Value>) {
+    match block {
+        Block::Paragraph(children) => out.push(json!({"type": "paragraph", "content": inlines(children)})),
+        Block::Heading { level, children } => {
+            out.push(json!({"type": "heading", "level": level, "content": inlines(children)}));
         }
-        flush(&mut pending, &mut out);
-        let Node::Element { name, children, .. } = node else {
-            continue;
-        };
-        match name.as_str() {
-            "h1" | "h2" | "h3" => {
-                let mut content = Vec::new();
-                inlines(children, &[], &mut content);
-                let level: u8 = name[1..].parse().unwrap_or(1);
-                out.push(json!({"type": "heading", "level": level, "content": content}));
+        Block::Quote(paragraphs) => {
+            for paragraph in paragraphs {
+                out.push(json!({"type": "paragraph", "content": inlines(paragraph)}));
             }
-            "ul" | "ol" => {
-                let items: Vec<Value> = children
-                    .iter()
-                    .filter(|child| !matches!(child, Node::Text(t) if t.trim().is_empty()))
-                    .map(|child| match child {
-                        Node::Element { name, children, .. } if name == "li" => Value::Array(blocks(children)),
-                        other => Value::Array(blocks(std::slice::from_ref(other))),
-                    })
-                    .collect();
-                out.push(json!({"type": "list", "ordered": name == "ol", "items": items}));
-            }
-            "hr" => {}
-            _ => out.extend(blocks(children)),
+        }
+        Block::List { ordered, items } => {
+            let items: Vec<Value> = items
+                .iter()
+                .map(|blocks| {
+                    let mut item = Vec::new();
+                    for block in blocks {
+                        block_value(block, &mut item);
+                    }
+                    Value::Array(item)
+                })
+                .collect();
+            out.push(json!({"type": "list", "ordered": ordered, "items": items}));
         }
     }
-    flush(&mut pending, &mut out);
+}
+
+fn inlines(children: &[Inline]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for inline in children {
+        match inline {
+            Inline::Text(text) => out.push(text_value(text)),
+            Inline::Break => out.push(json!({"type": "lineBreak"})),
+            Inline::Link { href, children } => {
+                let content: Vec<Value> = children.iter().map(text_value).collect();
+                match allowed_href(href) {
+                    Some(href) => out.push(json!({"type": "link", "href": href, "content": content})),
+                    None => out.extend(content),
+                }
+            }
+        }
+    }
     out
 }
 
-/// `html` as the renderer's `richBlocks`, at most `max_bytes` of it read.
-pub fn parse(html: &str, max_bytes: u64) -> Value {
-    Value::Array(blocks(&nodes(html, max_bytes)))
+fn text_value(text: &Text) -> Value {
+    let marks: Vec<&str> = text
+        .marks
+        .iter()
+        .filter(|mark| **mark != Mark::Code)
+        .map(|mark| mark.as_str())
+        .collect();
+    let mut value = json!({"type": "text", "text": clean_text(&text.text)});
+    if !marks.is_empty() {
+        value["marks"] = json!(marks);
+    }
+    value
 }
 
 #[cfg(test)]

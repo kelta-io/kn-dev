@@ -5,6 +5,7 @@
 //! Only token characters ever reach `to_tsvector` or a tsquery, so no user character can reach
 //! tsquery syntax.
 
+use core_catalogs::Codec;
 use core_model::search::Mode;
 use serde_json::Value;
 use unicode_general_category::{GeneralCategory, get_general_category};
@@ -42,89 +43,6 @@ pub fn cut(value: &str, max_bytes: usize) -> (&str, bool) {
     (&value[..end], true)
 }
 
-/// The text of the text nodes of `html`: tag names, attribute values, comments, and the content
-/// of `script` and `style` are left out; the common entities are decoded.
-pub fn html_text(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    let mut skipping: Option<&'static str> = None;
-    while let Some(open) = rest.find('<') {
-        if skipping.is_none() {
-            out.push_str(&decode_entities(&rest[..open]));
-            out.push(' ');
-        }
-        rest = &rest[open..];
-        if let Some(after) = rest.strip_prefix("<!--") {
-            rest = after.find("-->").map_or("", |end| &after[end + 3..]);
-            continue;
-        }
-        let Some(close) = rest.find('>') else {
-            rest = "";
-            break;
-        };
-        let tag = rest[1..close].trim_start().to_ascii_lowercase();
-        rest = &rest[close + 1..];
-        let name: String = tag
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '/')
-            .collect();
-        match (skipping, name.as_str()) {
-            (None, "script") => skipping = Some("/script"),
-            (None, "style") => skipping = Some("/style"),
-            (Some(end), name) if name == end => skipping = None,
-            _ => {}
-        }
-    }
-    if skipping.is_none() {
-        out.push_str(&decode_entities(rest));
-    }
-    out
-}
-
-fn decode_entities(text: &str) -> String {
-    if !text.contains('&') {
-        return text.to_owned();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        rest = &rest[amp..];
-        let Some(semi) = rest.find(';').filter(|semi| *semi <= 10) else {
-            out.push('&');
-            rest = &rest[1..];
-            continue;
-        };
-        let entity = &rest[1..semi];
-        let decoded = match entity {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "nbsp" => Some(' '),
-            _ => entity
-                .strip_prefix("#x")
-                .or_else(|| entity.strip_prefix("#X"))
-                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                .or_else(|| entity.strip_prefix('#').and_then(|dec| dec.parse().ok()))
-                .and_then(char::from_u32),
-        };
-        match decoded {
-            Some(c) => {
-                out.push(c);
-                rest = &rest[semi + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 /// What one field value gives the index: the text `to_tsvector` reads, and whether it was cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexText {
@@ -140,13 +58,22 @@ pub struct IndexText {
 pub struct Shape {
     /// The index mode.
     pub mode: Mode,
-    /// The value is markup (its type's renderer is `rich_text`): only text nodes are indexed.
-    pub markup: bool,
+    /// The entry's value codec: its text is indexed (kn-dev spec ops/ui-portability R29: a
+    /// rich-text document's text, never its structure or link targets).
+    pub codec: Option<Codec>,
 }
 
 /// The index text of `value` (a string, or an array of strings for a multi-valued field), `None`
 /// when it is blank: no element has a token (§9.2).
 pub fn index_text(value: &Value, shape: Shape, max_bytes: usize) -> Option<IndexText> {
+    let coded;
+    let value = match shape.codec {
+        Some(codec) => {
+            coded = Value::String(codec.text(value));
+            &coded
+        }
+        None => value,
+    };
     let elements: Vec<&str> = match value {
         Value::String(text) => vec![text.as_str()],
         Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
@@ -160,12 +87,7 @@ pub fn index_text(value: &Value, shape: Shape, max_bytes: usize) -> Option<Index
         let (element, cut_here) = cut(element, budget);
         truncated |= cut_here;
         budget = budget.saturating_sub(element.len());
-        let text = if shape.markup {
-            html_text(element)
-        } else {
-            element.to_owned()
-        };
-        let tokens = tokens(&text);
+        let tokens = tokens(element);
         if tokens.is_empty() {
             continue;
         }
@@ -210,4 +132,42 @@ pub fn query(text: &str, max_terms: usize, min_prefix: usize) -> Option<String> 
         parts.push(format!("'{}'", terms.concat()));
     }
     Some(parts.join(" | "))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// Kn-dev spec ops/ui-portability R29: a rich-text value indexes its document's text through
+    /// the codec: no markup, link target or script of a value still in HTML, and none of the
+    /// document's structure.
+    #[test]
+    fn rich_text_indexes_document_text() {
+        let shape = Shape {
+            mode: Mode::Fulltext,
+            codec: Some(Codec::RichText),
+        };
+        let document = json!({"type": "doc", "version": 1, "children": [
+            {"type": "heading", "level": 1, "children": [{"type": "text", "text": "Hello"}]},
+            {"type": "paragraph", "children": [
+                {"type": "link", "href": "https://evil.example/secret", "children": [{"type": "text", "text": "world"}]},
+                {"type": "text", "text": " & more", "marks": ["bold"]}
+            ]}
+        ]});
+        assert_eq!(index_text(&document, shape, 4096).unwrap().text, "hello world more");
+        let html = r#"<p class="lead">Hello <a href="https://evil.example/secret">world</a> &amp; more</p>
+            <script>var hidden = "token";</script><style>.x{}</style><!-- note -->tail"#;
+        assert_eq!(
+            index_text(&json!(html), shape, 4096).unwrap().text,
+            "hello world more tail"
+        );
+        assert_eq!(
+            index_text(&json!({"type": "doc", "version": 1, "children": []}), shape, 4096),
+            None
+        );
+    }
 }

@@ -21,9 +21,6 @@ use crate::backend::{FieldRow, PgBackend, SearchBackend};
 use crate::metrics::Metrics;
 use crate::tokenize::{Shape, index_text};
 
-/// The renderer of a type whose values are markup (§9.2: `RICH_TEXT` indexes text nodes only).
-pub const MARKUP_RENDERER: &str = "rich_text";
-
 /// The text configuration of an `exact` row.
 pub const SIMPLE: &str = "simple";
 
@@ -59,8 +56,7 @@ pub fn columns(collection: &UserCollection, base: &FieldTypeCatalog) -> Vec<Colu
             column: field.column.clone(),
             shape: Shape {
                 mode,
-                markup: catalog.get(&field.type_key).and_then(|entry| entry.renderer.as_deref())
-                    == Some(MARKUP_RENDERER),
+                codec: catalog.get(&field.type_key).and_then(|entry| entry.codec),
             },
         })
         .collect()

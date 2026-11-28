@@ -173,6 +173,27 @@ impl Field {
         self.entry.config()
     }
 
+    /// A written value before it is checked (R13): the storage type's coercion, then the entry's
+    /// codec's (kn-dev spec ops/ui-portability R27: rich text's HTML is imported, its document made
+    /// canonical). `null` stays `null`.
+    pub fn coerce(&self, value: Value) -> Value {
+        let value = self.storage().coerce(&self.config(), value);
+        match self.entry.codec {
+            Some(codec) if !value.is_null() => codec.coerce(value),
+            _ => value,
+        }
+    }
+
+    /// A stored value as served: the storage type's normal form, then the codec's served form
+    /// (ops/ui-portability R31: a value of a column not yet converted is converted on read).
+    pub fn served(&self, value: &Value) -> Value {
+        let value = self.storage().normalize(&self.config(), value);
+        match self.entry.codec {
+            Some(codec) if !value.is_null() => codec.served(&value),
+            _ => value,
+        }
+    }
+
     /// The relationship of a reference field.
     pub fn relationship(&self) -> Option<Relationship> {
         self.entry.relationship
@@ -1300,6 +1321,7 @@ fn resolve(
                         companions: None,
                         unique: None,
                         schema: None,
+                        codec: None,
                         aliases: None,
                         relationship: None,
                         renderer: None,

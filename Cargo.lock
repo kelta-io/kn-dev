@@ -1043,6 +1043,7 @@ dependencies = [
  "insta",
  "jiff",
  "kn-audit",
+ "kn-rich-text",
  "proptest",
  "rust_decimal",
  "schemars 1.2.3",
@@ -1115,9 +1116,9 @@ dependencies = [
  "core-storage",
  "core-wasm",
  "futures",
- "html5ever",
  "jiff",
  "jiff-tzdb",
+ "kn-rich-text",
  "kn-settings",
  "rust_decimal",
  "serde",
@@ -4192,6 +4193,13 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "kn-rich-text"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

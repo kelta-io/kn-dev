@@ -258,3 +258,11 @@ value in the write's context (`bulk.batch-timeout-seconds` names `batch-max-seco
 schema; the value must list that string, code `contains` ("must hold …"). The subset has no
 `contains` keyword, so the rule is a named check: `ui.portability.required-renderers` names
 `{"name": "holds", "value": "web"}`, so web can never be dropped from the required renderers.
+
+## The `records.*` settings (kn-dev spec ops/ui-portability R27)
+
+`records.rich-text.max-bytes` (262144, 1024–16777216, platform and tenant, admin): the most bytes of
+one `RICH_TEXT` value's document, serialized. Seeded in `core_settings::seed` and read per write by
+`core_metadata::pipeline` through `QuotaRules::limit_in` (the write's tenant view), with the seeded
+default when no reader is bound; more answers `400 maxLength` at the field. A protected field's
+value is not measured (it is sealed).

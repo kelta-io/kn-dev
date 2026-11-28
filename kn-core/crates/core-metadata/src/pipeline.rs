@@ -1267,7 +1267,7 @@ impl Pipeline {
             collection.field(name).map_or_else(
                 || value.clone(),
                 |f| {
-                    let coerced = f.storage().coerce(&f.config(), value.clone());
+                    let coerced = f.coerce(value.clone());
                     f.storage().normalize(&f.config(), &coerced)
                 },
             )
@@ -1334,6 +1334,40 @@ impl Pipeline {
         Ok(())
     }
 
+    /// Kn-dev spec ops/ui-portability R27: a value of a field whose entry names a codec answers
+    /// `400 maxLength` when it serializes to more bytes than the codec's size setting holds for the
+    /// transaction's tenant (read where stage 8b reads its limits; the seeded default without it).
+    async fn codec_sizes(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        collection: &Collection,
+        body: &Record,
+    ) -> Result<Vec<FieldError>, WriteError> {
+        let mut errors = Vec::new();
+        for field in collection.fields.iter().filter(|f| !f.spec.encrypted) {
+            let Some(codec) = field.entry.codec else { continue };
+            let Some(value) = body.get(field.name()).filter(|v| !v.is_null()) else {
+                continue;
+            };
+            let limit = match (&self.quota, tx.tenant()) {
+                (Some(rules), Some(_)) => rules
+                    .limit_in(tx, codec.max_bytes_setting())
+                    .await?
+                    .unwrap_or_else(|| codec.default_max_bytes()),
+                _ => codec.default_max_bytes(),
+            };
+            let size = serde_json::to_string(value).map_or(usize::MAX, |text| text.len());
+            if i64::try_from(size).unwrap_or(i64::MAX) > limit {
+                errors.push(FieldError::new(
+                    field.name(),
+                    "maxLength",
+                    format!("The value serializes to at most {limit} bytes; {size} were given"),
+                ));
+            }
+        }
+        Ok(errors)
+    }
+
     /// Stages 7 and 8.
     async fn check(
         &self,
@@ -1352,6 +1386,10 @@ impl Pipeline {
             };
             validate::validate(collection, body, mode, except, &mut lookups).await?
         };
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
+        let errors = self.codec_sizes(tx, collection, body).await?;
         if !errors.is_empty() {
             return Err(WriteError::Validation(errors));
         }

@@ -176,7 +176,7 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if spec.picklist.is_some() {
         let operators: Vec<Value> = core_catalogs::filter::Operator::ALL
             .into_iter()
-            .filter(|op| op.applies_to_column(field.storage(), field.config().many))
+            .filter(|op| op.applies_to_field(field.storage(), field.config().many, field.entry.codec))
             .map(|op| json!({"name":op.as_str(),"operand":op.operand(field.config().many)}))
             .collect();
         p.insert("x-kn-operators".into(), json!(operators));

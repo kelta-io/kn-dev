@@ -1,6 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FieldValue, formatCurrency } from './FieldValue.tsx';
+import { RichTextView } from './RichTextView.tsx';
 import { createFakeServer } from './testing/fakeServer.ts';
 import { FIELD_TYPES, field, TASKS, VENUES } from './testing/fixtures.ts';
 import { renderBlock } from './testing/render.tsx';
@@ -156,15 +157,74 @@ describe('FieldValue', () => {
     expect(screen.getByTestId('formatted')).toHaveAttribute('href', 'mailto:team@example.com');
   });
 
-  it('rich_text shows text, never HTML', async () => {
-    const html =
-      '<p>A <b>bright</b> hall &amp; garden</p><script>alert(1)</script><img src="x" onerror="alert(1)"><ul><li>200&nbsp;seats</li><li>Step-free</li></ul><!-- note -->';
-    renderBlock(<FieldValue field={fieldOf('about')} value={html} testId="value" />);
+  const RICH = {
+    type: 'doc',
+    version: 1,
+    children: [
+      { type: 'heading', level: 1, children: [{ type: 'text', text: 'Hall' }] },
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'text', text: 'A ' },
+          { type: 'text', text: 'bright', marks: ['bold'] },
+          { type: 'text', text: ' hall, ' },
+          { type: 'link', href: 'https://example.com/', children: [{ type: 'text', text: 'site' }] },
+        ],
+      },
+      {
+        type: 'list',
+        ordered: false,
+        items: [
+          { children: [{ type: 'paragraph', children: [{ type: 'text', text: '200 seats' }] }] },
+          { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Step-free' }] }] },
+        ],
+      },
+    ],
+  };
+
+  it('rich_text detail shows formatting', async () => {
+    renderBlock(<FieldValue field={fieldOf('about')} value={RICH} map testId="value" />);
     const value = await screen.findByTestId('value');
-    await vi.waitFor(() => expect(value.textContent).toBe('A bright hall & garden\n200\u00a0seats\nStep-free'));
-    expect(value.children).toHaveLength(0);
-    expect(value).toHaveClass('whitespace-pre-line');
+    expect(value.querySelector('h3')).toHaveTextContent('Hall');
+    expect(value.querySelector('.font-semibold:not(h3)')).toHaveTextContent('bright');
+    expect([...value.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['200 seats', 'Step-free']);
+    // A link opens with noopener; an href that fails hrefIsValid is never a link (the view checks again).
+    const links = value.querySelectorAll('a');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', 'https://example.com/');
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
+    const trap = {
+      type: 'doc',
+      version: 1,
+      children: [
+        {
+          type: 'paragraph',
+          children: [{ type: 'link', href: 'javascript:alert(1)', children: [{ type: 'text', text: 'trap' }] }],
+        },
+      ],
+    } as const;
+    renderBlock(<RichTextView document={trap} links testId="trap" />);
+    expect(await screen.findByTestId('trap')).toHaveTextContent('trap');
+    expect(screen.getByTestId('trap').querySelector('a')).toBeNull();
+    // A value written before rich-text.v1 (HTML) is read as data, never inserted.
+    const { unmount } = renderBlock(
+      <FieldValue
+        field={fieldOf('about')}
+        value={'<p>x<script>alert(1)</script><img src=x onerror=alert(1)></p>'}
+        map
+        testId="legacy"
+      />,
+    );
+    expect(await screen.findByTestId('legacy')).toHaveTextContent('x');
     expect(document.querySelector('img, script')).toBeNull();
+    unmount();
+  });
+
+  it('list cell shows one line of text', async () => {
+    renderBlock(<FieldValue field={fieldOf('about')} value={RICH} testId="value" />);
+    const value = await screen.findByTestId('value');
+    expect(value.textContent).toBe('Hall A bright hall, site 200 seats Step-free');
+    expect(value.children).toHaveLength(0);
   });
 
   it('geolocation shows a map only with a token', async () => {

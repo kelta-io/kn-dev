@@ -32,6 +32,7 @@ fn field(name: &str, storage: StorageType) -> QueryField {
         storage,
         config,
         type_name: storage.as_str().to_owned(),
+        codec: None,
     }
 }
 

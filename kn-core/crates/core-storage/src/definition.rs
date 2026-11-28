@@ -704,7 +704,7 @@ pub const TENANT_TYPE_PREFIX: &str = "CUSTOM_";
 const TENANT_TYPES: &str = "SELECT jsonb_strip_nulls(jsonb_build_object('key', key, 'displayName', display_name, \
      'description', description, 'computed', computed, 'platformDerived', platform_derived, \
      'storageType', storage_type, 'storageConfig', storage_config, \
-     'validation', validation, 'companions', companions, 'unique', \"unique\", 'schema', schema, \
+     'validation', validation, 'companions', companions, 'unique', \"unique\", 'schema', schema, 'codec', codec, \
      'renderer', renderer, 'formatter', formatter, 'search', search, 'active', active))::text \
      FROM field_type WHERE tenant_id = $1 AND starts_with(key, 'CUSTOM_') ORDER BY key";
 

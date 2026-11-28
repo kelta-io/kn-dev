@@ -126,7 +126,7 @@ are `/data/attributes/<field>`; "type" means `400` `type`, title `Validation Err
 | `CURRENCY` | a number, or a numeric string | numeric string → number | `numeric(18,2)`: rounded to 2 decimals, half away from zero (PostgreSQL's rule); served as a JSON number (`1234.567` → `1234.57`, `"99.999"` → `100`); a value a double cannot hold exactly (more than 15 significant digits) is served as its exact decimal string (`"9999999999999999.99"`, D9) | a non-numeric string, a boolean, an object; a value of 17 or more integer digits (C2) |
 | `PERCENT` | same | same | `numeric(8,4)`: 4 decimals (`12.34567` → `12.3457`) | same; 5 or more integer digits (C2) |
 | `PHONE`, `EMAIL`, `URL` | a string matching the entry's pattern, or `""` | — | as sent | a non-matching string, a non-string; longer than 40, 320 or 2048 characters (C2) |
-| `RICH_TEXT` | any string (HTML) | — | as sent, never sanitized on write (D10) | a non-string |
+| `RICH_TEXT` | a `rich-text.v1` document, or a string (HTML, imported) | — | the canonical document (ops/ui-portability R26–R28; D10 superseded) | not a document, at its pointer |
 | `EXTERNAL_ID` | a string of at most 255 characters | — | as sent; unique per collection (`409` `UNIQUE_VIOLATION`) | a non-string; longer than 255 (C2) |
 | `ARRAY` | any JSON array, items of any kind | — | `jsonb`, as sent | an object, a string, a number, a boolean |
 | `GEOLOCATION` | `{"latitude": <number>, "longitude": <number>}` in range | — | `jsonb`; served as the same object | anything else, out-of-range numbers and extra or missing members included (C6) |
@@ -424,7 +424,9 @@ The kernel `collections` gains one attribute:
   coercion to the column and back (records read a `decimal` column as text): it is accepted and
   served as that string, since a JSON number would reach most clients as a double and lose digits
   (found by `field-types.spec.ts › values that do not fit answer 400 type`, built 2026-11-02).
-- **D10. Rich text is stored as sent and never rendered as HTML by the shell.** Today's display
+- **D10. (Superseded 2026-11-27 by kn-dev spec ops/ui-portability C3, C4, R25–R32: `RICH_TEXT` is
+  stored and served as a `rich-text.v1` document, HTML is imported on write, and `kn-rich-text`'s
+  `to_html` is the one HTML producer.) Rich text is stored as sent and never rendered as HTML by the shell.** Today's display
   strips the markup (R17), so no sanitizer is needed: the display extracts text with an inert parser
   under the shell's Trusted Types policy (spec p1/11), and the editor's HTML import goes through the
   same policy. A later surface that renders HTML (email templates, Phase 3) sanitizes there.

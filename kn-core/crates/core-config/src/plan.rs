@@ -833,6 +833,7 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::LockTableShare { table } => (Some(table.clone()), None),
         DdlOp::AddColumn { table, column, .. }
         | DdlOp::DropColumn { table, column }
+        | DdlOp::RenameColumn { table, column, .. }
         | DdlOp::AddReference { table, column, .. }
         | DdlOp::CreateIndex { table, column, .. }
         | DdlOp::DropIndex { table, column, .. } => (Some(table.clone()), Some(column.clone())),

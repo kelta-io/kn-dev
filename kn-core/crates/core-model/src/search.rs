@@ -2,7 +2,7 @@
 //! indexer, the purge and the query cannot disagree; [`FieldFacts`] is built from whatever the
 //! caller holds (a resolved field, a definition row, a `fields` record), never decided twice.
 
-use core_catalogs::{FieldTypeEntry, SearchMode, StorageType};
+use core_catalogs::{Codec, FieldTypeEntry, SearchMode, StorageType};
 
 use crate::{Classification, Collection, Field};
 
@@ -28,6 +28,8 @@ pub struct FieldFacts {
     pub search: Option<SearchMode>,
     /// The field type's storage type; `None` for a computed type.
     pub storage: Option<StorageType>,
+    /// The field type's value codec, whose text is indexed (kn-dev spec ops/ui-portability R29).
+    pub codec: Option<Codec>,
     /// Server-only.
     pub server_only: bool,
     /// Stored as ciphertext.
@@ -54,6 +56,7 @@ impl FieldFacts {
             display,
             search: if entry.computed { None } else { entry.search },
             storage: if entry.computed { None } else { entry.storage_type },
+            codec: if entry.computed { None } else { entry.codec },
             server_only,
             encrypted,
             classification,
@@ -71,7 +74,7 @@ pub fn indexable(facts: &FieldFacts) -> Option<Mode> {
     if !facts.active || !(facts.searchable || facts.display) {
         return None;
     }
-    if !matches!(facts.storage, Some(StorageType::String | StorageType::Text)) {
+    if !matches!(facts.storage, Some(StorageType::String | StorageType::Text)) && facts.codec.is_none() {
         return None;
     }
     if protected(facts.server_only, facts.encrypted, facts.classification) {
@@ -132,6 +135,7 @@ mod tests {
             display: false,
             search: Some(SearchMode::Fulltext),
             storage: Some(StorageType::Text),
+            codec: None,
             server_only: false,
             encrypted: false,
             classification: None,
@@ -178,6 +182,19 @@ mod tests {
             ..text()
         };
         assert!(indexable(&reference).is_none());
+        let rich_text = FieldFacts {
+            storage: Some(StorageType::Json),
+            codec: Some(Codec::RichText),
+            ..text()
+        };
+        assert_eq!(indexable(&rich_text), Some(Mode::Fulltext));
+        assert!(
+            indexable(&FieldFacts {
+                codec: None,
+                ..rich_text
+            })
+            .is_none()
+        );
     }
 
     #[test]

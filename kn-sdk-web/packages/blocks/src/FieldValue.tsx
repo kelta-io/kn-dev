@@ -5,8 +5,9 @@ import { RouteLink, useBlocks } from './context.tsx';
 import { formatDecimal, numericValue } from './decimal.ts';
 import { companionAttribute, geoPoint, isRecordId, type Renderer } from './fields.ts';
 import { type ReferenceTarget, useRenderers } from './hooks.ts';
-import { htmlText } from './html.ts';
 import { MAP_SIZE, mapImageUrl } from './map.ts';
+import { RichTextView } from './RichTextView.tsx';
+import { documentOf, oneLine } from './richText.ts';
 
 const PdfDocument = lazy(() => import('./PdfDocument.tsx').then((m) => ({ default: m.PdfDocument })));
 
@@ -24,7 +25,10 @@ export interface FieldValueProps {
   readonly className?: string;
   /** The record's attributes: a value's companions (`<field>_<suffix>`, a currency's code) come from them. */
   readonly attributes?: Readonly<Record<string, unknown>> | undefined;
-  /** A record's detail: a geolocation shows the static map when the map settings allow (spec p2/05 D11). */
+  /**
+   * A record's detail: a geolocation shows the static map when the map settings allow (spec p2/05 D11),
+   * and rich text its formatting (ops/ui-portability R32).
+   */
   readonly map?: boolean;
 }
 
@@ -99,7 +103,8 @@ function formatDateTime(value: unknown): string {
  * values; spec p2/05 D12): an em dash when empty, Yes/No, numbers and dates in the browser's
  * locale, JSON formatted, a reference as its target's display value (linked when the shell gives
  * record routes), currency and percent with 2 decimals, phone, email and URL as links, rich text
- * as its text (never as HTML), a geolocation as `lat, lng` with a pin, and on a record's detail a
+ * (a `rich-text.v1` document, never HTML) formatted on a record's detail and as one line of text
+ * elsewhere, a geolocation as `lat, lng` with a pin, and on a record's detail a
  * static map. ARIA: plain text and links; the map is decorative (the coordinates are its text).
  */
 export function FieldValue({
@@ -243,12 +248,17 @@ export function FieldValue({
         </a>
       );
     }
-    case 'rich_text':
-      return (
-        <span data-testid={testId} className={cn('whitespace-pre-line', className)}>
-          {htmlText(String(value))}
+    case 'rich_text': {
+      // A rich-text-v1 document (ops/ui-portability R32): formatted on a record's detail, one line elsewhere.
+      const document = documentOf(value);
+      return map ? (
+        <RichTextView document={document} links={linkReference} testId={testId} className={className} />
+      ) : (
+        <span data-testid={testId} className={cn('truncate', className)}>
+          {oneLine(document)}
         </span>
       );
+    }
     case 'geolocation': {
       const point = geoPoint(value);
       if (point === null) {

@@ -233,7 +233,7 @@ fn normalized(field: &Field, value: &Value) -> Value {
     if value.is_null() {
         return Value::Null;
     }
-    let coerced = field.storage().coerce(&field.config(), value.clone());
+    let coerced = field.coerce(value.clone());
     field.storage().normalize(&field.config(), &coerced)
 }
 

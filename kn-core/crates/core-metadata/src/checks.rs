@@ -28,7 +28,7 @@ fn value_problems(collection: &Collection, field_name: &str, value: &Value) -> V
     let Some(field) = collection.field(field_name) else {
         return Vec::new();
     };
-    let coerced = field.storage().coerce(&field.config(), value.clone());
+    let coerced = field.coerce(value.clone());
     let mut errors = Vec::new();
     check_value(field, &coerced, &mut errors);
     errors

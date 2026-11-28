@@ -53,12 +53,18 @@ The client is the only code that holds a token. A change under `http/` is a secu
   [`packages/blocks/README.md`](../../packages/blocks/README.md). A type's `companions`
   (`<field>_<suffix>` attributes, spec p2/05) come from the entry, never from the type key:
   `currency` binds its code input to the first one.
-- Rich text is never HTML in the page (spec p2/05 D10): `html.ts` reads a value as data (a
-  string tokenizer, no `DOMParser`, no `innerHTML`: both are Trusted Types sinks the shell
-  refuses). `FieldValue` shows its text; the `rich_text` control (`RichTextEditor.tsx`, vanilla
-  Lexical, loaded lazily) imports it from a detached document built element by element and
-  pastes HTML the same way, so Lexical's clipboard parser (a `DOMParser` behind its own policy)
-  never runs.
+- Rich text is a `rich-text.v1` document, never HTML in the page (kn-dev spec
+  ops/ui-portability R25–R32). `richText.ts` mirrors kn-core's `kn-rich-text`: the href rule
+  (`hrefIsValid`), the canonical form, the HTML import (`importHtml`, over `html.ts`'s string
+  tokenizer: no `DOMParser`, no `innerHTML`, both Trusted Types sinks the shell refuses) and the
+  text; `richText.test.ts` runs the shared vectors (`rich-text-vectors.json`, a symlink to
+  kn-protocol). `documentOf` reads a served value (a document; a legacy HTML string is imported).
+  `FieldValue` draws a record's detail (`map`) as React elements (`RichTextView.tsx`: a link
+  only for a valid href, `rel="noopener noreferrer"`) and a list cell as one line (`oneLine`).
+  The `rich_text` control (`RichTextEditor.tsx`, vanilla Lexical, loaded lazily) maps the
+  document to Lexical nodes and back with no HTML in the save path, and its `PASTE_COMMAND`
+  handler imports `text/html` through `importHtml`, so Lexical's clipboard parser never runs. The
+  control value is the document's JSON text (`toControlValue` / `fromControlValue`).
 - The geolocation map is data (spec p2/05 D11, `map.ts`): `ui.map.image-url` is a URL template;
   the image shows on a record's detail only when every placeholder it names has a value, and
   falls back to the coordinates when it fails to load. No provider host is in code or tests

@@ -121,6 +121,8 @@
 /kn-core/crates/core-wasm/engine/ @cklinker
 # spec p6/12: documents: the vendored renderer and fonts kn-core checks by digest, and the template validator, the snapshot's shape, the reader check and the stored PDFs (kn-dev spec p6/12 C6, C17, C20, C24)
 /kn-core/crates/core-documents/ @cklinker
+# spec ops/ui-portability: rich text: the HTML importer every write of HTML goes through, the document check, and to_html, the only producer of HTML from rich text (kn-dev spec ops/ui-portability R25-R30)
+/kn-core/crates/kn-rich-text/ @cklinker
 # spec p6/12: the document renderer kn-core vendors and runs on every tenant's templates and records: Typst in the sandbox, importing nothing; its digest is committed and CI holds the build to it (kn-dev spec p6/12 C17-C19)
 /kn-core/crates/documents-render/ @cklinker
 # spec p6/12: the renderer's reproducible build: what it does is what the committed digest proves (kn-dev spec p6/12 C17)

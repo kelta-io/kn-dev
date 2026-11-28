@@ -69,6 +69,7 @@ const TYPES = [
   ['ListViewModes', 'schemas/ui/list-view-modes.v1.schema.json', ''],
   ['UiThemeTokens', 'schemas/ui/ui-theme-tokens.v1.schema.json', ''],
   ['UiThemeLogo', 'schemas/ui/ui-theme-logo.v1.schema.json', ''],
+  ['RichTextDocument', 'schemas/ui/rich-text.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
   ['CliManifest', 'schemas/cli/manifest.v1.schema.json', ''],
   ['CliConfig', 'schemas/cli/config.v1.schema.json', ''],

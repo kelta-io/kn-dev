@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 fancy-regex.workspace = true
 jiff.workspace = true
+kn-rich-text.workspace = true
 rust_decimal.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -145,7 +145,8 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   `DdlOp` variant with a `render` case, a `ddl::tests` case and an integration test.
   The ops: `CreateSchema`, `CreateTable`, `AddSystemColumn`, `AddKey`, `AddColumn` (a
   `ColumnType`: the Phase 1 types, native `TextArray` (`text[]`, p2/15) and `Numeric { precision, scale }`, `numeric(p,s)` with precision
-  1–38 and scale 0–precision, spec p2/05), `DropColumn`, `AddReference`, `CreateIndex`/`DropIndex`
+  1–38 and scale 0–precision, spec p2/05), `DropColumn`, `RenameColumn` (kn-dev spec
+  ops/ui-portability R31: a converted column replaces the old one), `AddReference`, `CreateIndex`/`DropIndex`
   (`ix_<t>_<c>`, `uq_<t>_<c>`), `CreateUniqueKey`/`DropUniqueKey` (1–31 field or audit columns,
   index `uc_<t>_<h>` on `(tenant_id, <columns>)`, spec p2/05 D6), `DropTable`, `EnableRls`,
   `CreatePolicy`, `LockTableShare` (spec p2/27: `LOCK TABLE … IN SHARE MODE`, held to the transaction's end). Object names come from `ddl::names` (`names::unique_key(table, columns)` for a

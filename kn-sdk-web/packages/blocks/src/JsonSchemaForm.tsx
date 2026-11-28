@@ -324,8 +324,9 @@ function entrySchema(
         : { type: 'string', enum: values };
     }
     case 'textarea':
-    case 'rich_text':
       return { type: 'string', 'x-kn-widget': 'textarea' };
+    // A rich-text-v1 document (kn-dev spec ops/ui-portability R25), not a string: it is mapped as JSON.
+    case 'rich_text':
     case 'multi_picklist':
     case 'json':
     case 'currency':

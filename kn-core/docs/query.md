@@ -111,6 +111,9 @@ field is unknown (C15). Every list sorts by `id` last, so pages are stable (C9).
 | `contains`, `starts`, `ends` | `starts_with`, `ends_with` | string, text, JSON (as text) | `LIKE` with `%` and `_` escaped (C10) |
 | `icontains`, `istarts`, `iends`, `ieq` | | as `contains` | `LOWER(col) LIKE LOWER($n)` (C11) |
 
+A field whose type names a codec (`RICH_TEXT`: a `rich-text.v1` document, kn-dev spec
+ops/ui-portability Q2) takes `isnull` only; search matches its text instead.
+
 An operator that does not fit the field's type is `400` (R14a); `id` is a UUID. Native many-string
 columns use the p2/15 matrix below. A value is coerced to the field's type before the query (`400` with
 the expected form otherwise, C12); a non-UUID value for `id` or a reference matches nothing

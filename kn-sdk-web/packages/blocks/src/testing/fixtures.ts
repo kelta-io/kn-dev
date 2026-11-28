@@ -230,7 +230,29 @@ export const VENUE_RECORDS: readonly RecordResource[] = [
     phone: '+1 555 0100',
     email: 'events@example.com',
     website: 'https://example.com/harbor-hall',
-    about: '<p>A <b>bright</b> hall by the water.</p><ul><li>200 seats</li><li>Step-free</li></ul>',
+    // A rich-text-v1 document, as the server serves it (kn-dev spec ops/ui-portability R25).
+    about: {
+      type: 'doc',
+      version: 1,
+      children: [
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', text: 'A ' },
+            { type: 'text', text: 'bright', marks: ['bold'] },
+            { type: 'text', text: ' hall by the water.' },
+          ],
+        },
+        {
+          type: 'list',
+          ordered: false,
+          items: [
+            { children: [{ type: 'paragraph', children: [{ type: 'text', text: '200 seats' }] }] },
+            { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Step-free' }] }] },
+          ],
+        },
+      ],
+    },
     location: { latitude: 52.37, longitude: 4.89 },
   }),
 ];

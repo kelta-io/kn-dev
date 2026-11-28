@@ -133,6 +133,7 @@ mod tests {
             storage: StorageType::Reference,
             config: StorageConfig::default(),
             type_name: "LOOKUP".into(),
+            codec: None,
         }
     }
 

@@ -227,7 +227,7 @@ impl ProcessHooks {
                     ));
                     continue;
                 }
-                let value = field.storage().coerce(&field.config(), update.value.clone());
+                let value = field.coerce(update.value.clone());
                 let mut problems = Vec::new();
                 check_value(field, &value, &mut problems);
                 errors.extend(problems.into_iter().map(|mut problem| {

@@ -43,6 +43,7 @@ import {
 } from './fields.ts';
 import { useRenderers } from './hooks.ts';
 import { PicklistControl } from './PicklistControl.tsx';
+import { documentOf, isEmptyDocument } from './richText.ts';
 
 // Lexical loads only where a rich-text field is edited.
 const RichTextEditor = lazy(async () => ({ default: (await import('./RichTextEditor.tsx')).RichTextEditor }));
@@ -246,8 +247,8 @@ function Control({
         <Suspense fallback={<Skeleton className="h-32 w-full" />}>
           <RichTextEditor
             aria={aria}
-            value={text}
-            onChange={onChange}
+            value={documentOf(text)}
+            onChange={(document) => onChange(isEmptyDocument(document) ? '' : JSON.stringify(document))}
             onBlur={onBlur}
             disabled={disabled}
             testId={testId}

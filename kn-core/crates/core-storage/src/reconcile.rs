@@ -184,7 +184,9 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
         }
         DdlOp::AddSystemColumn { column, .. } => format!("column {}", column.name()),
         DdlOp::AddKey { table, key } => format!("constraint {}", key.name(table)),
-        DdlOp::AddColumn { column, .. } | DdlOp::DropColumn { column, .. } => format!("column {column}"),
+        DdlOp::AddColumn { column, .. } | DdlOp::DropColumn { column, .. } | DdlOp::RenameColumn { column, .. } => {
+            format!("column {column}")
+        }
         DdlOp::AddReference { table, column, .. } => format!("constraint {}", names::reference(table, column)),
         DdlOp::CreateIndex { table, column, unique } | DdlOp::DropIndex { table, column, unique } => {
             let name = if *unique {

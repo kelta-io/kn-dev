@@ -92,6 +92,6 @@ export const fieldValueDescriptor: ComponentDescriptor = {
       },
     ],
     notes:
-      'Plain text; an empty value is an em dash; JSON is preformatted text; rich text is its text, never HTML; a map image is decorative.',
+      'Plain text; an empty value is an em dash; JSON is preformatted text; rich text is native elements on a record detail and one line of text elsewhere, never HTML; a map image is decorative.',
   },
 };

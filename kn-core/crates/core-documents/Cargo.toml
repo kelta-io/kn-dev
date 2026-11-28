@@ -19,9 +19,9 @@ core-model.workspace = true
 core-storage.workspace = true
 core-wasm.workspace = true
 futures.workspace = true
-html5ever.workspace = true
 jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
 jiff-tzdb = "=0.1.9"
+kn-rich-text.workspace = true
 kn-settings.workspace = true
 rust_decimal.workspace = true
 unicode-normalization.workspace = true

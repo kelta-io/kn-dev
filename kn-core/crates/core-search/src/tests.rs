@@ -104,7 +104,7 @@ fn a_custom_type_on_uuid_storage_is_not_indexable() {
 
 const FULL: Shape = Shape {
     mode: Mode::Fulltext,
-    markup: false,
+    codec: None,
 };
 
 #[test]
@@ -143,7 +143,7 @@ fn query_terms_hold_only_token_characters() {
 fn an_exact_value_also_keeps_its_alphanumerics_as_one_lexeme() {
     let exact = Shape {
         mode: Mode::Exact,
-        markup: false,
+        codec: None,
     };
     let text = index_text(&json!("+1 (555) 010-9999"), exact, 1024).unwrap();
     assert_eq!(text.text, "1 555 010 9999 15550109999");
@@ -155,23 +155,11 @@ fn an_exact_value_also_keeps_its_alphanumerics_as_one_lexeme() {
 fn a_multi_valued_field_indexes_each_element() {
     let exact = Shape {
         mode: Mode::Exact,
-        markup: false,
+        codec: None,
     };
     let text = index_text(&json!(["Red Wine", "Blue-Cheese", "--"]), exact, 1024).unwrap();
     assert_eq!(text.text, "red wine blue cheese redwine bluecheese");
     assert_eq!(index_text(&json!(["--", ""]), exact, 1024), None);
-}
-
-#[test]
-fn rich_text_indexes_text_nodes_only() {
-    let markup = Shape {
-        mode: Mode::Fulltext,
-        markup: true,
-    };
-    let html = r#"<p class="lead">Hello <a href="https://evil.example/secret">world</a> &amp; more</p>
-            <script>var hidden = "token";</script><style>.x{}</style><!-- note -->tail"#;
-    let text = index_text(&json!(html), markup, 4096).unwrap();
-    assert_eq!(text.text, "hello world more tail");
 }
 
 #[test]

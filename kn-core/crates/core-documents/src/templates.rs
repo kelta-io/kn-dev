@@ -740,7 +740,7 @@ fn condition_problem(field: &Field, op: &str, value: Option<&Value>) -> Option<S
     let Some(operator) = operator(op) else {
         return Some(format!("'{op}' is no operator"));
     };
-    if !operator.applies_to_column(field.storage(), field.config().many) {
+    if !operator.applies_to_field(field.storage(), field.config().many, field.entry.codec) {
         return Some(format!(
             "'{op}' does not apply to field '{}' of type {}",
             field.name(),

@@ -379,6 +379,19 @@ export type UiThemeLogo = {
 };
 
 /**
+ * Rich text v1 (a RICH_TEXT field's value)
+ *
+ * A portable rich-text document (kn-dev spec ops/ui-portability R25-R30): what a `RICH_TEXT` field stores and serves, and what every renderer draws natively, never as HTML. Blocks are paragraphs, headings (levels 1 to 3), quotes of paragraphs and lists (at most 4 deep); inlines are texts with marks, links and breaks. The server stores and serves only the canonical form (R26): adjacent texts with equal marks merged, empty texts dropped, marks sorted, adjacent links to one href merged, links without text dropped, no empty paragraph at the end. A write may also send HTML, which kn-core imports into this subset (R28). `rich-text-vectors.json` holds the shared vectors kn-core's `kn-rich-text` and `@kn/blocks` run.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json`.
+ */
+export type RichTextDocument = {
+  type: "doc";
+  version: 1;
+  children: RichTextDocumentBlock1[];
+};
+
+/**
  * Shell config v1
  *
  * The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): the deploy-time facts the shell needs before it can call anything. The image writes it at container start from `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, and refuses to start on a missing or invalid value (https, or http on a loopback host only). Nothing else goes here: every other knob is a tenant or platform setting the shell reads after sign-in.
@@ -2229,6 +2242,160 @@ export type UiThemeTokensColorMap = {
 
 /** Source: `schemas/ui/ui-theme-logo.v1.schema.json#/$defs/url`. */
 export type UiThemeLogoUrl = string;
+
+/**
+ * A mark. The canonical form lists a text's marks sorted by name.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/mark`.
+ */
+export type RichTextDocumentMark = "bold" | "code" | "italic" | "strike" | "underline";
+
+/**
+ * A run of text and its marks. The text is kept as written: white space is not collapsed.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/text`.
+ */
+export type RichTextDocumentText = {
+  type: "text";
+  text: string;
+  marks?: RichTextDocumentMark[];
+};
+
+/**
+ * A link: its texts and an `href`, an `http(s)` URL with a host and no userinfo, or a `mailto:` or `tel:` URL, lower-case scheme, no control character or space, at most 2048 characters. The server checks it on write and again when it writes HTML.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/link`.
+ */
+export type RichTextDocumentLink = {
+  type: "link";
+  href: string;
+  children: RichTextDocumentText[];
+};
+
+/**
+ * A line break inside a block.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/break`.
+ */
+export type RichTextDocumentBreak = {
+  type: "break";
+};
+
+/** Source: `schemas/ui/rich-text.v1.schema.json#/$defs/inline`. */
+export type RichTextDocumentInline = (RichTextDocumentText | RichTextDocumentLink | RichTextDocumentBreak);
+
+/** Source: `schemas/ui/rich-text.v1.schema.json#/$defs/inlines`. */
+export type RichTextDocumentInlines = RichTextDocumentInline[];
+
+/** Source: `schemas/ui/rich-text.v1.schema.json#/$defs/paragraph`. */
+export type RichTextDocumentParagraph = {
+  type: "paragraph";
+  children: RichTextDocumentInlines;
+};
+
+/** Source: `schemas/ui/rich-text.v1.schema.json#/$defs/heading`. */
+export type RichTextDocumentHeading = {
+  type: "heading";
+  level: number;
+  children: RichTextDocumentInlines;
+};
+
+/**
+ * A quote: paragraphs only.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/quote`.
+ */
+export type RichTextDocumentQuote = {
+  type: "quote";
+  children: RichTextDocumentParagraph[];
+};
+
+/**
+ * A list at nesting depth 1 (lists nest at most 4 deep): at least one item, each its blocks.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/list1`.
+ */
+export type RichTextDocumentList1 = {
+  type: "list";
+  ordered: boolean;
+  items: {
+    children: RichTextDocumentBlock2[];
+  }[];
+};
+
+/**
+ * A list at nesting depth 2 (lists nest at most 4 deep): at least one item, each its blocks.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/list2`.
+ */
+export type RichTextDocumentList2 = {
+  type: "list";
+  ordered: boolean;
+  items: {
+    children: RichTextDocumentBlock3[];
+  }[];
+};
+
+/**
+ * A list at nesting depth 3 (lists nest at most 4 deep): at least one item, each its blocks.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/list3`.
+ */
+export type RichTextDocumentList3 = {
+  type: "list";
+  ordered: boolean;
+  items: {
+    children: RichTextDocumentBlock4[];
+  }[];
+};
+
+/**
+ * A list at nesting depth 4 (lists nest at most 4 deep): at least one item, each its blocks.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/list4`.
+ */
+export type RichTextDocumentList4 = {
+  type: "list";
+  ordered: boolean;
+  items: {
+    children: RichTextDocumentBlock5[];
+  }[];
+};
+
+/**
+ * A block at the top.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/block1`.
+ */
+export type RichTextDocumentBlock1 = (RichTextDocumentParagraph | RichTextDocumentHeading | RichTextDocumentQuote | RichTextDocumentList1);
+
+/**
+ * A block inside a list.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/block2`.
+ */
+export type RichTextDocumentBlock2 = (RichTextDocumentParagraph | RichTextDocumentHeading | RichTextDocumentQuote | RichTextDocumentList2);
+
+/**
+ * A block inside 2 lists.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/block3`.
+ */
+export type RichTextDocumentBlock3 = (RichTextDocumentParagraph | RichTextDocumentHeading | RichTextDocumentQuote | RichTextDocumentList3);
+
+/**
+ * A block inside 3 lists.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/block4`.
+ */
+export type RichTextDocumentBlock4 = (RichTextDocumentParagraph | RichTextDocumentHeading | RichTextDocumentQuote | RichTextDocumentList4);
+
+/**
+ * A block inside 4 lists; no list nests this deep.
+ *
+ * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/block5`.
+ */
+export type RichTextDocumentBlock5 = (RichTextDocumentParagraph | RichTextDocumentHeading | RichTextDocumentQuote);
 
 /** Source: `schemas/cli/manifest.v1.schema.json#/$defs/target`. */
 export type CliManifestTarget = {

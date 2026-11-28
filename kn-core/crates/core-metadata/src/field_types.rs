@@ -41,13 +41,14 @@ const NOT_ON_TENANT: [&str; 3] = ["relationship", "aliases", "masking"];
 const SERVER_ONLY_STORAGE: [StorageType; 3] = [StorageType::Reference, StorageType::Bytes, StorageType::Vector];
 
 /// Defined by their keys, columns and indexes: fixed after create (item 4).
-const STORAGE_ATTRIBUTES: [&str; 6] = [
+const STORAGE_ATTRIBUTES: [&str; 7] = [
     "computed",
     "key",
     "storageType",
     "storageConfig",
     "companions",
     "unique",
+    "codec",
 ];
 
 /// The `field-types` rules.
@@ -175,7 +176,7 @@ fn tenant_row_errors(before: Option<&Record>, after: &Record) -> Vec<FieldError>
 }
 
 /// The attributes of a `field-types` row that are entry attributes (not the audit fields).
-const ENTRY_ATTRIBUTES: [&str; 18] = [
+const ENTRY_ATTRIBUTES: [&str; 19] = [
     "key",
     "platformDerived",
     "displayName",
@@ -187,6 +188,7 @@ const ENTRY_ATTRIBUTES: [&str; 18] = [
     "companions",
     "unique",
     "schema",
+    "codec",
     "aliases",
     "relationship",
     "renderer",
