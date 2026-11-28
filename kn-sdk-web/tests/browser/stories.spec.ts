@@ -22,6 +22,13 @@ const VISUAL = new Set<string>([
 /** Rules about a whole page, which an isolated component cannot meet. */
 const PAGE_RULES = ['region', 'landmark-one-main', 'page-has-heading-one', 'landmark-unique'];
 
+/**
+ * A frame that can run nothing (`sandbox=""`, kn.html-document's untrusted HTML): axe's run in it
+ * never finishes, since no timer fires where scripting is off, so axe skips it. Its content is not
+ * the story's markup; its one rule as an element, `frame-title`, is checked below instead.
+ */
+const NO_SCRIPT_FRAME = 'iframe[sandbox=""]';
+
 async function storyIds(page: Page): Promise<string[]> {
   await page.goto('/');
   const text = await page.locator('#story-index').textContent();
@@ -68,10 +75,16 @@ test('no story violates the shell CSP or fails axe', async ({ page }) => {
     const axe = await new AxeBuilder({ page: fresh })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .disableRules(PAGE_RULES)
+      .exclude(NO_SCRIPT_FRAME)
       .analyze();
     const serious = axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     for (const violation of serious) {
       failures.push(`${id}: axe ${violation.id} (${violation.impact}): ${violation.help}`);
+    }
+    for (const title of await fresh.locator(NO_SCRIPT_FRAME).evaluateAll((frames) => frames.map((f) => (f as HTMLIFrameElement).title))) {
+      if (title.trim() === '') {
+        failures.push(`${id}: a no-script frame has no title`);
+      }
     }
     for (const problem of problems()) {
       failures.push(`${id}: ${problem}`);
