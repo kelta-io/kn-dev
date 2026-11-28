@@ -5,6 +5,8 @@
 import {
   ActionButton,
   type ActionButtonProps,
+  ModuleRouteButton,
+  type ModuleRouteButtonProps,
   RecordPageProvider,
   type RecordSlotAction,
   type RecordSlotTab,
@@ -25,6 +27,7 @@ type SlotProps = Readonly<Record<string, unknown>>;
 /** The components a slot row may name (placement `slot`). A test holds each key to the catalog. */
 export const SLOT_COMPONENTS: Readonly<Record<string, ComponentType<SlotProps>>> = {
   'kn.action-button': (props) => <ActionButton {...(props as unknown as ActionButtonProps)} />,
+  'kn.module-route-button': (props) => <ModuleRouteButton {...(props as unknown as ModuleRouteButtonProps)} />,
 };
 
 interface AssignedViewProps {

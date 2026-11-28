@@ -9,6 +9,8 @@ export const stackDescriptor: ComponentDescriptor = {
   icon: 'layers',
   version: '1.1.0',
   placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/ui',
     name: 'Stack',

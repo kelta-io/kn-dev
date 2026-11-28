@@ -141,7 +141,7 @@ export function parseHtml(html: string): HtmlNode[] {
 }
 
 /** Elements that start a new line in the text of a value. */
-const BLOCK = new Set([
+export const BLOCK = new Set([
   'address',
   'article',
   'aside',
@@ -205,7 +205,7 @@ export function htmlText(html: string): string {
 }
 
 /** The elements the editor imports; any other element is replaced by its content. */
-const EDITABLE = new Set([
+export const EDITABLE = new Set([
   'a',
   'b',
   'blockquote',
@@ -243,40 +243,4 @@ export function safeHref(value: string): string | null {
   } catch {
     return null;
   }
-}
-
-/**
- * A detached document holding `html` as elements built one by one (`createElement`,
- * `createTextNode`; no HTML sink), for the editor's import. Only the editable elements are kept,
- * and of the attributes only a safe `href` on a link.
- */
-export function htmlDocument(html: string): Document {
-  const doc = document.implementation.createHTMLDocument('');
-  const append = (parent: Node, nodes: readonly HtmlNode[]): void => {
-    for (const node of nodes) {
-      if (node.kind === 'text') {
-        parent.appendChild(doc.createTextNode(node.text));
-      } else if (EDITABLE.has(node.tag)) {
-        const element = doc.createElement(node.tag);
-        const href = node.tag === 'a' ? safeHref(node.attributes.href ?? '') : null;
-        if (href !== null) {
-          element.setAttribute('href', href);
-        }
-        parent.appendChild(element);
-        append(element, node.children);
-      } else if (
-        BLOCK.has(node.tag) &&
-        !node.children.some((child) => child.kind === 'element' && BLOCK.has(child.tag))
-      ) {
-        // A block of text (`div`, `section`, …) is a paragraph; one holding blocks is unwrapped.
-        const paragraph = doc.createElement('p');
-        parent.appendChild(paragraph);
-        append(paragraph, node.children);
-      } else {
-        append(parent, node.children);
-      }
-    }
-  };
-  append(doc.body, parseHtml(html));
-  return doc;
 }

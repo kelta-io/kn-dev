@@ -40,7 +40,10 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 - **TypeScript.** `TypeScript` (`pnpm install --frozen-lockfile`, `biome ci`, `typecheck`, `test`,
   `build` on the affected `--filter`s, the route-literal check, `pnpm audit` on a lock change);
   `Browser` (`test:browser` in the Playwright image); `protocol` (`pnpm --filter kn-protocol run
-  check`); `CLI binaries`; `Formula WASM`.
+  check`, then `scripts/ui_portability.py` and its tests: spec ops/ui-portability R1–R3, R14, R15,
+  the catalog's `surface`/`renderers` against each renderer's manifest, equal sets, and no
+  `className`/`style`/`html` prop on a runtime descriptor; `affects.toml` runs it when a
+  descriptor, the catalog, a renderer manifest or the script changes); `CLI binaries`; `Formula WASM`.
 - **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
   each when its paths change. `acceptance` also builds the gate runner image
   (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside

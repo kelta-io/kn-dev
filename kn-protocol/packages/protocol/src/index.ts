@@ -212,7 +212,7 @@ export type UserDeliveryWork = {
         catalogVersion: string;
         definitionHash: string;
       });
-    } & unknown & unknown & unknown & unknown & unknown & unknown;
+    };
   };
   jsonapi?: Record<string, unknown>;
   meta?: Record<string, unknown>;
@@ -281,7 +281,7 @@ export type UiRouteTarget = {
   url?: string;
   /** `external` only: open in a new tab with `noopener`. Default true. */
   newTab?: boolean;
-} & unknown & unknown & unknown & unknown & unknown;
+};
 
 /**
  * UI menu items v1 (the items of a ui-menus row)
@@ -763,12 +763,12 @@ export type LifecycleNotice = {
   enabled: boolean;
   /** Set on `uninstalled` only. Informational: the principal is retired and the notice has no token, so the module can act only on its own copies outside the platform; the uninstall plan removes its data inside the tenant. */
   removeData: boolean | null;
-} & unknown & unknown;
+};
 
 /**
  * Component v1 (a component descriptor)
  *
- * The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.
+ * The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements`, `testIds`, `surface` or `renderers` changes it (see `version`). `surface` and `renderers` (kn-dev spec ops/ui-portability) say who sees a placed component and which renderers draw it. The record API serves an unset optional field as `null` and adds the four audit attributes.
  *
  * Source: `schemas/ui/component.v1.schema.json`.
  */
@@ -783,12 +783,16 @@ export type ComponentDescriptor = {
   category: string;
   /** An icon name of `@kn/ui`'s set; an unknown name shows the default icon. */
   icon?: string | null;
-  /** The component's contract version (semver). */
+  /** The component's contract version (semver). Any change to `propsSchema`, `events`, `slots`, `placements`, `testIds`, `surface` or `renderers` changes it: a removal, a newly required prop, a changed `surface` or a removed renderer is a major change, an added renderer a minor one (kn-dev spec ops/ui-portability R5). Setting `surface` and `renderers` on a descriptor that had neither is not a change. */
   version: string;
   /** Where metadata may name the component. Empty: code only (documented, importable through `codeExport`, never named by metadata). */
   placements: ComponentDescriptorPlacement[];
-  /** `setup`: the component's code ships in the setup bundle (kn-dev spec p2/33 C7, generated from `mfe/setup/exposes.json`). A view of area `app` may not hold one (`VIEW_SETUP_CODE`, spec p2/41), and the runtime loads it only under a setup route. Absent or null: the shell's own code. */
+  /** `setup`: the component's code ships in the setup bundle (kn-dev spec p2/33 C7, generated from `mfe/setup/exposes.json`), the web loading hint. The runtime loads it only under a setup route. A setup entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent or null: the shell's own code. */
   bundle?: "setup" | null;
+  /** Who sees the component (kn-dev spec ops/ui-portability R1, C1). `runtime`: an end-user page part, drawn by every renderer in `renderers`. `authoring`: designer or setup code, which runs on web only (and on desktop in the embedded web shell), so `renderers` is exactly `["web"]`; a view of area `app` or `portal`, a route of another area than `setup` and an `app` slot may not name it (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Set exactly when `placements` is not empty (absent or null otherwise); a placed module descriptor may omit it until spec p4/16 removes module components, and reads as `runtime` with `renderers: ["web"]`. */
+  surface?: "runtime" | "authoring" | null;
+  /** The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`. Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`). Set exactly when `surface` is. */
+  renderers?: ("web" | "apple" | "android" | "desktop")[] | null;
   /** The system permission an author must hold now to place the component or record action (kn-dev spec p2/41 R16, author limits): on a create, `PATCH`, revert or apply of `ui-views`, `ui-routes` or `ui-slot-assignments` that adds or changes a view node, a view `actions` entry, a route `target` or a slot `target` naming this key, core refuses a caller without it (`403 VIEW_AUTHOR_NOT_PERMITTED`, pointer at the node or target). It grants the viewer nothing. Absent or null: no extra permission. A prop marked `x-kn-writes` adds the named collection's or config type's `writePermission` to the check. */
   authorPermission?: string | null;
   /** How code imports the component, or null for a page or action that only the shell or a bundle loads by key. */
@@ -990,8 +994,8 @@ export type FormulaCheckRequestResponse = {
         /** Numbers up to 15 significant digits are JSON numbers; larger exact decimals are normalized decimal strings. */
         value: string | number | boolean | null;
         error?: FormulaDiagnostic;
-      } & unknown;
-    } & unknown;
+      };
+    };
   };
   jsonapi?: {
     version: "1.1";
@@ -1250,7 +1254,7 @@ export type AdminSettingValue = {
   value: unknown;
   createdAt?: string;
   updatedAt?: string;
-} & unknown;
+};
 
 /**
  * Own setting value v1
@@ -1544,7 +1548,7 @@ export type ConfigExportRequestAttributes = {
   roots?: ConfigExportItemReference[];
   closure?: "exact" | "dependencies" | "dependants" | "dependants-with-dependencies";
   excludeTypes?: string[];
-} & unknown;
+};
 
 /** Source: `schemas/config/config-export.v1.schema.json#/$defs/RequestResource`. */
 export type ConfigExportRequestResource = {
@@ -1564,7 +1568,7 @@ export type ConfigExportSelection = {
   roots?: ConfigExportItemReference[];
   closure: "exact" | "dependencies" | "dependants" | "dependants-with-dependencies";
   excludeTypes: string[];
-} & unknown;
+};
 
 /** Source: `schemas/config/config-export.v1.schema.json#/$defs/TypeSchema`. */
 export type ConfigExportTypeSchema = {
@@ -1624,7 +1628,7 @@ export type ConfigExportAnnotation = {
   resolvedSources: ConfigExportResolvedSource[];
   /** Canonical portable relative ASCII file path. Runtime additionally validates exact item/overlay/sidecar spelling, UTF8 octet limit, uppercase escapes,64 chunks, case-fold/prefix uniqueness and no traversal/reparse; this regex alone is not filesystem admission. */
   sidecarPath?: string;
-} & unknown;
+};
 
 /**
  * Canonical config-tree.json. No tenant/instance IDs, timestamps, aggregate digest or own file metadata. files inventories EXACT emitted data paths excluding config-tree.json; all emitted files INCLUDING manifest participate once in aggregate digest. Sorted unsigned UTF8 paths/type-key tuples; semantic uniqueness/cross-reference/closure/hash checks mandatory.
@@ -1880,7 +1884,7 @@ export type IdentitySecurityAdmissionRequest = {
       workId: string;
     } | IdentitySecurityDeliveryWorkCollection);
   };
-} & unknown;
+};
 
 /**
  * All facts required. Core checks usable current14 bundle against locked authoritative revision. Identity checks exact echo and fresh DB-clock expiry (maximum30s and no later than request deadline); no raw-principal/default-false fallback.
@@ -1924,7 +1928,7 @@ export type IdentitySecurityAdmission = {
       inputHash: string;
     };
   };
-} & unknown;
+};
 
 /** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/subjectRequest`. */
 export type IdentitySecuritySubjectRequest = {
@@ -2084,7 +2088,7 @@ export type IdentitySecurityPasswordPolicyObservation = {
   };
   observedAt: string;
   expiresAt: string;
-} & unknown;
+};
 
 /** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/creationReceiptRequest`. */
 export type IdentitySecurityCreationReceiptRequest = {
@@ -2452,7 +2456,7 @@ export type UiManifestRoute = {
     /** What the route renders: {kind: component | redirect | view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1). */
     target: UiRouteTarget;
     title?: (string | null);
-  }) & unknown;
+  });
   links: UiManifestLinks;
 };
 
@@ -3957,7 +3961,7 @@ export type ModuleRoutesFileRoute = {
     /** The hosts the URL may name, each compared exactly: a lower-case DNS name of at least two labels, with no port, no wildcard and no IP literal. */
     hosts: string[];
   };
-} & unknown & unknown & unknown & unknown & unknown & unknown;
+};
 
 /**
  * C21, one stored generated expression: `disabled` when `enabled` is false; otherwise `failed` when `lastError` is set; otherwise `active` when the version has no `baseUrl` or `acknowledgedVersion` is set; otherwise `pending`. `active` runs everything. `pending` runs the wasm bindings and keeps the principal active, but no module call is made yet. `failed` and `disabled` run nothing: no bindings, no calls, the principal suspended.
@@ -4184,7 +4188,7 @@ export type TenantModulePlanRequestRelationships = {
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/operationRules`.
  */
-export type TenantModulePlanOperationRules = unknown & unknown & unknown;
+export type TenantModulePlanOperationRules = unknown;
 
 /**
  * The body of `POST /api/tenant-module-plans`.
@@ -4290,7 +4294,7 @@ export type TenantModulePlanCapability = {
   guestWritable?: boolean;
   /** Spec p4/11's disclosure for a capability with `reads` ("This module's messages may include what it reads from: …"), and for `*` that it covers every user collection, including ones added later; null otherwise. A direct action's (kn-dev spec p5/16 C1): "Users holding <permission> may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller." */
   disclosure?: string | null;
-} & unknown & unknown & unknown & unknown & unknown;
+};
 
 /**
  * One module route the install serves (kn-dev spec p4/06 C5, Annex B): an entry of the version's `module-routes.json`, registered by the routes contributor. The admin consents to each: its callers make the module act with the principal's grants.
@@ -4889,7 +4893,7 @@ export type CollectionSchemaField = {
   computed?: boolean;
   readOnly?: boolean;
   returnType?: "TEXT" | "NUMBER" | "BOOLEAN";
-} & unknown;
+};
 
 /** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/resource`. */
 export type CollectionSchemaResource = {
@@ -5058,7 +5062,7 @@ export type JsonApiDocumentMemberName = string;
  *
  * Source: `schemas/jsonapi/document.schema.json#/$defs/fieldName`.
  */
-export type JsonApiDocumentFieldName = JsonApiDocumentMemberName & unknown;
+export type JsonApiDocumentFieldName = JsonApiDocumentMemberName;
 
 /**
  * Non-standard information. Its keys are member names; its values are data.
@@ -5091,7 +5095,7 @@ export type JsonApiDocumentResourceIdentifier = {
  */
 export type JsonApiDocumentRelationship = {
   data?: (null | JsonApiDocumentResourceIdentifier | JsonApiDocumentResourceIdentifier[]);
-  links?: JsonApiDocumentLinks & unknown;
+  links?: JsonApiDocumentLinks;
   meta?: JsonApiDocumentMeta;
 };
 
@@ -5101,7 +5105,7 @@ export type JsonApiDocumentResource = {
   id: string;
   attributes?: Record<string, unknown>;
   relationships?: { [key: string]: JsonApiDocumentRelationship };
-  links?: JsonApiDocumentLinks & unknown;
+  links?: JsonApiDocumentLinks;
   meta?: JsonApiDocumentMeta;
 };
 
@@ -5152,7 +5156,7 @@ export type JsonApiDocumentCollectionDocument = {
   jsonapi: JsonApiDocumentJsonapi;
   data: JsonApiDocumentResource[];
   included?: JsonApiDocumentResource[];
-  links: JsonApiDocumentLinks & unknown;
+  links: JsonApiDocumentLinks;
   meta?: JsonApiDocumentMeta & ({
     page?: (JsonApiDocumentPageMeta | JsonApiDocumentKeysetPageMeta);
     [key: string]: unknown;

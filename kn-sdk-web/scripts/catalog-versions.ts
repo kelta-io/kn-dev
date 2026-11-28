@@ -3,7 +3,9 @@
  * SDK release tag (`latestTag`). A descriptor whose contract (`propsSchema`, `events`, `slots`, `placements`, `testIds`)
  * changed needs a higher version; a breaking change (a removed prop, event, slot, placement or
  * test-id part, a changed root test id, a newly required prop, a narrowed `type` or `enum`) needs
- * a higher major. A new descriptor starts at `1.0.0`.
+ * a higher major. A new descriptor starts at `1.0.0`. `surface` and `renderers` join the rule
+ * (kn-dev spec ops/ui-portability R5): a changed `surface` or a removed renderer is breaking, an
+ * added renderer a minor change; setting both on a descriptor that had neither is no change.
  *
  *   pnpm run catalog:versions          # against the latest SDK release tag (fetched when missing)
  */
@@ -132,15 +134,33 @@ export function breakingChanges(before: ComponentDescriptor, after: ComponentDes
   removed('slot', names(before.slots, 'name'), names(after.slots, 'name'));
   removed('test-id part', names(before.testIds.parts, 'id'), names(after.testIds.parts, 'id'));
   removed('placement', new Set(before.placements), new Set(after.placements));
+  if (before.surface != null && after.surface !== before.surface) {
+    found.push(`surface changed from ${before.surface} to ${String(after.surface ?? null)}`);
+  }
+  if (before.renderers != null) {
+    removed('renderer', new Set(before.renderers), new Set(after.renderers ?? []));
+  }
   if (before.testIds.root !== after.testIds.root) {
     found.push(`root test id changed from ${String(before.testIds.root)} to ${String(after.testIds.root)}`);
   }
   return found;
 }
 
-/** The contract members (`propsSchema`, `events`, `slots`, `placements`, `testIds`) that differ. */
+/**
+ * The contract members (`propsSchema`, `events`, `slots`, `placements`, `testIds`, and `surface` and
+ * `renderers` once set) that differ.
+ */
 export function contractChanges(before: ComponentDescriptor, after: ComponentDescriptor): string[] {
-  return CONTRACT.filter((member) => canonicalPretty(before[member]) !== canonicalPretty(after[member]));
+  const changed: string[] = CONTRACT.filter(
+    (member) => canonicalPretty(before[member]) !== canonicalPretty(after[member]),
+  );
+  // R5: the first classification (neither member before) is no change.
+  for (const member of ['surface', 'renderers'] as const) {
+    if (before[member] != null && canonicalPretty(before[member]) !== canonicalPretty(after[member] ?? null)) {
+      changed.push(member);
+    }
+  }
+  return changed;
 }
 
 /**

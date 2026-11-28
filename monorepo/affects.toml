@@ -54,6 +54,17 @@ glob = ["kn-identity/conformance/**"]
 rust = ["asvs-map", "kn-identity", "kn-identity-admin", "kn-identity-conformance"]
 jobs = ["acceptance"]
 
+# The catalog's portability check (spec ops/ui-portability R14): the descriptors, the generated
+# catalog and renderer manifests, the menu actions' enum, the script. kn-shell's and kn-sdk-web's
+# own tests run as their packages are affected too.
+[[path]]
+glob = [
+  "scripts/ui_portability.py", "scripts/test_ui_portability.py", "kn-shell/catalog/**",
+  "kn-shell/src/descriptors/**", "kn-shell/mfe/setup/src/descriptors/**", "kn-shell/mfe/setup/exposes.json",
+  "kn-sdk-web/packages/*/src/descriptors/**", "kn-sdk-web/packages/*/catalog.json",
+]
+jobs = ["protocol", "tooling"]
+
 [[path]]
 glob = ["scripts/**", "schemas/**", "distribution.yaml", "monorepo/**"]
 jobs = ["tooling"]

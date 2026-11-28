@@ -10,6 +10,8 @@ export const recordListDescriptor: ComponentDescriptor = {
   icon: 'table',
   version: '1.7.0',
   placements: ['route', 'view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordList',

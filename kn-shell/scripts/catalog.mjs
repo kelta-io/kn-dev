@@ -4,8 +4,12 @@
 // `catalog/components.json` (and the view block contracts into each `compiled.json`): core's `components` record file, every entry sorted by `key`, in
 // canonical pretty form (spec p2/08). kn-protocol copies the file and kn-core installs it.
 //
-//   node scripts/catalog.mjs           writes catalog/components.json
-//   node scripts/catalog.mjs --check   S1, S2 and S4; fails when the file is stale
+// It also writes the web renderer's manifest `catalog/renderer-web.json` (kn-protocol
+// `renderer-manifest.v1`, kn-dev spec ops/ui-portability R13): the keys this build draws per
+// placement, read from the registries, and the `ui-menus` actions the user menu implements.
+//
+//   node scripts/catalog.mjs           writes catalog/components.json and catalog/renderer-web.json
+//   node scripts/catalog.mjs --check   S1, S2, S4 and S5; fails when a file is stale
 //
 // `scripts/check-catalog.test.mjs` gives each check a failing fixture.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -20,6 +24,8 @@ const require = createRequire(join(root, 'package.json'));
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 export const CATALOG_FILE = join(root, 'catalog', 'components.json');
+/** The web renderer's manifest (kn-dev spec ops/ui-portability R13). */
+export const RENDERER_WEB_FILE = join(root, 'catalog', 'renderer-web.json');
 /** The placement a bundle's expose kind needs (S1). */
 export const PLACEMENT_OF_KIND = { page: 'route', action: 'record-action', block: 'view' };
 
@@ -30,6 +36,9 @@ const PERMISSION = /^[A-Z][A-Z0-9_]*$/;
 const PROP_NAME = /^[a-z][a-zA-Z0-9]*$/;
 const RESERVED = new Set(['links', 'relationships']);
 const PLACEMENTS = new Set(['route', 'record-action', 'view', 'slot']);
+/** component.v1 `surface` and `renderers` (kn-dev spec ops/ui-portability R1, R2). */
+const SURFACES = new Set(['runtime', 'authoring']);
+const RENDERERS = new Set(['web', 'apple', 'android', 'desktop']);
 const DESCRIPTOR_KEYS = new Set([
   'a11y',
   'authorPermission',
@@ -43,7 +52,9 @@ const DESCRIPTOR_KEYS = new Set([
   'key',
   'placements',
   'propsSchema',
+  'renderers',
   'slots',
+  'surface',
   'testIds',
   'version',
 ]);
@@ -156,8 +167,9 @@ export function merge(list, problems = [], exposes = readJson(join(root, 'mfe/se
       description: null,
       icon: null,
       ...descriptor,
-      // `bundle` is generated, never written in a descriptor (component.v1).
-      ...(exposes[descriptor.key] === undefined ? {} : { bundle: 'setup' }),
+      // `bundle` is generated, never written in a descriptor (component.v1). A setup entry is
+      // authoring code, drawn by the web renderer only (kn-dev spec ops/ui-portability R3, R4).
+      ...(exposes[descriptor.key] === undefined ? {} : { bundle: 'setup', surface: 'authoring', renderers: ['web'] }),
     }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return { collection: 'components', records };
@@ -202,6 +214,7 @@ export function entryProblems(entry) {
   for (const placement of placements) {
     if (!PLACEMENTS.has(placement)) fail(`placement ${placement} is not route, record-action or view`);
   }
+  problems.push(...surfaceProblems(entry).map((message) => `S2: ${key}: ${message}`));
   const schema = entry.propsSchema;
   if (schema?.type !== 'object' || schema.additionalProperties !== false || typeof schema.properties !== 'object') {
     fail('propsSchema is not a closed object schema');
@@ -224,6 +237,36 @@ export function entryProblems(entry) {
   return problems;
 }
 
+/**
+ * kn-dev spec ops/ui-portability R1–R3: a placed entry has `surface` and `renderers`, a code-only
+ * one neither; `renderers` is a unique list of known renderers holding `web`; an `authoring`
+ * entry's is exactly `["web"]`; a setup-bundle entry is `authoring`.
+ */
+export function surfaceProblems(entry) {
+  const problems = [];
+  const placed = Array.isArray(entry.placements) && entry.placements.length > 0;
+  const { surface, renderers } = entry;
+  if (!placed) {
+    if (surface !== undefined || renderers !== undefined)
+      problems.push('a code-only entry has no surface or renderers');
+    return problems;
+  }
+  if (!SURFACES.has(surface)) problems.push('a placed entry needs surface runtime or authoring');
+  if (
+    !Array.isArray(renderers) ||
+    renderers.length === 0 ||
+    new Set(renderers).size !== renderers.length ||
+    renderers.some((renderer) => !RENDERERS.has(renderer)) ||
+    !renderers.includes('web')
+  ) {
+    problems.push('renderers is not a unique list of web, apple, android, desktop that holds web');
+  } else if (surface === 'authoring' && (renderers.length !== 1 || renderers[0] !== 'web')) {
+    problems.push('an authoring entry is drawn by web only');
+  }
+  if (entry.bundle === 'setup' && surface !== 'authoring') problems.push('a setup-bundle entry is authoring');
+  return problems;
+}
+
 /** kn-protocol `components.v1` test id: kebab case, at most one trailing `-{placeholder}`. */
 const TEST_ID = /^[a-z][a-z0-9-]*(-\{[a-z][a-zA-Z]*\})?$/;
 
@@ -243,6 +286,67 @@ export function shellActionKeys(source = readFileSync(join(root, 'src/router/she
 export function shellBlockKeys(source = readFileSync(join(root, 'src/views/shellBlocks.tsx'), 'utf8')) {
   const table = source.slice(source.indexOf('SHELL_BLOCKS'));
   return [...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]);
+}
+
+/** The keys of the shell's slot components (`src/slots/slots.tsx`, kn-dev spec p2/34). */
+export function slotComponentKeys(source = readFileSync(join(root, 'src/slots/slots.tsx'), 'utf8')) {
+  const table = source.slice(
+    source.indexOf('SLOT_COMPONENTS'),
+    source.indexOf('\n};', source.indexOf('SLOT_COMPONENTS')),
+  );
+  return [...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]);
+}
+
+/**
+ * The `ui-menus` actions the user menu implements (`src/chrome/UserMenu.tsx`): the keys of its
+ * `actions` table and the radio groups it draws for `row.action === '…'`.
+ */
+export function menuActionKeys(source = readFileSync(join(root, 'src/chrome/UserMenu.tsx'), 'utf8')) {
+  const start = source.indexOf('const actions');
+  const table = source.slice(start, source.indexOf('\n  };', start));
+  const keys = [
+    ...[...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]),
+    ...[...source.matchAll(/row\.action === '([a-z][a-z0-9.-]*)'/g)].map((match) => match[1]),
+  ];
+  return [...new Set(keys)].sort();
+}
+
+const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * S5, the web renderer's manifest (kn-dev spec ops/ui-portability R13): what this build draws, read
+ * from the registries that already exist: `@kn/blocks`' compiled view table, the shell's and the
+ * setup bundle's view blocks, the route page table, the shell's and the bundle's record actions,
+ * the slot table and the user menu's actions.
+ */
+export function webManifest({
+  blocks = readJson(join(dirname(require.resolve('@kn/blocks/catalog.json')), 'src/view-runtime/compiled.json')),
+  registry = registryKeys(),
+  exposes = readJson(join(root, 'mfe/setup/exposes.json')),
+  shellActions = shellActionKeys(),
+  shellBlocks = shellBlockKeys(),
+  slots = slotComponentKeys(),
+  menuActions = menuActionKeys(),
+} = {}) {
+  const exposed = (kind) =>
+    Object.entries(exposes)
+      .filter(([, expose]) => expose.kind === kind)
+      .map(([key]) => key);
+  const list = (...lists) => [...new Set(lists.flat())].sort(byCodePoint);
+  return {
+    renderer: 'web',
+    components: {
+      'record-action': list(shellActions, exposed('action')),
+      route: list(registry, exposed('page')),
+      slot: list(slots),
+      view: list(
+        blocks.map((contract) => contract.key),
+        shellBlocks,
+        exposed('block'),
+      ),
+    },
+    menuActions: list(menuActions),
+  };
 }
 
 /**
@@ -313,6 +417,9 @@ export function checkCatalog({ list = sources(), written = readFileSync(CATALOG_
   if (readFileSync(SHELL_BLOCK_CONTRACTS_FILE, 'utf8') !== canonicalPretty(shellBlockContracts())) {
     problems.push('S2: src/views/compiled.json is stale: run pnpm run catalog');
   }
+  if (readFileSync(RENDERER_WEB_FILE, 'utf8') !== canonicalPretty(webManifest())) {
+    problems.push('S5: catalog/renderer-web.json is stale: run pnpm run catalog');
+  }
   return problems;
 }
 
@@ -321,12 +428,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const problems = checkCatalog();
     for (const problem of problems) console.error(`catalog: ${problem}`);
     if (problems.length > 0) process.exit(1);
-    console.log('catalog: S1, S2 and S4 pass');
+    console.log('catalog: S1, S2, S4 and S5 pass');
   } else {
     const catalog = merge(sources());
     writeFileSync(CATALOG_FILE, canonicalPretty(catalog));
     writeFileSync(BLOCK_CONTRACTS_FILE, canonicalPretty(blockContracts(catalog)));
     writeFileSync(SHELL_BLOCK_CONTRACTS_FILE, canonicalPretty(shellBlockContracts()));
+    writeFileSync(RENDERER_WEB_FILE, canonicalPretty(webManifest()));
     console.log(`catalog: wrote ${catalog.records.length} entries to catalog/components.json`);
   }
 }

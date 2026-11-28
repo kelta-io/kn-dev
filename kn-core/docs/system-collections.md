@@ -263,7 +263,9 @@ Immutable: `key`.
 | `propsSchema` | `JSON` | `props_schema` | required | propsSchema |
 | `events` | `JSON` | `events` | required | What the component reports, each through the callback prop `on<Name>`; ordered by `name`. |
 | `slots` | `JSON` | `slots` | required | Where the component renders other components; ordered by `name`. |
-| `bundle` | `STRING` | `bundle` | one of setup | `setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own. |
+| `bundle` | `STRING` | `bundle` | one of setup | `setup` when the component's code is the setup bundle's, the web loading hint: such an entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent: the shell's own. |
+| `surface` | `STRING` | `surface` | one of runtime, authoring | `runtime` or `authoring` (kn-dev spec ops/ui-portability R1): who sees a placed component. An `authoring` key may not be named by an app or portal view, a route outside setup or an app slot (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Absent on a code-only entry. |
+| `renderers` | `JSON` | `renderers` |  | The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry. |
 | `authorPermission` | `STRING` | `author_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring. |
 | `testIds` | `JSON` | `test_ids` | required | testIds |
 | `a11y` | `JSON` | `a11y` | required | a11y |

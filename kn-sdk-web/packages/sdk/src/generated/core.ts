@@ -5,7 +5,7 @@
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
  * collections: 9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318
- * components: 5071fa35e4b5e91a86ad4ce2684e119dcd2751524a2c16019eda2f0aafe777c2
+ * components: 7d9cfbd3731abd0dc690e0b92bf877841465189803d72e5d6a05a59535d19a89
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
@@ -1076,9 +1076,19 @@ export interface ComponentsAttributes {
   readonly slots: NonNullable<NonNullable<ComponentDescriptor>["slots"]>;
   /**
    * bundle
-   * `setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own.
+   * `setup` when the component's code is the setup bundle's, the web loading hint: such an entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent: the shell's own.
    */
   readonly bundle: "setup" | null;
+  /**
+   * surface
+   * `runtime` or `authoring` (kn-dev spec ops/ui-portability R1): who sees a placed component. An `authoring` key may not be named by an app or portal view, a route outside setup or an app slot (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Absent on a code-only entry.
+   */
+  readonly surface: "runtime" | "authoring" | null;
+  /**
+   * renderers
+   * The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry.
+   */
+  readonly renderers: NonNullable<NonNullable<ComponentDescriptor>["renderers"]> | null;
   /**
    * authorPermission
    * The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.
