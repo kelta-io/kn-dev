@@ -8,7 +8,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -36,9 +36,13 @@ function lint(path: string, source: string): string {
 
 const restricted = (output: string): boolean => output.includes('noRestrictedGlobals');
 
+// The guard is kn-dev's root config: the exported mirror (`scripts/monorepo/export.sh
+// kn-sdk-web`) has no `biome.json` above it, so there the cases have nothing to test.
+const monorepo = existsSync(join(root, 'biome.json'));
+
 const BLOCKS = 'kn-sdk-web/packages/blocks/src';
 
-describe('blocks logic guard (R16)', () => {
+describe.skipIf(!monorepo)('blocks logic guard (R16)', () => {
   it('a blocks logic module naming window fails lint', () => {
     expect(
       restricted(lint(`${BLOCKS}/guard-fixture.ts`, 'export const width = (): number => window.innerWidth;\n')),
