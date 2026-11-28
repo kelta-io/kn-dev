@@ -1048,3 +1048,15 @@ Every §3 row of a spec from Phase 1 through Phase 2 whose "Visible to a client?
 | C10 | **`stateInit`** in `component.v1` (R31): a closed enum of pure initializers. | yes (descriptor contract) | A range relative to now cannot be a static state default. Without it, every source would read twice on load, the first time with a wrong range. A closed enum keeps it data, and every host implements the same functions from shared vectors. |
 | C11 | **Pie charts are not ported** (§4). | yes | A pie is hard to read, and its table fallback is a bar chart's. Bar covers the job. |
 | C12 | **The zone is the view runtime's `tz`** (R10, R16, R30), not the server's, and not one an author picks. | yes | A chart, a formula and a date range on one page must agree on "today". §5 Q1 asks which zone `tz` should be. |
+
+### 2.44 — Layout and display controls: tabs, accordion, card, alert, stage path, timeline, progress (`specs/p2/44-controls-layout-display.md`)
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **Tabs own their panels.** A `kn.tab` child carries its key and label, instead of a `tabs[]` array matched to `tab-panel` children by `value`. The code-only primitive of `@kn/ui` keeps its API under the renamed key `kn.tab-list` 1.0.0 (code-only, `placements: []`); `kn.tabs` 2.0.0 is the placed block. No stored view names `kn.tabs` today (it had no placement), so the major costs no migration. | yes (view authors) | One list, no drift: today's model can hold a tab without a panel or a panel without a tab (K2 had to guard both). |
+| C2 | **Manual tab activation** (R12), not automatic. | yes | A panel may start reads; arrowing across tabs must not fire them. |
+| C3 | **Collapsed and dismissed state roams with the user** (R16, R23) through `UserPrefs`, not `localStorage`. | yes | ops/ui-portability R20: a phone shares no browser storage. |
+| C4 | **A stage path is a new block over existing fields.** No new field type or "process" config: a `PICKLIST` field, or a `LOOKUP` to a stages collection filtered by the record (R26). | yes | Rule 1: process → stage → task is a tenant's model, met by metadata. |
+| C5 | **Stage rules live on the server.** The path does not enforce order or skipping; validation rules do (R28). | yes | One rule for every host, every API client and every flow, not only this block. |
+| C6 | **`kn.timeline` renders any dated rows**, not only record activity (R32). | yes | The same job (what happened, when) appears for flow runs, approvals and module events; one block serves them. |
+| C7 | **Slot `accepts`, `x-kn-state` values and `x-kn-design`** join `component.v1` (R3, R4, R8). | yes (descriptor contract) | Composite controls need typed children; inputs need typed state; the canvas needs every slot visible. All three are annotations or checks of data. |

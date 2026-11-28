@@ -48,6 +48,15 @@ static package view targets and major upgraders additionally require the precise
 integration obligations listed in spec§6. Those missing executable fixtures prevent a Built
 claim; the initial cases do not stand in for them.
 
+## Draft P2/44 cases
+
+`tests/controls-layout.spec.ts` holds the draft browser cases of [layout and display
+controls](../../specs/p2/44-controls-layout-display.md) (draft, 2026-11-27; not built): `kn.tabs`,
+`kn.accordion`, `kn.card`, `kn.alert`, `kn.stage-path`, `kn.timeline` and `kn.progress` on published
+views, each describe `forSlice('p2/44')`. They were written with the spec and have not run. They read
+the environment above, the member's sign-in included, and make their own collections and views,
+deleted after the describe.
+
 ## Draft P2/43 cases
 
 `tests/charts.spec.ts` holds the draft browser cases of [charts, KPI tiles and date
@@ -119,3 +128,4 @@ local run used its own (spec §9).
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35 |
 | `tests/admin-as-views.spec.ts` | — | @p2-41 |
 | `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
+| `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
