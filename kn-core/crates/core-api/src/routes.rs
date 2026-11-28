@@ -65,7 +65,7 @@ pub const LIST: Policy = Policy::new().include().fields().sort().page().filter()
 pub const GET: Policy = Policy::new().include().fields();
 /// `GET /api/{collection}/_aggregate` (spec p2/03): the list's filters and the aggregate's own
 /// parameters; no `include`, `sort`, `page` or `fields`.
-pub const AGGREGATE: Policy = Policy::new().filter().params(&core_query::aggregate::PARAMETERS);
+pub const AGGREGATE: Policy = Policy::new().filter().params(&core_query::aggregate::ALL_PARAMETERS);
 /// `DELETE /api/{collection}/{id}`: a delete guard's confirmation (spec p2/40 A25).
 pub const DELETE: Policy = Policy::new().params(&["confirmDestructive"]);
 /// `GET /api/{collection}/{id}/_diff` (spec p2/40 A13).

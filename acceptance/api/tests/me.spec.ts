@@ -200,7 +200,7 @@ test.describe('/api/me on Kelta Next', () => {
 test.describe('P2.40 /api/me resources', forSlice('p2/40'), () => {
   test('/api/me is the caller and includes its permissions', async ({ request }) => {
     // spec p2/40 C12: the principals resource, its relationships, and include=permissions;
-    // spec p5/03 adds `emailVerifiedAt`
+    // spec p5/03 adds `emailVerifiedAt`, spec p2/43 Q1 `timeZone`
     const plain = await call(request, admin, 'GET', '/api/me');
     expect(plain.status, JSON.stringify(plain.body)).toBe(200);
     expect(plain.body.jsonapi, JSON.stringify(plain.body)).toEqual({ version: '1.1' });
@@ -208,7 +208,7 @@ test.describe('P2.40 /api/me resources', forSlice('p2/40'), () => {
     const me = resourceOf(plain);
     expect(me.type).toBe('principals');
     expect(Object.keys(me.attributes).sort(), JSON.stringify(me.attributes)).toEqual(
-      ['displayName', 'email', 'emailVerifiedAt', 'platformAdmin', 'status', 'userType'],
+      ['displayName', 'email', 'emailVerifiedAt', 'platformAdmin', 'status', 'timeZone', 'userType'],
     );
     expect(me.attributes.platformAdmin, 'a tenant admin is not a platform admin').toBe(false);
     for (const name of ['user', 'profile', 'tenant', 'permissions']) {

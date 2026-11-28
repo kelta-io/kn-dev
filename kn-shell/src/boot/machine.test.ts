@@ -251,6 +251,7 @@ describe('boot', () => {
       email: 'admin@example.com',
       displayName: 'Ada Admin',
       profileId: 'p1',
+      timeZone: null,
     });
     expect(t.setTimeoutMs).toHaveBeenCalledWith(45_000);
     expect(state.loads.messages).toEqual({ 'core.approvals.submit': 'Submit for approval' });

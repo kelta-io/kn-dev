@@ -42,6 +42,7 @@ const catalog = new Map<string, ViewComponentContract>(
       ),
       surface: (entry as { readonly surface?: 'runtime' | 'authoring' }).surface ?? null,
       renderers: (entry as { readonly renderers?: readonly string[] }).renderers ?? null,
+      stateInit: (entry as { readonly stateInit?: string }).stateInit,
     },
   ]),
 );

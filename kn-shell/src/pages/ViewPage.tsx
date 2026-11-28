@@ -5,11 +5,15 @@
 // The workspace is one sign-in session: a new sign-in loads the page.
 import {
   type AdmittedView,
+  clockAt,
+  deviceTimeZone,
   ViewError,
   ViewLoading,
   ViewNotFound,
   type ViewRegistry,
   ViewRuntime,
+  viewTimeZone,
+  weekStartOf,
 } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import type { ViewBlocksProps } from '@kn/shell-api/setup';
@@ -33,6 +37,8 @@ import { useViewBlocks } from './viewBlocks.ts';
 import { readUiView } from './viewReads.ts';
 
 const RECHECK_SETTING = 'ui.manifest.recheck-seconds';
+/** The tenant's week start (kn-dev spec p2/43 R8), a `client` setting. */
+const WEEK_START_SETTING = 'calendar.week-start';
 
 /**
  * The registry of a setup view: the compiled table plus the blocks its tree names, each through the
@@ -106,7 +112,10 @@ function ViewHost({
 }: ViewHostProps): ReactNode {
   const api = useApi();
   const watch = useViewWatch();
-  const { settings, safeMode, messageText } = useShell();
+  const { settings, safeMode, messageText, principal } = useShell();
+  // The view's clock (kn-dev spec p2/43 Q1, R8): the profile zone, else the device's.
+  const [clock] = useState(() => clockAt(viewTimeZone(principal.timeZone, deviceTimeZone())));
+  const weekStart = weekStartOf(settings[WEEK_START_SETTING]);
   // A setup view's drafts, by node id. Outside the tree, so a close does not lose them.
   const [drafts] = useState(() => new Map<string, Readonly<Record<string, unknown>>>());
   const [gate] = useState(
@@ -156,6 +165,8 @@ function ViewHost({
           view={state.view}
           routeParams={routeParams}
           principalKey={principalKey}
+          formulaEnvironment={clock}
+          weekStart={weekStart}
           setupRoute={setupRoute && state.view.area === 'setup'}
           message={messageText}
           adapters={VIEW_ADAPTERS}

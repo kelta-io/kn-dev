@@ -2,17 +2,21 @@
 // `ui-themes` row, whose token map for the resolved mode is applied through CSSOM
 // (`style.setProperty` on `<html>`, allowed by the CSP), never a style element. Null is the
 // built-in theme, which `@kn/ui`'s stylesheet already holds. A row's `tokens.scale` (kn-dev spec
-// ops/ui-portability R35, R36) sets the type, spacing and radius variables the same way. The last theme is kept per workspace
+// ops/ui-portability R35, R36) sets the type, spacing and radius variables the same way, and its
+// `tokens.chart` (kn-dev spec p2/43 R34) the chart palette's. The last theme is kept per workspace
 // in `localStorage` (`kelta_theme:<slug>`) so the entry module paints it before mount.
 import {
+  applyThemeChart,
   applyThemeScale,
   applyThemeTokens,
+  type ChartPalette,
   COLOR_TOKENS,
   type ColorToken,
   type ResolvedMode,
   type ThemeMode,
   type ThemeScale,
   type TokenMap,
+  toChartPalette,
   toScale,
 } from '@kn/ui';
 import { readKey, removeKey, themeKey, writeKey } from '../auth/keys.ts';
@@ -38,6 +42,8 @@ export interface UiTheme {
   readonly defaultMode: ThemeMode;
   /** `tokens.scale`, checked whole; null (none, or malformed) is the built-in scale. */
   readonly scale: ThemeScale | null;
+  /** `tokens.chart`, checked whole; null (none, or malformed) is the built-in palette. */
+  readonly chart: ChartPalette | null;
 }
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -99,7 +105,8 @@ export function toTheme(attributes: unknown): UiTheme | null {
   const density = DENSITIES.find((value) => value === a.density) ?? 'compact';
   const defaultMode = MODES.find((value) => value === a.defaultMode) ?? 'system';
   const scale = toScale(tokens?.scale);
-  return { name: a.name, tokens: { light, dark }, logo: toLogo(a.logo), density, defaultMode, scale };
+  const chart = toChartPalette(tokens?.chart);
+  return { name: a.name, tokens: { light, dark }, logo: toLogo(a.logo), density, defaultMode, scale, chart };
 }
 
 /** Applies `map` over the built-in tokens; `null` returns to them (`@kn/ui`'s `applyThemeTokens`). */
@@ -111,6 +118,7 @@ export function applyTheme(map: Partial<TokenMap> | null, root?: HTMLElement): v
 export function applyThemeFor(theme: UiTheme | null, resolved: ResolvedMode, root?: HTMLElement): void {
   applyTheme(theme === null ? null : theme.tokens[resolved], root);
   applyThemeScale(theme?.scale ?? null, root);
+  applyThemeChart(theme?.chart?.[resolved] ?? null, root);
 }
 
 /** Keeps the theme for the next page's first paint; no theme removes the key. */
@@ -119,9 +127,13 @@ export function storeTheme(storage: Storage, slug: string, theme: UiTheme | null
     removeKey(storage, themeKey(slug));
     return;
   }
-  // Stored in the manifest row's shape (the scale under `tokens`), so `toTheme` reads it back.
-  const { scale, ...rest } = theme;
-  const tokens = scale === null ? theme.tokens : { ...theme.tokens, scale };
+  // Stored in the manifest row's shape (the scale and palette under `tokens`), so `toTheme` reads it back.
+  const { scale, chart, ...rest } = theme;
+  const tokens = {
+    ...theme.tokens,
+    ...(scale === null ? {} : { scale }),
+    ...(chart === null ? {} : { chart }),
+  };
   writeKey(storage, themeKey(slug), JSON.stringify({ ...rest, tokens }));
 }
 

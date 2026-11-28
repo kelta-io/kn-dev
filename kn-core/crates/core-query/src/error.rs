@@ -118,10 +118,13 @@ pub enum EngineError {
         limit: u64,
     },
     /// `400 AGGREGATE_TOO_LARGE` (spec p2/03 C15): more than `limit` groups.
-    #[error("groupBy would return more than {limit} groups")]
+    #[error("{parameter} would return more than {limit} groups")]
     AggregateTooLarge {
         /// `query.aggregate.max-groups`.
         limit: u64,
+        /// `source.parameter`: `groupBy`, or `timeBucket` for a bucketed answer (kn-dev spec
+        /// p2/43 R7).
+        parameter: &'static str,
     },
     /// The definition changed under the request (C21): the handler retries once.
     #[error("the definition of {0} changed under the request")]

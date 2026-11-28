@@ -1,4 +1,8 @@
 /** How `kn.data-table` shows a cell (kn-dev spec p4/16 G2): plain text, never markup. */
+import { formatBytes, formatDuration } from '../format/value.ts';
+
+/** The shared formatter's duration and bytes (kn-dev spec p2/43 R33), re-exported for existing callers. */
+export { formatBytes, formatDuration };
 
 export type CellFormat = 'text' | 'number' | 'duration' | 'datetime' | 'bytes' | 'status';
 
@@ -38,42 +42,6 @@ function finite(value: unknown): number | null {
     return Number(value);
   }
   return null;
-}
-
-/** Milliseconds as `850 ms`, `1.25 s`, `3 min 5 s`, `2 h 4 min`. */
-export function formatDuration(ms: number, locale?: string): string {
-  const number = (value: number, digits: number) =>
-    new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
-  const sign = ms < 0 ? '-' : '';
-  const abs = Math.abs(ms);
-  if (abs < 1000) {
-    return `${sign}${number(abs, abs < 10 ? 2 : 0)} ms`;
-  }
-  if (abs < 60_000) {
-    return `${sign}${number(abs / 1000, 2)} s`;
-  }
-  if (abs < 3_600_000) {
-    const minutes = Math.floor(abs / 60_000);
-    const seconds = Math.round((abs % 60_000) / 1000);
-    return `${sign}${minutes} min${seconds === 0 ? '' : ` ${seconds} s`}`;
-  }
-  const hours = Math.floor(abs / 3_600_000);
-  const minutes = Math.round((abs % 3_600_000) / 60_000);
-  return `${sign}${hours} h${minutes === 0 ? '' : ` ${minutes} min`}`;
-}
-
-const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
-
-/** Bytes in decimal units: `512 B`, `1.5 KB`, `2.25 GB`. */
-export function formatBytes(bytes: number, locale?: string): string {
-  let value = Math.abs(bytes);
-  let unit = 0;
-  while (value >= 1000 && unit < UNITS.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  const shown = new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 2 }).format(value);
-  return `${bytes < 0 ? '-' : ''}${shown} ${UNITS[unit]}`;
 }
 
 /**

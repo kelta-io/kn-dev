@@ -5,7 +5,7 @@
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
  * collections: 9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318
- * components: 3bbbfe802bef1d88c0c15e7b4a54003aeb6d0baead6aa5431491c843fdbee5df
+ * components: e0c1d9fec0d4c42c61e916a063de5adba6c8dfe1a23fab92e8816ddd38b5c502
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
@@ -37,7 +37,7 @@
  * ui-routes: 74b01fdea479fe5d43890c7839651f6fd9eb565c721d9716d10f90789015cadf
  * ui-setup-categories: 57e1ebfc52b67638d0eb4f330687e9266d092dfbf92892060783e55f031910b5
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
- * ui-themes: cb498149d82be5e7e504905d500ed812aa5573257a165b69a3c7e5cfcfb4a46a
+ * ui-themes: d0a3366d29babebe0e83a24a053865511fa0db9a4976180e148385f78bb45c13
  * ui-views: 798d9fb4da618f3b27da307a8d1ea6fef1072c631368c35b55334071ed0f1089
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
@@ -1090,6 +1090,11 @@ export interface ComponentsAttributes {
    * The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry.
    */
   readonly renderers: NonNullable<NonNullable<ComponentDescriptor>["renderers"]> | null;
+  /**
+   * stateInit
+   * The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none.
+   */
+  readonly stateInit: "date-range" | null;
   /**
    * authorPermission
    * The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.

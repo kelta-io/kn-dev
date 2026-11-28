@@ -11,6 +11,7 @@ import type { FormulaEnvironment, FormulaFieldSchema, FormulaValue, FormulaValue
 import {
   type ApiClient,
   classifyError,
+  recordPath,
   records,
   type ViewDefinition,
   type ViewDefinitionAction,
@@ -20,7 +21,15 @@ import {
   type ViewDefinitionSource,
   type ViewRenderDocumentEffectiveLimits,
 } from '@kn/sdk';
+import { initDateRange, type ViewClock } from '../date-range/init.ts';
 import type { ModuleRouteRef } from '../module-route-button/redirect.ts';
+import {
+  AGGREGATE_MEASURES,
+  type AggregateMeasure,
+  type AggregateSpec,
+  aggregatePairs,
+  labelGroups,
+} from './aggregate.ts';
 import {
   bindingRefs,
   isBinding,
@@ -30,9 +39,10 @@ import {
   sourceOrder,
   walkNodes,
 } from './check.ts';
+import { weekStartOf } from './clock.ts';
 import { FormulaHost, type FormulaLoader, fieldTypeOf } from './formula.ts';
 import { createViewState, type ViewState } from './state.ts';
-import { canonical, deepFreeze, isRecord, ownValue, type ValueSchema } from './values.ts';
+import { canonical, deepFreeze, isRecord, ownValue, type ValueSchema, valueProblem } from './values.ts';
 
 /** What a binding resolved to. Missing or denied data stays missing; nothing coerces it. */
 export type Resolved =
@@ -119,6 +129,10 @@ export interface ViewPorts {
   message(key: string, values: Readonly<Record<string, unknown>>): string | undefined;
   readonly loadFormula: FormulaLoader;
   formulaEnvironment(): FormulaEnvironment;
+  /** `calendar.week-start` (kn-dev spec p2/43 R8): an ISO weekday 1–7; absent is Monday. */
+  readonly weekStart?: number | undefined;
+  /** A component's state initializer (kn-dev spec p2/43 R31), from the compiled table. */
+  readonly stateInit?: ((type: string) => string | null | undefined) | undefined;
   readonly adapters?: ViewAdapters | undefined;
   /** Asks the user for an adapter; without it an adapter that asks gets false. */
   readonly confirm?: ((prompt: ViewConfirmPrompt) => Promise<boolean>) | undefined;
@@ -177,7 +191,8 @@ type ReadSpec =
       readonly params: readonly string[];
       readonly query: ReadonlyArray<readonly [string, string]>;
       readonly pageSize: number | undefined;
-    };
+    }
+  | AggregateSpec;
 
 /** A `module-route` read's answer that was not a `2xx` (kn-dev spec p4/16 G1). */
 export interface ModuleRouteError {
@@ -276,6 +291,7 @@ export class ViewController {
     this.limits = limits;
     this.route = route;
     this.state = createViewState(definition.state);
+    this.initialize();
     this.order = sourceOrder(definition.sources) ?? [];
     this.formula = new FormulaHost(ports.loadFormula, ports.formulaEnvironment(), () => this.changed());
     for (const name of this.order) {
@@ -294,6 +310,34 @@ export class ViewController {
   // ---- lifecycle --------------------------------------------------------------------------
 
   /** Admitted and mounted: control reads start now. */
+  /** The clock every initializer, bucket and range reads (kn-dev spec p2/43 R10, R30). */
+  clock(): ViewClock {
+    const environment = this.ports.formulaEnvironment();
+    return { now: environment.now, timeZone: environment.tz, weekStart: weekStartOf(this.ports.weekStart) };
+  }
+
+  /**
+   * Each node's state initializer (kn-dev spec p2/43 R31), before any source starts: its entries
+   * are validated against their schemas and written in one commit; an entry that does not fit is
+   * left at its default.
+   */
+  private initialize(): void {
+    const init = this.ports.stateInit;
+    if (init === undefined) {
+      return;
+    }
+    for (const { node } of walkNodes(this.definition.nodes)) {
+      const component = node as ViewDefinitionNode;
+      if (component.kind !== 'component' || init(component.type) !== 'date-range') {
+        continue;
+      }
+      const entries = initDateRange(component.props, this.clock());
+      for (const [name, value] of Object.entries(entries ?? {})) {
+        this.state.replace(name, value);
+      }
+    }
+  }
+
   start(): void {
     if (this.live) {
       return;
@@ -564,7 +608,7 @@ export class ViewController {
         source.kind === 'module-route'
           ? routeValue(pointer, result.value) !== null
           : typeof result.value === 'string' ||
-            (source.kind === 'query' &&
+            ((source.kind === 'query' || (source.kind === 'aggregate' && pointer !== '/timeBucket')) &&
               (typeof result.value === 'number' || typeof result.value === 'boolean' || Array.isArray(result.value)));
       if (!usable) {
         return { kind: 'missing' };
@@ -576,7 +620,9 @@ export class ViewController {
         ? recordSpec(source, resolved)
         : source.kind === 'module-route'
           ? moduleRouteSpec(source, resolved)
-          : querySpec(source, resolved);
+          : source.kind === 'aggregate'
+            ? aggregateSpec(source, resolved, this.ports.formulaEnvironment().tz)
+            : querySpec(source, resolved);
     return { kind: 'ready', key: canonical(spec), spec };
   }
 
@@ -748,6 +794,20 @@ export class ViewController {
       }
       const page = await this.moduleRead(routePath(this.ports.client.slug, route, spec.params), spec.query, signal);
       return { value: deepFreeze({ data: page.data, meta: page.meta, error: null }), next: page.next };
+    }
+    if (spec.kind === 'aggregate') {
+      const answer = await this.ports.client.get<unknown>(`${recordPath(spec.collection)}/_aggregate`, {
+        query: aggregatePairs(spec),
+        signal,
+      });
+      const labelled = await labelGroups(spec, answer.data, {
+        client: this.ports.client,
+        message: (key) => this.ports.message(key, {}),
+        timeZone: spec.timeZone,
+        signal,
+      });
+      const document = labelled as { data?: unknown; meta?: unknown };
+      return { value: deepFreeze({ data: document.data, meta: document.meta ?? null }), next: null };
     }
     const fields = spec.select.length > 0 ? { [spec.collection]: spec.select } : undefined;
     const api = records(this.ports.client, spec.collection);
@@ -921,6 +981,64 @@ export class ViewController {
     }
     this.changed();
     return true;
+  }
+
+  /**
+   * Several entries in one commit (kn-dev spec p2/43 R32): every value is checked first, and
+   * either all are written or none, so dependent sources read once.
+   */
+  writeStates(values: Readonly<Record<string, unknown>>): boolean {
+    if (!this.live) {
+      return false;
+    }
+    for (const [name, value] of Object.entries(values)) {
+      const schema = this.state.schemaOf(name);
+      if (schema === undefined || value === undefined || valueProblem(schema, value) !== null) {
+        return false;
+      }
+    }
+    for (const [name, value] of Object.entries(values)) {
+      this.state.replace(name, value);
+    }
+    this.changed();
+    return true;
+  }
+
+  /**
+   * Refresh (kn-dev spec p2/43 R32): every source whose input binds one of `names` reads again,
+   * even when no value changed. A read in flight is abandoned.
+   */
+  refreshState(names: readonly string[]): void {
+    if (!this.live) {
+      return;
+    }
+    const wanted = new Set(names);
+    const keys = new Set<string>();
+    for (const name of this.order) {
+      const key = this.entries.get(name)?.key ?? null;
+      const bound = sourceInputs(this.definition.sources[name])
+        .filter(({ value }) => isBinding(value))
+        .flatMap(({ value }) => bindingRefs(value))
+        .some((ref) => ref.kind === 'state' && wanted.has(ref.name));
+      if (bound && key !== null) {
+        keys.add(key);
+      }
+    }
+    for (const key of keys) {
+      const read = this.reads.get(key);
+      if (read !== undefined) {
+        this.abandon(read);
+        this.reads.delete(key);
+      }
+    }
+    // Every source on a dropped read, bound or not, acquires again.
+    for (const entry of this.entries.values()) {
+      if (entry.key !== null && keys.has(entry.key)) {
+        entry.key = null;
+        entry.blocked = 'pending';
+      }
+    }
+    this.changed();
   }
 
   // ---- nodes ------------------------------------------------------------------------------
@@ -1253,6 +1371,37 @@ function recordSpec(source: Extract<ViewDefinitionSource, { kind: 'record' }>, i
     collection: source.collection,
     select: source.select,
     id: String(inputs.get('/id')),
+  };
+}
+
+function aggregateSpec(
+  source: Extract<ViewDefinitionSource, { kind: 'aggregate' }>,
+  inputs: Map<string, unknown>,
+  timeZone: string,
+): ReadSpec {
+  const filter: Record<string, Record<string, unknown>> = {};
+  for (const [field, operations] of Object.entries(source.filter ?? {})) {
+    filter[field] = Object.fromEntries(
+      Object.keys(operations).map((operator) => [operator, inputs.get(`/filter/${field}/${operator}`)]),
+    );
+  }
+  const bucket = source.timeBucket === undefined ? undefined : String(inputs.get('/timeBucket'));
+  const measures: Partial<Record<AggregateMeasure, readonly string[]>> = {};
+  for (const measure of AGGREGATE_MEASURES) {
+    const named = source[measure];
+    if (named !== undefined) {
+      measures[measure] = named;
+    }
+  }
+  return {
+    kind: 'aggregate',
+    collection: source.collection,
+    groupBy: source.groupBy ?? [],
+    timeBucket: bucket,
+    measures,
+    filter,
+    // The zone is part of the read only when a bucket uses it (R10).
+    timeZone: bucket === undefined ? '' : timeZone,
   };
 }
 

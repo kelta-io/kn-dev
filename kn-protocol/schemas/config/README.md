@@ -80,6 +80,7 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-collection-from` | property with `x-kn-widget` `field-names` or `field-map` | sibling member name | the sibling whose value names the context collection of that widget (kn-dev spec p3/13 C10); without it the context is the form's own (a trigger's collection) |
 | `x-kn-template-from` | property with `x-kn-widget` `template-variables` | sibling member name | the sibling whose value is the template key whose variables the widget generates (kn-dev spec p3/10 C15) |
 | `x-kn-contrast-pairs` | root of `ui-theme-tokens.v1` | `[{fg, bg, min}]` | the token pairs a theme must keep at a WCAG 2.x contrast of at least `min` in each mode (kn-dev spec p2/23); kn-core reads it from the schema, @kn/ui's `CONTRAST_PAIRS` equal it |
+| `x-kn-chart-contrast` | root of `ui-theme-tokens.v1` | `{bg, min}` | the contrast every colour of a theme's optional `chart` palette must reach against that mode's `bg` token (kn-dev spec p2/43 R34, WCAG 1.4.11); kn-core reads it from the schema, @kn/ui's `CHART_MIN_CONTRAST` equals it |
 | `x-kn-check`, `x-kn-placeholder` | setting definition schemas | — | spec p1/04 (unchanged) |
 
 Not keywords, on purpose:

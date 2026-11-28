@@ -102,7 +102,7 @@ function compiledSchema(schema: unknown): unknown {
 }
 
 /**
- * The view runtime's table: for each `view` component the key, version, bundle, surface, renderers, slots, events and
+ * The view runtime's table: for each `view` component the key, version, bundle, surface, renderers, state initializer, slots, events and
  * the validation keywords of its props. Generated, so the runtime never ships a descriptor (K7).
  */
 export function compiledViewJson(catalogs: readonly CatalogPackage[] = CATALOGS): string {
@@ -116,6 +116,8 @@ export function compiledViewJson(catalogs: readonly CatalogPackage[] = CATALOGS)
       bundle: descriptor.bundle ?? null,
       surface: descriptor.surface ?? null,
       renderers: descriptor.renderers ?? null,
+      // Only a component with one (kn-dev spec p2/43 R31), so other entries stay as they were.
+      ...(descriptor.stateInit == null ? {} : { stateInit: descriptor.stateInit }),
       props: compiledSchema(descriptor.propsSchema),
       slots: descriptor.slots.map((slot) => ({ name: slot.name, multiple: slot.multiple })),
       events: descriptor.events.map((event) => event.name),

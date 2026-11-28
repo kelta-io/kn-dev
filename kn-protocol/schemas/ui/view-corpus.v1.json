@@ -1,5 +1,5 @@
 {
-  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1).",
+  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11). A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31).",
   "catalog": [
     {
       "key": "kn.page-header",
@@ -221,6 +221,211 @@
         }
       },
       "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.date-range-input",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "stateInit": "date-range",
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fromState",
+          "toState"
+        ],
+        "properties": {
+          "fromState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "toState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "previousFromState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "previousToState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "presetState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "presets": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d",
+                "90d",
+                "today",
+                "yesterday",
+                "this-week",
+                "last-week",
+                "this-month",
+                "last-month",
+                "this-quarter",
+                "last-quarter",
+                "this-year",
+                "last-year"
+              ]
+            }
+          },
+          "defaultPreset": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "6h",
+              "24h",
+              "7d",
+              "30d",
+              "90d",
+              "today",
+              "yesterday",
+              "this-week",
+              "last-week",
+              "this-month",
+              "last-month",
+              "this-quarter",
+              "last-quarter",
+              "this-year",
+              "last-year"
+            ]
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.chart",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "source",
+          "rows",
+          "x",
+          "measures"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-source": true
+          },
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "x": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "seriesBy": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "measures": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  }
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "x-kn-bindable": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "events": [
+        {
+          "name": "select"
+        }
+      ],
       "slots": [],
       "surface": "runtime",
       "renderers": [
@@ -1992,6 +2197,551 @@
           "pointer": "/nodes/0/props/source"
         }
       ],
+      "schemaValid": true
+    },
+    {
+      "name": "aggregate-source-grouped",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status"
+            ],
+            "sumOf": [
+              "amount"
+            ],
+            "filter": {
+              "status": {
+                "eq": "open"
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "aggregate-source-time-bucket",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "series": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "openedAt"
+            ],
+            "timeBucket": "auto"
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "aggregate-source-unknown-bucket",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "series": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "openedAt"
+            ],
+            "timeBucket": "fortnight"
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/series/timeBucket"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "aggregate-source-select",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "select": [
+              "status"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/select"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "aggregate-source-bucket-on-text",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "series": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status"
+            ],
+            "timeBucket": "day"
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/series/timeBucket"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "aggregate-source-sum-of-date",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "sumOf": [
+              "openedAt"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/sumOf/0"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "date-range-input writes its range entries",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "from": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "to": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "from",
+              "toState": "to",
+              "previousFromState": "prevFrom",
+              "previousToState": "prevTo",
+              "presets": [
+                "24h",
+                "7d"
+              ],
+              "defaultPreset": "7d"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "date-range-unknown-preset",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "from": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "to": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "from",
+              "toState": "to",
+              "presets": [
+                "24h",
+                "fortnight"
+              ],
+              "defaultPreset": "24h"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/presets/1"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "date-range-default-not-offered",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "from": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "to": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "from",
+              "toState": "to",
+              "presets": [
+                "24h",
+                "7d"
+              ],
+              "defaultPreset": "30d"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/defaultPreset"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "date-range-shared-state",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "from": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "to": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevFrom": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "prevTo": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "one",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "from",
+              "toState": "to"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "two",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "from",
+              "toState": "prevTo"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_STATE_ASSIGNMENT",
+          "pointer": "/nodes/1/props/fromState"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "chart-series-by-many-measures",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status",
+              "team"
+            ],
+            "sumOf": [
+              "amount"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "By status",
+              "source": "counts",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "status"
+              ],
+              "seriesBy": [
+                "key",
+                "team"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "count"
+                  ],
+                  "label": "Count"
+                },
+                {
+                  "value": [
+                    "sum",
+                    "amount"
+                  ],
+                  "label": "Amount"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/seriesBy"
+        }
+      ],
+      "onlyErrors": true,
       "schemaValid": true
     }
   ]

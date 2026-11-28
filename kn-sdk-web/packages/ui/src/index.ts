@@ -1,6 +1,16 @@
 export { Button, type ButtonProps, buttonVariants } from './Button.tsx';
 export { Checkbox, type CheckboxProps, Switch, type SwitchProps } from './Checkbox.tsx';
 export { Combobox, type ComboboxOption, type ComboboxProps } from './Combobox.tsx';
+export {
+  CHART_MIN_CONTRAST,
+  CHART_SLOTS,
+  CHART_VARIABLES,
+  type ChartPalette,
+  chartVar,
+  chartVariables,
+  DEFAULT_CHART,
+  toChartPalette,
+} from './chart.ts';
 export { cn } from './cn.ts';
 export { AlertDialog, type AlertDialogProps, Dialog, type DialogProps } from './Dialog.tsx';
 export { applyDensity, DEFAULT_DENSITY, DENSITIES, type Density, isDensity } from './density.ts';
@@ -110,6 +120,7 @@ export {
 } from './Table.tsx';
 export { Toaster, type ToastTone, toast } from './Toast.tsx';
 export {
+  applyThemeChart,
   applyThemeMode,
   applyThemeScale,
   applyThemeTokens,

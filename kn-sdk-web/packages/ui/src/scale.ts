@@ -21,7 +21,12 @@ export interface ThemeScale {
 }
 
 /** The built-in scale: today's look (13px working text, spec ops/ui-refresh). */
-export const DEFAULT_SCALE: ThemeScale = defaults as ThemeScale;
+// The file also holds the built-in chart palette (`chart.ts`, kn-dev spec p2/43 R34): not a scale member.
+export const DEFAULT_SCALE: ThemeScale = {
+  typography: defaults.typography,
+  spacing: defaults.spacing,
+  radius: defaults.radius,
+} as ThemeScale;
 
 /** The platform stack of each family: no web font is loaded, so no `font-src` (spec p2/23). */
 export const FONT_STACKS: Readonly<Record<FontFamily, string>> = {

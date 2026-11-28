@@ -128,6 +128,14 @@
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/renderers"
     },
     {
+      "name": "stateInit",
+      "type": "STRING",
+      "enum": [
+        "date-range"
+      ],
+      "description": "The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none."
+    },
+    {
       "name": "authorPermission",
       "type": "STRING",
       "validation": {

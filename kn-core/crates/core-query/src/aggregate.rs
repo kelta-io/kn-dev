@@ -9,13 +9,22 @@
 //!   `max_groups + 1` of them.
 //! - [`groups`]: the rows as groups, each value rendered as the field's record values are; `avg`
 //!   exact, rounded half-even to `query.aggregate.avg-scale` digits (C18).
+//! - kn-dev spec p2/43: `timeBucket` and `timeZone` bucket the first `groupBy` field by a
+//!   calendar unit ([`buckets`]); the statement bins rows by the buckets' starts, and [`groups`]
+//!   fills the answer with every bucket × every other key combination that occurs (R5).
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 use core_catalogs::StorageType;
 use core_metadata::store::decimal_column;
 use core_model::Collection;
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use rust_decimal::{Decimal, RoundingStrategy};
 use sea_query::extension::postgres::PgExpr as _;
-use sea_query::{Alias, Asterisk, Expr, Func, NullOrdering, Order, SelectStatement};
+use sea_query::{Alias, Asterisk, Expr, Func, NullOrdering, Order, Query, SelectStatement};
 use serde_json::{Map, Number, Value};
 use sha2::{Digest as _, Sha256};
 
@@ -32,8 +41,23 @@ pub const MAX_GROUPS: &str = "query.aggregate.max-groups";
 /// `query.aggregate.avg-scale`.
 pub const AVG_SCALE: &str = "query.aggregate.avg-scale";
 
-/// The implementation parameters of the route (spec p2/40 rule 2.3).
+/// `query.aggregate.auto-max-buckets` (kn-dev spec p2/43 R8).
+pub const AUTO_MAX_BUCKETS: &str = "query.aggregate.auto-max-buckets";
+/// `calendar.week-start` (kn-dev spec p2/43 R8).
+pub const WEEK_START: &str = "calendar.week-start";
+
+/// The implementation parameters of the route that name fields (spec p2/40 rule 2.3).
 pub const PARAMETERS: [&str; 5] = ["groupBy", "sumOf", "avgOf", "minOf", "maxOf"];
+
+/// The bucket parameters of the route (kn-dev spec p2/43 R1, R2).
+pub const BUCKET_PARAMETERS: [&str; 2] = ["timeBucket", "timeZone"];
+
+/// Every implementation parameter of the route.
+pub const ALL_PARAMETERS: [&str; 7] = ["groupBy", "sumOf", "avgOf", "minOf", "maxOf", "timeBucket", "timeZone"];
+
+pub mod buckets;
+
+use buckets::{Bounds, Calendar, Point, Unit};
 
 /// A measure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +120,32 @@ pub struct AggregateQuery {
     pub measures: Vec<(Measure, Vec<QueryField>)>,
     /// The canonical parameters: sorted by name, each value as parsed (spec → Identity).
     pub canonical: Vec<(String, String)>,
+    /// The time bucket of the first `groupBy` field (kn-dev spec p2/43).
+    pub bucket: Option<Bucket>,
+}
+
+/// The time bucket of an aggregate (kn-dev spec p2/43 R1–R6).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bucket {
+    /// The unit used (never `auto`).
+    pub unit: Unit,
+    /// The zone the answer echoes: `None` for a `DATE` field (R2).
+    pub zone: Option<String>,
+    /// The bucket starts plus the end of the last one; `None` when there are more than
+    /// `query.aggregate.max-groups` buckets (R7: refused before any row is read).
+    pub thresholds: Option<Vec<Point>>,
+}
+
+impl Bucket {
+    /// The number of buckets.
+    pub fn len(&self) -> usize {
+        self.thresholds.as_ref().map_or(0, |t| t.len().saturating_sub(1))
+    }
+
+    /// Whether there is no bucket.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// The aggregate's limits, from the settings.
@@ -105,6 +155,131 @@ pub struct Limits {
     pub in_max: usize,
     /// `query.aggregate.max-group-by`.
     pub max_group_by: usize,
+    /// `query.aggregate.max-groups`.
+    pub max_groups: u64,
+    /// `query.aggregate.auto-max-buckets`.
+    pub auto_max_buckets: u64,
+    /// `calendar.week-start`, 1–7.
+    pub week_start: i8,
+}
+
+impl Limits {
+    /// The limits with the seeded defaults past `in_max` and `max_group_by`.
+    pub fn new(in_max: usize, max_group_by: usize) -> Self {
+        Self {
+            in_max,
+            max_group_by,
+            max_groups: 1000,
+            auto_max_buckets: 100,
+            week_start: 1,
+        }
+    }
+}
+
+/// A bound of the bucketed field in `filters`: the tightest `gte`/`gt` and `lt`/`lte` (R3).
+fn bounds_of(filters: &[Condition], field: &QueryField) -> Option<Bounds> {
+    let point = |value: &grammar::Typed| match value {
+        grammar::Typed::Instant(text) => text.parse::<Timestamp>().ok().map(Point::Instant),
+        grammar::Typed::Date(text) => text.parse::<Date>().ok().map(Point::Date),
+        _ => None,
+    };
+    let mut lower: Option<Point> = None;
+    let mut upper: Option<(Point, bool)> = None;
+    for condition in filters {
+        let Condition::Compare { field: f, op, value } = condition else {
+            continue;
+        };
+        if f.name != field.name {
+            continue;
+        }
+        let Some(p) = point(value) else { continue };
+        match op {
+            Operator::Gte | Operator::Gt => lower = Some(lower.map_or(p, |l| l.max(p))),
+            Operator::Lt | Operator::Lte => {
+                let inclusive = *op == Operator::Lte;
+                upper = Some(match upper {
+                    Some((u, i)) if u < p || (u == p && !i) => (u, i),
+                    _ => (p, inclusive),
+                });
+            }
+            _ => {}
+        }
+    }
+    let (upper, upper_inclusive) = upper?;
+    Some(Bounds {
+        lower: lower?,
+        upper,
+        upper_inclusive,
+    })
+}
+
+/// `timeBucket` and `timeZone` (R1–R3, R6).
+fn bucket_of(
+    params: &[(String, String)],
+    filters: &[Condition],
+    group_by: &[QueryField],
+    limits: Limits,
+) -> Result<Option<Bucket>, QueryError> {
+    let last = |name: &str| params.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+    let Some(value) = last("timeBucket") else {
+        if last("timeZone").is_some() {
+            return Err(QueryError::new("timeZone", "timeZone needs timeBucket"));
+        }
+        return Ok(None);
+    };
+    let unit = match value {
+        "auto" => None,
+        other => Some(Unit::parse(other).ok_or_else(|| {
+            QueryError::new(
+                "timeBucket",
+                format!("timeBucket '{other}' is not one of minute, hour, day, week, month, quarter, year, auto"),
+            )
+        })?),
+    };
+    let first = group_by
+        .first()
+        .filter(|f| matches!(f.storage, StorageType::Date | StorageType::Datetime))
+        .ok_or_else(|| {
+            QueryError::new(
+                "timeBucket",
+                "timeBucket needs a date or date-time field first in groupBy",
+            )
+        })?;
+    let dated = first.storage == StorageType::Date;
+    if let Some(unit) = unit
+        && dated
+        && !unit.applies_to_date()
+    {
+        return Err(QueryError::new(
+            "timeBucket",
+            format!(
+                "timeBucket '{}' does not apply to field '{}' of type {}",
+                unit.name(),
+                first.name,
+                first.type_name
+            ),
+        )
+        .at(&first.name));
+    }
+    let zone_name = last("timeZone").unwrap_or("UTC");
+    let zone = TimeZone::get(zone_name)
+        .map_err(|_| QueryError::new("timeZone", format!("timeZone '{zone_name}' is not a known time zone")))?;
+    let bounds = bounds_of(filters, first).ok_or_else(|| {
+        QueryError::new(
+            "timeBucket",
+            format!("timeBucket needs filter[{0}][gte] and filter[{0}][lt]", first.name),
+        )
+    })?;
+    let calendar = Calendar {
+        zone: if dated { TimeZone::UTC } else { zone },
+        week_start: limits.week_start.clamp(1, 7),
+    };
+    let unit = unit.unwrap_or_else(|| buckets::auto(&bounds, &calendar, limits.auto_max_buckets));
+    Ok(Some(Bucket {
+        unit,
+        zone: (!dated).then(|| zone_name.to_owned()),
+        thresholds: buckets::thresholds(&bounds, unit, &calendar, limits.max_groups),
+    }))
 }
 
 /// The field names of a list parameter, distinct, in request order; an empty value or name is
@@ -206,12 +381,18 @@ pub fn parse(
         canonical.push((measure.parameter().into(), fields.join(",")));
         measures.push((measure, parsed));
     }
+    let bucket = bucket_of(params, &filters, &group_by, limits)?;
+    if let Some(value) = last("timeBucket") {
+        canonical.push(("timeBucket".into(), value.to_owned()));
+        canonical.push(("timeZone".into(), last("timeZone").unwrap_or("UTC").to_owned()));
+    }
     canonical.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(AggregateQuery {
         filters,
         group_by,
         measures,
         canonical,
+        bucket,
     })
 }
 
@@ -255,8 +436,16 @@ pub fn select(
     max_groups: u64,
 ) -> SelectStatement {
     let mut pairs: Vec<(String, Expr)> = vec![("count".into(), Func::count(Expr::col(Asterisk)).into())];
+    // Kn-dev spec p2/43: the bucket index is a column of an inner select, so the grouping names
+    // one expression (two copies of a bound threshold array are different expressions to SQL).
+    let binned = bucket_expr(query).map(|bin| (bin, column(BUCKET_COLUMN)));
+    let bucket_key = binned.as_ref().map(|(_, key)| key.clone());
     for (i, key) in query.group_by.iter().enumerate() {
-        pairs.push((key_member(i), as_json_value(collection, key, column(&key.column))));
+        let value = match (&bucket_key, i) {
+            (Some(bin), 0) => bin.clone(),
+            _ => as_json_value(collection, key, column(&key.column)),
+        };
+        pairs.push((key_member(i), value));
     }
     for (measure, fields) in &query.measures {
         for (j, field) in fields.iter().enumerate() {
@@ -288,11 +477,30 @@ pub fn select(
     let object = objects.fold(first, |all, next| all.concat(next));
     let mut select = sql::filtered_by(source, &query.filters);
     sql::narrow(&mut select, scope);
+    if let Some((bin, _)) = &binned {
+        select.column((Alias::new("t"), Asterisk));
+        select.expr_as(bin.clone(), Alias::new(BUCKET_COLUMN));
+        select = Query::select().from_subquery(select, Alias::new("t")).to_owned();
+    }
+    let binned = bucket_key;
     select.expr(Func::cast_as(object, Alias::new("text")));
     if !query.group_by.is_empty() {
-        select.add_group_by(query.group_by.iter().map(|k| column(&k.column)));
-        select.order_by_expr(Func::count(Expr::col(Asterisk)).into(), Order::Desc);
-        for key in &query.group_by {
+        let keys: Vec<Expr> = query
+            .group_by
+            .iter()
+            .enumerate()
+            .map(|(i, k)| match (&binned, i) {
+                (Some(bin), 0) => bin.clone(),
+                _ => column(&k.column),
+            })
+            .collect();
+        select.add_group_by(keys);
+        if let Some(bin) = &binned {
+            select.order_by_expr(bin.clone(), Order::Asc);
+        } else {
+            select.order_by_expr(Func::count(Expr::col(Asterisk)).into(), Order::Desc);
+        }
+        for key in query.group_by.iter().skip(usize::from(binned.is_some())) {
             // Text keys in byte order (collation `C`), whatever the database's collation.
             let order: Expr = if matches!(key.storage, StorageType::String | StorageType::Text) {
                 Func::cust(Alias::new("convert_to"))
@@ -306,6 +514,34 @@ pub fn select(
         select.limit(max_groups + 1);
     }
     select
+}
+
+/// The inner select's bucket index column: no field's column (those start with a letter).
+const BUCKET_COLUMN: &str = "_kn_bucket";
+
+/// The bucket index of a row (`width_bucket` over the thresholds, 1-based): the bucket is
+/// decided by [`buckets`], never by SQL date arithmetic.
+fn bucket_expr(query: &AggregateQuery) -> Option<Expr> {
+    let bucket = query.bucket.as_ref()?;
+    let thresholds = bucket.thresholds.as_ref()?;
+    let field = query.group_by.first()?;
+    let array = format!(
+        "{{{}}}",
+        thresholds.iter().map(|p| p.text()).collect::<Vec<_>>().join(",")
+    );
+    let kind = if field.storage == StorageType::Date {
+        "date[]"
+    } else {
+        "timestamptz[]"
+    };
+    Some(
+        Func::cust(Alias::new("width_bucket"))
+            .args([
+                column(&field.column),
+                Func::cast_as(Expr::val(array), Alias::new(kind)).into(),
+            ])
+            .into(),
+    )
 }
 
 /// One group of the answer.
@@ -355,6 +591,7 @@ pub fn groups(
     if !query.group_by.is_empty() && rows.len() as u64 > max_groups {
         return Ok(None);
     }
+    let bucketed = query.bucket.as_ref().and_then(|b| b.thresholds.as_ref());
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let mut row: Map<String, Value> = serde_json::from_str(row)?;
@@ -362,7 +599,16 @@ pub fn groups(
         let mut key = Map::new();
         for (i, field) in query.group_by.iter().enumerate() {
             let value = row.remove(&key_member(i)).unwrap_or(Value::Null);
-            key.insert(field.name.clone(), rendered(collection, field, value));
+            let value = match (bucketed, i) {
+                // The bucket's index, 1-based; anything else is outside the bounds.
+                (Some(thresholds), 0) => value
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| (1..thresholds.len()).contains(n))
+                    .map_or(Value::Null, |n| Value::from(n - 1)),
+                _ => rendered(collection, field, value),
+            };
+            key.insert(field.name.clone(), value);
         }
         let mut measures = Vec::new();
         for (measure, fields) in &query.measures {
@@ -379,7 +625,104 @@ pub fn groups(
         }
         out.push(Group { key, count, measures });
     }
-    Ok(Some(out))
+    match bucketed {
+        Some(thresholds) => Ok(filled(collection, query, thresholds, out, max_groups)),
+        None => Ok(Some(out)),
+    }
+}
+
+/// Two keys of `field` in the statement's order: ascending, text in byte order, nulls last.
+fn compare_keys(field: &QueryField, a: &Value, b: &Value) -> Ordering {
+    match (a, b) {
+        (Value::Null, Value::Null) => Ordering::Equal,
+        (Value::Null, _) => Ordering::Greater,
+        (_, Value::Null) => Ordering::Less,
+        (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
+        (Value::Number(a), Value::Number(b)) => a.as_f64().partial_cmp(&b.as_f64()).unwrap_or(Ordering::Equal),
+        (Value::String(a), Value::String(b)) if field.storage == StorageType::Decimal => {
+            match (a.parse::<Decimal>(), b.parse::<Decimal>()) {
+                (Ok(a), Ok(b)) => a.cmp(&b),
+                _ => a.as_bytes().cmp(b.as_bytes()),
+            }
+        }
+        (Value::String(a), Value::String(b)) => a.as_bytes().cmp(b.as_bytes()),
+        _ => a.to_string().cmp(&b.to_string()),
+    }
+}
+
+/// The filled answer (R5): every bucket, once per combination of the other keys that occurs,
+/// ordered by bucket, then by those keys; an empty one has `count` 0 and null measures. `None`
+/// when that is more than `max_groups` (R7).
+fn filled(
+    collection: &Collection,
+    query: &AggregateQuery,
+    thresholds: &[Point],
+    found: Vec<Group>,
+    max_groups: u64,
+) -> Option<Vec<Group>> {
+    let Some(first) = query.group_by.first() else {
+        return Some(found);
+    };
+    let others = &query.group_by[1..];
+    let combo = |group: &Group| -> Vec<Value> {
+        others
+            .iter()
+            .map(|f| group.key.get(&f.name).cloned().unwrap_or(Value::Null))
+            .collect()
+    };
+    let compare = |a: &Vec<Value>, b: &Vec<Value>| {
+        others
+            .iter()
+            .zip(a.iter().zip(b))
+            .map(|(f, (a, b))| compare_keys(f, a, b))
+            .find(|o| o.is_ne())
+            .unwrap_or(Ordering::Equal)
+    };
+    let mut combos: Vec<Vec<Value>> = Vec::new();
+    let mut by_cell: BTreeMap<(usize, String), Group> = BTreeMap::new();
+    for group in found {
+        let Some(index) = group.key.get(&first.name).and_then(Value::as_u64) else {
+            continue;
+        };
+        let values = combo(&group);
+        let id = Value::Array(values.clone()).to_string();
+        if !combos.contains(&values) {
+            combos.push(values);
+        }
+        by_cell.insert((usize::try_from(index).unwrap_or(usize::MAX), id), group);
+    }
+    if others.is_empty() && combos.is_empty() {
+        combos.push(Vec::new());
+    }
+    combos.sort_by(compare);
+    let buckets = thresholds.len().saturating_sub(1);
+    if (buckets as u64).saturating_mul(combos.len() as u64) > max_groups {
+        return None;
+    }
+    let mut out = Vec::with_capacity(buckets * combos.len());
+    for (index, start) in thresholds.iter().take(buckets).enumerate() {
+        let start_value = rendered(collection, first, Value::String(start.text()));
+        for values in &combos {
+            let id = Value::Array(values.clone()).to_string();
+            let mut group = by_cell.remove(&(index, id)).unwrap_or_else(|| Group {
+                key: Map::new(),
+                count: 0,
+                measures: query
+                    .measures
+                    .iter()
+                    .map(|(measure, fields)| (*measure, fields.iter().map(|f| (f.name.clone(), Value::Null)).collect()))
+                    .collect(),
+            });
+            let mut key = Map::new();
+            key.insert(first.name.clone(), start_value.clone());
+            for (field, value) in others.iter().zip(values) {
+                key.insert(field.name.clone(), value.clone());
+            }
+            group.key = key;
+            out.push(group);
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]

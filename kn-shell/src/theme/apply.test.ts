@@ -47,6 +47,7 @@ describe('theme/apply › the manifest theme', () => {
       density: 'comfortable',
       defaultMode: 'dark',
       scale: null,
+      chart: null,
     });
     const both = toTheme(row({ logo: { light: 'https://a.example.com/l.png', dark: 'https://a.example.com/d.png' } }));
     expect(both?.logo).toEqual({ light: 'https://a.example.com/l.png', dark: 'https://a.example.com/d.png' });
@@ -134,5 +135,27 @@ describe('theme/apply › the manifest theme', () => {
     for (const name of SCALE_VARIABLES) {
       expect(root.style.getPropertyValue(name)).toBe('');
     }
+  });
+});
+
+describe('theme/apply › the chart palette (kn-dev spec p2/43 R34)', () => {
+  it('a complete tokens.chart is read and applied for the mode; anything else is the built-in palette', () => {
+    const light = ['#4f46e5', '#0e7490', '#c2410c', '#15803d', '#be185d', '#7c3aed', '#a16207', '#475569'];
+    const dark = ['#818cf8', '#22d3ee', '#fb923c', '#4ade80', '#f472b6', '#c4b5fd', '#facc15', '#94a3b8'];
+    const row = (chart?: unknown) => ({
+      name: 'brand',
+      tokens: { light: { ...LIGHT }, dark: { ...DARK }, ...(chart === undefined ? {} : { chart }) },
+      density: 'compact',
+      defaultMode: 'system',
+    });
+    expect(toTheme(row())?.chart).toBeNull();
+    const themed = toTheme(row({ light, dark }));
+    expect(themed?.chart).toEqual({ light, dark });
+    expect(toTheme(row({ light }))?.chart).toBeNull();
+    const root = document.createElement('div');
+    applyThemeFor(themed ?? null, 'dark', root);
+    expect(root.style.getPropertyValue('--kn-chart-3')).toBe('#fb923c');
+    applyThemeFor(null, 'dark', root);
+    expect(root.style.getPropertyValue('--kn-chart-3')).toBe('');
   });
 });

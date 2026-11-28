@@ -62,6 +62,7 @@ describe('theme resolution (kn-dev spec ops/ui-portability R21)', () => {
       density: 'normal',
       tokens: THEME.tokens.dark,
       scale: null,
+      chart: null,
     });
     expect(resolveTheme({ mode: 'system', density: 'comfortable', theme: THEME, prefersDark: false })).toMatchObject({
       mode: 'system',
@@ -75,6 +76,7 @@ describe('theme resolution (kn-dev spec ops/ui-portability R21)', () => {
       density: 'compact',
       tokens: null,
       scale: null,
+      chart: null,
     });
     // Resolving wrote nothing.
     expect({ theme: html.dataset.theme, density: html.dataset.density, style: html.getAttribute('style') }).toEqual(

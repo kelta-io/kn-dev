@@ -38,6 +38,14 @@
   --color-success: var(--kn-color-success);
   --color-warning: var(--kn-color-warning);
   --color-ring: var(--kn-color-ring);
+  --color-chart-1: var(--kn-chart-1);
+  --color-chart-2: var(--kn-chart-2);
+  --color-chart-3: var(--kn-chart-3);
+  --color-chart-4: var(--kn-chart-4);
+  --color-chart-5: var(--kn-chart-5);
+  --color-chart-6: var(--kn-chart-6);
+  --color-chart-7: var(--kn-chart-7);
+  --color-chart-8: var(--kn-chart-8);
   --radius-sm: var(--kn-radius-sm);
   --radius-md: var(--kn-radius-md);
   --radius-lg: var(--kn-radius-lg);

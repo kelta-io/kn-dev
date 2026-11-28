@@ -1,8 +1,10 @@
 # 2.43 — Charts, KPI tiles and date ranges: `kn.chart`, `kn.stat`, `kn.date-range-input`
 
-> **Status:** ⚪ Draft (2026-11-27); §5 waits for Craig.
+> **Status:** ✅ Built (2026-11-28): §5 answers recorded (Craig, 2026-11-28); built in one PR, with the
+> implementation notes of §9.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, acceptance · **Extractor session:** this
-> PR's (started by the UI portability planning session) · **Implementer session:** —
+> PR's (started by the UI portability planning session) · **Implementer session:** p2-43-charts
+> (one PR: time buckets, the `aggregate` source, the three blocks)
 > **Reference:** `kelta-io/kelta` at `0e1bb42b`. Its jobs come from three places:
 > - dashboard widgets: `kelta-ui/app/src/pages/app/DashboardViewPage/widgets/ChartWidget.tsx`
 >   (Recharts bar and pie, drill-through) and `MetricWidget.tsx` (one aggregate value with a
@@ -76,7 +78,7 @@ New rules (this slice).
 | R5 | **The answer is filled.** It holds every bucket that overlaps the bounds. Each one appears once per combination of the other `groupBy` keys that occurs in the answer, and a combination with no rows in a bucket has `count` 0 and its measures `null`. With `timeBucket`, groups are ordered by bucket ascending, then by the other keys ascending (collation `C`, nulls last), not by count. |
 | R6 | `auto` picks the smallest unit in the ladder `minute`, `hour`, `day`, `week`, `month`, `quarter`, `year` that gives at most `query.aggregate.auto-max-buckets` buckets over the bounds (`minute` and `hour` only for a `DATETIME`). The answer's attributes gain `timeBucket` (the unit used, never `auto`) and `timeZone` (as R2). Without `timeBucket` both are absent. |
 | R7 | The bucket count, and the filled group count (R5), are checked against `query.aggregate.max-groups` before any row is read. More answers `400` `AGGREGATE_TOO_LARGE` with `source.parameter` `timeBucket`. Everything else holds as in p2/03: the read scope, field security (`403` for a hidden field), one read snapshot, `links.self` and `id` from the canonical request (which now holds `timeBucket` and `timeZone`). |
-| R8 | New settings: `query.aggregate.auto-max-buckets` (integer 10–1000, default 100, scopes P T, exposure platform) and `calendar.week-start` (integer 1–7, ISO weekday, default 1 = Monday, scopes P T, exposure client). kn-core reads the week start for week buckets. The date range input reads the same setting for "this week", so the two always agree. |
+| R8 | New settings: `query.aggregate.auto-max-buckets` (integer 10–1000, default 100, scopes platform, tier and tenant, exposure platform) and `calendar.week-start` (integer 1–7, ISO weekday, default 1 = Monday, scopes platform, tier and tenant, exposure client). kn-core reads the week start for week buckets. The date range input reads the same setting for "this week", so the two always agree. |
 
 ### B. The `aggregate` view source (`view.v1`, the view runtime)
 
@@ -126,7 +128,7 @@ New rules (this slice).
 
 | # | Rule |
 |---|---|
-| R33 | **Formats.** `format` is `{style, unit?, currency?, digits?}`, applied by one pure formatter, `@kn/blocks/src/format/value.ts`, through the host's locale: <ul><li>`style`: `number`, `integer`, `percent` (the value is a fraction), `duration` (`unit` `ms`, `s`, `min` or `h`), `bytes`, `currency` (`currency` an ISO 4217 literal or binding), `datetime` or `text`;</li><li>`digits`: 0–6.</li></ul> The vectors are in `kn-protocol/ui/conformance/format/`. kn.data-table (p4/16 G2) uses the same formatter and format object. |
+| R33 | **Formats.** `format` is `{kind, unit?, currency?, digits?}`, applied by one pure formatter, `@kn/blocks/src/format/value.ts`, through the host's locale: <ul><li>`kind`: `number`, `integer`, `percent` (the value is a fraction), `duration` (`unit` `ms`, `s`, `min` or `h`), `bytes`, `currency` (`currency` an ISO 4217 literal or binding), `datetime` or `text`;</li><li>`digits`: 0–6.</li></ul> The vectors are in `kn-protocol/ui/conformance/format/`. kn.data-table (p4/16 G2) uses the same formatter and format object. |
 | R34 | `ui-theme-tokens.v1` gains an optional `chart`: 8 colours per mode, all present when given. A theme without it uses the built-in palette in `kn-protocol/ui/theme-scale-defaults.json`'s new `chart` member. kn-core refuses a palette colour under 3:1 contrast against that mode's `surface` (`400` at its pointer), as it does other tokens. |
 | R35 | **Portability.** The three descriptors are `surface: runtime`, `renderers: ["web"]` (ops/ui-portability R1, R2, R14: no native renderer can be claimed until one ships). No prop is `className`, `style` or `html` (R15 there). `chart/`, `stat/`, `date-range/` and `format/` are logic modules under the source guard (R16 there). The only web-only parts are the `.tsx` renderers. |
 | R36 | **Performance budget** (recorded in `reports/`). <ul><li>A line chart of 8 series × 500 points lays out in under 16 ms on the CI runner (`layout.bench.ts`), and renders at most 8 series paths plus the axes.</li><li>A bar chart of 500 x values × 8 series draws at most 4,000 bars.</li><li>A view with one date range, 4 tiles (current and previous sources) and 2 charts makes at most 6 requests on load and on each range change, and none twice.</li><li>A time-bucketed `_aggregate` over 1,000,000 rows and 100 buckets answers within the p2/03 aggregate budget on the dev stack.</li></ul> |
@@ -146,7 +148,7 @@ New rules (this slice).
 | C9 | **Date range state is plain strings** in named entries (R27), not an object in one entry. | yes (view authors) | `$state` bindings take no path (view.v1 `stateBinding`), so separate entries bind straight into `filter[…]` and module-route `query` values, with the existing `x-kn-state: string` contract. |
 | C10 | **`stateInit`** in `component.v1` (R31): a closed enum of pure initializers. | yes (descriptor contract) | A range relative to now cannot be a static state default. Without it, every source would read twice on load, the first time with a wrong range. A closed enum keeps it data, and every host implements the same functions from shared vectors. |
 | C11 | **Pie charts are not ported** (§4). | yes | A pie is hard to read, and its table fallback is a bar chart's. Bar covers the job. |
-| C12 | **The zone is the view runtime's `tz`** (R10, R16, R30), not the server's, and not one an author picks. | yes | A chart, a formula and a date range on one page must agree on "today". §5 Q1 asks which zone `tz` should be. |
+| C12 | **The zone is the view runtime's `tz`** (R10, R16, R30), not the server's, and not one an author picks. | yes | A chart, a formula and a date range on one page must agree on "today". §5 Q1: `tz` is the profile `timezone`, then `users.timezone.default`, then the device. |
 
 ## 4. Not ported
 
@@ -158,22 +160,22 @@ New rules (this slice).
 | `RecordsWidget` (a list in a dashboard) | `kn.record-list` and `kn.data-table` already exist as view blocks. | `RecordsWidget.tsx` |
 | Fiscal years, custom quarter starts, sparklines in a tile, scatter, heat maps and a dual y axis | Not done today. Each would be a later, separate catalog entry or prop. | — |
 
-## 5. Open questions
+## 5. Open questions (answered)
 
-For Craig. Each with the extractor's recommendation.
+Craig answered all three on 2026-11-28, each with the extractor's recommendation.
 
 1. **Which zone is "the viewer's"?** Today the view runtime's `tz` is the device's zone
    (`ViewRuntime.tsx:158`), while list views use the user's profile `timezone` (p2/28). This slice
-   uses `tz` everywhere (C12). **Recommendation:** make `tz` the profile `timezone`, falling back to
-   `users.timezone.default` and then the device, in this slice, so a dashboard reads the same on a
-   phone abroad and at a desk. It is a one-line change at the clock port, plus a vector.
+   uses `tz` everywhere (C12). **Answer (Craig, 2026-11-28):** `tz` becomes the profile `timezone`,
+   falling back to `users.timezone.default` and then the device, in this slice, at the clock port,
+   with a vector, so a dashboard reads the same on a phone abroad and at a desk.
 2. **Keep the chosen range across reloads?** p5/18 kept the range in the URL; view state is
-   page-local (p2/29). **Recommendation:** not in this slice. A generic "view state in the URL"
-   (deep links for any state entry) belongs to the view runtime and serves every block, so it should
-   be its own small slice. Until then a reload returns to `defaultPreset`.
-3. **Week start per tenant or per user?** R8 makes it a tenant setting. **Recommendation:** tenant
-   now. A user override can come with Q1's profile settings later without changing any contract,
-   since the client already sends what it resolves.
+   page-local (p2/29). **Answer (Craig, 2026-11-28):** not in this slice. A reload returns to
+   `defaultPreset`. A generic "view state in the URL" (deep links for any state entry) belongs to
+   the view runtime and serves every block, so it is a later slice of its own.
+3. **Week start per tenant or per user?** **Answer (Craig, 2026-11-28):** a tenant setting,
+   `calendar.week-start` (R8), now. A user override can come with Q1's profile settings later
+   without changing any contract, since the client already sends what it resolves.
 
 ## 6. Test map
 
@@ -187,11 +189,12 @@ For Craig. Each with the extractor's recommendation.
 | R6 | `› auto picks the unit from the bounds and echoes it` | Kelta Next suite |
 | R7 | `› too many buckets is AGGREGATE_TOO_LARGE`, `› the canonical request holds the bucket and the zone`, `› a member reads as on the list` | Kelta Next suite |
 | R8 | `› week buckets start on calendar.week-start` | Kelta Next suite |
-| R2, R30 (one definition) | `core_query::aggregate::buckets::matches_date_range_vectors` (runs `kn-protocol/ui/conformance/date-range/*.json`) | kn-core unit |
-| R5 (SQL) | `core_query::aggregate::buckets::fill_cross_product` and `::dst_gap_start` | kn-core unit |
+| R2, R30 (one definition) | `core_query::aggregate::buckets::tests::matches_date_range_vectors` (runs `kn-protocol/ui/conformance/date-range/*.json`) | kn-core unit |
+| R5 (SQL) | `core_query::aggregate::buckets::tests::fill_cross_product`, `::dst_gap_start` and `::bucket_sql_bins_by_thresholds` | kn-core unit |
+| R1, R3, R6 (parameters) | `core_query::aggregate::buckets::tests::bucket_parameter_errors` and `::auto_climbs_the_ladder` | kn-core unit |
 | R9, R11 | `kn-protocol/schemas/ui/view-corpus.v1.json` cases `aggregate-source-*`, run by kn-core `core_views::corpus` and `view-runtime/corpus.test.ts` | kn-core + kn-sdk-web unit |
-| R10, R12 | `view-runtime/aggregate.test.ts › sends the runtime zone; labels picklist, reference, boolean, null and bucket keys` | kn-sdk-web unit |
-| R12 (read scope) | `view-runtime/aggregate.test.ts › a reference key the caller cannot read shows its id` | kn-sdk-web unit |
+| R10, R12 | `view-runtime/aggregate.test.ts › sends the runtime zone, only with timeBucket (R10)` and `› labels picklist, reference, boolean, null and bucket keys (R12)` | kn-sdk-web unit |
+| R12 (read scope) | `view-runtime/aggregate.test.ts › a reference key the caller cannot read shows its id (R12)` | kn-sdk-web unit |
 | R13, R14, R15 | `blocks/src/chart/model.test.ts` against `kn-protocol/ui/conformance/chart/*.json` (long rows, `seriesBy`, `points`, decimal strings, nulls, truncation) | kn-sdk-web unit |
 | R13, R17, R21 | `acceptance/ui-runtime/tests/charts.spec.ts › a bucketed line chart draws one path per series and an empty state with no rows` | Kelta Next suite |
 | R16, R22 | `blocks/src/chart/layout.test.ts › ticks on bucket boundaries in the zone; one path per series` | kn-sdk-web unit |
@@ -206,9 +209,10 @@ For Craig. Each with the extractor's recommendation.
 | R31, R32 | `acceptance/ui-runtime/tests/charts.spec.ts › a preset reloads every bound source once; refresh refetches` | Kelta Next suite |
 | R32 | `blocks/src/date-range/DateRangeInput.test.tsx › custom range order refused; presets menu past inlinePresets` | kn-sdk-web unit |
 | R33 | `blocks/src/format/value.test.ts` against `kn-protocol/ui/conformance/format/*.json` | kn-sdk-web unit |
-| R34 | `core_config::ui_themes::chart_palette_contrast` (complete or absent; under 3:1 refused at its pointer) | kn-core unit |
+| R34 | `core_metadata::theme::tests::chart_palette_contrast` (complete or absent; under 3:1 refused at its pointer); `@kn/ui` `chart.test.ts`; kn-shell `theme/apply.test.ts › the chart palette` | kn-core + kn-sdk-web + kn-shell unit |
+| §5 Q1 | kn-shell `ViewPage.tsx`'s `viewTimeZone` (profile zone, then `users.timezone.default`, then the device), `acceptance/api/tests/me.spec.ts` (`timeZone` on the principal) | kn-shell unit + Kelta Next suite |
 | R35 | `scripts/ui_portability.py` (the descriptor lint and renderer coverage of ops/ui-portability R14, R15) and the Biome guard (R16 there) | CI (protocol job) |
-| R36 | `blocks/src/chart/layout.bench.ts`; `charts.spec.ts › a preset reloads every bound source once; refresh refetches` (the request count) | kn-sdk-web bench + Kelta Next suite |
+| R36 | `blocks/src/chart/layout.bench.ts` and `layout.test.ts › 8 series × 500 points lay out quickly as exactly 8 paths`, `› a bar chart of 500 x values × 8 series draws at most 4,000 bars`; `charts.spec.ts › a preset reloads every bound source once; refresh refetches` (the request count) | kn-sdk-web bench + Kelta Next suite |
 | K1–K9 | covered by R1–R33 above (K1: R23 over an `aggregate` source; K2: R13; K3: R12; K4: R20; K5: R17; K6: R5, R14; K7: R29, R32; K8: R18; K9: R21) | — |
 | C1–C4 | R1–R7 | — |
 | C5, C6 | p4/16's `› the range input reloads tiles, chart and endpoint table` (browser): kn-observability 1.2.0 over `module-route` sources | p4/16's suite |
@@ -266,3 +270,34 @@ and `acceptance/ui-runtime/tests/charts.spec.ts`, each `forSlice('p2/43')`.
 - `kn-core/CLAUDE.md` and `kn-core/docs/query.md`: time buckets.
 
 **Phase index**: `specs/p2/README.md` slice table, row 43.
+
+## 9. Implementation notes (the implementer, 2026-11-28)
+
+Design calls made while building, each recorded here so the next reader need not reopen the code.
+
+- **R2 rolling presets.** A rolling preset is an exact duration ending now: `24h` and `7d` are
+  24 × n hours, never calendar days, so a DST day still spans 24 hours. A bucketed chart over
+  `24h` that does not start on the hour has 25 hour buckets (R5 fills the partial ones), which the
+  black-box chart case accepts.
+- **R2 default zone.** `timeZone` absent is `UTC`; the view runtime always sends its own (R10), so
+  only direct API callers see the default.
+- **R8 scopes.** Both settings allow the platform, tier and tenant scopes, like the other
+  `query.aggregate.*` limits, so a tier can set a default for its tenants.
+- **R31 `stateInit`.** A component row stores it in the new column `component.state_init`
+  (kn-core migration `0116_component_state_init.sql`, the `components` field `stateInit`), so the
+  server's checker reads it from the catalog, not from code. kn-core `core-views` and the client's
+  `check.ts` run the same key-specific component rules (two date range nodes on one entry,
+  `defaultPreset` outside `presets`, `seriesBy` with more than one measure); the corpus holds a
+  case for each.
+- **R26 deferred props.** The view runtime's registry entry may list `deferred` props: those reach
+  the block raw, and the block resolves them through the source port. `kn.stat`'s `compare` is the
+  one deferred prop, so a pending or failed comparison changes only the delta row.
+- **Copy.** A block's own words are `@kn/blocks`' `blocks.chart.*`, `blocks.stat.*` and
+  `blocks.dateRange.*` messages (the package's prefix rule). Data copy, which views and the server
+  name, is `core.ui-messages` (area `app`): the preset labels `kn.date-range.preset.<key>`,
+  `kn.chart.empty-key`, `kn.value.true` and `kn.value.false`, read like a `$message`.
+- **R33 `kind`.** The format object's member is `kind`, not `style`: ops/ui-portability R15 refuses a
+  runtime prop named `style` at any depth (`scripts/ui_portability.py`).
+- **R34.** The contrast minimum is the schema's `x-kn-chart-contrast` annotation (`{bg, min}`), read
+  by kn-core's theme check and by `@kn/ui`'s test, never a constant in code. The built-in palette
+  sits in `theme-scale-defaults.json`'s `chart`, which the scale readers skip.

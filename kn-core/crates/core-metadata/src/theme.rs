@@ -145,6 +145,63 @@ pub fn check(tokens: &Value) -> Vec<FieldError> {
     errors
 }
 
+/// The chart palette's rule (kn-dev spec p2/43 R34): `x-kn-chart-contrast` of the tokens schema,
+/// the background token each colour is judged on and the contrast it must reach.
+pub fn chart_contrast() -> Option<(&'static str, f64)> {
+    static RULE: LazyLock<Option<(String, f64)>> = LazyLock::new(|| {
+        let rule = core_model::protocol::schema(TOKENS_SCHEMA_ID)?
+            .document
+            .get("x-kn-chart-contrast")?
+            .clone();
+        Some((rule.get("bg")?.as_str()?.to_owned(), rule.get("min")?.as_f64()?))
+    });
+    RULE.as_ref().map(|(bg, min)| (bg.as_str(), *min))
+}
+
+/// One error per `tokens.chart` colour below the chart contrast against its mode's background
+/// token, at `tokens/chart/<mode>/<index>`. An absent palette uses the built-in one: nothing to check.
+pub fn check_chart(tokens: &Value) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    let (Some(chart), Some((bg_token, min))) = (tokens.get("chart"), chart_contrast()) else {
+        return errors;
+    };
+    for mode in MODES {
+        let (Some(colors), Some(bg)) = (
+            chart.get(mode).and_then(Value::as_array),
+            tokens
+                .get(mode)
+                .and_then(|map| map.get(bg_token))
+                .and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        for (index, color) in colors.iter().enumerate() {
+            let Some(ratio) = color.as_str().and_then(|color| contrast_ratio(color, bg)) else {
+                continue;
+            };
+            if ratio < min {
+                let mut meta = Map::new();
+                meta.insert("mode".into(), json!(mode));
+                meta.insert("background".into(), json!(bg_token));
+                meta.insert("ratio".into(), json!(reported(ratio)));
+                meta.insert("minimum".into(), json!(min));
+                errors.push(
+                    FieldError::new(
+                        &format!("tokens/chart/{mode}/{index}"),
+                        CONTRAST,
+                        format!(
+                            "chart colour {index} on {bg_token} in {mode} mode has contrast {:.2}, below {min}",
+                            reported(ratio)
+                        ),
+                    )
+                    .with_meta(meta),
+                );
+            }
+        }
+    }
+    errors
+}
+
 /// One error per failing keyword of `value` against the embedded schema `id` (or one of its
 /// fragments, `…#/properties/steps`), at `field`. A missing member is reported at the object that
 /// lacks it, naming the member.
@@ -184,6 +241,7 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
     let mut errors = shape("tokens", TOKENS_SCHEMA_ID, tokens);
     if errors.is_empty() {
         errors.extend(check(tokens));
+        errors.extend(check_chart(tokens));
     }
     if let Some(logo) = record.get("logo").filter(|logo| !logo.is_null()) {
         errors.extend(shape("logo", LOGO_SCHEMA_ID, logo));

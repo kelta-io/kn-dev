@@ -353,7 +353,7 @@ export type ListViewModes = {
 /**
  * UI theme tokens v1 (the tokens of a ui-themes row)
  *
- * A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points.
+ * A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.
  *
  * Source: `schemas/ui/ui-theme-tokens.v1.schema.json`.
  */
@@ -364,6 +364,8 @@ export type UiThemeTokens = {
   dark: UiThemeTokensColorMap;
   /** The optional type, spacing and radius scale; absent reads as the built-in defaults. */
   scale?: UiThemeTokensScale;
+  /** The optional chart palette (kn-dev spec p2/43 R34): eight colours per mode, both modes present when given. Absent reads as the built-in palette of `ui/theme-scale-defaults.json`'s `chart`. */
+  chart?: UiThemeTokensChart;
 };
 
 /**
@@ -853,6 +855,8 @@ export type ComponentDescriptor = {
   surface?: "runtime" | "authoring" | null;
   /** The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`. Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`). Set exactly when `surface` is. */
   renderers?: ("web" | "apple" | "android" | "desktop")[] | null;
+  /** (kn-dev spec p2/43 R31) The state initializer of a placed node: a closed enum of pure functions every renderer implements from shared vectors. At admission, before any source starts, the view runtime runs it over the node's literal props and the clock and writes the state entries the props name, validated against their schemas, in one commit. `date-range` resolves `defaultPreset` (`kn-protocol/ui/date-range-presets.json`) with `now`, the view's zone and `calendar.week-start`, and writes `fromState`, `toState` and, when named, `previousFromState`, `previousToState` and `presetState`. Two nodes that initialize the same entry are `VIEW_STATE_ASSIGNMENT` at save. Absent or null: none. A change is a minor version. */
+  stateInit?: "date-range" | null;
   /** The system permission an author must hold now to place the component or record action (kn-dev spec p2/41 R16, author limits): on a create, `PATCH`, revert or apply of `ui-views`, `ui-routes` or `ui-slot-assignments` that adds or changes a view node, a view `actions` entry, a route `target` or a slot `target` naming this key, core refuses a caller without it (`403 VIEW_AUTHOR_NOT_PERMITTED`, pointer at the node or target). It grants the viewer nothing. Absent or null: no extra permission. A prop marked `x-kn-writes` adds the named collection's or config type's `writePermission` to the check. */
   authorPermission?: string | null;
   /** How code imports the component, or null for a page or action that only the shell or a bundle loads by key. */
@@ -1104,6 +1108,8 @@ export type Principal = {
   platformAdmin: boolean;
   /** (kn-dev spec p5/03 C9) When the caller's current email address was verified (`users.emailVerifiedAt`); null while it is not. Core always sends it; optional for readers of earlier answers. */
   emailVerifiedAt?: string | null;
+  /** (kn-dev spec p2/43 Q1) The IANA zone views compute in (time buckets, date ranges, `now`): the user's own `timezone`, else the tenant's `users.timezone.default`; null when neither is set, and the client uses the device's zone. Core always sends it; optional for readers of earlier answers. */
+  timeZone?: string | null;
 };
 
 /**
@@ -2352,6 +2358,19 @@ export type UiThemeTokensFontWeight = 100 | 200 | 300 | 400 | 500 | 600 | 700 | 
 /** Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/radius`. */
 export type UiThemeTokensRadius = number;
 
+/**
+ * Eight series colours, in series order.
+ *
+ * Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/palette`.
+ */
+export type UiThemeTokensPalette = UiThemeTokensColor[];
+
+/** Source: `schemas/ui/ui-theme-tokens.v1.schema.json#/$defs/chart`. */
+export type UiThemeTokensChart = {
+  light: UiThemeTokensPalette;
+  dark: UiThemeTokensPalette;
+};
+
 /** Source: `schemas/ui/ui-theme-logo.v1.schema.json#/$defs/url`. */
 export type UiThemeLogoUrl = string;
 
@@ -3079,7 +3098,28 @@ export type ViewDefinitionLiteralOrBinding = (string | number | boolean | null |
 export type ViewDefinitionFilter = { [key: string]: { [key: string]: ViewDefinitionLiteralOrBinding } };
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/source`. */
-export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource);
+export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource | ViewDefinitionAggregateSource);
+
+/**
+ * `GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`).
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/aggregateSource`.
+ */
+export type ViewDefinitionAggregateSource = {
+  kind: "aggregate";
+  collection: ViewDefinitionFieldName;
+  groupBy?: ViewDefinitionAggregateFields;
+  timeBucket?: ("minute" | "hour" | "day" | "week" | "month" | "quarter" | "year" | "auto" | ViewDefinitionBinding);
+  sumOf?: ViewDefinitionAggregateFields;
+  avgOf?: ViewDefinitionAggregateFields;
+  minOf?: ViewDefinitionAggregateFields;
+  maxOf?: ViewDefinitionAggregateFields;
+  filter?: ViewDefinitionFilter;
+  activation?: ViewDefinitionActivation;
+};
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/aggregateFields`. */
+export type ViewDefinitionAggregateFields = ViewDefinitionFieldName[];
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/querySource`. */
 export type ViewDefinitionQuerySource = {

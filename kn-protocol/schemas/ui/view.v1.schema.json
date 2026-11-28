@@ -282,7 +282,42 @@
       }
     },
     "source": {
-      "oneOf": [{ "$ref": "#/$defs/querySource" }, { "$ref": "#/$defs/recordSource" }, { "$ref": "#/$defs/moduleRouteSource" }]
+      "oneOf": [
+        { "$ref": "#/$defs/querySource" },
+        { "$ref": "#/$defs/recordSource" },
+        { "$ref": "#/$defs/moduleRouteSource" },
+        { "$ref": "#/$defs/aggregateSource" }
+      ]
+    },
+    "aggregateSource": {
+      "type": "object",
+      "description": "`GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`).",
+      "required": ["kind", "collection"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "aggregate" },
+        "collection": { "$ref": "#/$defs/fieldName" },
+        "groupBy": { "$ref": "#/$defs/aggregateFields", "maxItems": 5 },
+        "timeBucket": {
+          "oneOf": [
+            { "enum": ["minute", "hour", "day", "week", "month", "quarter", "year", "auto"] },
+            { "$ref": "#/$defs/binding" }
+          ]
+        },
+        "sumOf": { "$ref": "#/$defs/aggregateFields" },
+        "avgOf": { "$ref": "#/$defs/aggregateFields" },
+        "minOf": { "$ref": "#/$defs/aggregateFields" },
+        "maxOf": { "$ref": "#/$defs/aggregateFields" },
+        "filter": { "$ref": "#/$defs/filter" },
+        "activation": { "$ref": "#/$defs/activation" }
+      }
+    },
+    "aggregateFields": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/fieldName" }
     },
     "querySource": {
       "type": "object",

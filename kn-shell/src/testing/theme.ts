@@ -10,4 +10,5 @@ export const THEME: UiTheme = {
   density: 'compact',
   defaultMode: 'system',
   scale: null,
+  chart: null,
 };

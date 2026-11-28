@@ -11,6 +11,7 @@ export {
   type ViewComponentContract,
   type ViewProblem,
 } from './check.ts';
+export { clockAt, deviceTimeZone, isTimeZone, viewTimeZone, weekStartOf } from './clock.ts';
 export {
   type ActionFailure,
   type ActionFailureMessage,

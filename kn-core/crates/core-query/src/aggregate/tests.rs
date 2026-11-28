@@ -10,10 +10,7 @@ use crate::sql::{self, Source};
 use crate::testing::{gadgets, params};
 
 fn limits() -> Limits {
-    Limits {
-        in_max: 200,
-        max_group_by: 3,
-    }
+    Limits::new(200, 3)
 }
 
 fn parsed(pairs: &[(&str, &str)]) -> Result<AggregateQuery, QueryError> {

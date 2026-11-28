@@ -194,6 +194,9 @@ mod tests {
         ("query.aggregate.max-group-by", r#"3"#, "P", "platform", false),
         ("query.aggregate.max-groups", r#"1000"#, "P T N", "platform", false),
         ("query.aggregate.avg-scale", r#"6"#, "P T N", "platform", false),
+        // Kn-dev spec p2/43 R8.
+        ("query.aggregate.auto-max-buckets", r#"100"#, "P T N", "platform", false),
+        ("calendar.week-start", r#"1"#, "P T N", "client", false),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
         ("api.authz-refresh-wait-ms", r#"5000"#, "P", "platform", false),

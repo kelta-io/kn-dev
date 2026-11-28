@@ -23,8 +23,10 @@ import {
 import { type ComponentType, lazy, type ReactNode, Suspense } from 'react';
 import { ActionButton, type ActionButtonProps } from '../ActionButton.tsx';
 import { ChoiceInput, type ChoiceInputProps } from '../ChoiceInput.tsx';
+import { Chart, type ChartProps } from '../chart/Chart.tsx';
 import type { RouteNames } from '../context.tsx';
 import { DataTable, type DataTableProps } from '../data-table/DataTable.tsx';
+import { DateRangeInput, type DateRangeInputProps } from '../date-range/DateRangeInput.tsx';
 import { FavoriteToggle } from '../FavoriteToggle.tsx';
 import { HtmlDocument, type HtmlDocumentProps } from '../html-document/HtmlDocument.tsx';
 import { IntervalTree, type IntervalTreeProps } from '../interval-tree/IntervalTree.tsx';
@@ -41,6 +43,7 @@ import { RecordList, type RecordListProps } from '../RecordList.tsx';
 import { RecordSection, type RecordSectionProps } from '../RecordSection.tsx';
 import { RelatedList, type RelatedListProps } from '../RelatedList.tsx';
 import type { SectionChild } from '../section-content.ts';
+import { Stat, type StatProps } from '../stat/Stat.tsx';
 import { TextInput, type TextInputProps } from '../TextInput.tsx';
 import type { TreeProps } from '../Tree.tsx';
 import { UploadButton, type UploadButtonProps } from '../upload-button/UploadButton.tsx';
@@ -89,6 +92,12 @@ export interface ViewRegistryEntry extends ViewComponentContract {
   readonly bundle: 'setup' | null;
   readonly role?: TableRole;
   readonly children?: TableContext;
+  /**
+   * Props passed as written, bindings unresolved: the block reads them through the source port,
+   * so a failure there stays inside the block (kn-dev spec p2/43 R26: a comparison that fails
+   * hides only the delta).
+   */
+  readonly deferred?: readonly string[];
   readonly Component: ComponentType<ViewComponentProps>;
 }
 
@@ -97,7 +106,10 @@ export type ViewRegistry = ReadonlyMap<string, ViewRegistryEntry>;
 const as = <T,>(value: unknown): T => value as T;
 
 const IMPLEMENTATIONS: Readonly<
-  Record<string, Pick<ViewRegistryEntry, 'Component'> & Partial<Pick<ViewRegistryEntry, 'role' | 'children'>>>
+  Record<
+    string,
+    Pick<ViewRegistryEntry, 'Component'> & Partial<Pick<ViewRegistryEntry, 'role' | 'children' | 'deferred'>>
+  >
 > = {
   'kn.page': { Component: ({ slots }) => <Page>{slots.children}</Page> },
   'kn.page-header': {
@@ -247,6 +259,14 @@ const IMPLEMENTATIONS: Readonly<
   'kn.record-input': {
     Component: ({ props, testId }) => <RecordInput {...as<RecordInputProps>(props)} testId={`${testId}-field`} />,
   },
+  // Charts, KPI tiles and date ranges (kn-dev spec p2/43): the test ids are the spec's, under the node's.
+  'kn.chart': {
+    Component: ({ props, on }) => (
+      <Chart {...as<ChartProps>(props)} {...(on.select === undefined ? {} : { onSelect: on.select })} />
+    ),
+  },
+  'kn.stat': { Component: ({ props }) => <Stat {...as<StatProps>(props)} />, deferred: ['compare'] },
+  'kn.date-range-input': { Component: ({ props }) => <DateRangeInput {...as<DateRangeInputProps>(props)} /> },
   'kn.tree': {
     Component: ({ props, testId }) => (
       <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${testId}-tree-loading`} />}>
@@ -262,6 +282,8 @@ interface CompiledEntry {
   readonly bundle: 'setup' | null;
   readonly surface: 'runtime' | 'authoring' | null;
   readonly renderers: readonly string[] | null;
+  /** The state initializer (kn-dev spec p2/43 R31); absent for most. */
+  readonly stateInit?: string | undefined;
   readonly props: ValueSchema;
   readonly slots: readonly { readonly name: string; readonly multiple: boolean }[];
   readonly events: readonly string[];

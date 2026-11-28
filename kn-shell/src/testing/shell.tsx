@@ -387,6 +387,8 @@ export interface ShellOptions {
   readonly messages?: Readonly<Record<string, string>>;
   /** The principal's user id; null as for a principal without a user row. */
   readonly userId?: string | null;
+  /** `/api/me` `timeZone` (kn-dev spec p2/43 Q1). */
+  readonly timeZone?: string | null;
   /** The module bundles (kn-dev spec p4/08): none by default. */
   readonly modules?: ModuleHost;
 }
@@ -442,6 +444,7 @@ export function testShell(options: ShellOptions = {}) {
       email: 'admin@example.com',
       displayName: 'Ada Admin',
       profileId: null,
+      timeZone: options.timeZone ?? null,
     },
     email: options.email === undefined ? 'admin@example.com' : options.email,
     permissions: {

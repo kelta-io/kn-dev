@@ -5,6 +5,7 @@
  * keeps its value itself.
  */
 import { createContext, useContext, useState, useSyncExternalStore } from 'react';
+import type { ViewClock } from '../date-range/init.ts';
 import type { ValueSchema } from './values.ts';
 
 export interface ViewStatePort {
@@ -15,6 +16,12 @@ export interface ViewStatePort {
   schema(name: string): ValueSchema | undefined;
   /** Validates and commits; `false` leaves the old value. */
   write(name: string, value: unknown): boolean;
+  /** Several entries in one commit, all or none (kn-dev spec p2/43 R32). */
+  writeAll(values: Readonly<Record<string, unknown>>): boolean;
+  /** Every source bound to one of `names` reads again, even with no value changed (R32). */
+  refresh(names: readonly string[]): void;
+  /** The view's clock: now, the zone and the week start (R10, R30). */
+  clock(): ViewClock;
 }
 
 export const ViewStateContext = createContext<ViewStatePort | null>(null);

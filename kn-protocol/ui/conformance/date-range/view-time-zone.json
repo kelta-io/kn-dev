@@ -1,0 +1,11 @@
+{
+  "description": "kn-dev spec p2/43 Q1: the zone a view computes in. `profile` is `/api/me` `timeZone` (the user's own zone, else `users.timezone.default`, decided by core); `device` is the browser's resolved zone. The first known IANA zone wins; neither is UTC.",
+  "cases": [
+    { "name": "profile zone wins", "profile": "Europe/Amsterdam", "device": "America/New_York", "zone": "Europe/Amsterdam" },
+    { "name": "no profile zone: the device", "profile": null, "device": "America/New_York", "zone": "America/New_York" },
+    { "name": "blank profile zone: the device", "profile": "", "device": "Asia/Tokyo", "zone": "Asia/Tokyo" },
+    { "name": "unknown profile zone: the device", "profile": "Mars/Olympus", "device": "Asia/Tokyo", "zone": "Asia/Tokyo" },
+    { "name": "neither known: UTC", "profile": "Mars/Olympus", "device": null, "zone": "UTC" },
+    { "name": "neither: UTC", "profile": null, "device": null, "zone": "UTC" }
+  ]
+}

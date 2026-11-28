@@ -7,6 +7,7 @@
  * token variables). The pre-sign-in cache of the mode is the web host's `ThemeCache`
  * (`localStorage` `kelta_theme_mode`); a native host keeps its own.
  */
+import { CHART_VARIABLES, type ChartPalette, chartVariables } from './chart.ts';
 import type { Density } from './density.ts';
 import { applyDensity, DEFAULT_DENSITY, isDensity } from './density.ts';
 import { SCALE_VARIABLES, scaleVariables, type ThemeScale } from './scale.ts';
@@ -30,6 +31,8 @@ export interface ThemeSource {
   readonly defaultMode: ThemeMode;
   /** The row's `tokens.scale` (kn-dev spec ops/ui-portability R35); absent or null is the built-in one. */
   readonly scale?: ThemeScale | null;
+  /** The row's `tokens.chart` (kn-dev spec p2/43 R34); absent or null is the built-in palette. */
+  readonly chart?: ChartPalette | null;
 }
 
 export interface ThemeInputs {
@@ -52,6 +55,8 @@ export interface ResolvedTheme {
   readonly tokens: TokenMap | null;
   /** The theme's type, spacing and radius scale; null is the built-in scale (R35, R36). */
   readonly scale: ThemeScale | null;
+  /** The theme's chart colours for `resolved`; null is the built-in palette (kn-dev spec p2/43 R34). */
+  readonly chart: readonly string[] | null;
 }
 
 /** The mode to show: the user value, else the theme's default, else system (p2/23 R1, R2). */
@@ -82,6 +87,7 @@ export function resolveTheme(inputs: ThemeInputs): ResolvedTheme {
     density: effectiveDensity(inputs.density, inputs.theme),
     tokens: inputs.theme === null ? null : inputs.theme.tokens[resolved],
     scale: inputs.theme?.scale ?? null,
+    chart: inputs.theme?.chart?.[resolved] ?? null,
   };
 }
 
@@ -154,6 +160,18 @@ export function applyThemeScale(scale: ThemeScale | null, root: HTMLElement = do
   }
 }
 
+/** Sets the chart colours' variables on `root` (CSSOM); null removes them (the built-in palette). */
+export function applyThemeChart(colors: readonly string[] | null, root: HTMLElement = document.documentElement): void {
+  for (const name of CHART_VARIABLES) {
+    root.style.removeProperty(name);
+  }
+  if (colors !== null) {
+    for (const [name, value] of Object.entries(chartVariables(colors))) {
+      root.style.setProperty(name, value);
+    }
+  }
+}
+
 /** The web host's `Theme`: `data-theme`, the token and scale variables (CSSOM) and `data-density` on `root`. */
 export function webTheme(root: HTMLElement = document.documentElement): Theme {
   return {
@@ -161,11 +179,13 @@ export function webTheme(root: HTMLElement = document.documentElement): Theme {
       applyThemeMode(theme.mode, root);
       applyThemeTokens(theme.tokens, root);
       applyThemeScale(theme.scale, root);
+      applyThemeChart(theme.chart, root);
       applyDensity(theme.density, root);
     },
     reset() {
       applyThemeTokens(null, root);
       applyThemeScale(null, root);
+      applyThemeChart(null, root);
       applyDensity(null, root);
     },
   };

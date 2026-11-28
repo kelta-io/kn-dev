@@ -619,6 +619,13 @@
           },
           "type": "array"
         },
+        "stateInit": {
+          "description": "(kn-dev spec p2/43 R31) The state initializer of a placed node: a closed enum of pure functions every renderer implements from shared vectors. At admission, before any source starts, the view runtime runs it over the node's literal props and the clock and writes the state entries the props name, validated against their schemas, in one commit. `date-range` resolves `defaultPreset` (`kn-protocol/ui/date-range-presets.json`) with `now`, the view's zone and `calendar.week-start`, and writes `fromState`, `toState` and, when named, `previousFromState`, `previousToState` and `presetState`. Two nodes that initialize the same entry are `VIEW_STATE_ASSIGNMENT` at save. Absent or null: none. A change is a minor version.",
+          "enum": [
+            "date-range",
+            null
+          ]
+        },
         "surface": {
           "description": "Who sees the component (kn-dev spec ops/ui-portability R1, C1). `runtime`: an end-user page part, drawn by every renderer in `renderers`. `authoring`: designer or setup code, which runs on web only (and on desktop in the embedded web shell), so `renderers` is exactly `[\"web\"]`; a view of area `app` or `portal`, a route of another area than `setup` and an `app` slot may not name it (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Set exactly when `placements` is not empty (absent or null otherwise); a placed module descriptor may omit it until spec p4/16 removes module components, and reads as `runtime` with `renderers: [\"web\"]`.",
           "enum": [
@@ -1360,7 +1367,7 @@
       "description": "a11y",
       "title": "a11y",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "authorPermission": {
       "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.",
@@ -1369,7 +1376,7 @@
       "title": "authorPermission",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 14
+      "x-kn-order": 15
     },
     "bundle": {
       "description": "`setup` when the component's code is the setup bundle's, the web loading hint: such an entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent: the shell's own.",
@@ -1468,6 +1475,16 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
     },
+    "stateInit": {
+      "description": "The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none.",
+      "enum": [
+        "date-range"
+      ],
+      "title": "stateInit",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 14
+    },
     "surface": {
       "description": "`runtime` or `authoring` (kn-dev spec ops/ui-portability R1): who sees a placed component. An `authoring` key may not be named by an app or portal view, a route outside setup or an app slot (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Absent on a code-only entry.",
       "enum": [
@@ -1484,7 +1501,7 @@
       "description": "testIds",
       "title": "testIds",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "version": {
       "description": "The component's contract version (semver).",

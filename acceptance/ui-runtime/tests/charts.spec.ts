@@ -99,7 +99,7 @@ test.describe('P2.43 charts, stats and date ranges', forSlice('p2/43'), () => {
           label: 'Events',
           value: { $source: 'current', path: ['data', 'attributes', 'total'] },
           compare: { $source: 'previous', path: ['data', 'attributes', 'total'] },
-          format: { style: 'integer' },
+          format: { kind: 'integer' },
         }),
         node('perHour', 'kn.chart', {
           title: 'Events per hour', kind: 'line', source: 'series', rows: ['data', 'attributes', 'groups'],
@@ -145,8 +145,10 @@ test.describe('P2.43 charts, stats and date ranges', forSlice('p2/43'), () => {
     await page.goto(path(key));
     const chart = page.getByTestId('view-node-perHour');
     const table = chart.getByTestId('kn-chart-table');
-    // The table is always in the accessibility tree; 24 hourly buckets, filled (spec R5, R18).
-    await expect(table.getByRole('row')).toHaveCount(25);
+    // The table is always in the accessibility tree; the hourly buckets of the last 24 hours, filled
+    // (spec R5, R18): 24, or 25 when the range does not start on the hour, plus the header row.
+    await expect.poll(() => table.getByRole('row').count()).toBeGreaterThanOrEqual(25);
+    expect(await table.getByRole('row').count()).toBeLessThanOrEqual(26);
     await expect(table.getByRole('columnheader', { name: 'Events' })).toHaveCount(1);
     const toggle = chart.getByTestId('kn-chart-table-toggle');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');

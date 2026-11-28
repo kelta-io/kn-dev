@@ -122,6 +122,7 @@ const KN_VOCABULARY = [
   'x-kn-access',
   'x-kn-grants',
   'x-kn-contrast-pairs',
+  'x-kn-chart-contrast',
   // A port call id's UUIDv5 namespace (kn-dev spec p4/07 C11, schemas/modules/port-call.v1).
   'x-kn-call-id-namespace',
 ]

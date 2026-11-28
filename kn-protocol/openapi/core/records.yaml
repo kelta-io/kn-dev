@@ -250,6 +250,20 @@ paths:
         `<parameter> needs at least one field name`; each with `source.parameter` as sent.
         `include`, `sort`, `page[…]`, `fields` and `fields[…]` are not admitted (`400`).
         No `ETag`.
+
+        **Time buckets** (kn-dev spec p2/43 R1–R8). `timeBucket` buckets the first `groupBy`
+        field, a `DATE` or `DATETIME`, by a calendar unit in `timeZone`. It needs both bounds on
+        that field (`filter[<f>][gte]` or `[gt]`, and `filter[<f>][lt]` or `[lte]`). The answer is
+        filled: every bucket that overlaps the bounds, once per combination of the other `groupBy`
+        keys that occurs, an empty one with `count` 0 and null measures, ordered by bucket, then by
+        the other keys ascending (collation `C`, nulls last). A bucket's key is its start (an
+        RFC 3339 UTC instant, or `YYYY-MM-DD` for a `DATE`). Its errors are `400` `INVALID_QUERY`
+        with `source.parameter` `timeBucket` (`timeBucket needs a date or date-time field first in
+        groupBy`, `timeBucket needs filter[<f>][gte] and filter[<f>][lt]`, `timeBucket '<unit>'
+        does not apply to field '<f>' of type DATE`, an unknown unit) or `timeZone` (an unknown
+        zone, `timeZone` without `timeBucket`), and `400` `AGGREGATE_TOO_LARGE` with
+        `source.parameter` `timeBucket` when the buckets, or the filled groups, are more than
+        `query.aggregate.max-groups`.
       parameters:
         - $ref: '#/components/parameters/filterOperator'
         - $ref: '#/components/parameters/filterEquals'
@@ -283,6 +297,24 @@ paths:
           in: query
           required: false
           description: As `minOf`.
+          schema: { type: string }
+        - name: timeBucket
+          in: query
+          required: false
+          description: |
+            Kn-dev spec p2/43 R1, R6: the calendar unit the first `groupBy` field is bucketed by.
+            `auto` picks the smallest unit with at most `query.aggregate.auto-max-buckets` (100)
+            buckets over the bounds (`minute` and `hour` only for a `DATETIME`); the answer's
+            `timeBucket` names the unit used. A week starts on the tenant's `calendar.week-start`.
+          schema: { type: string, enum: [minute, hour, day, week, month, quarter, year, auto] }
+        - name: timeZone
+          in: query
+          required: false
+          description: |
+            Kn-dev spec p2/43 R2: an IANA zone name or `UTC` (the default); a bucket runs from the
+            local start of its unit in this zone to the local start of the next one. A `DATE` has no
+            zone: there it has no effect, and the answer's `timeZone` is `null`. Only with
+            `timeBucket`.
           schema: { type: string }
       responses:
         '200':
