@@ -1060,3 +1060,15 @@ Every §3 row of a spec from Phase 1 through Phase 2 whose "Visible to a client?
 | C5 | **Stage rules live on the server.** The path does not enforce order or skipping; validation rules do (R28). | yes | One rule for every host, every API client and every flow, not only this block. |
 | C6 | **`kn.timeline` renders any dated rows**, not only record activity (R32). | yes | The same job (what happened, when) appears for flow runs, approvals and module events; one block serves them. |
 | C7 | **Slot `accepts`, `x-kn-state` values and `x-kn-design`** join `component.v1` (R3, R4, R8). | yes (descriptor contract) | Composite controls need typed children; inputs need typed state; the canvas needs every slot visible. All three are annotations or checks of data. |
+
+### 2.45 — Input and composite controls: toggle, slider, tags, signature, image, map, scan, wizard, split view, dashboard (`specs/p2/45-controls-input-composite.md`)
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **Inputs write state or a field, one control per job** (R5), instead of one widget per field type plus a separate page variable. | yes (view authors) | The same control works on a page and in a form, so a toggle is not built twice. |
+| C2 | **A signature is a kn-files attachment** whose who and when are kn-files' audit (R14–R16), not a base64 string in a field. | yes | A signature is evidence: the server, not the client, records the signer and the time, and the bytes are hashed and kept. |
+| C3 | **Typed signatures** (R17) beside drawn ones. | yes | WCAG 2.1.1: a pointer-only control excludes keyboard and many assistive technology users. |
+| C4 | **Map tiles from a URL template setting, no map library on the web, MapLibre Native on phones** (R24, R25, R28). Today: maplibre-gl on the web, Mapbox or OpenStreetMap by a build-time variable or a tenant JSON blob. | yes | Rule 1 (the provider is an operator's choice), one provider and attribution on every host, and a small slippy map needs only tile math. maplibre-gl is about 200 KB compressed. |
+| C5 | **The setup collection wizard is renamed** `kn.collection-wizard` and `kn.collection-wizard-step` 1.0.0 (`surface: authoring`, unchanged behaviour), so `kn.wizard` 2.0.0 can be the generic runtime wizard. The seeded setup view and any tenant copy naming `kn.wizard@1` are rewritten by the seeded data migration of this slice (an `upgrade.ts` step, p2/35), with no behaviour change. | yes (view authors) | ops/ui-portability R5: a change of `surface` is a major, and a key's job should match its name. |
+| C6 | **A split view never navigates**: selection is state, and the compact back gesture clears it (R39). | yes | One page works as master-detail on a wide screen and as a push-and-back flow on a phone, from one definition. |
+| C7 | **Dashboards are views** (p2/43 C5), with `kn.dashboard` only arranging tiles. | yes | Dashboards stay config: plan/apply, export, broadcast, and portable. |

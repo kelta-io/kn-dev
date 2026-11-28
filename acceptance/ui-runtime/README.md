@@ -56,6 +56,15 @@ controls](../../specs/p2/44-controls-layout-display.md) (draft, 2026-11-27; not 
 views, each describe `forSlice('p2/44')`. They were written with the spec and have not run. They read
 the environment above, the member's sign-in included, and make their own collections and views,
 deleted after the describe.
+## Draft P2/45 cases
+
+`tests/controls-input.spec.ts` holds the draft browser cases of [input and composite
+controls](../../specs/p2/45-controls-input-composite.md) (draft, 2026-11-27; not built):
+`kn.toggle-input`, `kn.slider-input`, `kn.tag-input`, `kn.signature-input`, `kn.image`, `kn.map`,
+`kn.scan-input`, `kn.wizard`, `kn.split-view` and `kn.dashboard` on published views, each describe
+`forSlice('p2/45')`. The signature cases also skip until kn-files (p6/04) is built. They were written
+with the spec and have not run. They read the environment above, the member's sign-in included, and
+make their own collection and views, deleted after the describe.
 
 ## Draft P2/43 cases
 
@@ -129,3 +138,4 @@ local run used its own (spec §9).
 | `tests/admin-as-views.spec.ts` | — | @p2-41 |
 | `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
+| `tests/controls-input.spec.ts` | `shell.toggle-input`, `shell.slider-input`, `shell.tag-input`, `shell.signature-input`, `shell.image`, `shell.map`, `shell.scan-input`, `shell.wizard`, `shell.split-view`, `shell.dashboard` | @p2-45 |
