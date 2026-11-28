@@ -560,6 +560,9 @@ control/value descriptors. The generic record API serves lists,
 filters, sorting and detail; API writes are refused before the access/write stages.
 `author_permission` (`0046`, nullable text, spec p2/41 R16) names the permission an author must
 hold to place the component in a view (`core-authz::author`).
+`surface` and `renderers` (`0112`, nullable text and jsonb array, kn-dev spec ops/ui-portability
+R1, R2) say where the component runs (`runtime`, `authoring`) and which renderers draw it; the
+setup-code and renderer checks read them (`core_views::portability`).
 
 JSON fields reference fragments of the embedded `component.v1` contract. Generated config
 schemas embed the complete descriptor contract and its referenced meta-schema; the validator,
