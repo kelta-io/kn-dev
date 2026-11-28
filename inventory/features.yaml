@@ -7284,7 +7284,7 @@
   decision: change
   decisionSource: reviewed
   why: "Craig 2026-11-27 (spec p2/42): trees read one level at a time from the server; the path and the subtree of a hierarchical self lookup are list operators, and a write that would make a cycle is refused"
-  target: { repo: kn-core, phase: 2 }
+  target: { repo: kn-core, phase: 6 }
   status: planned
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -7301,7 +7301,7 @@
   decision: change
   decisionSource: reviewed
   why: "Craig 2026-11-27 (spec p2/42): a tree is a validated config type, not an unvalidated data row, and a placeable view block that loads one level at a time"
-  target: { repo: kn-sdk-web, phase: 2 }
+  target: { repo: kn-sdk-web, phase: 6 }
   status: planned
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -7320,7 +7320,7 @@
   decision: change
   decisionSource: reviewed
   why: "Craig 2026-11-27 (spec p2/42 R24): a hierarchical reference field picks its value from a tree that never offers the record itself or its descendants"
-  target: { repo: kn-sdk-web, phase: 2 }
+  target: { repo: kn-sdk-web, phase: 6 }
   status: planned
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
