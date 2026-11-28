@@ -9,11 +9,13 @@
 !kn-shell
 !kn-sdk-web/packages
 # @kn/protocol, and the kn-protocol files the workspace packages read in place through symlinks
-# (spec ops/monorepo D6): @kn/sdk's schemas, @kn/mfe-vite's module surface, kn-shell's catalog copy.
+# (spec ops/monorepo D6): @kn/sdk's schemas, and kn-protocol/ui whole (the module surface, the
+# theme scale defaults, the date-range presets and the conformance fixtures), so a new UI contract
+# file read through a symlink reaches the image without another line here.
 !kn-protocol/packages/protocol
 !kn-protocol/schemas
 !kn-protocol/generated/type-names.json
-!kn-protocol/ui/module-surface.json
+!kn-protocol/ui
 # the MCP client catalog (kn-dev spec p5/22 C11), read through a symlink
 !kn-protocol/cli/mcp-clients.json
 **/node_modules
