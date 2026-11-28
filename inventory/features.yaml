@@ -947,11 +947,13 @@
     - "kn-acc:api/tests/endpoints/data-records.spec.ts › Endpoint index: generic collection routes › GET /api/{collectionName}/aggregate"
     - "kn-acc:api/tests/endpoints/data-records.spec.ts › Endpoint index: generic collection routes › GET /api/{collectionName}/latest"
     - "kn-dev:acceptance/api/tests/aggregate.spec.ts"
+    - "kn-dev:acceptance/api/tests/aggregate-time-buckets.spec.ts"
   notes: |
     Both return field-scoped shapes that CerbosRecordAuthorizationAdvice never sees; they gate on canViewAll instead.
     planned: api/ — aggregate and latest-value queries status and shape
     Slice p2/03 built 2026-11-02 (kelta-io/kn-core#59, v0.26.0; kelta-io/kn-protocol#45): `GET /api/{collection}/_aggregate`, one bound `GROUP BY`; kn-core's `core_query::aggregate` unit tests, `records_it::include` and the include and aggregate router goldens (`records_it::golden::include_golden`); kn-core `docs/query.md`.
     Spec p2/03 → Aggregate contract: `GET /api/{collection}/_aggregate`, one JSON:API `record-aggregates` resource; `groupBy` (several fields), `sumOf`, `avgOf`, `minOf`, `maxOf`, the list's filters; SQL `GROUP BY` over every matching row, at most `query.aggregate.max-groups` groups; the list's read scope (Q1: no row-visibility bypass). `/latest` is cut: a list query with `sort=-createdAt&page[size]=1` does it.
+    Spec p2/43 (draft, 2026-11-27) adds time buckets: `timeBucket` (calendar units or `auto`) and `timeZone` on the first `groupBy` field, both bounds required, filled answers ordered by bucket, settings `query.aggregate.auto-max-buckets` and `calendar.week-start`; cases in `acceptance/api/tests/aggregate-time-buckets.spec.ts`.
 
 - id: core.query.optimistic-locking
   name: "Optimistic locking (ETag / If-Match → 409)"
@@ -7287,6 +7289,63 @@
   notes: |
     Spec specs/ops/ui-portability.md (draft, 2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
     Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).
+
+- id: shell.chart
+  name: "Chart block kn.chart (bar, line, area over any source's series)"
+  area: shell
+  decision: change
+  decisionSource: draft
+  why: "Spec p4/16 G3: a module's metric charts and a tenant's record charts become one generic catalog block; the chart is data (paths into a source), drawn as inline SVG on the web"
+  target: { repo: kn-sdk-web, phase: 6 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/ui-runtime/tests/charts.spec.ts"
+  notes: |
+    Spec specs/p2/43-chart-stat-date-range.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`.
+    First consumer: kn-observability 1.2.0's metric pages (spec p4/16 C10, G3–G5). Replaces the job of today's dashboard widgets (`analytics.dashboards`, dropped): charts and KPIs are view blocks.
+    Today: `kelta-ui/…/DashboardViewPage/widgets/ChartWidget.tsx` (Recharts bar and pie, drill-through).
+
+
+- id: shell.stat
+  name: "KPI tile block kn.stat (value with optional delta)"
+  area: shell
+  decision: change
+  decisionSource: draft
+  why: "Spec p4/16 G4: KPI tiles as one generic catalog block; the delta against a comparison value is computed exactly by a shared pure function"
+  target: { repo: kn-sdk-web, phase: 6 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/ui-runtime/tests/charts.spec.ts"
+  notes: |
+    Spec specs/p2/43-chart-stat-date-range.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`.
+    First consumer: kn-observability 1.2.0's metric pages (spec p4/16 C10, G3–G5). Replaces the job of today's dashboard widgets (`analytics.dashboards`, dropped): charts and KPIs are view blocks.
+    Today: `kelta-ui/…/DashboardViewPage/widgets/MetricWidget.tsx` (one aggregate with a label, no delta).
+
+
+- id: shell.date-range-input
+  name: "Date range block kn.date-range-input (presets as data, writes view state)"
+  area: shell
+  decision: change
+  decisionSource: draft
+  why: "Spec p4/16 G5: a range shared by a page's parts, with presets as data and a previous range, written to view state that sources bind with $state"
+  target: { repo: kn-sdk-web, phase: 6 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/ui-runtime/tests/charts.spec.ts"
+  notes: |
+    Spec specs/p2/43-chart-stat-date-range.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`.
+    First consumer: kn-observability 1.2.0's metric pages (spec p4/16 C10, G3–G5). Replaces the job of today's dashboard widgets (`analytics.dashboards`, dropped): charts and KPIs are view blocks.
+    Today: kn-observability's `metric-range` (spec p5/18 C15: presets 1h to 30d, URL state).
+
 
 - id: shell.i18n-bundles
   name: "UI translation bundles (6 locales, RTL)"

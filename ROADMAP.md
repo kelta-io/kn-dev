@@ -707,6 +707,7 @@ Updated 2026-10-31 from the Phase 0 spike results ([`specs/p0/README.md`](specs/
 | Tailwind v4 | keep (Oxide engine is Rust), Lightning CSS |
 | Vitest, Playwright | keep |
 | Capacitor | keep for now; evaluate **Tauri 2** (Rust core; desktop + mobile) for the native shell in Phase 8 |
+| Recharts (dashboard charts) | **none on the web**: inline SVG from `@kn/blocks`' pure chart model and layout (spec p2/43 C8); native renderers use **Swift Charts** (apple) and **Vico** for Compose (android) |
 
 ## Specification approach
 
