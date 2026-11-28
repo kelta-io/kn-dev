@@ -129,6 +129,10 @@ impl core_metadata::AdmissionSource for BundleAdmissions {
 #[derive(Debug)]
 pub struct TenantAuthorization {
     db: Db,
+    /// Kn-dev spec p4/16: the routes distribution platform modules serve every tenant, for a
+    /// view's `module-route` sources and the manifest's `moduleRoutes`; `None` in tests that
+    /// wire no module host.
+    platform_routes: Option<Arc<dyn crate::views::PlatformModuleRoutes>>,
     nats: kn_nats::Nats,
     registry: SystemCollectionRegistry,
     /// The hooks' declared stored reads (spec p2/24 §1). Bound after construction, because the
@@ -212,10 +216,23 @@ impl TenantAuthorization {
         &self.registry
     }
 
+    /// Wiring (kn-dev spec p4/16): the platform module routes views and the manifest read.
+    #[must_use]
+    pub fn with_platform_module_routes(mut self, routes: Arc<dyn crate::views::PlatformModuleRoutes>) -> Self {
+        self.platform_routes = Some(routes);
+        self
+    }
+
+    /// The platform module routes, when wired.
+    pub fn platform_module_routes(&self) -> Option<&Arc<dyn crate::views::PlatformModuleRoutes>> {
+        self.platform_routes.as_ref()
+    }
+
     /// Explicit service wiring; construction begins closed until follower resynchronization.
     pub fn new(db: Db, registry: SystemCollectionRegistry, nats: kn_nats::Nats) -> Self {
         Self {
             db,
+            platform_routes: None,
             nats,
             registry,
             hooks: std::sync::OnceLock::new(),

@@ -42,7 +42,7 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 |---|---|
 | `id` | `^[a-z0-9][a-z0-9.-]{0,127}$`, unique; names the route in logs and metrics. |
 | `owner` | The declaring package; `migrate` replaces a whole owner's set. |
-| `base` | `root`, `issuer` or `isolated-ui`: where the path starts. `isolated-ui` (kn-dev spec p4/14 C3) is the root of the isolated host (the setting `edge.isolated-ui.origin`); its one route is core's `core.ui.isolated`, held by the validator to `tenant: true`, `GET`/`HEAD`, `kn-core`, `public`, no `forwardCredentials`, cors `upstream`, profile `isolated-ui`. |
+| `base` | `root` or `issuer`: where the path starts. (kn-dev spec p4/16 C13 removed p4/14's `isolated-ui` base: a routes file that names it does not parse.) |
 | `tenant` | `true`: the first segment after the base is the slug. |
 | `path` | Literal segments, `*` (one segment), a final `**` (any rest, none included); `/` alone matches only the empty rest. |
 | `methods` | Absent: `GET HEAD POST PUT PATCH DELETE OPTIONS`. `TRACE` and `CONNECT` are never routed. |
@@ -51,11 +51,11 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `permission` | The system permission the principal needs (Cedar). Not allowed on `public`. |
 | `tags` | Inputs to the route policies (Phase 1: `admin`). |
 | `kind` | `http`, `sse` or `ws` (a WebSocket handshake, then a tunnel: below). A `ws` route has `methods` exactly `["GET"]`, a `service` target, `auth` `required` and `cors` `edge`. |
-| `timeouts` | `{connectMs, readMs, writeMs, idleMs}` overrides of `edge.upstream.*`. |
+| `timeouts` | `{connectMs, readMs, writeMs, idleMs}` overrides of `edge.upstream.*`. `idleMs` bounds each read of an `sse` or `ws` stream, and of an `http` route that sets it (a module route whose `responseMode` is `stream`, kn-dev spec p4/16), in place of `readMs`. |
 | `maxBodyBytes` | Overrides `edge.request.max-body-bytes`. |
 | `forwardCredentials` | `true`: `Authorization` and `Cookie` reach the upstream (only on `public`). |
 | `cors` | `edge` (default: the edge answers CORS) or `upstream` (the service does; its preflights are forwarded without a credential). |
-| `responseHeaders` | The response-header profile, default `api`. A profile value may hold five placeholders: `{issuerOrigin}` (the issuer base's origin), `{imageOrigins}` (the setting `edge.image-origins`), `{connectOrigins}` (the setting `edge.connect-origins`, kn-dev spec p6/04 C16), `{scriptHashes}` (filled per response from the upstream's `Kn-Script-Hashes`) and `{isolatedUiOrigin}` (the isolated origin, or `'none'`); docs/operations.md → Response headers. |
+| `responseHeaders` | The response-header profile, default `api`. A profile value may hold four placeholders: `{issuerOrigin}` (the issuer base's origin), `{imageOrigins}` (the setting `edge.image-origins`), `{connectOrigins}` (the setting `edge.connect-origins`, kn-dev spec p6/04 C16), `{scriptHashes}` (filled per response from the upstream's `Kn-Script-Hashes`); docs/operations.md → Response headers. |
 
 ## Matching
 
@@ -65,12 +65,6 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
    also match on the issuer's host. `Host` is compared lowercased, with no trailing dot and no
    default port. An issuer base with its own origin takes that whole host: only tenantless
    `root` routes and kn-identity answer there.
-   - **1i.** The isolated host (kn-dev spec p4/14 C3; [operations](operations.md#the-isolated-host)):
-     while isolated UI is on, a request whose normalized `Host` is the isolated host uses base
-     `isolated-ui`, after its `Cookie` and `Authorization` are dropped. Only `/robots.txt` and
-     the tenant routes of that base match there (health is answered before the table); any other
-     path is `404` and any method but `GET`/`HEAD` is `405`, both in the `isolated-ui` profile. A
-     route of that base matches on no other host.
    - **1a.** `GET`/`HEAD` on exactly
      `/.well-known/oauth-authorization-server{issuer path}/{slug}` is handled as RFC 8414's
      appended form. kn-identity receives `/{slug}/.well-known/oauth-authorization-server`.
@@ -80,9 +74,6 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 3. **Tenant.** Else a slug-shaped segment is the slug. An unknown or unroutable tenant is `404`
    `TENANT_NOT_FOUND`.
    - **3a.** `internal` or `actuator` right after the slug is `404` on every base.
-   - **3b.** On every host but the isolated one, `module-ui` right after the slug is `404`
-     (kn-dev spec p4/14 C3), before the tenant is resolved and before the table, so the shell's
-     `/**` catch-all never answers it.
 4. **Otherwise** `404 NOT_FOUND`.
 5. **Specificity.** Among the routes whose pattern matches, only those whose methods include
    the request's method count.

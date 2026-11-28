@@ -809,7 +809,7 @@
       "module": "@kn/blocks",
       "name": "DataTable"
     },
-    "description": "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page or call a module route.",
+    "description": "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
     "displayName": "Data table",
     "events": [],
     "icon": "table",
@@ -934,6 +934,18 @@
                     "maxLength": 200,
                     "type": "string"
                   },
+                  "fileName": {
+                    "description": "A save's file name when the answer names none: a path into the row.",
+                    "items": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "maxItems": 16,
+                    "minItems": 1,
+                    "type": "array"
+                  },
                   "kind": {
                     "const": "moduleRoute"
                   },
@@ -943,8 +955,9 @@
                     "x-kn-bindable": true
                   },
                   "method": {
-                    "default": "POST",
+                    "description": "`POST` by default; `GET` only with `save`, its default.",
                     "enum": [
+                      "GET",
                       "POST",
                       "DELETE"
                     ],
@@ -973,6 +986,10 @@
                   "route": {
                     "pattern": "^[a-z][a-z0-9-]{0,55}$",
                     "type": "string"
+                  },
+                  "save": {
+                    "description": "A GET whose answer is a file, saved on the user's device; named by its Content-Disposition, else by fileName.",
+                    "type": "boolean"
                   },
                   "type": {
                     "description": "A POST's JSON:API data type.",
@@ -1079,7 +1096,7 @@
       ],
       "root": "data-table"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

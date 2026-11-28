@@ -11,8 +11,7 @@
 //!   headers): profile name (`^[a-z][a-z0-9-]{0,63}$`) to an object of header name (an RFC 7230
 //!   token) to value (visible ASCII, space and tab, no `{` or `}` but the edge's placeholders
 //!   [`HEADER_PLACEHOLDERS`]: `{issuerOrigin}`, `{scriptHashes}` (spec p2/09a),
-//!   `{imageOrigins}` (spec p2/05 D11), `{connectOrigins}` (spec p6/04 C16) and
-//!   `{isolatedUiOrigin}` (spec p4/14 C8)). A header the edge owns is refused,
+//!   `{imageOrigins}` (spec p2/05 D11) and `{connectOrigins}` (spec p6/04 C16)). A header the edge owns is refused,
 //!   in any case: framing and hop-by-hop headers, `Host`, `Set-Cookie`, `Content-Type`, `Location`, `Proxy-*`, `Kn-*` and
 //!   `Access-Control-*` ([`FORBIDDEN_RESPONSE_HEADERS`]). Code `format`, one per problem.
 //! - `"oidc-clients"`: an `identity.clients` value (spec p1/09a → Clients): the client rules its
@@ -119,15 +118,9 @@ pub const FORBIDDEN_RESPONSE_HEADER_PREFIXES: [&str; 3] = ["proxy-", "kn-", "acc
 
 /// The placeholders a response-header value may hold, as kn-edge fills them: the issuer's
 /// origin, the upstream's inline-script hashes (spec p2/09a), `edge.image-origins` (spec p2/05
-/// D11), `edge.connect-origins` (spec p6/04 C16) and the isolated UI origin, `'none'` while
-/// isolated UI is off (spec p4/14 C8).
-pub const HEADER_PLACEHOLDERS: [&str; 5] = [
-    "{issuerOrigin}",
-    "{scriptHashes}",
-    "{imageOrigins}",
-    "{connectOrigins}",
-    "{isolatedUiOrigin}",
-];
+/// D11) and `edge.connect-origins` (spec p6/04 C16). Kn-dev spec p4/16 C13 retired
+/// `{isolatedUiOrigin}`.
+pub const HEADER_PLACEHOLDERS: [&str; 4] = ["{issuerOrigin}", "{scriptHashes}", "{imageOrigins}", "{connectOrigins}"];
 
 /// The placeholders of `ui.map.image-url` (spec p2/05 → Map settings).
 pub const MAP_IMAGE_PLACEHOLDERS: [&str; 7] = ["lat", "lng", "zoom", "width", "height", "style", "token"];
@@ -746,8 +739,8 @@ mod tests {
     }
 
     /// Spec p1/10 → Security headers: profiles of token header names and field values; the
-    /// placeholders `{issuerOrigin}`, `{scriptHashes}`, `{imageOrigins}`, `{connectOrigins}`
-    /// (spec p6/04 C16) and `{isolatedUiOrigin}` (spec p4/14 C8) are the only braces.
+    /// placeholders `{issuerOrigin}`, `{scriptHashes}`, `{imageOrigins}` and `{connectOrigins}`
+    /// (spec p6/04 C16) are the only braces; kn-dev spec p4/16 C13 retired `{isolatedUiOrigin}`.
     #[test]
     fn response_header_profiles_accepts_profiles() {
         let value = json!({
@@ -758,7 +751,7 @@ mod tests {
             },
             "shell": {
                 "Content-Security-Policy":
-                    "script-src 'self' {scriptHashes}; form-action {issuerOrigin}; img-src 'self' data: {imageOrigins}; connect-src 'self' {issuerOrigin} {connectOrigins}; frame-src {isolatedUiOrigin}"
+                    "script-src 'self' {scriptHashes}; form-action {issuerOrigin}; img-src 'self' data: {imageOrigins}; connect-src 'self' {issuerOrigin} {connectOrigins}; frame-src 'none'"
             },
             "empty": {}
         });
@@ -786,6 +779,7 @@ mod tests {
             "{issuerOrigin",
             "{imageOrigin}",
             "{isolatedOrigin}",
+            "{isolatedUiOrigin}",
             "{connectorigins}",
             "{connect{imageOrigins}Origins}",
             "{imageOr{scriptHashes}igins}",

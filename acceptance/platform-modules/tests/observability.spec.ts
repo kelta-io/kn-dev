@@ -474,12 +474,13 @@ test.describe('P5.17 pages', forSlice('p5/17'), () => {
     const { requestId } = await traced(request, admin, PROBE);
     await waitForRequest(request, admin, requestId);
     await signIn(page);
-    await page.goto(uiPath(`/m/kn-observability/requests?requestId=${encodeURIComponent(requestId)}`));
-    const row = page.getByTestId('kn-observability-request-row').first();
+    await page.goto(uiPath('/m/kn-observability/requests'));
+    await page.getByTestId('view-node-filter-requestId-field-control').fill(requestId);
+    const row = page.getByTestId('view-node-requests-table-row').first();
     await expect(row).toBeVisible({ timeout: 60_000 });
-    await row.click();
+    await row.getByTestId('view-node-requests-table-action').first().click();
     await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/m\/kn-observability\/requests\/[0-9a-f]{32}$/);
-    await expect(page.getByTestId('kn-observability-span-row').first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('view-node-spans-tree-row').first()).toBeVisible({ timeout: 60_000 });
   });
 
   test("(browser) the log viewer opens a line's request", async ({ page, request }) => {
@@ -489,11 +490,13 @@ test.describe('P5.17 pages', forSlice('p5/17'), () => {
     const traceId = String(entry.attributes.traceId);
     await waitForLogs(request, admin, traceId);
     await signIn(page);
-    await page.goto(uiPath(`/m/kn-observability/logs?traceId=${traceId}`));
-    await expect(page.getByTestId('kn-observability-log-row').first()).toBeVisible({ timeout: 60_000 });
-    await page.getByTestId('kn-observability-trace-link').first().click();
+    await page.goto(uiPath('/m/kn-observability/logs'));
+    await page.getByTestId('view-node-filter-traceId-field-control').fill(traceId);
+    const row = page.getByTestId('view-node-logs-table-row').first();
+    await expect(row).toBeVisible({ timeout: 60_000 });
+    await row.getByTestId('view-node-logs-table-action').first().click();
     await expect.poll(() => new URL(page.url()).pathname).toMatch(new RegExp(`/m/kn-observability/requests/${traceId}$`));
-    await expect(page.getByTestId('kn-observability-span-row').first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('view-node-spans-tree-row').first()).toBeVisible({ timeout: 60_000 });
   });
 
   test('(browser) the monitoring pages are in the setup hub', async ({ page }) => {
@@ -511,8 +514,9 @@ test.describe('P5.17 pages', forSlice('p5/17'), () => {
     const { requestId } = await traced(request, anonymous, `/api/collections/${hostile}`);
     await waitForRequest(request, admin, requestId);
     await signIn(page);
-    await page.goto(uiPath(`/m/kn-observability/requests?requestId=${encodeURIComponent(requestId)}`));
-    const row = page.getByTestId('kn-observability-request-row').first();
+    await page.goto(uiPath('/m/kn-observability/requests'));
+    await page.getByTestId('view-node-filter-requestId-field-control').fill(requestId);
+    const row = page.getByTestId('view-node-requests-table-row').first();
     await expect(row).toBeVisible({ timeout: 60_000 });
     await expect(row.locator('img')).toHaveCount(0);
     expect(await page.evaluate(() => (globalThis as unknown as { __knObsXss?: number }).__knObsXss)).toBeUndefined();

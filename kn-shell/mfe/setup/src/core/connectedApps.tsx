@@ -7,7 +7,7 @@
 // it first. `core.connected-apps.grants` lists the app's grants, newest first, a cursor page at a
 // time, filters the active ones and revokes one after a confirm. kn-identity stays the authority:
 // a refusal is shown as its code's message, else as the server's detail.
-import type { RecordActionProps } from '@kn/shell-api';
+import type { RecordActionProps } from '@kn/blocks';
 import { type IssuerAnswer, useIssuer, useMessages } from '@kn/shell-api/setup';
 import {
   Badge,

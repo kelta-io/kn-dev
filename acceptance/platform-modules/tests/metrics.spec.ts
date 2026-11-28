@@ -434,11 +434,13 @@ test.describe('P5.18 dashboards', forSlice('p5/18'), () => {
     await traced(request, admin, PROBE);
     await signIn(page);
     await page.goto(uiPath('/m/kn-observability/overview'));
-    await expect(page.getByTestId('kn-observability-metric-tile').first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator('[data-testid="kn-observability-metric-tile"][data-metric="requests"]')).toBeVisible();
-    await expect(page.locator('[data-testid="kn-observability-metric-chart"][data-metric="requests"]')).toBeVisible();
-    await expect(page.locator('[data-testid="kn-observability-metric-chart"][data-metric="latency"]')).toBeVisible();
-    await expect(page.getByTestId('kn-observability-unavailable')).toHaveCount(0);
+    // The page is a catalog view (kn-dev spec p4/16 C10): kn.stat tiles and kn.chart parts, each
+    // under its node's `view-node-<id>`.
+    await expect(page.getByTestId('view-node-tile-requests').getByTestId('kn-stat-value')).toBeVisible({ timeout: 60_000 });
+    for (const chart of ['chart-requests', 'chart-latency']) {
+      await expect(page.getByTestId(`view-node-${chart}`).getByTestId('kn-chart')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId(`view-node-${chart}`).getByTestId('kn-chart-error')).toHaveCount(0);
+    }
   });
 
   test("(browser) endpoint performance opens an endpoint's requests", async ({ page, request }) => {
@@ -447,14 +449,12 @@ test.describe('P5.18 dashboards', forSlice('p5/18'), () => {
     await traced(request, admin, PROBE);
     await waitForEndpoint(request, admin, () => ({ ...since(start), 'page[size]': 100 }), () => true);
     await signIn(page);
-    await page.goto(uiPath('/m/kn-observability/performance?range=1h'));
-    const row = page.getByTestId('kn-observability-endpoint-row').first();
+    await page.goto(uiPath('/m/kn-observability/performance'));
+    const row = page.getByTestId('view-node-endpoints-table-row').first();
     await expect(row).toBeVisible({ timeout: 60_000 });
-    await row.click();
-    await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/m\/kn-observability\/requests$/);
-    const url = new URL(page.url());
-    expect(url.searchParams.get('method')).not.toBeNull();
-    await expect(page.getByTestId('kn-observability-request-row').first()).toBeVisible({ timeout: 60_000 });
+    await row.getByTestId('view-node-endpoints-table-action').first().click();
+    await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/m\/kn-observability\/endpoints\/[^/]+\/[^/]+\/requests$/);
+    await expect(page.getByTestId('view-node-requests-table-row').first()).toBeVisible({ timeout: 60_000 });
   });
 
   test('(browser) the error dashboard lists failing endpoints', async ({ page, request }) => {
@@ -463,21 +463,23 @@ test.describe('P5.18 dashboards', forSlice('p5/18'), () => {
     await traced(request, anonymous, PROBE);
     await waitForEndpoint(request, admin, () => ({ ...since(start), 'filter[hasErrors]': 'true', 'page[size]': 100 }), () => true);
     await signIn(page);
-    await page.goto(uiPath('/m/kn-observability/errors?range=1h'));
-    await expect(page.getByTestId('kn-observability-endpoint-row').first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator('[data-testid="kn-observability-metric-tile"][data-metric="errorRate"]')).toBeVisible();
-    await page.getByTestId('kn-observability-endpoint-row').first().click();
-    await expect.poll(() => new URL(page.url()).searchParams.get('status')).toMatch(/^[45]xx$/);
+    await page.goto(uiPath('/m/kn-observability/errors'));
+    const row = page.getByTestId('view-node-endpoints-table-row').first();
+    await expect(row).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('view-node-tile-errorRate')).toBeVisible();
+    await row.getByTestId('view-node-endpoints-table-action').first().click();
+    await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/m\/kn-observability\/endpoints\/[^/]+\/[^/]+\/requests$/);
   });
 
-  test('(browser) the range is kept in the URL', async ({ page }) => {
+  test('(browser) a range preset is the range of every part of the page', async ({ page }) => {
+    // kn-dev spec p4/16 C10: the range is view state, not the URL; each source binds it.
     test.skip(!browserConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_USERNAME and UI_PASSWORD');
     await signIn(page);
     await page.goto(uiPath('/m/kn-observability/overview'));
-    await page.getByRole('button', { name: '6h' }).click();
-    await expect.poll(() => new URL(page.url()).searchParams.get('range')).toBe('6h');
-    await page.reload();
-    await expect(page.getByRole('button', { name: '6h' })).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+    const preset = page.getByTestId('view-node-range').getByTestId('kn-date-range-preset-6h');
+    await preset.click();
+    await expect(preset).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+    await expect(page.getByTestId('view-node-tile-requests').getByTestId('kn-stat-value')).toBeVisible({ timeout: 60_000 });
   });
 
   test('(browser) the dashboards are in the setup hub', async ({ page }) => {

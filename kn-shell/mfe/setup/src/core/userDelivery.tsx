@@ -1,5 +1,5 @@
 // P2/17 explicit user-delivery commands. No mount effect, automatic retry or credential URL.
-import type { RecordActionProps } from '@kn/shell-api';
+import type { RecordActionProps } from '@kn/blocks';
 import { type IssuerAnswer, useIssuer, useMessages } from '@kn/shell-api/setup';
 import { Button, Dialog, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';

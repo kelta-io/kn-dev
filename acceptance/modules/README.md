@@ -2,7 +2,7 @@
 
 Playwright specs for Phase 4 (Module host v2 + SDKs, [`specs/p4/README.md`](../../specs/p4/README.md)):
 module manifests and versions, the platform registry, install and consent, invocation, events,
-module routes, module UI and the wasm sandbox. Kelta Next only. Every case is declared with
+module routes, the retirement of module code UI and the wasm sandbox. Kelta Next only. Every case is declared with
 `forSlice('p4/NN')` (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
@@ -18,17 +18,14 @@ all-in-one Phase 4 test stack (`KN_PHASE=4 KN_SLICES=p4/02`), and all 16 passed 
 upgrade and uninstall). p4/03 is built, and its 37 passed with p4/01's 47 and p4/02's 16 on a local
 all-in-one Phase 4 test stack (spec p4/03 B12: `env.sh` unsets `KN_SLICES`, so the run lists these
 four files). Slice p4/06's 24 ([`specs/p4/06-module-routes.md`](../../specs/p4/06-module-routes.md),
-§6): `tests/module-routes.spec.ts` (module routes through the edge), below. Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
-§6): `tests/module-ui.spec.ts` (module UI files served from the app origin, the plan's UI checks,
-the module namespace, module components in the catalog and the UI manifest, and five browser
-cases); p4/08 is built, and they typecheck and list but have not run, since no released kn-core pins it. Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invocation.md), §6):
+§6): `tests/module-routes.spec.ts` (module routes through the edge), below. Slice p4/11's 19, below. Slice p4/08's cases went with module code UI (spec p4/16 C21). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invocation.md), §6):
 `tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
 reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
 `tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):
 `tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/09's 26 ([`specs/p4/09-modules-pages.md`](../../specs/p4/09-modules-pages.md), §6):
 `tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. Slice p4/10's 15 ([`specs/p4/10-module-sdk.md`](../../specs/p4/10-module-sdk.md), §6):
-`tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
-`tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run: slice p4/14 is built, but its kn-core is not yet released or pinned (spec §10). Slice p4/12's 28 ([`specs/p4/12-billing.md`](../../specs/p4/12-billing.md), §6):
+`tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's cases went with it too. Slice p4/16's 14 ([`specs/p4/16-retire-module-ui.md`](../../specs/p4/16-retire-module-ui.md), §6):
+`tests/no-ui-code.spec.ts` (no door takes a `ui` member or a `components` file, nothing serves module code, and kn-files', kn-observability's and the generic HTML part's pages in the browser), below; they typecheck and list and have not run. Slice p4/12's 28 ([`specs/p4/12-billing.md`](../../specs/p4/12-billing.md), §6):
 `tests/billing.spec.ts` (kn-billing against `stripe-mock`: checkout, the portal, the Stripe webhook, its
 pages; and the module-route redirect answer), below. Slice p4/13's 26 ([`specs/p4/13-billing-entitlements.md`](../../specs/p4/13-billing-entitlements.md), §6):
 `tests/entitlements.spec.ts` (core's `user-entitlements` and member quotas with a fixture writer; kn-billing's
@@ -101,23 +98,6 @@ the grant afterwards. A permission a case's module defines is named in that modu
 (`ACC_<HEX>__…`, spec p4/03 C7). The install and apply lists are generic record reads, so they filter
 with `filter[moduleId][eq]`.
 
-## Module UI (slice p4/08)
-
-`tests/module-ui.spec.ts` writes each module bundle by hand with
-[`support/ui.ts`](support/ui.ts), as `knModule` would build it (spec p4/08 Annex E): one ES module
-that imports `registerComponent` from `@kn/shell-api`, `useState` from `react` and `jsx` from
-`react/jsx-runtime`, its `ui-manifest.json` with every file pinned, and the package's `components`
-rows. Its options make one fault at a time for the plan's UI checks (spec Annex D). A block renders
-`<p data-testid="acc-module-text">` and calls a hook, so it renders only on the shell's own React.
-`publishModule`'s `uiBundle` option serves such a bundle in place of the default one.
-
-Same-origin UI is for registered versions only (spec p4/08 C1), so most cases need `PLATFORM_*`:
-they register the version in the platform registry, install it in tenant A and remove both
-afterwards. The file route is tenantless (`/ui/modules/{id}/{uiSha256}/`), so the cases request it
-at `API_BASE_URL`'s origin with no credentials. The tampered-file case swaps the asset's bytes in the
-browser (`page.route`), since the stack serves only bytes it pinned. The namespace cases use a
-tenant version with no UI, so they need no `PLATFORM_*`.
-
 ## Module routes (slice p4/06)
 
 `tests/module-routes.spec.ts` installs a fixture module whose package holds a `module-routes.json`
@@ -133,31 +113,26 @@ messages. The permission case needs `MEMBER_TOKEN`, the isolation case `TENANT_B
 case `CORS_ORIGIN` (an origin the stack's CORS settings allow for tenant A, as `acceptance/edge/`).
 `errorMetaOf` reads an error's `meta` (`reason`).
 
-## Isolated UI (slice p4/14)
+## No module UI code (slice p4/16)
 
-`tests/isolated-ui.spec.ts` writes each isolated bundle by hand with
-[`support/isolated.ts`](support/isolated.ts): one self-contained ES module with no import (an
-isolated bundle shares nothing with the shell, spec I4) that speaks the bridge protocol
-`ui-bridge.v1` itself, so a case watches the wire. Its `mode` prop picks what the frame does once the
-bridge is up (render, probe its reach, try the network, navigate away, call routes, resize and
-navigate, reload), and it shows what it saw under `acc-isolated-*` test ids, which the browser cases
-read through `page.frameLocator`. Each case fetches the version by URL into tenant A (a tenant
-version, so its UI runs isolated) and installs it. The route case serves `routes/hello` in the
-module's space and checks that the one good bridge call, and none of the refused ones, reached it.
-
-The isolated host answers only to its own `Host`, and Node does not resolve `*.localhost`: the
-cases read the isolated origin from the UI manifest's `isolatedModules` and send each request to
-`API_BASE_URL`'s address with that `Host` (`hostFetch`). The stack must set the platform setting
-`edge.isolated-ui.origin`, as `acceptance/gate/fixtures.sh` and `scripts/stack-origin.sh` do with
-`KN_PHASE=4` (spec p4/14 C21). The two setting cases need `PLATFORM_*` and restore the value they
-change; the issuer half of the shared-origin case also reads `OIDC_ISSUER`. The cross-tenant check
-uses `TENANT_B_BASE_URL` when it is set.
+`tests/no-ui-code.spec.ts` ([`support/no-ui.ts`](support/no-ui.ts)) checks spec p4/16's doors with
+fixture versions whose manifest adds a `ui` member (`publishModule`'s `manifest` option: no version
+serves UI code any more) or whose package holds `records/components.json`. The retired-version case
+needs `RETIRED_MODULE_VERSION_ID`, a stored version of tenant A with a `ui` member from before the
+slice, and skips without it; on the gate, `acceptance/gate/fixtures.sh` stores one (step 12) and
+`./env.sh kn-modules` passes its id. The old isolated host is `ISOLATED_UI_HOST` (default
+`module-ui.localhost`), sent as the `Host` of a request to `API_BASE_URL`'s address and compared with
+an unknown host's answer. The browser cases read the view runtime's test ids (`view-node-<id>` plus
+the part's own): kn-files' attachments view as a `detail.tab` slot of a fresh collection (the reader
+case also needs `UI_MEMBER_*` and `MEMBER_TOKEN`, one user, with a read grant from spec p2/14's
+helper), kn-observability's packaged pages, and tenant views of `kn.data-table` over a fixture
+module's route and of `kn.html-document`.
 
 ## The module fixture
 
 [`support/module-fixture.mjs`](support/module-fixture.mjs) is a small HTTPS server in the Playwright
 worker's own process. It serves the files of the module versions the cases make (a manifest, a
-package, a UI bundle, a wasm component, any file) at URLs the stack fetches, and records every
+package, a wasm component, any file) at URLs the stack fetches, and records every
 request it receives, so a case can check what the stack sent and how often. Slices p4/01, p4/02,
 p4/03, p4/06 and p4/11 share it; no case reaches the internet.
 
@@ -200,8 +175,8 @@ p4/03, p4/06 and p4/11 share it; no case reaches the internet.
   fixture is on the stack's network there.
 
 [`support/modules.ts`](support/modules.ts) builds on it. `publishModule(moduleFixture, options)`
-serves one module version in a fresh space: `kn-module.json`, the package document `kn-package.json`
-and a UI bundle `ui/ui-manifest.json` with one asset, every digest correct. Its options change one
+serves one module version in a fresh space: `kn-module.json` and the package document
+`kn-package.json`, every digest correct. Its options change one
 file's answer or the manifest, so a case can make one fault at a time.
 
 The fixture's own checks run without a stack: `npm run test:helpers` (the acceptance workflow runs
@@ -236,16 +211,16 @@ network as `kn-conformance`, with the module's input fixtures on stdin.
 
 | Target | Module | Inputs | Expected (`conformance/<target>.json`) |
 |---|---|---|---|
-| `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 55 pass; `version.ui`, `version.wasm-components` skip |
-| `conformance-stub-wasm` | the same stub's wasm-only version (`/wasm/kn-module.json`) | none | 4 pass; every call check and the version checks of what it lacks skip |
-| `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 49 pass; the UI, wasm, action, SSE and WebSocket checks skip |
-| `kn-alerting` (`TARGETS=kn-alerting`) | `kn-alerting-conformance` | `conformance/inputs/kn-alerting.json` (kn-alerting's own `kn-conformance.json` at `v0.2.0`) | 43 pass, 14 skip: the UI, wasm, action, event, port, raw-body, SSE and WebSocket checks |
-| `kn-support` (`TARGETS=kn-support`) | `kn-support-conformance` | `conformance/inputs/kn-support.json` (kn-support's own `kn-conformance.json` at `v0.3.0`) | 42 pass, 12 skip; `kitArgs` deselects three more (below) |
+| `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 56 pass; `version.wasm-components` skips |
+| `conformance-stub-wasm` | the same stub's wasm-only version (`/wasm/kn-module.json`) | none | 5 pass; every call check and the version checks of what it lacks skip |
+| `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 50 pass; the wasm, action, SSE and WebSocket checks skip |
+| `kn-alerting` (`TARGETS=kn-alerting`) | `kn-alerting-conformance` | `conformance/inputs/kn-alerting.json` (kn-alerting's own `kn-conformance.json` at `v0.2.0`) | 44 pass, 13 skip: the wasm, action, event, port, raw-body, SSE and WebSocket checks |
+| `kn-support` (`TARGETS=kn-support`) | `kn-support-conformance` | `conformance/inputs/kn-support.json` (kn-support's own `kn-conformance.json` at `v0.4.0`) | 42 pass, 12 skip; `kitArgs` deselects three more (below) |
 
 A declared skip prints an `INFO` line, which is no case. Anything else fails: a check that fails
 or errors, an unknown status, a skip the file does not declare, a declared skip that ran, an
 expected check the kit did not report, or one the file does not list. The gate list's count is the
-sum of the targets' passes (108). Before the first target, every secret string of the input
+sum of the targets' passes (111). Before the first target, every secret string of the input
 fixtures is registered in the run's secret inventory (`REGISTER_SECRET`), so a leak of one in a log
 fails the run. A kit, stub or kn-billing release that adds or changes a check updates the expected
 file and the count in the same PR. `acceptance/gate/test/conformance.test.mjs` runs the script
@@ -268,8 +243,8 @@ kit signs for `kn-native://kn-notify`, sends no token and serves its keys at
 kn-observability's). Before the run the probe copies
 tenant A's row into the replica's database, recreates the replica (it reads
 `platform.public-base-url`, the issuer it checks), and seeds a volume with the manifest, the
-fixtures (tenant A) and the token. 34 checks pass; the lifecycle, async, event, route (`route.ui-claim` too: kn-notify has no HTTP route), token and
-UI/wasm/settings/routes version checks skip (`conformance/kn-notify.json`).
+fixtures (tenant A) and the token. 35 checks pass; the lifecycle, async, event, route (`route.ui-claim` too: kn-notify has no HTTP route), token and
+wasm/settings/routes version checks skip (`conformance/kn-notify.json`).
 
 The `kn-mcp` and `kn-observability` targets (kn-dev spec p5/23 C9, `conformance-p5.sh`) run the
 same way on the split gate stack only, against `kn-mcp-conformance` and
@@ -291,7 +266,8 @@ the kit's in-process run in each crate's `conformance_tests`.
 The Phase 6 targets (kn-dev spec p6/11 C6) take their outcomes from each module's own
 `conformance.yml` report at the tag the gate pins (`moduleVersion`, which `distribution.py check`
 compares with the pin): kn-alerting `v0.2.0` (run 44792758692) and kn-support `v0.3.0` (run
-45196803345). A pin that moves a module moves its file, from that tag's report, in the same PR.
+45196803345). The renamed check `version.no-ui` (kn-dev spec p4/16 C2 (d)) passes for every target
+whose version ships no `ui`; kn-support's file names `0.4.0`, its first version without one. A pin that moves a module moves its file, from that tag's report, in the same PR.
 `kn-alerting` and `kn-support` are http modules, so they run like `kn-billing`, against twins in
 the `conformance` profile that trust the kit's issuer and name no stack service; the default
 `TARGETS` stays the first three, and the Phase 6 list runs each alone (`TARGETS=kn-alerting`,
@@ -445,8 +421,7 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/service-principals.spec.ts` | `core.modules.signing-jwks`, `core.modules.service-principals` |
 | `tests/install-consent.spec.ts` | `core.modules.install-plan`, `core.modules.registry` |
 | `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |
-| `tests/module-ui.spec.ts` | `core.modules.ui-bundles`, `sdk.plugin-sdk` |
-| `tests/isolated-ui.spec.ts` | `core.modules.ui-bundles` |
+| `tests/no-ui-code.spec.ts` | `core.modules.ui-bundles`, `sdk.plugin-sdk` |
 | `tests/module-routes.spec.ts` | `core.modules.invocation` |
 | `tests/invocation.spec.ts` | `core.modules.invocation` |
 | `tests/module-events.spec.ts` | `core.modules.event-delivery` |

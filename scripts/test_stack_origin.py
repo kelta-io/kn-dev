@@ -1,8 +1,7 @@
 """scripts/stack-origin.sh against a fake issuer and settings API on loopback: no stack.
 
-Covers spec p4/14 C21: with KN_PHASE=4 the script sets `edge.isolated-ui.origin` to
-`module-ui.localhost` on the stack origin's scheme and port, once, keeps it on a rerun, and leaves
-a stack whose core has no such setting alone. Spec p5/19 C12: a sign-in whose token answer holds a
+Covers spec p4/16 C19: the script never sets `edge.isolated-ui.origin`, the retired isolated
+module UI origin, in any phase. Spec p5/19 C12: a sign-in whose token answer holds a
 refresh token revokes its grant at the discovery document's revocation endpoint before it exits.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -161,26 +160,14 @@ class StackOrigin(unittest.TestCase):
         self.assertEqual(result.stdout, '')
         return result.stderr
 
-    def test_phase_4_sets_the_isolated_origin_once_and_keeps_it(self):
+    def test_no_phase_sets_the_retired_isolated_origin(self):
+        # A stack whose core still knows the setting (a pin before p4/16) is not written either.
         fake, port = self.serve(DEFAULTS)
-        log = self.run_script(port, 4)
-        self.assertEqual(fake.values[ISOLATED][1], f'http://module-ui.localhost:{port}')
-        self.assertIn(f'set {ISOLATED} to http://module-ui.localhost:{port}', log)
-        self.assertEqual(fake.writes.count(ISOLATED), 1)
-        log = self.run_script(port, 4)
-        self.assertEqual(fake.writes.count(ISOLATED), 1)
-        self.assertIn(f'{ISOLATED} is already http://module-ui.localhost:{port}', log)
-
-    def test_before_phase_4_the_isolated_origin_is_not_touched(self):
-        fake, port = self.serve(DEFAULTS)
-        self.run_script(port, 3)
-        self.assertNotIn(ISOLATED, fake.writes)
-
-    def test_a_stack_without_the_setting_is_left_alone(self):
-        fake, port = self.serve(set(DEFAULTS) - {ISOLATED})
-        log = self.run_script(port, 4)
-        self.assertNotIn(ISOLATED, fake.writes)
-        self.assertIn('isolated module UI stays off', log)
+        for phase in (3, 4):
+            log = self.run_script(port, phase)
+            self.assertNotIn(ISOLATED, fake.writes)
+            self.assertNotIn('module-ui.localhost', log)
+            self.assertNotIn('isolated', log)
 
     def test_a_sign_in_with_a_refresh_token_revokes_its_grant(self):
         fake, port = self.serve(DEFAULTS)

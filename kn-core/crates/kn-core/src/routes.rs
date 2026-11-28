@@ -44,8 +44,6 @@ pub struct CoreState {
     modules: ModulesState,
     module_signing: crate::module_signing::ModuleSigningState,
     module_routes: crate::module_routes::ModuleRoutes,
-    module_ui: core_modules::ui_files::UiFiles,
-    isolated_ui: core_modules::isolated_ui::IsolatedUi,
     internal_calls: crate::internal::InternalCalls,
     connected_apps: crate::connected_apps::AppsState,
     federation: crate::federation::Federation,
@@ -80,8 +78,6 @@ impl CoreState {
         modules: ModulesState,
         module_signing: crate::module_signing::ModuleSigningState,
         module_routes: crate::module_routes::ModuleRoutes,
-        module_ui: core_modules::ui_files::UiFiles,
-        isolated_ui: core_modules::isolated_ui::IsolatedUi,
         internal_calls: crate::internal::InternalCalls,
         connected_apps: crate::connected_apps::AppsState,
         federation: crate::federation::Federation,
@@ -106,8 +102,6 @@ impl CoreState {
             modules,
             module_signing,
             module_routes,
-            module_ui,
-            isolated_ui,
             internal_calls,
             connected_apps,
             federation,
@@ -141,21 +135,9 @@ impl FromRef<CoreState> for crate::connected_apps::AppsState {
     }
 }
 
-impl FromRef<CoreState> for core_modules::isolated_ui::IsolatedUi {
-    fn from_ref(state: &CoreState) -> Self {
-        state.isolated_ui.clone()
-    }
-}
-
 impl FromRef<CoreState> for crate::internal::InternalCalls {
     fn from_ref(state: &CoreState) -> Self {
         state.internal_calls.clone()
-    }
-}
-
-impl FromRef<CoreState> for core_modules::ui_files::UiFiles {
-    fn from_ref(state: &CoreState) -> Self {
-        state.module_ui.clone()
     }
 }
 
@@ -299,8 +281,6 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);
-    let routes = core_modules::ui_files::add(routes);
-    let routes = core_modules::isolated_ui::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 

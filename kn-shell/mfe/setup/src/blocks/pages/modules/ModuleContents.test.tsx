@@ -42,9 +42,13 @@ const PACKAGE = {
       collection: 'event-types',
       records: [{ eventType: 'acc-billing.paid', displayName: 'Paid', triggerable: true }],
     }),
-    file('records/components.json', {
-      collection: 'components',
-      records: [{ key: 'acc-billing.invoice', displayName: 'Invoice', placements: ['view'] }],
+    file('records/ui-views.json', {
+      collection: 'ui-views',
+      records: [{ name: 'acc-billing.invoice', displayName: 'Invoice' }],
+    }),
+    file('records/ui-routes.json', {
+      collection: 'ui-routes',
+      records: [{ name: 'acc-billing.invoices', path: '/app/invoices' }],
     }),
     file('module-routes.json', {
       formatVersion: 1,
@@ -56,7 +60,7 @@ const PACKAGE = {
   ],
 };
 
-const DECLARED = versionResource({ manifest: MANIFEST, package: PACKAGE, uiSha256: 'e'.repeat(64) });
+const DECLARED = versionResource({ manifest: MANIFEST, package: PACKAGE });
 
 function api(extra: Record<string, (request: ApiRequest) => Response> = {}) {
   return {
@@ -136,8 +140,10 @@ describe('kn.module-contents (kn-dev spec p4/09 C12)', () => {
     expect(screen.getByTestId('module-contents-routes-plans')).toHaveTextContent('API_ACCESS');
     expect(screen.getByTestId('module-contents-extensions-guard')).toHaveTextContent('hook');
     expect(screen.getByTestId('module-contents-extensions-totals')).toHaveTextContent('validator');
-    expect(screen.getByTestId('module-contents-ui-bundle')).toHaveTextContent('isolated');
+    // A module's UI is its views and routes (kn-dev spec p4/16): no bundle line.
+    expect(screen.queryByTestId('module-contents-ui-bundle')).toBeNull();
     expect(screen.getByTestId('module-contents-ui-acc-billing.invoice')).toHaveTextContent('Invoice');
+    expect(screen.getByTestId('module-contents-ui-acc-billing.invoices')).toHaveTextContent('/app/invoices');
     expect(screen.getByTestId('module-contents-files-kn-module.json')).toHaveTextContent('700 B');
     // Ports are decided among the tenant's installs.
     expect(await screen.findByTestId('module-contents-ports-billing.entitlements')).toHaveTextContent(

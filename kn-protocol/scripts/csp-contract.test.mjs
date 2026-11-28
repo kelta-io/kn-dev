@@ -52,50 +52,12 @@ const directivesOf = (csp) => new Map(csp.split(';').map((directive) => {
   return [name, sources]
 }))
 
-test('isolated-ui is the sandboxed, network-closed profile of the isolated host (kn-dev spec p4/14 C6)', () => {
-  const { api, 'isolated-ui': isolated } = definition.default
-  assert.deepEqual(isolated, {
-    'Content-Security-Policy': "sandbox allow-scripts; default-src 'none'; script-src 'self' {scriptHashes}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'",
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': `${api['Permissions-Policy']}, payment=(), usb=(), serial=(), hid=(), bluetooth=(), display-capture=(), clipboard-read=(), clipboard-write=()`,
-    'Cross-Origin-Resource-Policy': 'cross-origin',
-    'Strict-Transport-Security': api['Strict-Transport-Security'],
-  })
-  const directives = directivesOf(isolated['Content-Security-Policy'])
-  // Scripts only, never same-origin, forms, popups, modals or top navigation.
-  assert.deepEqual(directives.get('sandbox'), ['allow-scripts'])
-  assert.deepEqual(directives.get('connect-src'), ["'none'"])
-  assert.equal(directives.has('frame-ancestors'), false, 'no frame-ancestors (D9)')
-  assert.equal(isolated['X-Frame-Options'], undefined, 'no X-Frame-Options: the shell frames it')
-  for (const name of Object.keys(isolated)) assert.doesNotMatch(name, /^access-control-/i, 'core sets Access-Control-Allow-Origin itself')
-})
-
-test("the shell frames the isolated origin and nothing else (kn-dev spec p4/14 C8)", () => {
+test("the shell frames no other document, and no isolated module host is left (kn-dev spec p4/16 C13)", () => {
   const directives = directivesOf(definition.default.shell['Content-Security-Policy'])
-  assert.deepEqual(directives.get('frame-src'), ['{isolatedUiOrigin}'])
-  // The shell never runs or fetches anything from the isolated origin.
-  for (const name of ['script-src', 'connect-src', 'img-src', 'style-src', 'font-src', 'default-src']) {
-    assert.ok(!directives.get(name).includes('{isolatedUiOrigin}'), name)
-  }
+  assert.deepEqual(directives.get('frame-src'), ["'none'"])
+  assert.equal(definition.default['isolated-ui'], undefined, 'no isolated-ui profile')
   const pattern = new RegExp(definition.schema.additionalProperties.additionalProperties.pattern)
-  assert.ok(pattern.test('frame-src {isolatedUiOrigin}'))
-  assert.ok(!pattern.test('frame-src {unknownPlaceholder}'))
-  assert.match(definition.description, /\{isolatedUiOrigin\}.*'none'/)
-})
-
-test('edge.isolated-ui.origin is a protected platform setting: empty, or an origin with no path (kn-dev spec p4/14 C2)', () => {
+  assert.ok(!pattern.test('frame-src {isolatedUiOrigin}'), 'no {isolatedUiOrigin} placeholder')
   const records = JSON.parse(readFileSync(new URL('../modules/kn-edge/package/platform/setting-definitions.json', import.meta.url), 'utf8')).records
-  const setting = records.find((record) => record.key === 'edge.isolated-ui.origin')
-  assert.equal(setting.default, '')
-  assert.deepEqual(setting.allowedScopes, ['platform'])
-  assert.equal(setting.exposure, 'platform')
-  assert.equal(setting.protected, true)
-  const pattern = new RegExp(setting.schema.pattern)
-  for (const ok of ['', 'https://kelta-modules.example', 'https://ui.kelta-modules.example:8443', 'http://localhost', 'http://localhost:8080', 'http://module-ui.localhost:8080', 'http://127.0.0.1:9000', 'http://127.255.0.1', 'http://[::1]:8080']) {
-    assert.ok(pattern.test(ok), ok)
-  }
-  for (const bad of ['https://kelta-modules.example/', 'https://kelta-modules.example/ui', 'http://kelta-modules.example', 'http://10.0.0.1', 'http://128.0.0.1', 'https://user@kelta-modules.example', 'https://Kelta-Modules.example', 'https://kelta-modules.example?x', 'https://kelta-modules.example#x', 'ftp://kelta-modules.example', 'https://*.example', 'http://localhost.evil.example']) {
-    assert.ok(!pattern.test(bad), bad)
-  }
+  assert.equal(records.find((record) => record.key === 'edge.isolated-ui.origin'), undefined, 'no edge.isolated-ui.origin setting')
 })

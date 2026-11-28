@@ -477,10 +477,9 @@ check "  the runner receives the CA by content" same_ca run
 check "  phase three sends no test CA bundle" lacks "KN_GATE_TEST_CA_BUNDLE"
 check "  and the runner receives none" bash -c '[[ $(cat "$1") == "<unset>" ]]' _ "$T/log.bundle-run"
 check "  and gives the runner no module-fixture alias" lacks "network-alias module-fixture"
-check "  and no isolated origin host" lacks "module-ui.localhost"
 
-# Phase 4 (spec p4/15 C3): the runner is `module-fixture` on the stack's network and reaches the
-# isolated UI origin through loopback; the test CA bundle reaches compose and the runner by content.
+# Phase 4 (spec p4/15 C3): the runner is `module-fixture` on the stack's network, with no isolated
+# UI host (spec p4/16 C19); the test CA bundle reaches compose and the runner by content.
 for file in compose.p4.test.yaml compose.p4.gate.yaml compose.split.p4.yaml compose.split.p4.test.yaml compose.split.p4.gate.yaml; do
   printf 'x-kn-phase: 4\nservices: {}\n' > "$phase_root/$file"
 done
@@ -507,7 +506,8 @@ EXTRA='KN_GATE_PHASE=4' gate run split 1
 check "phase four split run passes" code_is 0
 check "  the split gate overlay of phase four comes last" \
   has "-f $phase_root/compose.split.p4.test.yaml -f $phase_root/compose.split.p4.gate.yaml up"
-check "  the runner is module-fixture on the stack's network" has "--network stub_default --network-alias module-fixture --add-host module-ui.localhost:127.0.0.1"
+check "  the runner is module-fixture on the stack's network" has "--network stub_default --network-alias module-fixture"
+check "  and maps no isolated origin host" lacks "module-ui.localhost"
 check "  the test CA bundle reaches the runner by content" has "-e KN_GATE_TEST_CA_BUNDLE"
 check "  the runner receives the bundle file's content" same_bundle run
 check "  and so does the host's compose" same_bundle up
@@ -557,7 +557,7 @@ check "phase five split run passes" code_is 0
 check "  the split gate overlay of phase five comes last" \
   has "-f $phase_root/compose.split.p5.test.yaml -f $phase_root/compose.split.p5.gate.yaml up"
 check "  the runner is module-fixture and sns-fixture on the stack's network" \
-  has "--network stub_default --network-alias module-fixture --add-host module-ui.localhost:127.0.0.1 --network-alias sns-fixture"
+  has "--network stub_default --network-alias module-fixture --network-alias sns-fixture"
 check "  the runner reaches Keycloak on the stack's network" has "-e KEYCLOAK_URL=https://keycloak:8443"
 check "  and the relay stand-in's Mailpit" has "-e RELAY_MAILPIT_URL=http://mailpit-relay:8025"
 for variable in KN_GATE_KEYCLOAK_CERT KN_GATE_KEYCLOAK_KEY KN_GATE_LGTM_TEMPO KN_GATE_RELAY_CERT KN_GATE_RELAY_KEY KN_GATE_RELAY_AUTH KN_GATE_CLI_PINNED_FILES \

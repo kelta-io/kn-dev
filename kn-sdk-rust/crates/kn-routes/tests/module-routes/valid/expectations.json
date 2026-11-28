@@ -498,5 +498,55 @@
         "responseHeaders": "module"
       }
     ]
+  },
+  "stream-download": {
+    "moduleId": "acc-files",
+    "derived": [
+      {
+        "id": "module.acc-files.file-content",
+        "owner": "module:acc-files",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-files/files/*/content",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 15000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      },
+      {
+        "id": "module.acc-files.files",
+        "owner": "module:acc-files",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-files/files",
+        "methods": [
+          "GET"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "http",
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
   }
 }

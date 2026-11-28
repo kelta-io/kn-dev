@@ -329,74 +329,13 @@
         "description": { "type": ["string", "null"], "maxLength": 500, "description": "The provider's `provides[].description` of the port; null without a provider or a description." }
       }
     },
-    "ui": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["sha256", "runs", "components", "disclosure"],
-          "additionalProperties": false,
-          "description": "(kn-dev spec p4/08 C2) A registered version's UI: it runs on the app origin as whoever opens it. Registration is the platform-wide trust decision; this consent is a choice among versions the operator trusts.",
-          "properties": {
-            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest (`uiSha256`)." },
-            "runs": { "const": "same-origin" },
-            "components": {
-              "type": "array",
-              "description": "Each `components` item of the package, in key order.",
-              "items": {
-                "type": "object",
-                "required": ["key", "displayName", "placements"],
-                "additionalProperties": false,
-                "properties": {
-                  "key": { "type": "string", "maxLength": 200 },
-                  "displayName": { "type": "string", "maxLength": 200 },
-                  "placements": { "type": "array", "items": { "enum": ["view", "slot", "record-action"] } }
-                }
-              }
-            },
-            "disclosure": {
-              "const": "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.",
-              "description": "What same-origin code can reach, in words (kn-dev spec p4/08 C2, D10). The registration's `meta.disclosure` holds the same sentence."
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["sha256", "runs", "components", "disclosure"],
-          "additionalProperties": false,
-          "description": "(kn-dev spec p4/14 C17) A tenant version's UI: each placed block runs in a sandboxed frame on the isolated origin, behind the `ui-bridge.v1` message bridge, never as the person. While isolated UI is off the plan holds the blocker `MODULE_UI_ISOLATION_UNAVAILABLE` at `/ui`. An upgrade to a version whose UI digest differs sets `sha256` to the new digest and lists a `ui` widening; `runs` never changes inside one upgrade.",
-          "properties": {
-            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest (`uiSha256`)." },
-            "runs": { "const": "isolated" },
-            "components": {
-              "type": "array",
-              "description": "Each `components` item of the package, in key order. An isolated version places blocks only, in views and slot assignments (I1, I2).",
-              "items": {
-                "type": "object",
-                "required": ["key", "displayName", "placements"],
-                "additionalProperties": false,
-                "properties": {
-                  "key": { "type": "string", "maxLength": 200 },
-                  "displayName": { "type": "string", "maxLength": 200 },
-                  "placements": { "type": "array", "items": { "enum": ["view", "slot"] } }
-                }
-              }
-            },
-            "disclosure": {
-              "const": "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.",
-              "description": "What isolated code can reach, in words (kn-dev spec p4/14 C17, T6, T11)."
-            }
-          }
-        },
-        { "type": "null" }
-      ]
-    },
     "widening": {
       "type": "object",
       "required": ["kind", "pointer", "before", "after"],
       "additionalProperties": false,
       "description": "One way an upgrade gives the module more than the installed version had (C25).",
       "properties": {
-        "kind": { "enum": ["system", "object", "field", "capability", "egress", "credential", "requires", "ui", "baseUrl", "source"] },
+        "kind": { "enum": ["system", "object", "field", "capability", "egress", "credential", "requires", "baseUrl", "source"] },
         "pointer": { "$ref": "#/$defs/pointer", "description": "Into the new version's manifest, or into `file` when the widening names one." },
         "file": { "const": "module-routes.json", "description": "(kn-dev spec p4/06 C6) Present on a route's widening (`kind: capability`, `pointer` `/routes/<n>` into the new version's `module-routes.json`): an added route, a route that becomes `public`, a changed `permission`, an added method, a changed `kind` or a changed `path`. `before` and `after` hold the members that changed (`before` null for an added route). A removed route or method and a changed `timeoutMs` or `maxBodyBytes` do not widen." },
         "before": { "description": "The installed version's value (null when it had none)." },
@@ -405,7 +344,7 @@
     },
     "consent": {
       "type": "object",
-      "required": ["grants", "capabilities", "egress", "credentials", "requires", "ui", "widened"],
+      "required": ["grants", "capabilities", "egress", "credentials", "requires", "widened"],
       "additionalProperties": false,
       "description": "What the admin consents to, all or nothing (C5; README design call 4).",
       "properties": {
@@ -429,7 +368,6 @@
         },
         "credentials": { "type": "array", "items": { "$ref": "#/$defs/credential" } },
         "requires": { "type": "array", "items": { "$ref": "#/$defs/requirement" } },
-        "ui": { "$ref": "#/$defs/ui" },
         "quotas": {
           "type": "array",
           "minItems": 1,
@@ -685,7 +623,6 @@
             "egress": ["modules.example.com:443"],
             "credentials": [{ "key": "stripe", "type": "api-key", "present": false }],
             "requires": [{ "port": "kn-notify.send", "version": 1, "optional": false, "provider": "kn-notify", "description": "Sends email from your tenant with its message templates." }],
-            "ui": null,
             "widened": []
           },
           "package": {

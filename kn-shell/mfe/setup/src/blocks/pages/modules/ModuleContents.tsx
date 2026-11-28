@@ -13,11 +13,12 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import {
   COLLECTIONS,
-  COMPONENTS,
   MODULE_ROUTES_FILE,
   MODULE_VERSIONS_PATH,
   TENANT_MODULE_APPLIES_PATH,
   TENANT_MODULES_PATH,
+  UI_ROUTES,
+  VIEWS,
 } from '../../../api.ts';
 import { text } from '../props.ts';
 import { useInstall } from './ModuleHeader.tsx';
@@ -154,24 +155,21 @@ export function declaredEntries(
           details: present([joined(COLLECTIONS, validator.collections), joined('operations', validator.operations)]),
         })),
       ];
-    case 'ui': {
-      const digest = declared.version.uiSha256;
-      if (digest === null) {
-        return [];
-      }
+    case 'ui':
+      // A module's UI is catalog views (kn-dev spec p4/16): the views and routes its package ships.
       return [
-        {
-          key: 'bundle',
-          badges: [declared.version.source === 'platform' ? 'same-origin' : 'isolated'],
-          details: [digest],
-        },
-        ...packageRows(files, COMPONENTS).map((row) => ({
-          key: str(row.key) ?? '',
+        ...packageRows(files, VIEWS).map((row) => ({
+          key: str(row.name) ?? '',
           label: str(row.displayName) ?? undefined,
-          details: present([joined('placements', row.placements)]),
+          badges: ['view'],
+          details: [],
+        })),
+        ...packageRows(files, UI_ROUTES).map((row) => ({
+          key: str(row.name) ?? '',
+          badges: ['route'],
+          details: present([str(row.path)]),
         })),
       ];
-    }
     case 'files':
       return declared.version.files.map((file) => ({
         key: str(file.path) ?? '',

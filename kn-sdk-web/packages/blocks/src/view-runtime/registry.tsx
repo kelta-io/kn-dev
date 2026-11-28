@@ -6,6 +6,8 @@
 import {
   Button,
   type ButtonProps,
+  EmptyState,
+  type EmptyStateProps,
   Grid,
   Page,
   PageHeader,
@@ -130,6 +132,17 @@ const IMPLEMENTATIONS: Readonly<
       >
         {slots.children}
       </Section>
+    ),
+  },
+  'kn.empty-state': {
+    Component: ({ testId, props, slots }) => (
+      <EmptyState
+        testId={testId}
+        title={as<string>(props.title)}
+        {...(props.description === undefined ? {} : { description: as<string>(props.description) })}
+        {...(props.icon === undefined ? {} : { icon: as<NonNullable<EmptyStateProps['icon']>>(props.icon) })}
+        {...(slots.action === undefined ? {} : { action: slots.action })}
+      />
     ),
   },
   'kn.grid': { Component: ({ slots }) => <Grid>{slots.children}</Grid> },

@@ -31,6 +31,10 @@ pub const METRICS_SUMMARY: &str = "metrics-summary";
 pub const METRICS_SERIES: &str = "metrics-series";
 /// See [`REQUESTS`].
 pub const METRICS_ENDPOINTS: &str = "metrics-endpoints";
+/// `GET /requests/{traceId}/spans`: the trace's spans as resources (kn-dev spec p4/16 C10).
+pub const REQUEST_SPANS: &str = "request-spans";
+/// `GET /requests/{traceId}/spans/{spanId}`: one span with its attributes (p4/16 C10).
+pub const REQUEST_SPAN: &str = "request-span";
 
 /// What the handlers share.
 #[derive(Clone)]
@@ -45,10 +49,11 @@ impl Api {
         Self { query, settings }
     }
 
-    /// The six routes, registered on `builder`.
+    /// The eight routes, registered on `builder`.
     pub fn register(self, builder: kn_module::Builder) -> kn_module::Builder {
         let (requests, request, logs) = (self.clone(), self.clone(), self.clone());
-        let (summary, series, endpoints) = (self.clone(), self.clone(), self);
+        let (summary, series, endpoints) = (self.clone(), self.clone(), self.clone());
+        let (spans, span) = (self.clone(), self);
         builder
             .route(REQUESTS, move |call| {
                 let api = requests.clone();
@@ -73,6 +78,14 @@ impl Api {
             .route(METRICS_ENDPOINTS, move |call| {
                 let api = endpoints.clone();
                 async move { api.metric_endpoints(call).await }
+            })
+            .route(REQUEST_SPANS, move |call| {
+                let api = spans.clone();
+                async move { api.request_spans(call).await }
+            })
+            .route(REQUEST_SPAN, move |call| {
+                let api = span.clone();
+                async move { api.request_span(call).await }
             })
     }
 
@@ -241,24 +254,89 @@ impl Api {
         if let Some((name, _)) = call.query_pairs().into_iter().next() {
             return refused(&Refusal::parameter(&name));
         }
-        let Some(trace) = call
-            .rest()
-            .strip_prefix("/requests/")
-            .filter(|id| !id.contains('/'))
-            .and_then(TraceId::parse)
-        else {
+        let segments = rest_segments(&call);
+        let Some(trace) = trace_of(&segments, 2) else {
+            return invalid_trace();
+        };
+        match self.query.request(&scope, &trace).await {
+            Ok(detail) => detail_document(&call, &detail),
+            Err(error) => query_error(&error),
+        }
+    }
+
+    /// The trace's spans, each a `spans` resource, oldest first: the rows of a view's interval
+    /// tree (kn-dev spec p4/16 C10). The trace id is the path's, checked as `request`'s.
+    async fn request_spans(&self, call: RouteCall) -> RouteAnswer {
+        let Some(scope) = TenantScope::of(&call) else {
+            return not_found();
+        };
+        if let Some((name, _)) = call.query_pairs().into_iter().next() {
+            return refused(&Refusal::parameter(&name));
+        }
+        let segments = rest_segments(&call);
+        let Some(trace) = trace_of(&segments, 3).filter(|_| segments[2] == "spans") else {
+            return invalid_trace();
+        };
+        match self.query.request(&scope, &trace).await {
+            Ok(detail) => {
+                let base = own_path(&call);
+                let data = detail
+                    .spans
+                    .iter()
+                    .map(|span| span_resource(span, &base))
+                    .collect();
+                rendered(Document::collection(data).render(StatusCode::OK))
+            }
+            Err(error) => query_error(&error),
+        }
+    }
+
+    /// One span of the trace, by its id, with its attributes (kn-dev spec p4/16 C10); a span the
+    /// tenant's trace does not hold is `404 SPAN_NOT_FOUND`.
+    async fn request_span(&self, call: RouteCall) -> RouteAnswer {
+        let Some(scope) = TenantScope::of(&call) else {
+            return not_found();
+        };
+        if let Some((name, _)) = call.query_pairs().into_iter().next() {
+            return refused(&Refusal::parameter(&name));
+        }
+        let segments = rest_segments(&call);
+        let Some(trace) = trace_of(&segments, 4).filter(|_| segments[2] == "spans") else {
+            return invalid_trace();
+        };
+        let wanted = segments[3];
+        if !span_id(wanted) {
             return answer(
                 StatusCode::BAD_REQUEST,
                 ErrorObject::new(
                     StatusCode::BAD_REQUEST,
-                    "INVALID_TRACE_ID",
-                    "A trace id is 32 hexadecimal digits, not all zeros.",
+                    "INVALID_SPAN_ID",
+                    "A span id is 16 hexadecimal digits.",
                 )
                 .with_title("Bad Request"),
             );
-        };
+        }
         match self.query.request(&scope, &trace).await {
-            Ok(detail) => detail_document(&call, &detail),
+            Ok(detail) => match detail
+                .spans
+                .iter()
+                .find(|span| span.span_id.eq_ignore_ascii_case(wanted))
+            {
+                Some(span) => {
+                    let base = own_path(&call);
+                    let base = base.strip_suffix(&format!("/{wanted}")).unwrap_or(&base);
+                    rendered(Document::resource(span_resource(span, base)).render(StatusCode::OK))
+                }
+                None => answer(
+                    StatusCode::NOT_FOUND,
+                    ErrorObject::new(
+                        StatusCode::NOT_FOUND,
+                        "SPAN_NOT_FOUND",
+                        "This span is not in the request's trace.",
+                    )
+                    .with_title("Not Found"),
+                ),
+            },
             Err(error) => query_error(&error),
         }
     }
@@ -501,6 +579,49 @@ fn detail_document(call: &RouteCall, detail: &TraceDetail) -> RouteAnswer {
 }
 
 /// RFC 3339, UTC, whole seconds (spec p5/18 C8).
+/// The segments of the call's path below the module, without the leading `/`.
+fn rest_segments(call: &RouteCall) -> Vec<&str> {
+    call.rest().trim_start_matches('/').split('/').collect()
+}
+
+/// The trace id of `/requests/{traceId}…` when the path has exactly `count` segments.
+fn trace_of(segments: &[&str], count: usize) -> Option<TraceId> {
+    (segments.len() == count && segments.first() == Some(&"requests"))
+        .then(|| segments.get(1).copied().and_then(TraceId::parse))
+        .flatten()
+}
+
+fn invalid_trace() -> RouteAnswer {
+    answer(
+        StatusCode::BAD_REQUEST,
+        ErrorObject::new(
+            StatusCode::BAD_REQUEST,
+            "INVALID_TRACE_ID",
+            "A trace id is 32 hexadecimal digits, not all zeros.",
+        )
+        .with_title("Bad Request"),
+    )
+}
+
+/// A span id: 16 hexadecimal digits.
+fn span_id(value: &str) -> bool {
+    value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A span as a `spans` resource: its id is the span id; `base` is the spans path.
+fn span_resource(span: &SpanRow, base: &str) -> Value {
+    let mut attributes = match span_value(span) {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    attributes.remove("spanId");
+    Resource::new("spans", span.span_id.clone())
+        .attributes(attributes)
+        .self_link(format!("{base}/{}", span.span_id))
+        .build()
+        .unwrap_or(Value::Null)
+}
+
 fn seconds(at: Timestamp) -> String {
     at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }

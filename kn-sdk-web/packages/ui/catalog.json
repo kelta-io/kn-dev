@@ -652,13 +652,16 @@
     "events": [],
     "icon": "info",
     "key": "kn.empty-state",
-    "placements": [],
+    "placements": [
+      "view"
+    ],
     "propsSchema": {
       "additionalProperties": false,
       "properties": {
         "description": {
           "title": "Description",
           "type": "string",
+          "x-kn-bindable": true,
           "x-kn-order": 1
         },
         "icon": {
@@ -670,6 +673,7 @@
         "title": {
           "title": "Title",
           "type": "string",
+          "x-kn-bindable": true,
           "x-kn-order": 0
         }
       },
@@ -678,6 +682,9 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "A call to action (a Button).",
@@ -685,11 +692,12 @@
         "name": "action"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": "empty-state"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

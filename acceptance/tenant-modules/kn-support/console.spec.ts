@@ -578,17 +578,17 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
     // The related list links its first column (kn-sdk-web RelatedList); the row itself is not a link.
     await page.getByRole('row').filter({ hasText: 'inbound' }).first().getByRole('link', { name: 'inbound' }).click();
     await expect(page).toHaveURL(new RegExp(`/m/kn-support/messages/${message.id}`));
-    const frame = page.getByTestId('mail-body-frame');
+    const frame = page.getByTestId('view-node-mail-body-document-frame');
     await expect(frame).toBeVisible();
     expect(await frame.getAttribute('sandbox'), 'an empty sandbox: no script, no same origin').toBe('');
     expect(await frame.getAttribute('referrerpolicy')).toBe('no-referrer');
-    const body = page.frameLocator('[data-testid="mail-body-frame"]');
+    const body = page.frameLocator('[data-testid="view-node-mail-body-document-frame"]');
     await expect(body.getByText('reader').first()).toBeVisible();
     await expect(body.locator('img[src^="http"]')).toHaveCount(0);
-    await expect(page.getByTestId('mail-body-remote-images')).toBeVisible();
-    await page.getByTestId('mail-body-load-images').click();
+    await expect(page.getByTestId('view-node-mail-body-document-remote-images')).toBeVisible();
+    await page.getByTestId('view-node-mail-body-document-load-images').click();
     await expect(body.locator('img[src^="https://tracker.example.com/"]').first()).toBeAttached();
-    expect(await page.getByTestId('mail-body-frame').getAttribute('sandbox'), 'loading images adds no sandbox token').toBe('');
+    expect(await page.getByTestId('view-node-mail-body-document-frame').getAttribute('sandbox'), 'loading images adds no sandbox token').toBe('');
   });
 
   test('(browser) an agent claims and replies from the thread page and the reply shows in the thread', async ({ page, request }) => {

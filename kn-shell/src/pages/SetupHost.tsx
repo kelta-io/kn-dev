@@ -36,7 +36,6 @@ import { recheckMs, ViewGate, type ViewGateState } from '../realtime/viewGate.ts
 import { BundleKeysContext } from '../router/build.tsx';
 import { useShell } from '../shell/context.tsx';
 import { VIEW_ADAPTERS } from '../views/adapters.ts';
-import { ModuleViewBlocks } from '../views/moduleBlocks.tsx';
 import { NotFound } from './status.tsx';
 import { useViewBlocks } from './viewBlocks.ts';
 import { readUiView } from './viewReads.ts';
@@ -182,19 +181,15 @@ function MountedChrome({
   }, [outlets, onBroken, view.contentHash]);
   return (
     <OutletRegistryContext.Provider value={outlets}>
-      <ModuleViewBlocks view={view} base={registry}>
-        {(resolved) => (
-          <ViewRuntime
-            view={view}
-            routeParams={NO_PARAMS}
-            principalKey={principalKey}
-            setupRoute
-            message={resolve}
-            registry={resolved}
-            adapters={VIEW_ADAPTERS}
-          />
-        )}
-      </ModuleViewBlocks>
+      <ViewRuntime
+        view={view}
+        routeParams={NO_PARAMS}
+        principalKey={principalKey}
+        setupRoute
+        message={resolve}
+        registry={registry}
+        adapters={VIEW_ADAPTERS}
+      />
     </OutletRegistryContext.Provider>
   );
 }

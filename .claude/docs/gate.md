@@ -18,8 +18,8 @@ then `kn-automation`; spec p3/16); Phase 4's is `acceptance/gate/p4.yaml` (every
 `KN_PHASE=4`, then `kn-modules` and the `kn-conformance` probe; from phase 4 the runner container is
 `module-fixture` on the stack's network and receives `KN_GATE_TEST_CA_BUNDLE`; spec p4/15). At phase 4
 the gate stacks run the module services by digest (`.claude/docs/stacks.md` → The module services in
-the gate); `fixtures.sh` waits for their `/livez` (`KN_GATE_MODULE_READY`; `/readyz` stays 503 until a module's first call) and reads
-`edge.isolated-ui.origin` back before the suites run (C8). `acceptance/modules/conformance.sh` runs
+the gate); `fixtures.sh` waits for their `/livez` (`KN_GATE_MODULE_READY`; `/readyz` stays 503 until a module's first call) before the suites
+run. `acceptance/modules/conformance.sh` runs
 the kit once per target with `compose run --rm --use-aliases kn-conformance` against the module
 twins of the compose profile `conformance`, and prints one PASS per expected pass of
 `acceptance/modules/conformance/<target>.json` (a declared skip is an INFO line, never a case; the

@@ -66,6 +66,11 @@ const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 /** Refuses a nesting no bounded view has, before a recursive walk could exhaust the stack. */
 const MAX_WALK_DEPTH = 256;
 
+/** A `module-route` source's query name: a name or one bracketed member; `page` is the runtime's. */
+const QUERY_NAME = /^[a-z][A-Za-z0-9]*(\[[a-z][A-Za-z0-9]*\])?$/;
+const isQueryName = (value: string): boolean =>
+  value.length <= 64 && QUERY_NAME.test(value) && !/^page(\[|$)/.test(value);
+
 const isName = (value: unknown): value is string =>
   typeof value === 'string' &&
   NAME.test(value) &&
@@ -500,7 +505,7 @@ function moduleRouteProblems(source: Readonly<Record<string, unknown>>, pointer:
     invalid(`${pointer}/query`);
   }
   for (const name of Object.keys(isRecord(source.query) ? source.query : {})) {
-    if (!isName(name)) {
+    if (!isQueryName(name)) {
       invalid(`${pointer}/query/${name}`);
     }
   }

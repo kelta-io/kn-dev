@@ -1,4 +1,4 @@
-// `moduleRoute` (kn-dev spec p4/14 C15, §6 C15): only `/{slug}/modules/<id>` and below,
+// `moduleRoute` (kn-dev spec p4/14 C15, §6 C15; p4/16): only `/{slug}/modules/<id>` and below,
 // `Authorization` only there, refusals before `fetch`, no `401` handling, a refresh before sending
 // only for a token past `exp`, no retry.
 import { describe, expect, it, vi } from 'vitest';
@@ -84,6 +84,22 @@ describe('destination', () => {
     expect(calls.map((call) => call.url)).toEqual([url]);
     expect(answer.status).toBe(200);
     expect(decode(answer.body)).toBe('ok');
+  });
+
+  it('sends a bracketed name as written, its value encoded (spec p4/16 G1)', async () => {
+    const { fetch, calls } = fakeFetch(() => text(200));
+    await client(fetch).moduleRoute({
+      method: 'GET',
+      path: '/acme/modules/acc-example/series',
+      query: [
+        ['filter[from]', '2026-11-01T00:00:00+01:00'],
+        ['page[size]', '50'],
+        ['a b&[', 'v'],
+      ],
+    });
+    expect(calls[0]?.url).toBe(
+      `${ORIGIN}/acme/modules/acc-example/series?filter[from]=2026-11-01T00%3A00%3A00%2B01%3A00&page[size]=50&a%20b%26[=v`,
+    );
   });
 
   it('sends the query as encodeURIComponent pairs, in order', async () => {
@@ -346,6 +362,17 @@ describe('timeout, limits and streams', () => {
     await expect(api.moduleRoute(request)).rejects.toMatchObject({ kind: 'too-large' });
     const exact = await client(fakeFetch(() => text(200, 'x'.repeat(10))).fetch).moduleRoute(request);
     expect(exact.body.byteLength).toBe(10);
+  });
+
+  it('a body shorter than its Content-Length was cut off: network, never a short answer', async () => {
+    const request = { method: 'GET' as const, path: '/acme/modules/acc-example/file' };
+    const short = fakeFetch(() => text(200, 'x'.repeat(5), { 'Content-Length': '20' }));
+    await expect(client(short.fetch).moduleRoute(request)).rejects.toMatchObject({ kind: 'network' });
+    // An encoded answer's length counts the encoded bytes: no check.
+    const encoded = fakeFetch(() => text(200, 'x'.repeat(5), { 'Content-Length': '3', 'Content-Encoding': 'gzip' }));
+    expect((await client(encoded.fetch).moduleRoute(request)).body.byteLength).toBe(5);
+    const whole = fakeFetch(() => text(200, 'x'.repeat(5), { 'Content-Length': '5' }));
+    expect((await client(whole.fetch).moduleRoute(request)).body.byteLength).toBe(5);
   });
 
   it('an event stream is aborted: unsupported', async () => {

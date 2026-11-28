@@ -686,6 +686,7 @@ describe('faults', () => {
         'kn.choice-input',
         'kn.data-table',
         'kn.date-range-input',
+        'kn.empty-state',
         'kn.favorite-toggle',
         'kn.grid',
         'kn.html-document',

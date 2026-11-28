@@ -64,7 +64,7 @@ on:
         type: string
         required: true
       args:
-        description: Extra kn-conformance arguments, e.g. `--skip version.ui`.
+        description: Extra kn-conformance arguments, e.g. `--skip version.no-ui`.
         type: string
         default: ""
 

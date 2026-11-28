@@ -212,7 +212,7 @@ Every module repository's CI calls [`.github/workflows/module-conformance.yml`](
   `KN_MODULE_NATIVE_ID`, `KN_MODULE_LISTEN` and `KN_MODULE_PROBE_LISTEN` are always set),
   `module-port` (8080), `fixtures`, `native` (a native module's id: no token, the kit's internal
   JWKS behind a generated internal token), `manifest` (default the module's own well-known URL),
-  `kit-version`, `args` (extra kit arguments, e.g. `--skip version.ui`).
+  `kit-version`, `args` (extra kit arguments, e.g. `--skip version.no-ui`).
 - **Verdict:** the report (`conformance-report.v1`) is uploaded as
   `kn-conformance-report-<run id>-<attempt>`; exit `1` (a check failed or erred) or `2` (usage)
   fails the job. Every step has a timeout; the containers end after 1 h even if the job dies.

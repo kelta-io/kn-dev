@@ -114,9 +114,6 @@ pub struct AuthzState {
     pub(crate) config_types: crate::config_api::TypesCell,
     pub(crate) views: Option<Arc<crate::views::Views>>,
     pub(crate) records: Option<core_api::RecordsState<crate::RecordGate>>,
-    /// Kn-dev spec p4/08 C7: the tenant's module bundles for the UI manifest; `None` lists none.
-    pub(crate) module_bundles: Option<Arc<dyn core_api::ui_manifest::ModuleBundles>>,
-    pub(crate) isolated_modules: Option<Arc<dyn core_api::ui_manifest::IsolatedModules>>,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -209,19 +206,6 @@ impl AuthzState {
         self
     }
 
-    /// Kn-dev spec p4/08 C7: where `GET /api/ui/manifest` reads the tenant's module bundles.
-    pub fn with_module_bundles(mut self, bundles: Arc<dyn core_api::ui_manifest::ModuleBundles>) -> Self {
-        self.module_bundles = Some(bundles);
-        self
-    }
-
-    /// The manifest's isolated modules (kn-dev spec p4/14 C9).
-    #[must_use]
-    pub fn with_isolated_modules(mut self, isolated: Arc<dyn core_api::ui_manifest::IsolatedModules>) -> Self {
-        self.isolated_modules = Some(isolated);
-        self
-    }
-
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -275,8 +259,6 @@ impl AuthzState {
             config_types: crate::config_api::TypesCell::default(),
             views: None,
             records: None,
-            module_bundles: None,
-            isolated_modules: None,
         }
     }
 
@@ -774,6 +756,14 @@ async fn manifest(
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
+    // Kn-dev spec p4/16: the routes distribution platform modules serve every tenant.
+    let platform_routes = match state.authorization.as_ref().and_then(|a| a.platform_module_routes()) {
+        Some(platform) => platform
+            .served(None)
+            .await
+            .map_err(|e| ApiError::busy(&format!("The platform module routes cannot be read: {e}")))?,
+        None => Vec::new(),
+    };
     let registry = state.pipeline.registry();
     let collections = |name: &str| registry.get(name);
     let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components), Some(slots), Some(themes)) = (
@@ -825,23 +815,6 @@ async fn manifest(
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
             .await
             .map_err(core_metadata::WriteError::Database)?;
-        // Kn-dev spec p4/08 C7: the install facts in this `TenantTx`, each version's UI from the
-        // process's index; no blob is read.
-        let installed = match &state.module_bundles {
-            Some(bundles) => bundles
-                .installed(&mut tx)
-                .await
-                .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
-            None => Vec::new(),
-        };
-        // Kn-dev spec p4/14 C9: the isolated installs, each UI from the isolated index.
-        let isolated = match &state.isolated_modules {
-            Some(isolated) => isolated
-                .installed(&mut tx, &slug)
-                .await
-                .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
-            None => Vec::new(),
-        };
         // Kn-dev spec p4/12 C34: the installs' stored routes, in this `TenantTx`.
         let module_routes: Vec<(String, String, String, Value, Option<Value>)> = sqlx::query_as(MANIFEST_MODULE_ROUTES)
             .bind(caller.tenant.id.as_uuid())
@@ -860,8 +833,6 @@ async fn manifest(
             setup_views,
             messages,
             inputs,
-            installed,
-            isolated,
             module_routes,
             row_reads,
         ))
@@ -879,8 +850,6 @@ async fn manifest(
         setup_views,
         messages,
         inputs,
-        installed,
-        isolated,
         module_routes,
         row_reads,
     ) = match read {
@@ -943,11 +912,6 @@ async fn manifest(
         &menu_input,
         &slot_rows,
         theme_row.as_ref(),
-        &[
-            ui_manifest::module_bundles(&installed, &component_rows),
-            ui_manifest::isolated_modules(&isolated, &component_rows),
-        ]
-        .concat(),
         held,
     )
     .map_err(|e| ApiError::internal(&e))?;
@@ -963,7 +927,7 @@ async fn manifest(
         Value::Bool(crate::safe_mode::eligible(&caller)),
     );
     // Kn-dev spec p4/12 C34: the module routes the caller may call, for `kn.module-route-button`.
-    let module_routes: Vec<ui_manifest::ModuleRouteRow> = module_routes
+    let mut module_routes: Vec<ui_manifest::ModuleRouteRow> = module_routes
         .into_iter()
         .map(
             |(module, status, key, definition, answer)| ui_manifest::ModuleRouteRow {
@@ -975,6 +939,24 @@ async fn manifest(
             },
         )
         .collect();
+    // Kn-dev spec p4/16: the routes a distribution platform module serves every tenant (it has no
+    // install row), from the source the view checks read, so the client and the server agree.
+    {
+        let installed: std::collections::BTreeSet<String> =
+            module_routes.iter().map(|row| row.module.clone()).collect();
+        module_routes.extend(
+            platform_routes
+                .into_iter()
+                .filter(|(module, _, _)| !installed.contains(module))
+                .map(|(module, key, definition)| ui_manifest::ModuleRouteRow {
+                    module,
+                    status: "active".to_owned(),
+                    key,
+                    definition,
+                    answer: None,
+                }),
+        );
+    }
     extra.insert(
         "moduleRoutes".into(),
         Value::Array(ui_manifest::module_routes(&module_routes, |name| {

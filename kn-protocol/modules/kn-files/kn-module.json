@@ -1,19 +1,13 @@
 {
   "protocolVersion": 2,
   "id": "kn-files",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Kelta files",
-  "description": "Attachments on records: presigned uploads straight to the platform's S3-compatible store, downloads as attachments, cleanup when a record goes, the kn-files.attachments port and the attachments component.",
+  "description": "Attachments on records: presigned uploads straight to the platform's S3-compatible store, downloads as attachments, cleanup when a record goes, the kn-files.attachments port and the attachments view.",
   "tier": "platform",
   "package": {
     "path": "kn-package.json",
-    "sha256": "808b54987b98b436980baf8ab36e42f7f653d976a6b86a143626021f911ab939"
-  },
-  "ui": {
-    "manifest": {
-      "path": "ui/ui-manifest.json",
-      "sha256": "bba805c263d4213575c3880a518d0f08a3ef83f2205f1529a68d107274f14fc9"
-    }
+    "sha256": "299f2a7a6b93eb85fd3a29691ca0ee22723653207c241216640235b18234aec2"
   },
   "jobs": [
     {

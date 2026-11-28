@@ -31,8 +31,8 @@
 #                           split gate stack only (compose.split.p5.gate.yaml): each split binary
 #                           reads core's internal API for its settings and tenant check, which the
 #                           kit does not serve. Each trusts the kit's issuer and its native JWKS.
-#                           The manifest is inputs/<target>/ (the module's kn-module.json,
-#                           kn-package.json and, for kn-observability, its ui/); the fixtures are
+#                           The manifest is inputs/<target>/ (the module's kn-module.json and
+#                           kn-package.json); the fixtures are
 #                           inputs/<target>.json (the module's own kn-conformance.json) with tenant
 #                           A added, whose tenant check the twin makes at core. Before its run the
 #                           probe recreates the twin and seeds a volume as for kn-notify.

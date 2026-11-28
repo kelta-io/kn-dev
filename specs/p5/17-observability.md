@@ -1,5 +1,8 @@
 # P5.17 — kn-observability: tenant telemetry, the request log and logs
 
+> **Amended by [p4/16](../p4/16-retire-module-code-ui.md) C10** (C21, C22, C26): the pages are
+> views of catalog parts; no UI bundle.
+>
 > **Status:** 🔵 Building (implementer, 2026-11-17: built, in review). Spec reviewed (Craig,
 > 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). The
 > reviewer bot's 15 findings are answered in §9. **Built in the monorepo:** kn-observability is the
@@ -274,7 +277,7 @@ batch and the backend's ingestion; a case polls up to 90 s for its own request.
 | C8 | `kn_core::modules_it::route_calls::metrics_carry_no_tenant_or_module_label` (existing, unchanged) |
 | C18 | `kn_core::vault_it::module_platform_credential_answers_only_the_modules_own_type`, `::tenant_scope_and_non_distribution_modules_are_404`, `::needs_the_internal_token` |
 | C20 | `core_modules::seed::tests::only_a_native_platform_distribution_version_holds_module_routes`, `::public_or_streaming_platform_routes_are_refused`, `::register_writes_and_withdraw_deletes_platform_edge_routes`; `kn_core::modules_it::routes::platform_module_routes_serve_every_tenant`, `::platform_module_route_call_is_native_with_its_claims`, `::platform_module_route_checks_the_permission`, `::no_native_address_is_not_deployed`; `kn_core::modules_it::installs::platform_version_install_is_tier_not_allowed` (existing) |
-| C21, C22 | `kn_core::modules_it::platform_content::package_ui_reaches_every_tenant`; `kn_core::ui_manifest_it::platform_module_bundle_is_listed` |
+| C21, C22 | `kn_core::modules_it::platform_content::package_ui_reaches_every_tenant`; `kn_core::ui_manifest_it::platform_module_ships_no_ui_code` (p4/16: no bundle) |
 | C23 | `kn_core::modules_it::routes::platform_module_routes_wait_for_the_seed` |
 
 ### Internal (kn-observability)

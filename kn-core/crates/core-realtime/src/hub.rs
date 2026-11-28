@@ -89,7 +89,9 @@ pub fn manifest_input(collection: &str) -> bool {
             | "profile-system-permissions"
             | "profile-object-permissions"
             | "permissions"
-            // Kn-dev spec p4/08 C8: an install's apply, disable or settle changes `moduleBundles`.
+            // Kn-dev spec p4/12 C34: an install's apply, disable or settle changes `moduleRoutes`
+            // (the routes of `active` installs). Kn-dev spec p4/16 C12 removed `moduleBundles`,
+            // but the manifest still depends on installs through this member, so the input stays.
             | "tenant-modules"
     )
 }

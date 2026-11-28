@@ -653,38 +653,6 @@
       "responseHeaders": "cacheable"
     },
     {
-      "id": "core.ui.modules",
-      "base": "root",
-      "tenant": false,
-      "path": "/ui/modules/**",
-      "methods": [
-        "GET",
-        "HEAD"
-      ],
-      "target": {
-        "service": "kn-core"
-      },
-      "auth": "public",
-      "responseHeaders": "cacheable"
-    },
-    {
-      "id": "core.ui.isolated",
-      "base": "isolated-ui",
-      "tenant": true,
-      "path": "/module-ui/**",
-      "methods": [
-        "GET",
-        "HEAD"
-      ],
-      "target": {
-        "service": "kn-core"
-      },
-      "auth": "public",
-      "cors": "upstream",
-      "responseHeaders": "isolated-ui",
-      "forwardCredentials": false
-    },
-    {
       "id": "core.api.admin.module-signing-keys",
       "base": "root",
       "tenant": true,

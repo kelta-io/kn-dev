@@ -9,11 +9,12 @@ export const PROFILES = 'profiles';
 // one is also the member that lists the profiles.
 export const MFA_REQUIRED = ['never', 'always', 'profiles'] as const;
 export const COMPONENTS = 'components';
-// A module's installs (kn-dev spec p4/03 C1): the catalog page names a module component's version.
+// A module's installs (kn-dev spec p4/03 C1).
 export const TENANT_MODULES = 'tenant-modules';
 export const THEMES = 'ui-themes';
 export const SLOT_ASSIGNMENTS = 'ui-slot-assignments';
 export const VIEWS = 'ui-views';
+export const UI_ROUTES = 'ui-routes';
 // The vault's resources (kn-dev spec p3/05 C11, C15).
 export const CREDENTIALS = 'credentials';
 export const CREDENTIAL_TYPES = 'credential-types';

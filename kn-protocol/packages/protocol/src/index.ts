@@ -460,7 +460,7 @@ export type UiManifest = {
     [key: string]: unknown;
   };
   data: UiManifestManifest;
-  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestTheme | UiManifestModuleBundle | UiManifestIsolatedModule))[];
+  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestTheme))[];
   links?: UiManifestLinks;
   meta?: Record<string, unknown>;
 };
@@ -503,7 +503,7 @@ export type ViewDefinition = {
 };
 
 /**
- * One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A param or query value that is not a non-empty string without `/` (a number or boolean query value is sent as text) leaves the source missing. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.
+ * One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A `params` value that is not a non-empty string without `/` leaves the source missing, so no request goes. A `query` value that resolves to null or `''` omits that parameter; a number or boolean query value is sent as text. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.
  *
  * Source: `schemas/ui/view.v1.schema.json#/$defs/moduleRouteSource`.
  */
@@ -515,6 +515,7 @@ export type ViewDefinitionModuleRouteSource = {
   route: string;
   /** One value per `*` segment of the route's path, in order. */
   params?: ViewDefinitionLiteralOrBinding[];
+  /** The query parameters, each `name` or one bracketed member `name[member]` (`filter[from]`); never `page` or `page[…]`, which the runtime owns (`pageSize`, `links.next`). */
   query?: { [key: string]: ViewDefinitionLiteralOrBinding };
   pageSize?: number;
   activation?: ViewDefinitionActivation;
@@ -659,18 +660,9 @@ export type UiBundleManifest = {
 };
 
 /**
- * UI bridge v1 (ui-bridge.v1)
- *
- * The message bridge between the shell and one isolated module frame (kn-dev spec p4/14 C13–C16, Annex B). A frame is an `<iframe sandbox="allow-scripts">` on the isolated origin, so its origin is opaque. The handshake is two window messages (`$defs/handshake`): the frame posts `hello` to `parent`, the host answers `connect` with one `MessageChannel` port, once per frame element. From then on every message is a structured-clone plain object on that port (`$defs/portMessage`): host to frame `init` (first), `props`, `context`, `reply`; frame to host `resize`, `emit`, `navigate`, `call`, `cancel`. Each port message is validated against this schema and its limits; an invalid one with an `id` gets a `reply` with `BRIDGE_INVALID`, one without is dropped. No message carries a token, a cookie, a `Kn-*` header, the person's or the tenant's id, a setting, a record or the page's URL (C16). Limits (protocol constants, also `$defs/limits`): handshake timeout 10000 ms from the frame's first `load` when no `hello` came yet; `hello` repeated every 100 ms until a port; 32 frames per page; `resize` 30 a second and `emit` 20 a second per frame, the rest dropped; `navigate` needs activation (the frame element focused, one per focus); a port message, its `body` excluded, at most 262144 bytes as JSON; `call.body` at most 1048576 bytes; an answer's body at most 4194304 bytes; 4 calls in flight per frame; `emit.payload` at most 65536 bytes as JSON; `resize.height` clamped to 0–8192; `call.query` at most 64 pairs and 2048 bytes in all; `navigate.params` at most 16 entries of 256 characters; `call.path` at most 1024 characters, whose grammar is the host's check (`BRIDGE_NOT_ALLOWED`). `schemas/ui/ui-bridge-vectors.json` holds valid and invalid messages.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json`.
- */
-export type UiBridgeMessage = (UiBridgeMessageHandshake | UiBridgeMessagePortMessage);
-
-/**
  * Module manifest v2 (2.0.0-draft)
  *
- * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
+ * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. A `ui` member is `uiCodeRetired` at `/ui`, also checked before this schema: a module's UI is catalog views in its package, with no UI code (kn-dev spec p4/16 C1). Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
  *
  * Source: `schemas/module/manifest.v2.schema.json`.
  */
@@ -690,10 +682,6 @@ export type ModuleManifest = {
   baseUrl?: string;
   /** The package document (`package-document.v1`), relative to the manifest. */
   package: ModuleManifestPinnedFile;
-  ui?: {
-    /** The bundle's `ui-manifest.json` (`ui-bundle-manifest.v1`), whose `name` is the module's `id` and `version` its `version`; its `files` pin each asset with an SRI `sha256-…`, relative to the `ui-manifest.json`. */
-    manifest: ModuleManifestPinnedFile;
-  };
   /** The wasm code the version pins (spec p4/11). Keys are unique (`unique`). */
   wasmComponents?: ModuleManifestWasmComponent[];
   actions?: ModuleManifestAction[];
@@ -2566,7 +2554,7 @@ export type UiManifestLinks = {
 
 /** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/identifier`. */
 export type UiManifestIdentifier = {
-  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-themes" | "ui-module-bundles" | "ui-isolated-modules";
+  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-themes";
   id: string;
 };
 
@@ -2626,22 +2614,6 @@ export type UiManifestManifest = {
       });
       [key: string]: unknown;
     };
-    /** (kn-dev spec p4/08 C7) The tenant's installs whose UI may run same-origin: a registered version (the platform registry) with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code. */
-    moduleBundles: {
-      data: (UiManifestIdentifier & {
-        type?: "ui-module-bundles";
-        [key: string]: unknown;
-      })[];
-      [key: string]: unknown;
-    };
-    /** (kn-dev spec p4/14 C9) The tenant's installs whose UI runs isolated: a tenant version with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included; empty while isolated UI is off (the platform setting `edge.isolated-ui.origin` empty or refused, or no `isolated-ui` profile in `edge.response-headers`). Separate from `moduleBundles`, and a module id is in at most one of the two. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code. */
-    isolatedModules: {
-      data: (UiManifestIdentifier & {
-        type?: "ui-isolated-modules";
-        [key: string]: unknown;
-      })[];
-      [key: string]: unknown;
-    };
     /** The ui-themes row the caller's effective `ui.theme.active` names (kn-dev spec p2/23 → Manifest), always included, or null: the built-in theme. */
     theme: {
       data: (null | UiManifestIdentifier & {
@@ -2654,68 +2626,6 @@ export type UiManifestManifest = {
   };
   links: UiManifestLinks;
 };
-
-/**
- * (kn-dev spec p4/08 C7, Annex C) Where an install's module bundle is and its pin; kn-shell's loader takes it only after its checks L1–L6. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.
- *
- * Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/moduleBundle`.
- */
-export type UiManifestModuleBundle = {
-  type: "ui-module-bundles";
-  /** The install's id. */
-  id: string;
-  attributes: {
-    moduleId: string;
-    /** The installed module version. */
-    version: string;
-    /** `/ui/modules/{moduleId}/{uiSha256}/ui-manifest.json`: the file route (C3). */
-    manifest: string;
-    /** The SRI form of `uiSha256`. */
-    integrity: string;
-    /** Each key of the stored UI manifest's `exposes` (`<moduleId>.<name>`) with its kind and, for a block, the contract compiled from the tenant's `components` row of that key. No contract is read from the bundle. */
-    exposes: { [key: string]: UiManifestModuleExpose };
-  };
-};
-
-/**
- * (kn-dev spec p4/14 C9, Annex C) Where an isolated install's frames are; kn-shell renders one sandboxed frame per placed block, after its checks IL1–IL6, and never fetches, preloads or imports a file of it. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.
- *
- * Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/isolatedModule`.
- */
-export type UiManifestIsolatedModule = {
-  type: "ui-isolated-modules";
-  /** The install's id. */
-  id: string;
-  attributes: {
-    moduleId: string;
-    /** The installed module version. */
-    version: string;
-    /** The module's display name, shown as text in the attribution line above each frame (C18), always beside the module id. */
-    name: string;
-    /** The absolute URL `{isolated origin}/{slug}/module-ui/{moduleId}/{uiSha256}/frames/`; a frame's `src` is it followed by `encodeURIComponent(key)` and `.html`. The shell refuses a ref whose origin is its own or the issuer's, or whose path is not exactly this for the current slug (IL2). */
-    frames: string;
-    /** Each `block` key of the stored UI manifest's `exposes` (`<moduleId>.<name>`), with the contract compiled from the tenant's `components` row of that key, whose `slots` are always `[]` (I3). An isolated version exposes blocks only (I1). */
-    exposes: { [key: string]: UiManifestIsolatedExpose };
-  };
-};
-
-/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/isolatedExpose`. */
-export type UiManifestIsolatedExpose = {
-  kind: "block";
-  contract: UiManifestComponentContract & {
-    slots?: unknown;
-    [key: string]: unknown;
-  };
-};
-
-/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/moduleExpose`. */
-export type UiManifestModuleExpose = ({
-  kind: "block";
-  contract: UiManifestComponentContract;
-} | {
-  kind: "action";
-  contract: null;
-});
 
 /**
  * What the view runtime checks a node against (`ViewComponentContract`, kn-dev spec p2/29 R5), compiled from a `components` row: its `version`; its `propsSchema` without the author-only keywords (`title`, `description`, `examples`, and `x-kn-*` except `x-kn-bindable`) as `props`; its slots' `name` and `multiple`; its events' names. `schemas/ui/component-contract-vectors.json` fixes the compilation for kn-core and kn-shell.
@@ -2920,6 +2830,13 @@ export type UiSafeEntryDocument = {
  * Source: `schemas/ui/view.v1.schema.json#/$defs/name`.
  */
 export type ViewDefinitionName = string;
+
+/**
+ * A `module-route` source's query parameter name (kn-dev spec p4/16 G1): a name, or a name with one bracketed member (`filter[from]`). `page` and `page[…]` are the runtime's: it sends `pageSize` as `page[size]` and follows `links.next`.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/queryName`.
+ */
+export type ViewDefinitionQueryName = string;
 
 /**
  * Unique across the whole view, text nodes included; `view-node-<id>` is its test id.
@@ -3664,261 +3581,6 @@ export type ViewRenderDocumentViewStamp = {
 /** Source: `schemas/ui/ui-bundle-manifest.v1.schema.json#/$defs/path`. */
 export type UiBundleManifestPath = string;
 
-/**
- * Window message, frame to `parent`, target origin `"*"`. Posted when the frame's entry runs and again every `helloRepeatMs` until the frame takes a port. The host takes it only when `event.source` is the frame element's `contentWindow`, `event.origin` is `"null"`, the element has seen fewer than two `load` events and no port was posted yet; every later `hello` is ignored.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/hello`.
- */
-export type UiBridgeMessageHello = {
-  kn: "bridge";
-  type: "hello";
-  protocol: 1;
-};
-
-/**
- * Window message, host to the frame's `contentWindow`, target origin `"*"`, transferring exactly one `MessagePort` (`port2`). Posted once per frame element. The frame side takes it only when `event.source === window.parent`, the data is exactly this shape, `event.ports` holds exactly one port, and it has taken no port before; every later `connect` is ignored.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/connect`.
- */
-export type UiBridgeMessageConnect = {
-  kn: "bridge";
-  type: "connect";
-  protocol: 1;
-};
-
-/**
- * The two window messages. Every other window message is ignored by both sides.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/handshake`.
- */
-export type UiBridgeMessageHandshake = (UiBridgeMessageHello | UiBridgeMessageConnect);
-
-/**
- * A request id, unique among the frame's open requests.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/id`.
- */
-export type UiBridgeMessageId = number;
-
-/** Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/componentKey`. */
-export type UiBridgeMessageComponentKey = string;
-
-/**
- * An `ArrayBuffer` (structured clone). JSON Schema has no type for it: a validator sees an object with no own properties, so each end also checks `instanceof ArrayBuffer`. kn-protocol's vectors write one as `{"$arrayBuffer": "<base64>"}`, which a test turns into an `ArrayBuffer` before validating.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/buffer`.
- */
-export type UiBridgeMessageBuffer = Record<string, unknown>;
-
-/**
- * The shell's theme as the frame needs it.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/theme`.
- */
-export type UiBridgeMessageTheme = {
-  colorScheme: "light" | "dark";
-  /** The value of each `@kn/ui` design token, by token name. The frame side applies them as CSS custom properties on the frame's root. */
-  tokens: { [key: string]: string };
-};
-
-/** Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/locale`. */
-export type UiBridgeMessageLocale = unknown;
-
-/** Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/direction`. */
-export type UiBridgeMessageDirection = "ltr" | "rtl";
-
-/**
- * The tenant's `ui-messages` under `module.<moduleId>.` for the locale (kn-dev spec p4/08 C13): the module's own copy, nothing else.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/messages`.
- */
-export type UiBridgeMessageMessages = { [key: string]: UiMessageCatalogText };
-
-/**
- * The node's props, resolved and checked against the component's contract (kn-dev spec p2/29).
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/props`.
- */
-export type UiBridgeMessageProps = Record<string, unknown>;
-
-/**
- * Port message, host to frame: the first message on the port, sent right after `connect`.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/init`.
- */
-export type UiBridgeMessageInit = {
-  type: "init";
-  key: UiBridgeMessageComponentKey;
-  /** The node's test id root, for the component's own `data-testid`s. */
-  testId: string;
-  props: UiBridgeMessageProps;
-  theme: UiBridgeMessageTheme;
-  locale: UiBridgeMessageLocale;
-  direction: UiBridgeMessageDirection;
-  messages: UiBridgeMessageMessages;
-};
-
-/**
- * Port message, host to frame: the node's props changed.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/propsMessage`.
- */
-export type UiBridgeMessagePropsMessage = {
-  type: "props";
-  props: UiBridgeMessageProps;
-};
-
-/**
- * Port message, host to frame: the theme, the locale or the messages changed.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/context`.
- */
-export type UiBridgeMessageContext = {
-  type: "context";
-  theme: UiBridgeMessageTheme;
-  locale: UiBridgeMessageLocale;
-  direction: UiBridgeMessageDirection;
-  messages: UiBridgeMessageMessages;
-};
-
-/**
- * Why a request failed (errors.yaml `protocolCodes`): `BRIDGE_INVALID` a message off this schema or its limits; `BRIDGE_NOT_ALLOWED` a path, route, event or header outside the module's reach, or a `navigate` without activation; `BRIDGE_BUSY` more calls in flight than `callsInFlight`; `BRIDGE_TOO_LARGE` an answer body past `answerBodyBytes`; `BRIDGE_UNSUPPORTED` an `sse` answer; `ROUTE_UNKNOWN` no such route name; `SESSION_ENDED` no session to send with (never for a module's `401`, which is a `status`); `NETWORK` the fetch failed. These are protocol codes, not HTTP errors.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/replyCode`.
- */
-export type UiBridgeMessageReplyCode = "BRIDGE_INVALID" | "BRIDGE_NOT_ALLOWED" | "BRIDGE_BUSY" | "BRIDGE_TOO_LARGE" | "BRIDGE_UNSUPPORTED" | "ROUTE_UNKNOWN" | "SESSION_ENDED" | "NETWORK";
-
-/**
- * A `call`'s answer.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/callResult`.
- */
-export type UiBridgeMessageCallResult = {
-  /** The status the module route answered, a `401` included. */
-  status: number;
-  /** Only these four answer headers reach the frame. */
-  headers: { [key: string]: string };
-  body: UiBridgeMessageBuffer;
-};
-
-/**
- * A `navigate`'s answer: `{}`.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/navigateResult`.
- */
-export type UiBridgeMessageNavigateResult = Record<string, unknown>;
-
-/**
- * Port message, host to frame: the one answer to a request with an `id` (`navigate`, `call`, or an invalid message that had one). A cancelled call gets none.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/reply`.
- */
-export type UiBridgeMessageReply = ({
-  type: "reply";
-  id: UiBridgeMessageId;
-  ok: true;
-  result: (UiBridgeMessageNavigateResult | UiBridgeMessageCallResult);
-} | {
-  type: "reply";
-  id: UiBridgeMessageId;
-  ok: false;
-  error: {
-    code: UiBridgeMessageReplyCode;
-    /** Plain text for the module author's console; never a value of the request or of the person. */
-    detail: string;
-  };
-});
-
-/**
- * Port message, frame to host.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/resize`.
- */
-export type UiBridgeMessageResize = {
-  type: "resize";
-  /** The frame's content height in CSS pixels; the host clamps it to 0–`resizeHeightMax` and drops resizes past `resizePerSecond`. */
-  height: number;
-};
-
-/**
- * Port message, frame to host. Past `emitPerSecond` the rest are dropped and counted.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/emit`.
- */
-export type UiBridgeMessageEmit = {
-  type: "emit";
-  /** An event name the component's contract declares; another is `BRIDGE_NOT_ALLOWED`. */
-  event: string;
-  /** Any JSON value, at most `emitPayloadBytes` as JSON. Handed to the node's `on` handler as data. */
-  payload: unknown;
-};
-
-/**
- * Port message, frame to host: open one of the module's own pages, as a link of the shell would.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/navigate`.
- */
-export type UiBridgeMessageNavigate = {
-  type: "navigate";
-  id: UiBridgeMessageId;
-  /** A `ui-routes` name. Checked in order: outside `<moduleId>.` is `BRIDGE_NOT_ALLOWED`, not in the tenant's route table `ROUTE_UNKNOWN`, without activation `BRIDGE_NOT_ALLOWED`. */
-  route: string;
-  params: { [key: string]: string };
-};
-
-/**
- * Port message, frame to host: call one of the module's own routes as the person using the page. The host builds the URL itself with the ref's module id; the frame never names a module, an origin or a full URL.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/call`.
- */
-export type UiBridgeMessageCall = ({
-  type: "call";
-  id: UiBridgeMessageId;
-  method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** Relative to the module's route prefix `/{slug}/modules/{moduleId}`. The host checks its grammar before any request (`BRIDGE_NOT_ALLOWED`): one `/`, or one or more `/`-led segments of one or more RFC 3986 `pchar` (unreserved, sub-delims, `:`, `@`, or `%` and two hex digits); no segment `.` or `..`; no `%2F`, `%2f`, `%5C`, `%5c`, `%2E` or `%2e`; so no empty segment, `?`, `#` or `\`. The schema types only the bound. */
-  path: string;
-  /** `[name, value]` pairs, in order; at most `callQueryPairs` pairs and `callQueryBytes` bytes in all. The host appends each as `encodeURIComponent(name)=encodeURIComponent(value)`, joined by `&`. */
-  query: string[][];
-  /** Only these three request headers; another name is off the schema. */
-  headers: { [key: string]: string };
-  /** A string or an `ArrayBuffer`, at most `callBodyBytes`; only with `POST`, `PUT`, `PATCH` and `DELETE`. */
-  body?: (string | UiBridgeMessageBuffer);
-});
-
-/**
- * Port message, frame to host: abort the open `call` whose `id` this is. The host aborts its request; neither the cancel nor the cancelled call gets a `reply`. An `id` that names no open call is ignored.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/cancel`.
- */
-export type UiBridgeMessageCancel = {
-  type: "cancel";
-  id: UiBridgeMessageId;
-};
-
-/**
- * A port message the host sends.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/hostMessage`.
- */
-export type UiBridgeMessageHostMessage = (UiBridgeMessageInit | UiBridgeMessagePropsMessage | UiBridgeMessageContext | UiBridgeMessageReply);
-
-/**
- * A port message the frame sends. Any other `type` is `BRIDGE_INVALID`: a capability exists only when a message for it does (kn-dev spec p4/14 C16).
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/frameMessage`.
- */
-export type UiBridgeMessageFrameMessage = (UiBridgeMessageResize | UiBridgeMessageEmit | UiBridgeMessageNavigate | UiBridgeMessageCall | UiBridgeMessageCancel);
-
-/** Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/portMessage`. */
-export type UiBridgeMessagePortMessage = (UiBridgeMessageHostMessage | UiBridgeMessageFrameMessage);
-
-/**
- * The protocol's limits, as data (kn-dev spec p4/14 Annex B → Limits); both ends must agree, so they are constants of v1, never settings. `messageBytes` is a port message as JSON, its `body` excluded; `resizeHeightMax` is the clamp of `resize.height` (from 0); `navigate` needs activation, one per focus of the frame element.
- *
- * Source: `schemas/ui/ui-bridge.v1.schema.json#/$defs/limits`.
- */
-export type UiBridgeMessageLimits = {"handshakeTimeoutMs":10000,"helloRepeatMs":100,"framesPerPage":32,"resizePerSecond":30,"emitPerSecond":20,"messageBytes":262144,"callBodyBytes":1048576,"answerBodyBytes":4194304,"callsInFlight":4,"emitPayloadBytes":65536,"resizeHeightMax":8192,"callQueryPairs":64,"callQueryBytes":2048,"navigateParams":16,"navigateParamLength":256,"callPathLength":1024};
-
 /** Source: `schemas/module/manifest.v2.schema.json#/$defs/quota`. */
 export type ModuleManifestQuota = {
   /** The quota's key within the module; its setting is `<id>.quota.<key>`, at most 128 characters. A key whose setting definition fails the definition checks (a duration word without a unit, kn-dev spec p1/04 C15) is refused at registration (`INVALID_MANIFEST`, `pattern`, at the key). */
@@ -4205,6 +3867,13 @@ export type ModuleManifestGrantSet = {
   })[];
 };
 
+/**
+ * A retired version's stored manifest (kn-dev spec p4/16 C6): `manifest.v2` as it was before slice p4/16 dropped `ui`, kept as stored. Read only: no source takes one.
+ *
+ * Source: `schemas/module/module-version.v1.schema.json#/$defs/retiredManifest`.
+ */
+export type ModuleVersionRetiredManifest = Record<string, unknown>;
+
 /** Source: `schemas/module/module-version.v1.schema.json#/$defs/sha256`. */
 export type ModuleVersionSha256 = string;
 
@@ -4235,7 +3904,7 @@ export type ModuleVersionAttributes = {
   baseUrl: string | null;
   manifestSha256: ModuleVersionSha256;
   packageSha256: ModuleVersionSha256;
-  /** The UI manifest's digest; null without a UI bundle. */
+  /** The UI manifest's digest; null without a UI bundle. Non-null only on a retired version (kn-dev spec p4/16 C6): one stored before module UI code was retired, which plans `MODULE_UI_RETIRED` and installs no UI. */
   uiSha256: string | null;
   /** The sum of `files[].bytes`. */
   bytes: number;
@@ -4245,7 +3914,7 @@ export type ModuleVersionAttributes = {
   withdrawn: boolean;
   createdAt: string;
   /** The manifest as fetched. Only when `fields[module-versions]` asks for it on a list; always on a single read. */
-  manifest?: ModuleManifest;
+  manifest?: (ModuleManifest | ModuleVersionRetiredManifest);
   /** The stored package document (kn-dev spec p4/01 C8), as fetched (kn-dev spec p4/09 C14). Only on a single read (`GET /api/module-versions/{id}`, `GET /api/admin/module-versions/{id}`) whose `fields[module-versions]` names it; a list that names it is `400 INVALID_QUERY` at `fields[module-versions]`, since one document is up to `modules.package.max-bytes`. */
   package?: unknown;
 };
@@ -4295,6 +3964,8 @@ export type ModuleRoutesFileRoute = {
   requestHeaders?: string[];
   /** The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream. */
   timeoutMs?: number;
+  /** (kn-dev spec p4/16) How core passes an `http` route's answer on. `buffered`: the answer rules of C16, within `modules.routes.max-response-bytes`. `stream`, only on an `http` route whose `methods` are exactly `["GET"]` (a download): the module's answer must carry `Content-Length`, at most the platform setting `modules.routes.max-stream-bytes`; `timeoutMs` bounds the wait for the status line; after it the body is bounded by `modules.routes.stream-idle-timeout-ms` between chunks and `modules.routes.stream-max-seconds` in total; core and the edge pass the bytes through unbuffered. A missing `Content-Length` (`502 MODULE_RESPONSE_INVALID`, `meta.reason` `CONTENT_LENGTH`) or one past the cap (`TOO_LARGE`, with `meta.limit`) is an error answer before any byte goes. A body that overruns its `Content-Length`, or hits a timeout, aborts the connection, so the client sees a failed transfer and never a short file. The other answer rules (status, media type, encoding) hold as for `buffered`. */
+  responseMode?: "buffered" | "stream";
   /** The request body cap; core also applies `modules.routes.max-body-bytes`. */
   maxBodyBytes?: number;
   /** A redirect answer (kn-dev spec p4/12 C19): the module answers `2xx` with a JSON:API document whose `data.attributes.url` is the page the caller's browser opens next (a hosted checkout, a provider's consent page). Core reads every `2xx` answer of such a route (at most 16 KiB), requires an absolute `https` URL with no userinfo, the default port and a host in `hosts`, and answers `200` with a document it writes itself (`data.type` and `data.id` copied, `data.attributes.url` re-serialized); anything else is `502 MODULE_ANSWER_REFUSED`, and the URL is never echoed. A module `4xx` passes as on any route. Only on a `required` `http` route whose `methods` are exactly `["POST"]`. The plan lists the hosts under the route, and a new `answer` or an added host widens consent. The derived edge route does not carry it: core reads it from the installed version's file. */
@@ -4744,40 +4415,13 @@ export type TenantModulePlanRequirement = {
   description: string | null;
 };
 
-/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/ui`. */
-export type TenantModulePlanUi = ({
-  /** The UI manifest's digest (`uiSha256`). */
-  sha256: TenantModulePlanSha256;
-  runs: "same-origin";
-  /** Each `components` item of the package, in key order. */
-  components: ({
-    key: string;
-    displayName: string;
-    placements: ("view" | "slot" | "record-action")[];
-  })[];
-  /** What same-origin code can reach, in words (kn-dev spec p4/08 C2, D10). The registration's `meta.disclosure` holds the same sentence. */
-  disclosure: "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.";
-} | {
-  /** The UI manifest's digest (`uiSha256`). */
-  sha256: TenantModulePlanSha256;
-  runs: "isolated";
-  /** Each `components` item of the package, in key order. An isolated version places blocks only, in views and slot assignments (I1, I2). */
-  components: ({
-    key: string;
-    displayName: string;
-    placements: ("view" | "slot")[];
-  })[];
-  /** What isolated code can reach, in words (kn-dev spec p4/14 C17, T6, T11). */
-  disclosure: "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.";
-} | null);
-
 /**
  * One way an upgrade gives the module more than the installed version had (C25).
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/widening`.
  */
 export type TenantModulePlanWidening = {
-  kind: "system" | "object" | "field" | "capability" | "egress" | "credential" | "requires" | "ui" | "baseUrl" | "source";
+  kind: "system" | "object" | "field" | "capability" | "egress" | "credential" | "requires" | "baseUrl" | "source";
   /** Into the new version's manifest, or into `file` when the widening names one. */
   pointer: TenantModulePlanPointer;
   /** (kn-dev spec p4/06 C6) Present on a route's widening (`kind: capability`, `pointer` `/routes/<n>` into the new version's `module-routes.json`): an added route, a route that becomes `public`, a changed `permission`, an added method, a changed `kind` or a changed `path`. `before` and `after` hold the members that changed (`before` null for an added route). A removed route or method and a changed `timeoutMs` or `maxBodyBytes` do not widen. */
@@ -4806,7 +4450,6 @@ export type TenantModulePlanConsent = {
   egress: string[];
   credentials: TenantModulePlanCredential[];
   requires: TenantModulePlanRequirement[];
-  ui: TenantModulePlanUi;
   /** (kn-dev spec p6/08 C16) The platform limits the version meters, in the manifest's order. Present exactly when the manifest declares `quotas`, so the digest of a version without any is unchanged. A limit is not a grant: an upgrade that adds one widens nothing. */
   quotas?: TenantModulePlanModuleQuota[];
   /** An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing. */

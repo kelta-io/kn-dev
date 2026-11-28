@@ -2170,6 +2170,82 @@
       "schemaValid": false
     },
     {
+      "name": "a module route query takes one bracketed member",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "items": {
+            "kind": "module-route",
+            "module": "kn-sample",
+            "route": "items",
+            "query": {
+              "filter[from]": "2026-01-01"
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "a module route query never names page",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "items": {
+            "kind": "module-route",
+            "module": "kn-sample",
+            "route": "items",
+            "query": {
+              "page[size]": "50"
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/items/query/page[size]"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "a module route query takes one bracket level only",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "items": {
+            "kind": "module-route",
+            "module": "kn-sample",
+            "route": "items",
+            "query": {
+              "filter[a][b]": "50"
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/items/query/filter[a][b]"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
       "name": "a table names an undeclared source",
       "definition": {
         "schemaVersion": 1,

@@ -41,10 +41,17 @@ pub const METRICS_SUMMARY_PATH: &str = "/modules/kn-observability/routes/metrics
 pub const METRICS_SERIES_PATH: &str = "/modules/kn-observability/routes/metrics/series";
 /// `GET /metrics/endpoints`.
 pub const METRICS_ENDPOINTS_PATH: &str = "/modules/kn-observability/routes/metrics/endpoints";
+/// `GET /requests/{traceId}/spans` (kn-dev spec p4/16 C10).
+pub const REQUEST_SPANS_PATH: &str = "/modules/kn-observability/routes/requests/{trace}/spans";
+/// `GET /requests/{traceId}/spans/{spanId}`.
+pub const REQUEST_SPAN_PATH: &str =
+    "/modules/kn-observability/routes/requests/{trace}/spans/{span}";
 /// Every route of the module's package (`module-routes.json`), as the listener mounts it.
-pub const ROUTE_PATHS: [&str; 6] = [
+pub const ROUTE_PATHS: [&str; 8] = [
     REQUESTS_PATH,
     REQUEST_PATH,
+    REQUEST_SPANS_PATH,
+    REQUEST_SPAN_PATH,
     LOGS_PATH,
     METRICS_SUMMARY_PATH,
     METRICS_SERIES_PATH,

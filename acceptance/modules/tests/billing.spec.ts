@@ -35,6 +35,8 @@ import {
   resourcesOf,
   show,
   until,
+  type ApiResult,
+  type Client,
   type Resource,
 } from "../support/api";
 import {
@@ -100,8 +102,14 @@ import {
   type RouteAnswer,
 } from "../support/routes";
 import { forSlice, sliceBuilt } from "../support/slices";
-import { uiManifest } from "../support/ui";
 import { expect } from "../support/test";
+
+/** `GET /api/ui/manifest` as `client`; asserts 200 (spec p2/33). */
+async function uiManifest(request: APIRequestContext, client: Client): Promise<ApiResult> {
+  const result = await call(request, client, "GET", "/api/ui/manifest");
+  expect(result.status, show(result)).toBe(200);
+  return result;
+}
 
 const BUILT = ["p4/01", "p4/02", "p4/03", "p4/04", "p4/05", "p4/06"];
 

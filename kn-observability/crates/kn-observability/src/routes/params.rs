@@ -185,6 +185,16 @@ fn service(value: &str) -> bool {
 }
 
 fn range(query: &Query<'_>, now: Timestamp, max_hours: u64) -> Result<Range, Refusal> {
+    range_or(query, now, max_hours, 1)
+}
+
+/// The explicit range, else the `default_hours` before `filter[to]` (or now).
+fn range_or(
+    query: &Query<'_>,
+    now: Timestamp,
+    max_hours: u64,
+    default_hours: u64,
+) -> Result<Range, Refusal> {
     let time = |name: &str| -> Result<Option<Timestamp>, Refusal> {
         query
             .get(name)
@@ -199,7 +209,9 @@ fn range(query: &Query<'_>, now: Timestamp, max_hours: u64) -> Result<Range, Ref
     let from = match time("filter[from]")? {
         Some(from) => from,
         None => to
-            .checked_sub(SignedDuration::from_hours(1))
+            .checked_sub(SignedDuration::from_hours(
+                i64::try_from(default_hours).unwrap_or(1),
+            ))
             .map_err(|_| Refusal::filter("filter[to]", "The range is out of bounds."))?,
     };
     if from >= to {
@@ -410,7 +422,14 @@ pub fn logs(
 ) -> Result<Parsed<LogFilter>, Refusal> {
     let query = Query::check(pairs, LOG_PARAMETERS)?;
     sort(&query, "-timestamp")?;
-    let range = range(&query, now, max_hours)?;
+    // A trace's lines without a range: the whole allowed window, so a request page finds an older
+    // trace's logs (kn-dev spec p4/16 C10; the request view sends only `filter[traceId]`).
+    let default_hours = if query.get("filter[traceId]").is_some() {
+        max_hours
+    } else {
+        1
+    };
+    let range = range_or(&query, now, max_hours, default_hours)?;
     let level = query
         .get("filter[level]")
         .map(|value| {

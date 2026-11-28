@@ -50,9 +50,6 @@ const HELD = { VIEW_SETUP: true, CUSTOMIZE_APPLICATION: true };
 export const MODULE_ADMIN: Record<string, boolean> = { ...HELD, MANAGE_MODULES: true, MANAGE_TENANTS: true };
 export const MODULE_READER: Record<string, boolean> = { ...HELD, MANAGE_MODULES: false, MANAGE_TENANTS: false };
 
-export const UI_DISCLOSURE =
-  "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.";
-
 export const versionResource = (overrides: Record<string, unknown> = {}, id = VERSION_ID) => ({
   type: 'module-versions',
   id,
@@ -69,7 +66,6 @@ export const versionResource = (overrides: Record<string, unknown> = {}, id = VE
     baseUrl: 'https://billing.example.com',
     manifestSha256: 'c'.repeat(64),
     packageSha256: 'd'.repeat(64),
-    uiSha256: null,
     bytes: 1200,
     files: [
       { kind: 'manifest', path: 'kn-module.json', sha256: 'c'.repeat(64), bytes: 700 },
@@ -160,12 +156,6 @@ export const planAttributes = (overrides: Record<string, unknown> = {}) => ({
     egress: ['api.stripe.com:443'],
     credentials: [{ key: 'stripe', type: 'api-key', present: false }],
     requires: [{ port: 'notify.send', version: 1, optional: false, provider: null, description: 'Sends receipts' }],
-    ui: {
-      sha256: 'e'.repeat(64),
-      runs: 'same-origin',
-      components: [{ key: 'acc-billing.invoice', displayName: 'Invoice', placements: ['view'] }],
-      disclosure: UI_DISCLOSURE,
-    },
     widened: [{ kind: 'egress', pointer: '/egress/hosts/0', before: null, after: 'api.stripe.com:443' }],
   },
   package: {

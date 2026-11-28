@@ -9,7 +9,7 @@ import { type ModuleVersion, packageFiles, readVersion } from './model.ts';
 
 /** The members a contents read names: a sparse fieldset leaves out every other one. */
 export const VERSION_FIELDS =
-  'moduleId,version,name,author,tier,source,origin,baseUrl,manifestSha256,uiSha256,withdrawn,files,manifest,package';
+  'moduleId,version,name,author,tier,source,origin,baseUrl,manifestSha256,withdrawn,files,manifest,package';
 
 export interface DeclaredVersion {
   readonly version: ModuleVersion;

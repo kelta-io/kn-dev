@@ -71,6 +71,23 @@ pub struct Head {
     pub etag: String,
 }
 
+/// An object's bytes as they arrive (kn-dev spec p4/16 C9, the streamed download): its
+/// `Content-Length` and the body, never held whole in memory.
+pub struct ObjectStream {
+    /// `Content-Length`: the bytes the body yields.
+    pub size: u64,
+    /// The body, chunk by chunk; a transport failure ends it with an error.
+    pub body: futures::stream::BoxStream<'static, Result<Bytes, std::io::Error>>,
+}
+
+impl std::fmt::Debug for ObjectStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ObjectStream")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Why a store call failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {
@@ -128,6 +145,13 @@ pub trait ObjectStore: Send + Sync {
         len: u64,
         if_match: &'a str,
     ) -> BoxFuture<'a, Result<Bytes, StoreError>>;
+
+    /// `GET` of the whole object, streamed: the connect deadline and an idle deadline between
+    /// chunks apply, never a deadline on the whole body (the route's own timeouts bound it).
+    fn get_stream<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+    ) -> BoxFuture<'a, Result<ObjectStream, StoreError>>;
 
     /// `DELETE`: a `404` counts as deleted.
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> BoxFuture<'a, Result<(), StoreError>>;

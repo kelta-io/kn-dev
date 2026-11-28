@@ -68,6 +68,7 @@
       "kn.document-template-editor",
       "kn.documents",
       "kn.email-test-send",
+      "kn.empty-state",
       "kn.favorite-toggle",
       "kn.field-list-editor",
       "kn.file-input",

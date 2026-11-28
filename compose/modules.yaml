@@ -115,7 +115,7 @@ x-alerting-previous-build: &alerting-previous-build
   context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_PREVIOUS_REF:-v0.1.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-support-build: &support-build
-  context: https://github.com/kelta-io/kn-support.git#${KN_DEV_SUPPORT_REF:-v0.3.0}
+  context: https://github.com/kelta-io/kn-support.git#${KN_DEV_SUPPORT_REF:-v0.4.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-campaigns-build: &campaigns-build
   context: https://github.com/kelta-io/kn-campaigns.git#${KN_DEV_CAMPAIGNS_REF:-v0.1.0}

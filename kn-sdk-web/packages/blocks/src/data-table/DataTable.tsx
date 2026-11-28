@@ -1,3 +1,4 @@
+import { fileNameOf } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import { Badge, Button, ErrorMessage, Skeleton, useMessages, useT } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';
@@ -11,6 +12,12 @@ import { type CellFormat, formatCell, type RowPath, statusTone, valueAt } from '
 
 /** An answer of a row action's call is small: an error document or a redirect. */
 const MAX_ANSWER_BYTES = 65_536;
+
+/** The largest file a save reads into memory before it hands it to the host's `Files`. */
+export const MAX_SAVE_BYTES = 268_435_456;
+
+/** A save's file name when the answer names none: from `fileName`'s path into the row. */
+const DEFAULT_FILE_NAME: RowPath = ['attributes', 'name'];
 
 export interface DataTableColumn {
   readonly label: string;
@@ -33,8 +40,15 @@ export interface DataTableModuleRoute {
   readonly label: string;
   readonly module: string;
   readonly route: string;
-  /** `POST` (the default) or `DELETE`. */
-  readonly method?: 'POST' | 'DELETE' | undefined;
+  /** `POST` (the default) or `DELETE`; `GET` only with `save`. */
+  readonly method?: 'GET' | 'POST' | 'DELETE' | undefined;
+  /**
+   * A `GET` whose answer is a file: its bytes are handed to the host's `Files.save`, named by the
+   * answer's `Content-Disposition`, else by `fileName`'s path into the row.
+   */
+  readonly save?: boolean | undefined;
+  /** A save's fallback file name, a path into the row; default `["attributes", "name"]`. */
+  readonly fileName?: RowPath | undefined;
   /** A `POST`'s JSON:API `data.type`; without it a `POST` sends no body. */
   readonly type?: string | undefined;
   /** One path into the row per `*` segment of the route's path, in order. */
@@ -75,7 +89,9 @@ function keyText(value: unknown): string | null {
  * data (a label, a path into the row, a format); cells are plain text. "Load more" follows the
  * source's `links.next` and appends. A row action navigates with params from the row, or calls a
  * module route as the user with the rules of `kn.module-route-button`: confirm when asked, reread
- * the page's sources after a `2xx`, go to a declared redirect, or show the module's message.
+ * the page's sources after a `2xx`, go to a declared redirect, or show the module's message. A
+ * `save` action `GET`s a file through the same call and hands its bytes to the host's `Files`
+ * (kn-dev spec ops/ui-portability R33); a non-`2xx`, a cut-off or a failed transfer saves nothing.
  */
 export function DataTable({
   source,
@@ -218,6 +234,16 @@ export function DataTable({
   );
 }
 
+/** A row value as a file name: text with no path separator or control character, else null. */
+export function safeFileName(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it drops.
+  const name = value.replace(/[\u0000-\u001f\u007f/\\]/g, '').trim();
+  return name === '' || name === '.' || name === '..' ? null : name;
+}
+
 function RowAction({
   action,
   row,
@@ -273,13 +299,15 @@ function ModuleRouteAction({
   const messages = useMessages();
   const client = useApi();
   const port = useViewSource();
-  const { moduleRoutes, navigation } = useBlocks();
+  const { moduleRoutes, navigation, files } = useBlocks();
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const method = action.method ?? 'POST';
-  const route = routeFor(moduleRoutes, action.module, action.route, method);
+  const save = action.save === true;
+  const method = action.method ?? (save ? 'GET' : 'POST');
+  // A save is a `GET`, and a `GET` is only a save.
+  const route = save !== (method === 'GET') ? null : routeFor(moduleRoutes, action.module, action.route, method);
   const path =
     route === null
       ? null
@@ -302,6 +330,12 @@ function ModuleRouteAction({
     inFlight.current = true;
     setBusy(true);
     setError(null);
+    if (save) {
+      setError(await saveFile());
+      inFlight.current = false;
+      setBusy(false);
+      return;
+    }
     try {
       const body = method === 'POST' && action.type !== undefined ? { data: { type: action.type } } : undefined;
       const answer = await client.moduleRoute({
@@ -349,6 +383,28 @@ function ModuleRouteAction({
     setError(t('blocks.moduleRoute.failed'));
     inFlight.current = false;
     setBusy(false);
+  }
+
+  /** One `GET` of the file, saved through the host; the message to show, or null after a save. */
+  async function saveFile(): Promise<string | null> {
+    try {
+      const answer = await client.moduleRoute({ method: 'GET', path: target, maxBodyBytes: MAX_SAVE_BYTES });
+      if (answer.status < 200 || answer.status > 299) {
+        const { code, detail } = firstError(parseAnswer(answer.body));
+        const key = code === null ? null : errorMessageKey(found.module, code);
+        return (key !== null && Object.hasOwn(messages, key) ? t(key) : detail) ?? t('blocks.moduleRoute.failed');
+      }
+      const name =
+        fileNameOf(answer.headers.get('Content-Disposition')) ??
+        safeFileName(valueAt(row, action.fileName ?? DEFAULT_FILE_NAME)) ??
+        t('blocks.dataTable.fileName');
+      const type = answer.headers.get('Content-Type')?.split(';')[0]?.trim() ?? '';
+      await files.save({ name, type, data: new Uint8Array(answer.body) });
+      return null;
+    } catch {
+      // A refused, cut-off, timed-out or failed transfer saves nothing.
+      return t('blocks.moduleRoute.failed');
+    }
   }
 
   return (

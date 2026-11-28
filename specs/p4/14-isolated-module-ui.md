@@ -1,5 +1,8 @@
 # P4.14 — Isolated module UI: a tenant version's UI in a sandboxed frame behind a message bridge
 
+> **Superseded by [p4/16](16-retire-module-code-ui.md)** (2026-11-27): isolated module UI is
+> removed.
+>
 > **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#208; kn-sdk-rust kelta-io/kn-sdk-rust#85,
 > in v0.36.0; kn-sdk-web kelta-io/kn-sdk-web#83, in v0.10.0; kn-edge kelta-io/kn-edge#66, in v0.9.0;
 > kn-shell kelta-io/kn-shell#112, in v0.11.0; kn-core kelta-io/kn-core#245 (46fd270); kn-dev kelta-io/kn-dev#550,

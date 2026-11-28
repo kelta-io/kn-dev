@@ -9,7 +9,7 @@
 #          reach it as http://store.localhost:${KN_DEV_MINIO_PORT:-9000}, the
 #          `files.store.public-endpoint` upload and download links are signed for. `store.localhost`
 #          is its own site (registrable domain), apart from every platform origin
-#          (`localhost`, `app.localhost`, `auth.app.localhost`, `module-ui.localhost`), as C3's site
+#          (`localhost`, `app.localhost`, `auth.app.localhost`), as C3's site
 #          check requires. Path-style (`files.store.path-style` true): MINIO_DOMAIN is unset.
 #   Bucket `kn-files`, made by `minio-init`.
 #   Key    `minio-init` adds the user `kn-files-test` with a policy limited to C3's: s3:PutObject,

@@ -1,6 +1,6 @@
 // `core.users.unlock` (kn-dev spec p5/04 C12): the admin unlock, one confirmed
 // `POST {issuer}/account-unlocks` through `useIssuer()`. No mount effect and no automatic retry.
-import type { RecordActionProps } from '@kn/shell-api';
+import type { RecordActionProps } from '@kn/blocks';
 import { type IssuerAnswer, useIssuer, useMessages } from '@kn/shell-api/setup';
 import { Button, Dialog, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';

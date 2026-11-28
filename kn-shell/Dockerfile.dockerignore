@@ -9,7 +9,7 @@
 !kn-shell
 !kn-sdk-web/packages
 # @kn/protocol, and the kn-protocol files the workspace packages read in place through symlinks
-# (spec ops/monorepo D6): @kn/sdk's schemas, and kn-protocol/ui whole (the module surface, the
+# (spec ops/monorepo D6): @kn/sdk's schemas, and kn-protocol/ui whole (the
 # theme scale defaults, the date-range presets and the conformance fixtures), so a new UI contract
 # file read through a symlink reaches the image without another line here.
 !kn-protocol/packages/protocol

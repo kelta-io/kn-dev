@@ -32,6 +32,11 @@ const ROUTE_POLICIES: &str = "route-policies.cedar";
 /// A module version's routes file (spec p4/06 C1).
 pub const MODULE_ROUTES: &str = module::FILE_NAME;
 
+/// The package file of `components` rows (kn-dev spec p4/16 C5): no module writes one. A tenant
+/// or registered version's file is the plan's blocker `PACKAGE_TYPE_NOT_ALLOWED` (the type has no
+/// `moduleWrite`); the distribution seed refuses it ([`crate::seed::check`]).
+pub const COMPONENTS_FILE: &str = "records/components.json";
+
 /// The detail of a routes file in a version without a base URL (spec p4/06 C2).
 pub const ROUTES_NEED_BASE_URL: &str = "Routes need a base URL";
 

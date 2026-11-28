@@ -224,7 +224,6 @@ fn side<'a>(manifest: &'a Value, base_url: Option<&'a str>, source: &'a str) -> 
     Side {
         manifest,
         base_url,
-        ui_sha256: None,
         source,
     }
 }
@@ -252,10 +251,8 @@ fn widening_table() {
         "requires": [{"port": "mail.send", "version": 1}],
         "jobs": [{"key": "sync", "schedule": "0 * * * *"}],
     });
-    let mut old = side(&before, Some("https://modules.example.com/acc"), "tenant");
-    let mut new = side(&after, Some("https://modules.example.com/acc/v2"), "tenant");
-    old.ui_sha256 = None;
-    new.ui_sha256 = None;
+    let old = side(&before, Some("https://modules.example.com/acc"), "tenant");
+    let new = side(&after, Some("https://modules.example.com/acc/v2"), "tenant");
     let found = widened(&old, &new);
     let kinds: Vec<(&str, &str)> = found
         .iter()
@@ -281,17 +278,24 @@ fn widening_table() {
     );
 }
 
+/// Kn-dev spec p4/16 C6: a stored version whose manifest has a `ui` is retired. A plan to install
+/// it, to upgrade to it or to enable an install on it (an enable re-plans the install's own
+/// version as an upgrade to it) carries the blocker `MODULE_UI_RETIRED` at `/ui`; a version
+/// without one carries none, and a `ui` no longer widens or adds a consent member.
 #[test]
-fn ui_widens_when_its_bundle_changes() {
-    let manifest = json!({"ui": {"manifest": {"url": "https://modules.example.com/ui.json"}}});
-    let mut old = side(&manifest, None, "tenant");
-    old.ui_sha256 = Some("aa");
-    let mut new = side(&manifest, None, "tenant");
-    new.ui_sha256 = Some("bb");
-    let found = widened(&old, &new);
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0]["kind"], "ui");
-    assert_eq!(found[0]["pointer"], "/ui");
+fn retired_version_blocks_install_upgrade_enable() {
+    let retired = json!({"ui": {"manifest": {"path": "ui/ui-manifest.json", "sha256": "a".repeat(64)}}});
+    let found = retired_ui(&retired).expect("a retired version is blocked");
+    assert_eq!(found.code, "MODULE_UI_RETIRED");
+    assert_eq!(found.pointer.as_deref(), Some("/ui"));
+    assert_eq!(
+        found.detail,
+        "This version ships UI code, which Kelta no longer runs. Install a version without it."
+    );
+    assert!(retired_ui(&json!({"jobs": []})).is_none());
+    // The `ui` member is no consent item: moving to or from a retired version widens nothing.
+    let plain = json!({});
+    assert!(widened(&side(&plain, None, "tenant"), &side(&retired, None, "tenant")).is_empty());
 }
 
 #[test]
@@ -500,70 +504,6 @@ fn credentials_missing_are_warnings() {
     assert_eq!(shown[1]["present"], true);
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].pointer.as_deref(), Some("/credentials/0"));
-}
-
-#[test]
-fn ui_runs_same_origin_only_for_platform_source() {
-    let manifest = json!({"ui": {}});
-    let none = Items::default();
-    assert_eq!(ui(&manifest, Some("cc"), true, &none)["runs"], "same-origin");
-    assert_eq!(
-        ui(&manifest, Some("cc"), false, &none),
-        json!({"sha256": "cc", "runs": "isolated", "components": [], "disclosure": ISOLATED_DISCLOSURE})
-    );
-    assert_eq!(ui(&json!({}), None, false, &none), Value::Null);
-}
-
-/// Kn-dev spec p4/08 C2: a registered version's `consent.ui` lists its components in key order and
-/// says, word for word, what same-origin code can reach; the plan schema accepts it.
-#[test]
-fn ui_consent_has_the_disclosure() {
-    let mut items = Items::default();
-    for (key, name, placements) in [
-        ("acc-plans.renew", "Renew", json!(["record-action"])),
-        ("acc-plans.card", "Plan card", json!(["view", "slot"])),
-    ] {
-        let row = json!({"key": key, "displayName": name, "placements": placements, "propsSchema": {}});
-        items
-            .items
-            .insert(NodeId::new("components", key), row.as_object().unwrap().clone());
-    }
-    let row = json!({"name": "acc-plans.page"});
-    items.items.insert(
-        NodeId::new("ui-views", "acc-plans.page"),
-        row.as_object().unwrap().clone(),
-    );
-    let sha = "a".repeat(64);
-    let consent = ui(
-        &json!({"ui": {"manifest": "ui/ui-manifest.json"}}),
-        Some(&sha),
-        true,
-        &items,
-    );
-    assert_eq!(
-        consent,
-        json!({
-            "sha256": sha,
-            "runs": "same-origin",
-            "components": [
-                {"key": "acc-plans.card", "displayName": "Plan card", "placements": ["view", "slot"]},
-                {"key": "acc-plans.renew", "displayName": "Renew", "placements": ["record-action"]},
-            ],
-            "disclosure": "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.",
-        })
-    );
-    let schema: Value = serde_json::from_str(include_str!(
-        "../../../../schemas/modules/tenant-module-plan.v1.schema.json"
-    ))
-    .unwrap();
-    // `#/$defs/ui` and the one definition it refers to (the plan schema's other definitions
-    // refer to the manifest schema, which this test does not need).
-    let defs = json!({"ui": schema["$defs"]["ui"], "sha256": schema["$defs"]["sha256"]});
-    let validator = jsonschema::draft202012::options()
-        .build(&json!({"$defs": defs, "$ref": "#/$defs/ui"}))
-        .unwrap();
-    let errors: Vec<String> = validator.iter_errors(&consent).map(|e| e.to_string()).collect();
-    assert!(errors.is_empty(), "{errors:?}");
 }
 
 fn body(attributes: Value, relationships: Value, kind: &str) -> Vec<u8> {
@@ -985,43 +925,6 @@ fn route_widening_table() {
         both[0]["after"],
         json!({"auth": "public", "permission": null, "methods": ["GET", "POST"]})
     );
-}
-
-/// Kn-dev spec p4/08 C17: kn-protocol's `component-compat-vectors.json`, which kn-sdk-web's K8
-/// test passes too: the changed members, the breaking sentences and the module verdict.
-#[test]
-fn component_compat_vectors() {
-    let vectors: Value =
-        serde_json::from_str(include_str!("../../../../schemas/ui/component-compat-vectors.json")).unwrap();
-    let vectors = vectors["vectors"].as_array().unwrap();
-    assert!(vectors.len() >= 15);
-    for vector in vectors {
-        let name = vector["name"].as_str().unwrap();
-        let before = vector["before"].as_object().unwrap();
-        let after = vector["after"].as_object().unwrap();
-        let compat = component_compat(before, after);
-        let verdict = &vector["verdict"];
-        assert_eq!(json!(compat.changed), verdict["changed"], "{name}");
-        assert_eq!(json!(compat.breaking), verdict["breaking"], "{name}");
-        let module = if compat.blocked(before, after) { "blocked" } else { "ok" };
-        assert_eq!(module, verdict["module"], "{name}");
-        // An upgrade's plan: the blocker with the key and the changes.
-        let items = |row: &Map<String, Value>| {
-            let mut items = Items::default();
-            items
-                .items
-                .insert(NodeId::new("components", row["key"].as_str().unwrap()), row.clone());
-            items
-        };
-        let found = component_breaking(&items(before), &items(after));
-        assert_eq!(found.len(), usize::from(module == "blocked"), "{name}");
-        if let Some(finding) = found.first() {
-            assert_eq!(finding.code, "MODULE_COMPONENT_BREAKING");
-            let meta = finding.meta.as_ref().unwrap();
-            assert_eq!(meta["key"], before["key"]);
-            assert!(!meta["changes"].as_array().unwrap().is_empty(), "{name}");
-        }
-    }
 }
 
 /// Kn-dev spec p4/12 C19: a new redirect answer and an added host widen, at the answer's own

@@ -7,10 +7,13 @@ below are relative to `kn-files/` unless they start at the kn-dev root. The appr
 [Phase 6 slice 04](../specs/p6/04-files-attachments.md).
 
 kn-files is files attached to records: a **native platform distribution module** (spec C1) built
-on `kn-module`. Core calls its four routes at its native address for every tenant; its port
+on `kn-module`. Core calls its five routes at its native address for every tenant; its port
 `kn-files.attachments` serves tenant modules (C9); core's scheduler runs its per-tenant job
-`sweep` (C12). The bytes never pass through kn-files: a client `PUT`s to a presigned upload link
-and downloads from a presigned link, both on the S3-compatible store's own site (C3, C8). Each
+`sweep` (C12). A client `PUT`s to a presigned upload link on the S3-compatible store's own site
+(C3), and a reader downloads through kn-files' own `content` route, which streams the stored bytes
+without buffering them (kn-dev spec p4/16 C9); `download-links` still answers presigned links for
+other callers (C8). Its UI is data: the package's view `kn-files.attachments` (catalog parts over
+module-route sources; spec p4/16), with no UI code. Each
 call's verified tenant and caller decide what it may see, through core's record-access check
 (C6). It owns the schema `files` (rows, its audit queue).
 
@@ -23,12 +26,12 @@ A PR that touches either waits for Craig's review.
 |---|---|---|
 | `crates/kn-files/src/lib.rs` | `service(bootstrap, config, topology, binary, migrate_command)`, `SERVICE_NAME` (`files`), `SERVICE_NAMES`, `BUILD` | C1 |
 | `src/config.rs` | `VARS` (`KN_CORE_INTERNAL_URL`, the probe listener and the `kn-module` variables; any other `KN_FILES_*` is refused), `Config`, `Topology`, the native `ModuleConfig` | C1 |
-| `src/api.rs` | the four routes (`attachments`, `attachment`, `completions`, `download-links`): JSON:API bodies and errors, `Cache-Control: no-store`; a call with no member is `403` | §1, C2 |
+| `src/api.rs` | the five routes (`attachments`, `attachment`, `completions`, `download-links`, `content`): JSON:API bodies and errors, `Cache-Control: no-store`; a call with no member is `403`. The list answers `meta.editable` (core's record-access `update` on the parent: the view shows upload and delete only then); `content` streams a stored attachment (`responseMode: stream`, `Content-Length`, `Content-Disposition: attachment`) after the read check | §1, C2; p4/16 C9 |
 | `src/ports.rs` | the port's six operations; the principal is the signed `caller.sub` of a `SERVICE` caller (`Creator::Module`), never the body's `tenantModule`; `port_error` maps every `FilesError` to a `Files.*` name | C9 |
-| `src/ops.rs` | `Files`: create, complete, get, list, download link, delete, `finish` (object, then row), `parent_gone`; `FilesError` | §1 |
+| `src/ops.rs` | `Files`: create, complete, get, list, `editable`, download link, `content` (the row's read check, then the store's stream; a size that differs from the row's is `FILES_STORE_UNAVAILABLE`), delete, `finish` (object, then row), `parent_gone`; `FilesError` | §1 |
 | `src/attachments.rs` | the `files.attachment` SQL, every statement in a `TenantTx` | §2 |
 | `src/core.rs` | `Core`: core's internal API with a deadline on every call (record access, `exists`, tenants, receipt lookup, the store credential read) | C6, rule 8 |
-| `src/store.rs`, `store/s3.rs`, `store/sigv4.rs` | `ObjectStore` (the port), the one S3 adapter that signs SigV4 itself, `ObjectKey` (`t/<tenant>/a/<attachment>`, ids only) | C3, C5, C8 |
+| `src/store.rs`, `store/s3.rs`, `store/sigv4.rs` | `ObjectStore` (the port; `get_stream`, an `ObjectStream` read chunk by chunk under a read timeout, no total one), the one S3 adapter that signs SigV4 itself, `ObjectKey` (`t/<tenant>/a/<attachment>`, ids only) | C3, C5, C8 |
 | `src/store/selftest.rs`, `store/slot.rs` | the self-test (checksum, conditional `PUT`, `404` on a missing key) and `StoreSlot`, rebuilt only from a `ConfigChanged` delivery | C3, C4 |
 | `src/settings.rs` | the `files.*` settings and their readers; the site check of the public endpoint against every platform origin | C3, C4 |
 | `src/sniff.rs`, `src/names.rs` | content sniffing and the allow-list; file-name cleaning and `Content-Disposition` | C10 |
@@ -36,12 +39,10 @@ A PR that touches either waits for Craig's review.
 | `src/sweep.rs` | the per-tenant job `sweep`: parents, expiry, finish, compare, each bounded, under a budget that ends before the assertion | C12 |
 | `src/audit.rs` | the audit queue in schema `files` (outbox, partitions, pending pass): no name, digest, key or link in any event | Events |
 | `src/wiring.rs` | `BASE_PATH` (`/modules/kn-files`), the router, the config task, the module task, `CoreTenants`, the relay, the pending pass, the consumer task, health | C1, C4 |
-| `src/migrate.rs` | `MIGRATE_COMMAND`, the schema `files`, the steps `provision-files-consumer` and `seed-files-module` | C1 |
+| `src/migrate.rs` | `MIGRATE_COMMAND`, the schema `files`, the steps `provision-files-consumer`, `seed-files-module` and, last, kn-core's `retire-module-ui` (kn-dev spec p4/16 C7, C8: kn-files' migrate runs last in every topology, so every seeder's package is installed first) | C1 |
 | `src/it.rs` and each module's `it.rs` | the integration harness: a migrated database, core's stand-in, `MemoryStore`, the module through `kn-module`'s test platform | Test map |
-| `crates/kn-files/module` | a link to kn-protocol `modules/kn-files/` (`monorepo/symlinks.txt`): the manifest, the package and the built UI bundle | C1, C15 |
-| `crates/kn-files/build.rs` | embeds the bundle: one `include_bytes!` per file `ui/ui-manifest.json` lists | C15 |
+| `crates/kn-files/module` | a link to kn-protocol `modules/kn-files/` (`monorepo/symlinks.txt`): the manifest and the package (its view `kn-files.attachments`, routes, messages) | C1, C15 |
 | `crates/kn-files/kn-conformance.json` | the kit's fixtures | C15 |
-| `ui/` | the `kn-files.attachments` component on `@kn/shell-api`, built into kn-protocol `modules/kn-files/ui/` | C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C1 |
 
 ## Rules
@@ -71,12 +72,12 @@ From the kn-dev root:
 eval "$(scripts/test-db.sh up)"
 cargo nextest run --locked -j 8 -p kn-files     # unit, integration, the conformance kit in process
 cargo clippy --locked --all-targets -p kn-files -- -D warnings
-pnpm --filter @kn/files-ui run typecheck && pnpm --filter @kn/files-ui run test
 ```
 
-After a change under `ui/src/`, rebuild the bundle into kn-protocol `modules/kn-files/ui/`, run
-`node kn-protocol/scripts/module-packages.mjs` and update the manifest's `ui.manifest.sha256`;
-`package::tests` fail until both pins match. A changed bundle is a new module version.
+After a change under kn-protocol `modules/kn-files/package/`, run
+`node kn-protocol/scripts/module-packages.mjs` (it rewrites `kn-package.json` and the manifest's
+`package.sha256`); `package::tests` fail until the pin matches. A changed package is a new module
+version (bump `Cargo.toml` and the manifest together).
 
 ## Operations
 

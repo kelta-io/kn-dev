@@ -3318,7 +3318,6 @@ mod internal;
 
 mod admin_views;
 mod federated_users;
-mod isolated_ui;
 mod list_views;
 mod menus;
 mod messages;
@@ -3328,7 +3327,6 @@ mod module_principals;
 mod module_quotas;
 mod module_signing;
 mod module_tokens;
-mod module_ui;
 mod modules;
 pub(crate) mod native_installs;
 mod native_jobs;

@@ -3,9 +3,10 @@
 // `credential-tests` (or `platform-credential-tests`) resource with the credential relationship;
 // nothing runs on mount and nothing retries. The answer shows only its closed status and code,
 // never the destination's answer, a server detail or the secret.
+
+import type { RecordActionProps } from '@kn/blocks';
 import { ApiError } from '@kn/sdk';
 import { recordKeys, useApi } from '@kn/sdk/react';
-import type { RecordActionProps } from '@kn/shell-api';
 import { useMessages } from '@kn/shell-api/setup';
 import { Badge, Button, Dialog, ErrorMessage, useT } from '@kn/ui';
 import { useQueryClient } from '@tanstack/react-query';

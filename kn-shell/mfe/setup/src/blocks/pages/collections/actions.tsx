@@ -4,8 +4,8 @@
 // `409 CONFIRMATION_REQUIRED`. Afterwards it opens the route one level up the current path (the list
 // the record page sits under), when the table has one.
 
+import type { RecordActionProps } from '@kn/blocks';
 import { useDeleteRecord } from '@kn/sdk/react';
-import type { RecordActionProps } from '@kn/shell-api';
 import { useNavigation, useRouteTable } from '@kn/shell-api';
 import { useT } from '@kn/ui';
 import type { ReactNode } from 'react';

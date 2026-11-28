@@ -969,7 +969,7 @@ pub mod manifest {
                 })
         }
     }
-    ///A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
+    ///A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. A `ui` member is `uiCodeRetired` at `/ui`, also checked before this schema: a module's UI is catalog views in its package, with no UI code (kn-dev spec p4/16 C1). Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
     pub struct Manifest {
@@ -1023,8 +1023,6 @@ pub mod manifest {
         ///Decides the module's scope (C4): `system` and `platform` are platform-scoped, `tenant` tenant-scoped. Where a version lives (the platform registry or a tenant's own store) is the version's `source`, not a manifest field.
         #[serde(default = "defaults::manifest_tier")]
         pub tier: ManifestTier,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        pub ui: ::std::option::Option<ManifestUi>,
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub validators: ::std::vec::Vec<Validator>,
         pub version: Version,
@@ -1400,13 +1398,6 @@ pub mod manifest {
         fn default() -> Self {
             ManifestTier::Tenant
         }
-    }
-    ///`ManifestUi`
-    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-    #[serde(deny_unknown_fields)]
-    pub struct ManifestUi {
-        ///The bundle's `ui-manifest.json` (`ui-bundle-manifest.v1`), whose `name` is the module's `id` and `version` its `version`; its `files` pin each asset with an SRI `sha256-…`, relative to the `ui-manifest.json`.
-        pub manifest: PinnedFile,
     }
     ///Stable forever: the provenance key `module:<id>`. A `kn-` id is the platform's (C7).
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2667,6 +2658,9 @@ pub mod module_routes {
         pub request_headers: ::std::option::Option<
             ::std::vec::Vec<RouteRequestHeadersItem>,
         >,
+        ///(kn-dev spec p4/16) How core passes an `http` route's answer on. `buffered`: the answer rules of C16, within `modules.routes.max-response-bytes`. `stream`, only on an `http` route whose `methods` are exactly `["GET"]` (a download): the module's answer must carry `Content-Length`, at most the platform setting `modules.routes.max-stream-bytes`; `timeoutMs` bounds the wait for the status line; after it the body is bounded by `modules.routes.stream-idle-timeout-ms` between chunks and `modules.routes.stream-max-seconds` in total; core and the edge pass the bytes through unbuffered. A missing `Content-Length` (`502 MODULE_RESPONSE_INVALID`, `meta.reason` `CONTENT_LENGTH`) or one past the cap (`TOO_LARGE`, with `meta.limit`) is an error answer before any byte goes. A body that overruns its `Content-Length`, or hits a timeout, aborts the connection, so the client sees a failed transfer and never a short file. The other answer rules (status, media type, encoding) hold as for `buffered`.
+        #[serde(rename = "responseMode", default = "defaults::route_response_mode")]
+        pub response_mode: RouteResponseMode,
         ///The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream.
         #[serde(
             rename = "timeoutMs",
@@ -3176,6 +3170,66 @@ pub mod module_routes {
                 })
         }
     }
+    ///(kn-dev spec p4/16) How core passes an `http` route's answer on. `buffered`: the answer rules of C16, within `modules.routes.max-response-bytes`. `stream`, only on an `http` route whose `methods` are exactly `["GET"]` (a download): the module's answer must carry `Content-Length`, at most the platform setting `modules.routes.max-stream-bytes`; `timeoutMs` bounds the wait for the status line; after it the body is bounded by `modules.routes.stream-idle-timeout-ms` between chunks and `modules.routes.stream-max-seconds` in total; core and the edge pass the bytes through unbuffered. A missing `Content-Length` (`502 MODULE_RESPONSE_INVALID`, `meta.reason` `CONTENT_LENGTH`) or one past the cap (`TOO_LARGE`, with `meta.limit`) is an error answer before any byte goes. A body that overruns its `Content-Length`, or hits a timeout, aborts the connection, so the client sees a failed transfer and never a short file. The other answer rules (status, media type, encoding) hold as for `buffered`.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum RouteResponseMode {
+        #[serde(rename = "buffered")]
+        Buffered,
+        #[serde(rename = "stream")]
+        Stream,
+    }
+    impl ::std::fmt::Display for RouteResponseMode {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Buffered => f.write_str("buffered"),
+                Self::Stream => f.write_str("stream"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for RouteResponseMode {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "buffered" => Ok(Self::Buffered),
+                "stream" => Ok(Self::Stream),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for RouteResponseMode {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for RouteResponseMode {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::default::Default for RouteResponseMode {
+        fn default() -> Self {
+            RouteResponseMode::Buffered
+        }
+    }
     /// Generation of default values for serde.
     pub mod defaults {
         pub(super) fn default_nzu64<T, const V: u64>() -> T
@@ -3189,6 +3243,9 @@ pub mod module_routes {
         }
         pub(super) fn route_kind() -> super::RouteKind {
             super::RouteKind::Http
+        }
+        pub(super) fn route_response_mode() -> super::RouteResponseMode {
+            super::RouteResponseMode::Buffered
         }
     }
     /// Error types.

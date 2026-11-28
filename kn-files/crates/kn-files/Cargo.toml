@@ -1,7 +1,7 @@
 [package]
 name = "kn-files"
 description = "Kelta Next attachments: files on records, stored in an S3-compatible store behind presigned links."
-version = "1.0.0" # the module version in module/kn-module.json (kn-dev spec p6/04 C1)
+version = "1.1.0" # the module version in module/kn-module.json (kn-dev spec p6/04 C1)
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -54,9 +54,6 @@ unicode-normalization.workspace = true
 url.workspace = true
 uuid.workspace = true
 uuid.features = ["serde", "v7"]
-
-[build-dependencies]
-serde_json.workspace = true
 
 [dev-dependencies]
 kn-audit = { workspace = true, features = ["testing"] }

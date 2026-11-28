@@ -672,5 +672,74 @@ pub fn audit_stream(registry: &Registry) -> AuditStream {
     }
 }
 
+/// The `migrate` step that deletes the stored values of the settings that bounded module UI
+/// (kn-dev spec p4/16 C4), also its name in a report.
+pub const REMOVE_MODULE_UI_SETTINGS: &str = "remove-module-ui-settings";
+
+/// The settings kn-dev spec p4/16 C4 retired: they left `setting-definitions.json`, so nothing
+/// reads them.
+pub const RETIRED_MODULE_UI_SETTINGS: [&str; 4] = [
+    "modules.ui.max-file-bytes",
+    "modules.ui.max-bytes",
+    "modules.ui.max-files",
+    "modules.ui.cache-bytes",
+];
+
+/// [`REMOVE_MODULE_UI_SETTINGS`]: every stored platform and tier value of
+/// [`RETIRED_MODULE_UI_SETTINGS`] (the settings are platform-only, so no tenant holds one) goes,
+/// with its provenance row, in one `PlatformTx`, each delete broadcast as a `ConfigChanged` (rule
+/// 3). Nothing writes them again, so a later run deletes nothing.
+pub fn remove_module_ui_settings_step() -> kn_db::migrate::Step {
+    kn_db::migrate::Step::new(REMOVE_MODULE_UI_SETTINGS, |db| {
+        Box::pin(async move {
+            remove_module_ui_settings(db).await.map(|_| ()).map_err(|e| {
+                let mut failures = kn_db::migrate::Failures::new();
+                failures.push(format!("{REMOVE_MODULE_UI_SETTINGS}: {e}"));
+                failures
+            })
+        })
+    })
+}
+
+pub(crate) async fn remove_module_ui_settings(db: &Db) -> Result<u64, BoxError> {
+    use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed};
+    let emitter = Emitter::new(Outbox::connect(db).await?, || None);
+    let mut tx = db.begin_platform(REMOVE_MODULE_UI_SETTINGS).await?;
+    let keys: Vec<String> = RETIRED_MODULE_UI_SETTINGS.iter().map(|k| (*k).to_owned()).collect();
+    let removed: Vec<uuid::Uuid> =
+        sqlx::query_scalar("DELETE FROM setting_platform_value WHERE key = ANY($1) RETURNING id")
+            .bind(&keys)
+            .fetch_all(tx.conn())
+            .await?;
+    let mut pending = Vec::new();
+    for id in &removed {
+        sqlx::query("DELETE FROM package_platform_resource WHERE resource_type = $1 AND resource_id = $2")
+            .bind(kn_settings::SETTING_PLATFORM_VALUES)
+            .bind(id)
+            .execute(tx.conn())
+            .await?;
+        let changed = ConfigChanged {
+            collection: kn_settings::SETTING_PLATFORM_VALUES.to_owned(),
+            record_id: *id,
+            change: ConfigChange::Deleted,
+            version: None,
+            changed_fields: Vec::new(),
+            parents: std::collections::BTreeMap::new(),
+        };
+        let context = kn_nats::EventContext::default();
+        pending.push(
+            emit_platform_config_changed(&emitter, &mut tx, kn_outbox::EventScope::Platform, &context, changed).await?,
+        );
+    }
+    emitter.outbox().commit_platform(tx, pending).await?;
+    if !removed.is_empty() {
+        tracing::info!(
+            values = removed.len(),
+            "removed the stored values of the retired module UI settings"
+        );
+    }
+    Ok(removed.len() as u64)
+}
+
 #[cfg(test)]
 mod it;

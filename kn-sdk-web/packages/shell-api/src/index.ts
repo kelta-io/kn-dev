@@ -1,15 +1,13 @@
-// @kn/shell-api (kn-dev spec p4/08 C20): the root export is the module surface, what a module
-// bundle may use of the shell. Its names are kn-protocol's `ui/module-surface.json` for
-// `@kn/shell-api` exactly (`surface.test.ts`); a name added here is a surface change there first.
-// The first-party members (the provider, the issuer, copy, storage, the chrome parts) are
-// `@kn/shell-api/setup`, which no module may import.
+// @kn/shell-api: the first-party shell API a bundle of the shell uses (the workspace, permissions,
+// the route table, navigation, collections). It is not a module contract: module code UI is
+// retired (kn-dev spec p4/16 C16), so nothing here registers code. The first-party members (the
+// provider, the issuer, copy, storage, the chrome parts) are `@kn/shell-api/setup`.
 
 import type { PrincipalPermissions } from '@kn/sdk';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { CollectionScope, CollectionSummary, Navigation, RouteRow, RouteTable, Workspace } from './api.ts';
 import { useShellApi } from './api.ts';
 
-export type { RecordAction, RecordActionProps } from '@kn/blocks';
 export type {
   CollectionScope,
   CollectionSummary,
@@ -20,13 +18,6 @@ export type {
   SetupCategory,
   Workspace,
 } from './api.ts';
-export {
-  type ModuleAction,
-  type ModuleBlock,
-  type ModuleComponent,
-  type ModuleComponentProps,
-  registerComponent,
-} from './register.ts';
 
 export function useWorkspace(): Workspace {
   return useShellApi('useWorkspace').workspace;

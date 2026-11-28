@@ -1,5 +1,5 @@
 // The build checks of the shell and its bundles (spec p2/09a → Build, CI and release; B1–B8, B7 is
-// Biome's; B4's module scope, B15 and B16 are kn-dev spec p4/08's (C11, Annex F); B9 is kn-dev spec p2/09's S3; B13 is kn-dev spec p3/13 D26; B10–B12 and R18 are kn-dev spec p2/41's source checks of
+// Biome's; B4's no-scope rule is kn-dev spec p4/16's C15 (no module code, so no module scope); B9 is kn-dev spec p2/09's S3; B13 is kn-dev spec p3/13 D26; B10–B12 and R18 are kn-dev spec p2/41's source checks of
 // the setup bundle, `checkSetupSource`). `pnpm run build` runs it after both builds, on `dist/` and the graphs the builds wrote
 // to `.kn-build/`; `scripts/check-bundles.test.mjs` gives each check a failing fixture.
 //
@@ -40,17 +40,6 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 // `kn.date-range-input` in `compiled.json`, their `blocks.*` messages and `@kn/ui`'s chart palette; the blocks
 // themselves are view-runtime code outside the walk.
 export const END_USER_JS_BUDGET = 1_048_326;
-
-/**
- * The module facades' JavaScript budget, uncompressed bytes (kn-dev spec p4/08 B16): the module
- * facades and the refusal stub, with the chunks only they reach, as measured in the slice's PR
- * (24,372 bytes, kn-sdk-web a1b4dd9) plus 4%, spec p2/09a D9's rule. A surface change that adds
- * bytes raises it the same way.
- */
-export const MODULE_FACADE_JS_BUDGET = 25_347;
-
-/** The import map's one scope (kn-dev spec p4/08 C11). */
-const MODULE_SCOPE = '/ui/modules/';
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a
@@ -119,13 +108,7 @@ export function scripts(html) {
  *   `nginx/kn-script-hashes.conf`;
  * - `info`: `shell.json` (`knShellHost`) and `<bundle>.json` (`knMfe`).
  */
-export function checkBundles({
-  dist,
-  info,
-  budget = END_USER_JS_BUDGET,
-  moduleBudget = MODULE_FACADE_JS_BUDGET,
-  sentinels = [],
-}) {
+export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinels = [] }) {
   const failures = [];
   const fail = (check, message) => failures.push(`${check}: ${message}`);
   const shell = readJson(join(info, 'shell.json'));
@@ -276,36 +259,10 @@ export function checkBundles({
     } catch {
       fail('B4', 'the import map is not JSON');
     }
-    // The module scope (kn-dev spec p4/08 C11): exactly `/ui/modules/`; every top-level specifier in
-    // it, to its module facade when it is on the module surface and to the refusal stub otherwise.
-    const surfaceSpecs = Object.keys(shell.moduleSurface?.specifiers ?? {});
-    const scopeKeys = Object.keys(scopes);
-    if (scopeKeys.length !== 1 || scopeKeys[0] !== MODULE_SCOPE) {
-      fail('B4', `the import map's scopes are ${JSON.stringify(scopeKeys)}; exactly ${MODULE_SCOPE} is allowed`);
-    }
-    const scope = scopes[MODULE_SCOPE] ?? {};
-    const assetUrl = (url) => `${shell.base}${url ?? ''}`;
-    for (const [spec, url] of Object.entries(scope)) {
-      if (
-        typeof url !== 'string' ||
-        !url.startsWith(`${shell.base}assets/`) ||
-        !existsSync(join(shellDir, url.slice(shell.base.length)))
-      ) {
-        fail('B4', `the module scope maps ${spec} to ${String(url)}, which is not a shell asset`);
-      }
-    }
-    for (const spec of new Set([...Object.keys(imports), ...surfaceSpecs])) {
-      const want = surfaceSpecs.includes(spec)
-        ? assetUrl(shell.moduleFacades?.[spec]?.file)
-        : assetUrl(shell.moduleRefused);
-      if (!Object.hasOwn(scope, spec)) {
-        fail('B4', `the module scope does not map ${spec}`);
-      } else if (scope[spec] !== want) {
-        fail(
-          'B4',
-          `the module scope maps ${spec} to ${scope[spec]}, not its ${surfaceSpecs.includes(spec) ? 'module facade' : 'refusal stub'}`,
-        );
-      }
+    // No scope (kn-dev spec p4/16 C15): module code UI is retired, so nothing loads under another
+    // map than the shell's own.
+    if (Object.keys(scopes).length > 0) {
+      fail('B4', `the import map has scopes ${JSON.stringify(Object.keys(scopes))}; none is allowed`);
     }
     for (const [spec, url] of Object.entries(imports)) {
       if (!Object.hasOwn(shared, spec)) {
@@ -327,29 +284,6 @@ export function checkBundles({
     if (header !== sri(map.text)) {
       fail('B4', `the nginx include sends ${String(header)}; the import map's hash is ${sri(map.text)}`);
     }
-  }
-
-  // B15 (kn-dev spec p4/08 C11): each module facade exports exactly the module surface's names for
-  // its specifier. The build fails before this if the shell's installed package lacks one of them.
-  for (const [spec, entry] of Object.entries(shell.moduleSurface?.specifiers ?? {})) {
-    const facade = shell.moduleFacades?.[spec];
-    if (facade?.file === undefined || chunks[facade.file] === undefined) {
-      fail('B15', `no module facade for ${spec}`);
-      continue;
-    }
-    const want = [...entry.exports].sort();
-    if (JSON.stringify(facade.exports) !== JSON.stringify(want)) {
-      fail(
-        'B15',
-        `the module facade of ${spec} exports ${facade.exports.join(', ')}; the surface lists ${want.join(', ')}`,
-      );
-    }
-  }
-
-  // B16: the module facades' bytes, their entries and the chunks only they reach.
-  const moduleBytes = moduleFacadeBytes(shell, chunks, shellDir);
-  if (moduleBytes > moduleBudget) {
-    fail('B16', `the module facades are ${moduleBytes} bytes of JavaScript; the budget is ${moduleBudget}`);
   }
 
   // B9 (spec p2/09 S3, C7): no chunk of the shell or of a bundle holds a descriptor: neither
@@ -401,42 +335,7 @@ export function checkBundles({
   if (bytes > budget) {
     fail('B5', `the end-user graph is ${bytes} bytes of JavaScript; the budget is ${budget}`);
   }
-  return { failures, endUserBytes: bytes, moduleBytes };
-}
-
-/**
- * The module facades' bytes (B16): the module facade entries and the refusal stub, plus every chunk
- * they reach that no other entry reaches, statically or by a dynamic import.
- */
-export function moduleFacadeBytes(shell, chunks, shellDir) {
-  const own = new Set(
-    [...Object.values(shell.moduleFacades ?? {}).map((facade) => facade.file), shell.moduleRefused].filter(
-      (file) => file !== undefined,
-    ),
-  );
-  const reach = (roots, dynamic) => {
-    const seen = new Set();
-    const visit = (file) => {
-      if (seen.has(file) || chunks[file] === undefined) {
-        return;
-      }
-      seen.add(file);
-      for (const dep of [...chunks[file].imports, ...(dynamic ? chunks[file].dynamicImports : [])]) {
-        visit(dep);
-      }
-    };
-    roots.forEach(visit);
-    return seen;
-  };
-  const others = reach(
-    Object.entries(chunks)
-      .filter(([file, chunk]) => chunk.isEntry && !own.has(file))
-      .map(([file]) => file),
-    true,
-  );
-  return [...reach([...own], false)]
-    .filter((file) => !others.has(file))
-    .reduce((sum, file) => sum + statSync(join(shellDir, file)).size, 0);
+  return { failures, endUserBytes: bytes };
 }
 
 /** The one setup file that may name system resource types: the API's own vocabulary (B12). */
@@ -574,7 +473,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const info = process.argv[3] ?? '.kn-build';
   const catalogFile = process.argv[4] ?? 'catalog/components.json';
   const sentinels = existsSync(catalogFile) ? descriptorSentinels(readJson(catalogFile)) : [];
-  const { failures: built, endUserBytes, moduleBytes } = checkBundles({ dist, info, sentinels });
+  const { failures: built, endUserBytes } = checkBundles({ dist, info, sentinels });
   const failures = [...built, ...checkSetupSource(setupSources(process.cwd()))];
   for (const failure of failures) {
     console.error(`check-bundles: ${failure}`);
@@ -583,6 +482,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   console.log(
-    `check-bundles: B1–B6, B8–B13, B15, B16 and R18 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes; the module facades are ${moduleBytes} of ${MODULE_FACADE_JS_BUDGET}`,
+    `check-bundles: B1–B6, B8–B13 and R18 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes`,
   );
 }

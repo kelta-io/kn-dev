@@ -254,3 +254,86 @@ async fn a_concurrent_delete_wins_over_complete(pool: PgPoolOptions, connect: Pg
         .await;
     assert_eq!(code(&answer), (StatusCode::NOT_FOUND, "NOT_FOUND".into()));
 }
+
+/// Kn-dev spec p4/16 C9: the list answers `meta.editable`, the parent's `update` decision, so the
+/// attachments view hides attach and delete for a member who may read but not edit the record.
+#[sqlx::test(migrations = false)]
+async fn the_list_answers_whether_the_parent_is_editable(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let s = Stack::new(pool, connect).await;
+    let list = "/attachments?filter%5Bcollection%5D=cases&filter%5Brecord%5D=r1";
+    let editable = |answer: &Answer| answer.json().unwrap()["meta"]["editable"].clone();
+    let answer = s.route("attachments", Method::GET, list, None).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(editable(&answer), Value::Bool(true));
+    s.core.set(
+        "cases",
+        "r1",
+        Access {
+            read: true,
+            update: false,
+            exists: true,
+        },
+    );
+    let answer = s.route("attachments", Method::GET, list, None).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(editable(&answer), Value::Bool(false));
+}
+
+/// Kn-dev spec p4/16 C9: the `content` route streams a stored attachment's bytes as a download,
+/// with its size and the cleaned name; a member who may not read the record is `404` and gets
+/// no byte, and an upload not completed yet is not downloadable.
+#[sqlx::test(migrations = false)]
+async fn content_streams_the_stored_bytes_to_a_reader(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let s = Stack::new(pool, connect).await;
+    let row = s.stored("cases", "r1", PDF).await;
+    let path = format!("/attachments/{}/content", row.id);
+    let answer = s.route("content", Method::GET, &path, None).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.body.as_ref(), PDF);
+    let header = |name: &str| {
+        answer
+            .headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(header("content-type"), "application/octet-stream");
+    assert_eq!(header("content-length"), PDF.len().to_string());
+    assert!(
+        header("content-disposition").starts_with("attachment;"),
+        "{}",
+        header("content-disposition")
+    );
+
+    s.core.set(
+        "cases",
+        "r1",
+        Access {
+            read: false,
+            update: false,
+            exists: true,
+        },
+    );
+    let refused = s.route("content", Method::GET, &path, None).await;
+    assert_eq!(code(&refused), (StatusCode::NOT_FOUND, "NOT_FOUND".into()));
+    assert!(!refused.body.windows(PDF.len()).any(|w| w == PDF));
+
+    s.core.set("cases", "r1", Access::default());
+    let pending = s.create("cases", "r1", PDF).await;
+    let answer = s
+        .route(
+            "content",
+            Method::GET,
+            &format!("/attachments/{}/content", pending.id),
+            None,
+        )
+        .await;
+    assert_ne!(answer.status, StatusCode::OK);
+}

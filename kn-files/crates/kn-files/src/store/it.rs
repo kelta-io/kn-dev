@@ -3,7 +3,7 @@
 //! be made to break each rule the self-test checks.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::selftest::{self, SelfTestError, Unsafe};
-use super::{Head, Link, ObjectKey, ObjectStore, StoreError};
+use super::{Head, Link, ObjectKey, ObjectStore, ObjectStream, StoreError};
 use base64::Engine as _;
 use bytes::Bytes;
 use futures::future::BoxFuture;
@@ -167,6 +167,24 @@ impl ObjectStore for MemoryStore {
             }
             let end = usize::try_from(len).unwrap_or(usize::MAX).min(body.len());
             Ok(body.slice(..end))
+        })
+    }
+
+    fn get_stream<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+    ) -> BoxFuture<'a, Result<ObjectStream, StoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            let objects = self.objects.lock().unwrap();
+            let (body, _, _) = objects.get(key.as_str()).ok_or(StoreError::NotFound)?;
+            // Two chunks, so a reader that keeps only the first is caught.
+            let half = body.len() / 2;
+            let chunks = vec![Ok(body.slice(..half)), Ok(body.slice(half..))];
+            Ok(ObjectStream {
+                size: body.len() as u64,
+                body: Box::pin(futures::stream::iter(chunks)),
+            })
         })
     }
 

@@ -144,15 +144,6 @@ pub enum SettingsFailure {
         /// The failures.
         violations: Vec<Violation>,
     },
-    /// The value conflicts with another stored value (`422 SETTING_INVALID`, kn-dev spec p4/14
-    /// C2): `reason` is the rule, [`crate::validators::ISOLATED_ORIGIN_SHARED`].
-    #[error("setting {key} cannot take this value")]
-    Shared {
-        /// The key.
-        key: String,
-        /// `meta.reason`.
-        reason: &'static str,
-    },
     /// The write pipeline refused it with field errors (a validator hook).
     #[error("the write was refused")]
     Refused(Vec<FieldError>),
@@ -334,7 +325,6 @@ struct Inner {
     settings: Settings,
     pipeline: Pipeline,
     dispatcher: ConfigDispatcher,
-    issuer: Option<String>,
 }
 
 impl std::fmt::Debug for SettingsService {
@@ -352,22 +342,6 @@ impl SettingsService {
                 settings,
                 pipeline,
                 dispatcher,
-                issuer: None,
-            }),
-        }
-    }
-
-    /// The service with the issuer base (`KELTA_AUTH_ISSUER_URI`), which the isolated origin may
-    /// not share (kn-dev spec p4/14 C2).
-    pub fn with_issuer(self, issuer: Option<String>) -> Self {
-        let inner = &self.inner;
-        Self {
-            inner: Arc::new(Inner {
-                db: inner.db.clone(),
-                settings: inner.settings.clone(),
-                pipeline: inner.pipeline.clone(),
-                dispatcher: inner.dispatcher.clone(),
-                issuer,
             }),
         }
     }
@@ -381,7 +355,6 @@ impl SettingsService {
                 settings: self.inner.settings.clone(),
                 pipeline: self.inner.pipeline.with_user_authorization(authorization),
                 dispatcher: self.inner.dispatcher.clone(),
-                issuer: self.inner.issuer.clone(),
             }),
         }
     }
@@ -564,9 +537,6 @@ impl SettingsService {
             _ => None,
         };
         value_ok(&definition, &value, target.scope(), &view)?;
-        if matches!(target, Target::Platform) {
-            crate::validators::check_write(key, &value, &view, self.inner.issuer.as_deref())?;
-        }
         let reference = platform_credential_types(&definition.schema);
         let receipts = match target {
             Target::Tenant(scope) => self.put_tenant(actor, request_id, scope, None, key, value).await?,

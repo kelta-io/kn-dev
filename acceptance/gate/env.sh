@@ -369,8 +369,11 @@ case "$suite" in
     # network as `module-fixture` (gate.sh), and the conformance stub's own address (spec p4/10
     # C35) and kn-billing's (spec p4/12 C25), the upstreams of the fixture's proxy; the PORTAL user
     # the billing portal case reads with. MODULE_ISSUER keeps its default, API_BASE_URL's origin
-    # plus /api/modules.
+    # plus /api/modules. The retired module version of tenant A (spec p4/16 C6), which only
+    # fixtures.sh can store.
+    [[ -n "${GATE_RETIRED_MODULE_VERSION_ID:-}" ]] || die "kn-modules needs the retired module version (fixtures.sh with KN_PHASE=4)"
     export API_BASE_URL="$A_BASE" OIDC_ISSUER="$GATE_A_ISSUER" CORS_ORIGIN="$GATE_CORS_ORIGIN"
+    export RETIRED_MODULE_VERSION_ID="$GATE_RETIRED_MODULE_VERSION_ID"
     probe_common
     admin_a; member; tenant_b; platform; portal
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1

@@ -1,6 +1,7 @@
 # P4.16 — Retire module code UI: a module's UI is catalog views only (security)
 
-> **Status:** 🟡 In progress, 2026-11-27: PR 1 (G1, G2, G6–G9) open. §5 answered by Craig (2026-11-27). A security slice (every
+> **Status:** 🟡 In progress, 2026-11-28: PR 1 (G1, G2, G6–G9) merged as #864; the rest (C1–C21,
+> D2) is one PR (§5 Q2). §5 answered by Craig (2026-11-27). A security slice (every
 > part it deletes is on a rule 10 path): each PR waits for Craig's review and the reviewer bot.
 > **Decision (Craig, 2026-11-27):** module-supplied UI code goes, both same-origin module bundles
 > (spec p4/08) and isolated module frames (spec p4/14), so the same metadata can render on the web
@@ -127,14 +128,14 @@ The jobs of spec p4/08 §2, met without module code.
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
 | C6 | **A retired version stays a row and installs no UI.** Stored versions are immutable (spec p4/01). A plan to install, upgrade to or enable a retired version is the blocker `MODULE_UI_RETIRED` (new, `kinds: [blocker]`) at `pointer` `/ui`, detail "This version ships UI code, which Kelta no longer runs. Install a version without it." An active install of a retired version keeps its routes, actions, jobs and subscriptions; its UI no longer exists anywhere (nothing serves or lists it). The version's UI blobs are left for spec p4/01's blob sweep once no version names them; a version that names them keeps them. | yes | A stored version cannot be rewritten, and an install that already runs must not lose its non-UI capabilities because its bundle is gone. |
-| C7 | **A module's `components` rows leave the catalog.** A migration deletes every `components` row whose provenance is `module:<id>` (spec p4/08 C16), in each tenant's `TenantTx`. It runs after C8, so no view of a tenant still names one, and it skips nothing: a row a placement still names after C8 is a migration failure that names the tenant, the row and the placement. | yes | No catalog row without code. Running after the rewrite keeps spec p2/29's rule that a saved view names only catalog keys. |
-| C8 | **Placements of a retired module key are rewritten once.** `kn migrate` rewrites, in each tenant's `TenantTx`, every `ui-views` node and `ui-slot-assignments` component that names a key of C9–C11's table to its replacement view node, with the props the table maps (a closed table in kn-core's migration, the same pure upgraders the view runtime uses, spec p2/29 Q3, `view-runtime/upgrade.ts`). The rewrite is one ordinary config write per row, recorded in History as the migration's. A key not in the table (a tenant version's component) is replaced by a `kn.empty-state` node (W4) saying "This part came from {moduleId} and is no longer available", so the view stays valid. | yes | A placement in a tenant's own view is the tenant's data. Rewriting it to the generic part keeps the page working on dev and staging tenants, and the fallback keeps a view valid instead of failing the migration. |
+| C7 | **A module's `components` rows leave the catalog.** A migration deletes every `components` row whose provenance is `module:<id>` (spec p4/08 C16), per tenant in a labelled platform transaction for that tenant (`Tx::PlatformFor`, as `kn ui reset` does: a platform writer's view and catalog writes need it; changed 2026-11-28 from `TenantTx`). It runs after C8, so no view of a tenant still names one, and it skips nothing: a row a placement still names after C8 is a migration failure that names the tenant, the row and the placement. | yes | No catalog row without code. Running after the rewrite keeps spec p2/29's rule that a saved view names only catalog keys. |
+| C8 | **Placements of a retired module key are rewritten once.** `kn migrate` rewrites, per tenant in the same labelled `Tx::PlatformFor` as C7 (it runs last, after kn-files' and kn-observability's versions register, because their replacement views and routes must exist first), every `ui-views` node and `ui-slot-assignments` component that names a key of C9–C11's table to its replacement view node, with the props the table maps (a closed table in kn-core's migration, the same pure upgraders the view runtime uses, spec p2/29 Q3, `view-runtime/upgrade.ts`). The rewrite is one ordinary config write per row, recorded in History as the migration's. A slot assignment of `kn-files.attachments` becomes the view target, except in the slots that cannot hold that view (`detail.actions` and `list.toolbar` take components only; `detail.page` and `form.page` take only a record page of their collection): there, and for every other retired key, the slot assignment is deleted (a slot holds no `kn.empty-state`). A key not in the table (a tenant version's component) is replaced by a `kn.empty-state` node (W4) saying "This part came from {moduleId} and is no longer available", so the view stays valid. | yes | A placement in a tenant's own view is the tenant's data. Rewriting it to the generic part keeps the page working on dev and staging tenants, and the fallback keeps a view valid instead of failing the migration. |
 
 ### The three modules
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C9 | **kn-files 1.1.0: attachments as a view.** The version drops `ui` and `components.json`. Its package adds the view `kn-files.attachments` (a `ui-views` row, spec p4/08 C13): a `kn.data-table` (G2) over a `module-route` source (G1) on its `attachments` route with `collection` and `record` bound from the record page's route params (`$route`); a `kn.upload-button` (G7) on its `attachments` create and complete routes; a row action that opens the `download-link` route's answer (`kn.module-route-button`'s redirect answer, spec p4/12 C20); a row action that calls `DELETE` on the attachment with a confirm. The `ATTACHMENT_PARENT_NOT_EDITABLE` `403` hides upload and delete as today: G1 exposes the answer's status to `visible` bindings. A record page places it with a `ui-slot-assignments` row whose target is `{kind: "view", ref: "kn-files.attachments"}` (spec p2/34 R16; a view target takes no `params`, so the view reads the record from the route). C8 rewrites a slot assignment of the component `kn-files.attachments` to that view target, and a view node of it to the same parts inlined with its `collection` and `record` props as the sources' bindings. | yes | R6. Every job of `Attachments.tsx` is a source, a list, an upload and two route calls. |
+| C9 | **kn-files 1.1.0: attachments as a view.** The version drops `ui` and `components.json`. Its package adds the view `kn-files.attachments` (a `ui-views` row, spec p4/08 C13): a `kn.data-table` (G2) over a `module-route` source (G1) on its `attachments` route with `collection` and `record` bound from the record page's route params (`$route`); a `kn.upload-button` (G7) on its `attachments` create and complete routes; a row action that saves the file from its `content` route (`GET /attachments/*/content`, `responseMode: stream`, below); a row action that calls `DELETE` on the attachment with a confirm. Upload and delete show only when the list answer's `meta.editable` is true (kn-files asks core's record-access `update` for the parent, the check `create` uses; changed 2026-11-28: no `GET` answered `403`, so the status could not hide them). The download action streams the file through kn-files' own `stream` route and saves it (Craig, 2026-11-28: downloads stream through kn-files; no redirect to the store; below). A record page places it with a `ui-slot-assignments` row whose target is `{kind: "view", ref: "kn-files.attachments"}` (spec p2/34 R16; a view target takes no `params`, so the view reads the record from the route). C8 rewrites a slot assignment of the component `kn-files.attachments` to that view target, and a view node of it to the same parts inlined with its `collection` and `record` props as the sources' bindings. | yes | R6. Every job of `Attachments.tsx` is a source, a list, an upload and two route calls. |
 | C10 | **kn-observability 1.2.0: its pages from catalog parts.** The version drops `ui` and `components.json`; its packaged views place: `request-list`, `log-list` and `endpoint-table` → `kn.data-table` (G2) on `module-route` sources (G1) with paging by `links.next`; `request-detail` → `kn.interval-tree` (G6) for the spans and `kn.property-list` (G9) for a span's attributes; `metric-range` → `kn.date-range-input` (W4) with presets, writing the view state that each source's query binds (`$state`); `metric-summary` → `kn.stat` tiles (W4); `metric-chart` → `kn.chart` (W4) over a metric source. Trace ids in links come from a route param the route checks (spec p5/17 C13), not from the client. Every value is text (R7): the catalog parts render no HTML. | yes | R6, R7. The seven components are four generic shapes: a table, an interval tree, a range with charts and tiles, and a property list. |
 | C11 | **kn-support: the mail body as a catalog part.** kn-support's next release drops `ui` and `components.json`. Its console view places `kn.html-document` (G8) with the message's sanitized HTML bound from its record. C8's table maps `kn-support.mail-body` to `kn.html-document` with the same binding. | yes | R6, R7. Showing untrusted HTML safely is a job any tenant has (any rich mail or imported page), so it is a generic part. |
 
@@ -184,7 +185,10 @@ Where the table above leaves a shape open, PR 1 builds this:
 - **G1, the source.** `{kind: "module-route", module, route, params?, query?, pageSize?,
   activation?}`. `params` is a list, one literal or binding per `*` segment of the route's path,
   in order (module route paths have no named parameters, spec p4/06 C1); `query` maps a name to a
-  literal or binding; `pageSize` (1–1000, under `ui.views.max-source-page-size`) is sent as
+  literal or binding, where a name is `name` or JSON:API's family form `name[name]`
+  (`filter[from]`; added 2026-11-28 for C9 and C10, whose routes take `filter[...]` parameters),
+  and never `page` or `page[...]`, which the runtime sends; a `query` binding that resolves to `null` or `''` omits that
+  parameter (an unset filter; added 2026-11-28), while a `params` value must be present; `pageSize` (1–1000, under `ui.views.max-source-page-size`) is sent as
   `page[size]`. A value that is not a non-empty string without `/` leaves the source `missing`:
   no request. The client finds the route in the UI manifest's `moduleRoutes` (spec p4/12 C34);
   absent there (not installed, inactive, or the caller lacks its permission), the read fails
@@ -198,6 +202,30 @@ Where the table above leaves a shape open, PR 1 builds this:
   is not `auth: required`, `kind: http` with `GET`; and `VIEW_SOURCE_INVALID` when `params`
   does not match the path's `*` count. The route's answer is JSON:API at run time: any other
   media type fails the read.
+- **Platform modules' routes (2026-11-28, for C8–C10).** A distribution platform module
+  (kn-files, kn-observability) has no install row: its routes are the `edge_route` rows owned by
+  `module:<id>` of the version that serves every tenant (spec p5/17 C20). G1's server check
+  (core-authz `Views::module_routes`) and the UI manifest's `moduleRoutes` now read those beside a
+  tenant's active installs, from one source (core-modules `PlatformRoutes`), so the client and
+  the server agree. Nothing widens: the manifest lists a platform route only when the caller holds
+  its `permission` (the filter installs' routes pass, spec p4/12 C34), the read is the caller's own
+  call through the route proxy with that permission checked again (spec p4/06), and a module or
+  route that is not served, or not a JSON:API `GET` with `auth: required`, is still
+  `VIEW_SOURCE_UNRESOLVED`.
+- **Downloads stream through the module (Craig, 2026-11-28, for C9).** No redirect sends the
+  browser to the object store. A module route of `kind: http`, methods `[GET]`, may declare
+  `responseMode: stream` (default `buffered`, spec p4/06 C16, C17 unchanged for it). Its answer
+  must carry `Content-Length` no larger than the new platform guard setting
+  `modules.routes.max-stream-bytes` (default 5 GiB); a missing or larger length is an error answer
+  before any byte. The route's `timeoutMs` bounds the head; then `modules.routes.stream-idle-timeout-ms`
+  and `stream-max-seconds` bound the body, as for `sse`. Edge and core pass the bytes through
+  unbuffered, and a stream holds its in-flight slot for its whole life (rule 8). A body that
+  overruns its length or hits a timeout aborts the connection, so a client sees a failed transfer,
+  never a short file. kn-files' download route streams the object with its length, type and
+  `Content-Disposition: attachment`. G2's `moduleRoute` row action gains `save: true`: the view
+  runtime reads the answer as bytes and saves it through the host's Files port (H9; on the web an
+  object-URL download until that port lands), naming it from `Content-Disposition`; a failed or
+  short transfer saves nothing.
 - **G2, the table.** Props: `source` (marked `x-kn-source`: names a declared source, else
   `VIEW_SOURCE_UNRESOLVED`, the counterpart of p6/06 C17's `x-kn-state`), whose `data` list is
   the rows; `columns` (`{label, path, format}`, `path` a list of segments into a row, as a
@@ -237,6 +265,14 @@ Where the table above leaves a shape open, PR 1 builds this:
   off), so kn-sdk-web's story check leaves `iframe[sandbox=""]` out of axe and checks its title.
 - **G9, the property list.** Props: `value` (a bindable object) and `title`; its own entries by
   name, each value as text (an object or list as its JSON).
+- **Built in the rest PR (2026-11-28).** `kn.data-table` 1.1.0 (the `save` row action: a `GET`
+  read through `@kn/sdk` `moduleRoute` up to 256 MiB in the browser, named from
+  `Content-Disposition`, else the row's `fileName` path, else "download"; saved through a host
+  `Files.save` seam that ops/ui-portability's Files port replaces) and `kn.empty-state` 1.1.0
+  (`placements: ["view"]`, bindable title and description). `@kn/sdk` `moduleRoute` sends a query
+  name's brackets as written and refuses an identity-encoded body whose length is not its
+  `Content-Length` (a cut-off transfer). A file past the browser's 256 MiB save bound shows the
+  row action's error; the server's stream cap is `modules.routes.max-stream-bytes`.
 - **Portability.** The five descriptors are `surface: runtime`, `renderers: ["web"]`
   (`ops/ui-portability` R1, R2), and kn-shell's `renderer-web.json` lists them.
 
@@ -249,6 +285,8 @@ Where the table above leaves a shape open, PR 1 builds this:
 | Module-supplied `components` rows | a catalog row without code renders nothing (C5) | spec p4/08 C14 |
 | Module record actions (`kind: action`) | a record action is a `kn.module-route-button` or an `invoke` with the `module` adapter in a view | spec p4/12 C20, p6/06 C15 |
 | The module surface and its versioning | nothing imports it | spec p4/08 C12 |
+| kn-observability's URL state: the range, `?requestId=` and `?traceId=` in the page's URL | view state is not in the URL; a range preset is the range of every part of the page, and a request opens from its row | built 2026-11-28; a generic "view state in the URL" is the follow-up |
+| kn-observability's sampled ratio and "{shown} of {total}" line, its method and status selects (text filters instead) and its `quantiles` prop | no catalog part shows a ratio line or a closed select over a module route's values yet | built 2026-11-28 |
 
 ## 5. Open questions (answered)
 
@@ -271,6 +309,9 @@ order below, Q3 keep the fallback.
   migration, whose table maps only keys that have a replacement. 2b is C10, kn-observability
   1.2.0. C10 lands after the W4 controls spec (p2/43, `kn.chart`, `kn.stat`,
   `kn.date-range-input`) builds G3–G5, and PR 3 waits for 2b.
+  **Changed (Craig, 2026-11-28: PR 1 then one PR for the rest):** after PR 1 (#864, G1, G2,
+  G6–G9) merged, 2a, 2b and 3 land as one PR, built once the p2/43 controls (G3–G5) were in
+  main (#873).
 - **Q3. A tenant version's component with no replacement** (C8's fallback). None exists outside
   tests. **Answer:** keep the `kn.empty-state` fallback, so the migration never fails on
   data it cannot map.
@@ -320,7 +361,7 @@ order below, Q3 keep the fallback.
 | C4 | `kn_core::migrate::tests::module_ui_settings_are_removed` | kn-core |
 | C5 | `core_modules::package::tests::components_is_not_module_writable` | kn-core |
 | C6 | `core_modules::plan::tests::retired_version_blocks_install_upgrade_enable` | kn-core |
-| C7, C8 | `kn_core::migrate::tests::module_placements_rewrite_then_components_delete` (a tenant with each mapped key and one unmapped) | kn-core |
+| C7, C8 | `kn_core::migrate::retired_module_ui::tests::module_placements_rewrite_then_components_delete` (a tenant with each mapped key and one unmapped) | kn-core |
 | C12 | `kn_core::routes::tests::route_table` (snapshot without `core.ui.modules`) | kn-core |
 | C13 | `kn_edge_core::headers::tests::shell_frame_src_is_none`; `routing::tests::no_isolated_base` | kn-edge |
 | C15 | `boot/bundles.test.ts › the loader takes first-party refs only` | kn-shell |
@@ -329,6 +370,15 @@ order below, Q3 keep the fallback.
 | C17 | kn-protocol `npm run check` (no dangling `$ref`, exports, type names) | kn-protocol |
 | C20 | `scripts/codeowners.py --check` | kn-dev |
 | G1 | `view-runtime/moduleRouteSource.test.ts › module-route source needs an installed GET route`, `› module-route pages by links.next and exposes error code`; kn-core `core_views::tests::{a_module_route_source_names_a_served_get_route, an_x_kn_source_prop_names_a_declared_source}`; kn-protocol `view-corpus.v1.json` (three cases) | kn-sdk-web, kn-core, kn-protocol |
+| G1 (query names, 2026-11-28) | a `query` name `filter[from]` is accepted; `page[size]`, `page` and `filter[a][b]` are refused: `view-runtime/check.test.ts`, kn-core `core_views` unit tests, kn-protocol `view-corpus.v1.json` | kn-sdk-web, kn-core, kn-protocol |
+| G1 (optional query, 2026-11-28) | a `query` binding of `null` or `''` omits the parameter and the read goes; a missing `params` value sends no request; an unavailable binding holds the read: `view-runtime` controller tests | kn-sdk-web |
+| C8, G10 | `kn.empty-state` is placeable in a view (`placements: ["view"]`), so C8's fallback node passes the view check | kn-sdk-web, kn-shell catalog |
+| C9, stream routes | a `stream` route passes a body larger than `max-response-bytes` without buffering; a missing or oversize `Content-Length` is an error before any byte; an overrun or idle timeout aborts the connection: kn-core route-call tests; kn-edge streams the answer: kn-edge proxy test | kn-core, kn-edge |
+| C9, G2 save | a `save: true` row action names the file from `Content-Disposition`; a cut-off body or a `4xx` saves nothing: `DataTable.test.tsx` | kn-sdk-web |
+| C9 | kn-files' download route streams the object and refuses a reader without the parent's read access | kn-files |
+| C9 | kn-files' `GET /attachments` answers `meta.editable` from the parent's `update` access | kn-files |
+| G1, platform routes | a view on a platform module's `GET` route is accepted and the manifest lists it; an unknown module, an unknown route or a non-`GET` route is `VIEW_SOURCE_UNRESOLVED`; an unserved platform module is refused: kn-core `authz_it::platform_modules::{a_view_reads_a_platform_module_route, a_view_on_an_unserved_platform_module_is_refused}` | kn-core |
+| G1, platform routes, the caller's rights | the manifest lists a module route only when the caller holds its permission (installed or platform: one filter): kn-core `core_api::ui_manifest::tests::module_routes_by_permission`; the route proxy checks it again on the call: spec p4/06's `route_calls` permission tests | kn-core |
 | G2 | `DataTable.test.tsx` (formats, load more, row actions) | kn-sdk-web |
 | G6 | `IntervalTree.test.tsx` (nesting, axis, select) | kn-sdk-web |
 | G7 | `UploadButton.test.tsx` (hash, only listed headers, size cap, complete call) | kn-sdk-web |

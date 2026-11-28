@@ -218,16 +218,6 @@ test.describe('P4.01 module versions', forSlice('p4/01'), () => {
     expect(await versionsOf(request, admin, id)).toEqual([]);
   });
 
-  test('a UI asset that differs from its SRI hash is 422 MODULE_DIGEST_MISMATCH', async ({ request, moduleFixture }) => {
-    const published = publishModule(moduleFixture, { serve: { 'ui-asset': { body: 'export const tampered = 1;\n' } } });
-    const asset = published.files.find((f) => f.kind === 'ui-asset');
-
-    const result = await fetchVersion(request, admin, published.url);
-    versions.add(admin, result);
-    expect(metaOf(expectError(result, 422, 'MODULE_DIGEST_MISMATCH')).file).toBe(asset?.path);
-    expect(await versionsOf(request, admin, published.id)).toEqual([]);
-  });
-
   test("a manifest that differs from the caller's sha256 is 422 at /data/attributes/sha256", async ({ request, moduleFixture }) => {
     const published = publishModule(moduleFixture);
 
@@ -445,14 +435,6 @@ test.describe('P4.01 module versions', forSlice('p4/01'), () => {
       file: PACKAGE_PATH,
       problem: 'PLATFORM_CONTENT_NOT_ALLOWED',
     });
-  });
-
-  test('a UI bundle named for another module is 422 INVALID_UI_BUNDLE', async ({ request, moduleFixture }) => {
-    const published = publishModule(moduleFixture, { uiName: moduleId() });
-    const result = await fetchVersion(request, admin, published.url);
-    versions.add(admin, result);
-    expectError(result, 422, 'INVALID_UI_BUNDLE');
-    expect(await versionsOf(request, admin, published.id)).toEqual([]);
   });
 
   test("tenant B neither reads nor lists tenant A's version, and fetches the same URL into its own store", async ({

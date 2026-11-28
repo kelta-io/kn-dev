@@ -22,7 +22,6 @@ use serde_json::Value;
 use crate::bootstrap::IssuerBase;
 use crate::client_ip::Cidr;
 use crate::cors::{CorsLists, OriginPattern};
-use crate::headers::ISOLATED_UI_PROFILE;
 use crate::headers::{Fills, Profiles};
 
 /// The package's definition file (kn-protocol `packages/system-modules/kn-edge/`).
@@ -33,12 +32,10 @@ pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
 pub const OWNER: &str = "module:kn-edge";
 /// The prefixes the edge reads from core's layers: its own keys, the budgets kn-core owns
 /// (`quota.`, kn-dev spec p2/25, p2/18), the login budget kn-identity owns, the tier a tenant
-/// falls back to (spec p2/18), `platform.public-base-url` (the app's origin, which the isolated
-/// origin may never be, kn-dev spec p4/14 C2), plus the lifecycle, cache, telemetry and
-/// config-subscription knobs every process reads (spec p1/04).
-pub const PREFIXES: [&str; 10] = [
+/// falls back to (spec p2/18), plus the lifecycle, cache, telemetry and config-subscription knobs
+/// every process reads (spec p1/04).
+pub const PREFIXES: [&str; 9] = [
     "edge.",
-    "platform.public-base-url",
     "quota.",
     "identity.rate-limit.",
     "tenancy.default-tier",
@@ -121,10 +118,6 @@ pub const IMAGE_ORIGINS: &str = "edge.image-origins";
 /// `edge.connect-origins`: the origins the `shell` profile's `{connectOrigins}` lists (kn-dev spec
 /// p6/04 C16).
 pub const CONNECT_ORIGINS: &str = "edge.connect-origins";
-/// `edge.isolated-ui.origin`: the isolated host's origin (kn-dev spec p4/14 C2).
-pub const ISOLATED_UI_ORIGIN: &str = "edge.isolated-ui.origin";
-/// `platform.public-base-url` (kn-core's): the app's origin when set.
-pub const PUBLIC_BASE_URL: &str = "platform.public-base-url";
 /// `edge.revocation.max-stale-seconds`.
 pub const REVOCATION_MAX_STALE: &str = "edge.revocation.max-stale-seconds";
 /// `edge.pat.cache-ttl-seconds`.
@@ -178,11 +171,8 @@ pub fn fallback_registry() -> Registry {
 /// The platform values the edge parses once per registry snapshot.
 #[derive(Debug)]
 pub struct Parsed {
-    /// `edge.response-headers`, `{issuerOrigin}`, `{imageOrigins}`, `{connectOrigins}` and
-    /// `{isolatedUiOrigin}` filled.
+    /// `edge.response-headers`, `{issuerOrigin}`, `{imageOrigins}` and `{connectOrigins}` filled.
     pub profiles: Profiles,
-    /// The isolated host, while isolated UI is on (kn-dev spec p4/14 C2).
-    pub isolated: Option<IsolatedHost>,
     /// `edge.trusted-proxies`.
     pub trusted_proxies: Vec<Cidr>,
     /// `edge.proxy-protocol.trusted-senders`.
@@ -191,68 +181,6 @@ pub struct Parsed {
     pub cors: CorsLists,
     /// `edge.cors.allowed-origin-patterns` at the platform scope.
     pub platform_origins: Vec<OriginPattern>,
-}
-
-/// The isolated host (kn-dev spec p4/14 C2, C3): the origin of `edge.isolated-ui.origin` while
-/// isolated UI is on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IsolatedHost {
-    /// The origin, `scheme://host[:port]` (the `{isolatedUiOrigin}` fill).
-    pub origin: String,
-    /// The host as a request's normalized `Host` is compared with it.
-    pub host: String,
-}
-
-/// Why a stored `edge.isolated-ui.origin` is treated as `""` (logged, never the value).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IsolatedRefusal {
-    /// Not `https://host[:port]`, or `http://` on a loopback host, with no path.
-    Grammar(&'static str),
-    /// Its origin or host is the issuer base's.
-    IssuerOrigin,
-    /// Its origin is `platform.public-base-url`'s.
-    PublicBaseUrl,
-}
-
-impl IsolatedRefusal {
-    /// The reason logged.
-    pub fn reason(self) -> &'static str {
-        match self {
-            IsolatedRefusal::Grammar(reason) => reason,
-            IsolatedRefusal::IssuerOrigin => "equal to the issuer's origin or host",
-            IsolatedRefusal::PublicBaseUrl => "equal to platform.public-base-url's origin",
-        }
-    }
-}
-
-/// Parses `edge.isolated-ui.origin` (kn-dev spec p4/14 C2): `Ok(None)` for `""`; an origin with
-/// no path, `https://host[:port]` or `http://` on a loopback host only (the issuer base's rule),
-/// that is neither the issuer's origin or host nor `public_base_url`'s origin.
-pub fn isolated_host(
-    value: &str,
-    issuer: &IssuerBase,
-    public_base_url: &str,
-) -> Result<Option<IsolatedHost>, IsolatedRefusal> {
-    if value.is_empty() {
-        return Ok(None);
-    }
-    let base = IssuerBase::parse(value).map_err(|_| IsolatedRefusal::Grammar("not an http(s) origin"))?;
-    if !base.path().is_empty() {
-        return Err(IsolatedRefusal::Grammar("has a path"));
-    }
-    let isolated = IsolatedHost {
-        origin: base.origin(),
-        host: base.normalized_host(),
-    };
-    if isolated.origin == issuer.origin() || isolated.host == issuer.normalized_host() {
-        return Err(IsolatedRefusal::IssuerOrigin);
-    }
-    if !public_base_url.is_empty()
-        && url::Url::parse(public_base_url).is_ok_and(|url| url.origin().ascii_serialization() == isolated.origin)
-    {
-        return Err(IsolatedRefusal::PublicBaseUrl);
-    }
-    Ok(Some(isolated))
 }
 
 /// The effective values of one context: the platform, or one tenant.
@@ -440,12 +368,10 @@ impl EdgeSettings {
             );
             stored = values.compiled_default::<Value>(RESPONSE_HEADERS);
         }
-        let isolated = self.isolated(values, &stored);
         let fills = Fills {
             issuer_origin: self.issuer.origin(),
             image_origins: origins(values, IMAGE_ORIGINS).join(" "),
             connect_origins: origins(values, CONNECT_ORIGINS).join(" "),
-            isolated_ui_origin: isolated.as_ref().map(|host| host.origin.clone()),
         };
         let profiles = Profiles::parse(&stored, &fills).unwrap_or_else(|problems| {
             tracing::error!(
@@ -457,40 +383,11 @@ impl EdgeSettings {
         });
         Parsed {
             profiles,
-            isolated,
             trusted_proxies: cidrs(values, TRUSTED_PROXIES),
             proxy_senders: cidrs(values, PROXY_SENDERS),
             cors: CorsLists::from_values(values),
             platform_origins: values.cors_origins(),
         }
-    }
-
-    /// The isolated host of this snapshot (kn-dev spec p4/14 C2): off while
-    /// `edge.isolated-ui.origin` is empty or refused, or while the effective profiles have no
-    /// `isolated-ui`. A refused value is logged once per settings snapshot (this runs once per
-    /// registry), with its reason and never the value.
-    fn isolated(&self, values: &Values, profiles: &Value) -> Option<IsolatedHost> {
-        let origin = values.get::<String>(ISOLATED_UI_ORIGIN);
-        let public_base_url = values.get::<String>(PUBLIC_BASE_URL);
-        let host = match isolated_host(&origin, &self.issuer, &public_base_url) {
-            Ok(host) => host?,
-            Err(refusal) => {
-                tracing::error!(
-                    setting = ISOLATED_UI_ORIGIN,
-                    reason = refusal.reason(),
-                    "isolated UI origin refused; isolated UI is off"
-                );
-                return None;
-            }
-        };
-        if profiles.get(ISOLATED_UI_PROFILE).is_none() {
-            tracing::warn!(
-                setting = RESPONSE_HEADERS,
-                "edge.response-headers has no isolated-ui profile; isolated UI is off"
-            );
-            return None;
-        }
-        Some(host)
     }
 
     /// The settings handler (rule 3).
@@ -692,205 +589,5 @@ pub(crate) mod tests {
         assert_eq!(values.u64(CLOCK_SKEW), 30);
         let values = crate::testing::values_with(&[(CLOCK_SKEW, Value::from(45))]);
         assert_eq!(values.u64(CLOCK_SKEW), 45);
-    }
-
-    // kn-dev spec p4/14 C2.
-
-    fn issuer(value: &str) -> IssuerBase {
-        IssuerBase::parse(value).unwrap()
-    }
-
-    fn parsed_with(issuer_base: &str, values: &[(&str, Value)]) -> (Parsed, String) {
-        let issuer = issuer(issuer_base);
-        let layers = Arc::new(crate::testing::FakeLayers::default());
-        let edge = EdgeSettings::new(Settings::new(layers, fallback_registry()), &issuer);
-        let mut parsed = None;
-        let logs = crate::testing::capture_logs(|| parsed = Some(edge.parse(&crate::testing::values_with(values))));
-        (parsed.unwrap(), logs)
-    }
-
-    #[test]
-    fn isolated_origin_grammar() {
-        let d = definition(ISOLATED_UI_ORIGIN);
-        assert_eq!(d.default, Value::from(""));
-        assert!(d.protected && d.allows(Scope::Platform) && !d.allows(Scope::Tenant));
-        let pattern = regex::Regex::new(d.schema["pattern"].as_str().unwrap()).unwrap();
-        let auth = issuer("https://auth.example.test");
-        for (value, origin, host) in [
-            (
-                "https://modules.example.test",
-                "https://modules.example.test",
-                "modules.example.test",
-            ),
-            (
-                "https://modules.example.test:8443",
-                "https://modules.example.test:8443",
-                "modules.example.test:8443",
-            ),
-            (
-                "https://modules.example.test:443",
-                "https://modules.example.test",
-                "modules.example.test",
-            ),
-            (
-                "http://module-ui.localhost:8080",
-                "http://module-ui.localhost:8080",
-                "module-ui.localhost:8080",
-            ),
-            ("http://localhost:9000", "http://localhost:9000", "localhost:9000"),
-            ("http://127.0.0.1:9000", "http://127.0.0.1:9000", "127.0.0.1:9000"),
-            ("http://[::1]:8080", "http://[::1]:8080", "[::1]:8080"),
-        ] {
-            let host_of = isolated_host(value, &auth, "").unwrap().unwrap();
-            assert_eq!(host_of.origin, origin, "{value}");
-            assert_eq!(host_of.host, host, "{value}");
-            if value != "http://[::1]:8080" {
-                assert!(pattern.is_match(value), "the schema refuses {value}");
-            }
-        }
-        assert_eq!(isolated_host("", &auth, ""), Ok(None));
-        assert!(pattern.is_match(""));
-        for refused in [
-            "http://modules.example.test",
-            "https://modules.example.test/",
-            "https://modules.example.test/ui",
-            "https://user:pw@modules.example.test",
-            "https://user@modules.example.test",
-            "https://modules.example.test?x=1",
-            "https://modules.example.test#x",
-            "ftp://modules.example.test",
-            "modules.example.test",
-            "https://",
-        ] {
-            assert!(
-                matches!(isolated_host(refused, &auth, ""), Err(IsolatedRefusal::Grammar(_))),
-                "{refused}"
-            );
-            assert!(!pattern.is_match(refused), "the schema admits {refused}");
-        }
-        // Through the settings: a value off the grammar turns isolated UI off, logged without it.
-        let (parsed, logs) = parsed_with(
-            "https://auth.example.test",
-            &[(ISOLATED_UI_ORIGIN, Value::from("http://modules.example.test"))],
-        );
-        assert!(parsed.isolated.is_none());
-        assert!(logs.contains("isolated UI origin refused"), "{logs}");
-        assert!(!logs.contains("modules.example.test"), "{logs}");
-        let (parsed, logs) = parsed_with(
-            "https://auth.example.test",
-            &[(ISOLATED_UI_ORIGIN, Value::from("https://modules.example.test"))],
-        );
-        assert_eq!(parsed.isolated.unwrap().host, "modules.example.test");
-        assert!(!logs.contains("refused"), "{logs}");
-    }
-
-    #[test]
-    fn isolated_origin_equal_to_issuer_is_unset() {
-        let auth = issuer("https://auth.example.test");
-        for value in [
-            "https://auth.example.test",
-            "https://auth.example.test:443",
-            "https://AUTH.example.test",
-        ] {
-            assert_eq!(
-                isolated_host(value, &auth, ""),
-                Err(IsolatedRefusal::IssuerOrigin),
-                "{value}"
-            );
-        }
-        // An issuer base with a path: its origin is the app's host.
-        let with_path = issuer("https://app.example.test/auth");
-        assert_eq!(
-            isolated_host("https://app.example.test", &with_path, ""),
-            Err(IsolatedRefusal::IssuerOrigin)
-        );
-        // The issuer's host on another scheme or port is still the issuer's host only when the
-        // port matches; another port is another host.
-        assert!(
-            isolated_host("https://auth.example.test:8443", &auth, "")
-                .unwrap()
-                .is_some()
-        );
-        let (parsed, logs) = parsed_with(
-            "https://auth.example.test",
-            &[(ISOLATED_UI_ORIGIN, Value::from("https://auth.example.test"))],
-        );
-        assert!(parsed.isolated.is_none());
-        assert!(logs.contains("equal to the issuer's origin or host"), "{logs}");
-        let csp = parsed
-            .profiles
-            .upstream_templates("shell")
-            .iter()
-            .find(|(n, _)| n == "content-security-policy")
-            .map(|(_, v)| v.clone())
-            .unwrap();
-        assert!(csp.contains("frame-src 'none';"), "{csp}");
-    }
-
-    #[test]
-    fn isolated_origin_equal_to_public_base_url_is_unset() {
-        let auth = issuer("https://auth.example.test");
-        for public in [
-            "https://app.example.test",
-            "https://app.example.test/",
-            "https://app.example.test/base",
-            "https://app.example.test:443/base",
-        ] {
-            assert_eq!(
-                isolated_host("https://app.example.test", &auth, public),
-                Err(IsolatedRefusal::PublicBaseUrl),
-                "{public}"
-            );
-        }
-        // Another origin of the same site is allowed (the guide recommends another site).
-        assert!(
-            isolated_host("https://modules.app.example.test", &auth, "https://app.example.test")
-                .unwrap()
-                .is_some()
-        );
-        let (parsed, logs) = parsed_with(
-            "https://auth.example.test",
-            &[
-                (ISOLATED_UI_ORIGIN, Value::from("https://app.example.test")),
-                (PUBLIC_BASE_URL, Value::from("https://app.example.test")),
-            ],
-        );
-        assert!(parsed.isolated.is_none());
-        assert!(logs.contains("platform.public-base-url's origin"), "{logs}");
-        // Without a public base URL the same value is the isolated host.
-        let (parsed, _) = parsed_with(
-            "https://auth.example.test",
-            &[(ISOLATED_UI_ORIGIN, Value::from("https://app.example.test"))],
-        );
-        assert!(parsed.isolated.is_some());
-    }
-
-    #[test]
-    fn isolated_ui_off_without_its_profile() {
-        let mut profiles = definition(RESPONSE_HEADERS).default;
-        profiles.as_object_mut().unwrap().remove(ISOLATED_UI_PROFILE);
-        let (parsed, logs) = parsed_with(
-            "https://auth.example.test",
-            &[
-                (ISOLATED_UI_ORIGIN, Value::from("https://modules.example.test")),
-                (RESPONSE_HEADERS, profiles),
-            ],
-        );
-        assert!(parsed.isolated.is_none());
-        assert!(logs.contains("no isolated-ui profile"), "{logs}");
-        let csp = parsed
-            .profiles
-            .upstream_templates("shell")
-            .iter()
-            .find(|(n, _)| n == "content-security-policy")
-            .map(|(_, v)| v.clone())
-            .unwrap();
-        assert!(csp.contains("frame-src 'none';"), "{csp}");
-        // With the profile (the seed), the same origin is on.
-        let (parsed, _) = parsed_with(
-            "https://auth.example.test",
-            &[(ISOLATED_UI_ORIGIN, Value::from("https://modules.example.test"))],
-        );
-        assert_eq!(parsed.isolated.unwrap().origin, "https://modules.example.test");
     }
 }

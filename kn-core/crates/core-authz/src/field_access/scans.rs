@@ -100,7 +100,11 @@ fn platform_writers_are_used_only_by_their_owners() {
             &["core-authz/src/profiles.rs"],
         ),
         (concat!("PlatformWriter::", "BOOTSTRAP"), &["core-authz/src/grant.rs"]),
-        (concat!("PlatformWriter::", "MIGRATE"), &["core-metadata/src/actor.rs"]),
+        (
+            concat!("PlatformWriter::", "MIGRATE"),
+            // Kn-dev spec p4/16 C8: the rewrite of retired module placements is migrate's write.
+            &["core-metadata/src/actor.rs", "kn-core/src/migrate/retired_module_ui.rs"],
+        ),
         (
             concat!("PlatformWriter::", "PACKAGE_INSTALL"),
             &["core-metadata/src/actor.rs"],
@@ -330,6 +334,9 @@ fn direct_store_reads_are_the_checked_list() {
             // condition over the whole stored record; a run's state holds only what its actor
             // reads (C6), projected by `core_api::records::tool_projection`.
             "kn-core/src/flow_records.rs",
+            // Kn-dev spec p4/16 C8: migrate reads each tenant's views and slot assignments to
+            // rewrite a retired module component; it serves no record field.
+            "kn-core/src/migrate/retired_module_ui.rs",
             // Kn-dev spec p6/12 Generate step 3: a generation reads its template, theme and assets,
             // config rows no caller reads through it; the record itself is read through the record
             // API (`core_api::records::documents_read`).
@@ -495,19 +502,12 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-modules/src/health.rs",
             "core-modules/src/health_api.rs",
             "core-modules/src/installs/store.rs",
-            // Kn-dev spec p4/14 C7, C9: a tenant's runnable installs, their versions' UI digests
-            // and stored UI manifests, read for the isolated index and the manifest's member;
-            // never a field of a record.
-            "core-modules/src/isolated_ui.rs",
             "core-modules/src/keys.rs",
             // Spec p4/01 C15: the module stores; `/api` serves a version only as the
             // `module-versions` resource, which holds no tenant record field.
             // Kn-dev spec p4/06 C7: an install's derived routes, never a field of a record.
             "core-modules/src/routes.rs",
             "core-modules/src/store.rs",
-            // Kn-dev spec p4/08 C6: the platform registry's UI manifests and file blobs, in one
-            // labelled platform read; never a tenant record.
-            "core-modules/src/ui_files.rs",
             // Kn-dev spec p4/03 C27: whether a delete step's collection holds records or history;
             // a yes or no, never a row.
             "core-modules/src/uninstall.rs",
@@ -574,6 +574,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user by email and the user's last version; the routes answer ids and the subject
             // generation only.
             "kn-core/src/internal/portal_signups.rs",
+            // Kn-dev spec p4/16 C7, C8: migrate's rewrite of retired module placements and its
+            // delete of a module's `components` rows, per tenant; it serves no record field.
+            "kn-core/src/migrate/retired_module_ui.rs",
             // Kn-dev spec p4/05 C6, C10, C16: the subscription rows the fan-out matches, the
             // installs the supervisor keeps durables for and a delivery's dead-letter insert;
             // none serves a record field.
@@ -586,6 +589,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the
             // answer is only the id the request names.
             "kn-core/src/record_tools.rs",
+            // Kn-dev spec p4/16 C4: migrate deletes the stored values of the retired
+            // `modules.ui.*` settings; it serves no record field.
+            "kn-core/src/settings.rs",
             "kn-core/src/startup.rs",
             // Kn-dev spec p4/06 C9: migrate's warning reads each `ui-routes` row's name and path.
             "kn-core/src/tenancy.rs",

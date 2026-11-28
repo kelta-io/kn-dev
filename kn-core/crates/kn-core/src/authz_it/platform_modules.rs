@@ -1,14 +1,13 @@
 //! Kn-dev spec p5/17 C20–C23 on the core process as `serve` wires it: a distribution platform
 //! module (the generic fixture `testing::platform_module`, registered by its own seeder as
-//! kn-notify is) serves its routes, its package content and its UI bundle to every tenant with no
-//! install. Its route call is native, at the address a stand-in module listens on. The bodies are
+//! kn-notify is) serves its routes and its package content to every tenant with no install. Its route call is native, at the address a stand-in module listens on. The bodies are
 //! here; `modules_it` and `ui_manifest_it` name them as the spec's test map does.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use super::*;
-use crate::testing::{PLATFORM_MODULE as MODULE, PLATFORM_MODULE_BLOCK as BLOCK};
+use crate::testing::PLATFORM_MODULE as MODULE;
 
 /// The stand-in native module: records each request (method, path and query, headers, body) and
 /// answers `{"ok": true}`.
@@ -287,7 +286,7 @@ async fn rows(h: &Harness, tenant: &T, collection: &str, member: &str, value: &s
 }
 
 /// C21 (spec p4/07 C28): the package's permissions, profile grants, `ui-views`, `ui-routes`,
-/// `ui-messages`, `ui-setup-categories` and `components` are in every tenant, with no install.
+/// `ui-messages` and `ui-setup-categories` are in every tenant, with no install.
 pub(crate) async fn package_ui_reaches_every_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (h, _) = with_module(pool, connect).await;
     let expected = [
@@ -296,7 +295,6 @@ pub(crate) async fn package_ui_reaches_every_tenant(pool: PgPoolOptions, connect
         ("ui-routes", "name", "acme-insights.overview"),
         ("ui-messages", "key", "module.acme-insights.title"),
         ("ui-setup-categories", "name", "insights"),
-        ("components", "key", BLOCK),
     ];
     for tenant in [&h.a, &h.b] {
         for (collection, member, value) in expected {
@@ -317,38 +315,129 @@ pub(crate) async fn package_ui_reaches_every_tenant(pool: PgPoolOptions, connect
     }
 }
 
-/// C22 (amends spec p4/08 → Scope): every tenant's UI manifest lists the module's bundle in
-/// `moduleBundles`, served same-origin under `/ui/modules/<id>/{sha}/…`.
-pub(crate) async fn platform_module_bundle_is_listed(pool: PgPoolOptions, connect: PgConnectOptions) {
+/// C22 as kn-dev spec p4/16 amends it (C12): a platform module's UI is its catalog views, so every
+/// tenant's UI manifest names no module bundle, and no UI file route answers for it.
+pub(crate) async fn platform_module_ships_no_ui_code(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (h, _) = with_module(pool, connect).await;
-    let mut manifests = Vec::new();
     for tenant in [&h.a, &h.b] {
         let (status, body) = h
             .get(&format!("/{}/api/ui/manifest", tenant.slug), tenant, tenant.admin)
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let bundles: Vec<Value> = body["included"]
+        let relationships = &body["data"]["relationships"];
+        assert!(relationships.get("moduleBundles").is_none(), "{body}");
+        assert!(relationships.get("isolatedModules").is_none(), "{body}");
+        let module_ui = body["included"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|r| r["type"] == json!("ui-module-bundles") && r["attributes"]["moduleId"] == json!(MODULE))
-            .cloned()
-            .collect();
-        assert_eq!(bundles.len(), 1, "{}: {body}", tenant.slug);
-        let attributes = &bundles[0]["attributes"];
-        assert_eq!(attributes["version"], json!("1.0.0"));
-        assert_eq!(attributes["exposes"][BLOCK]["kind"], json!("block"));
-        manifests.push(attributes["manifest"].as_str().unwrap().to_owned());
+            .any(|r| r["type"] == json!("ui-module-bundles") || r["type"] == json!("ui-isolated-modules"));
+        assert!(!module_ui, "{body}");
     }
-    assert_eq!(manifests[0], manifests[1]);
+    // The module file route is gone: a signed-in caller's request for it is not found.
+    let (status, body) = h
+        .get(&format!("/ui/modules/{MODULE}/0/ui-manifest.json"), &h.a, h.a.admin)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+/// A published view whose one source is the module route `route` of `module`.
+fn route_view(name: &str, module: &str, route: &str) -> Value {
+    json!({"data": {"type": "ui-views", "attributes": {
+        "name": name,
+        "displayName": "Reports",
+        "published": true,
+        "definition": {"schemaVersion": 1, "state": {}, "actions": {},
+            "sources": {"rows": {"kind": "module-route", "module": module, "route": route}},
+            "nodes": [{"kind": "component", "id": "title", "type": "kn.page-header",
+                "componentVersion": "1.0.0", "props": {"title": "Reports"}, "slots": {}, "events": {}}]},
+    }}})
+}
+
+/// `body`'s view diagnostics: a refused view write is `422 VIEW_INVALID` whose `meta.diagnostic`
+/// names the rule (kn-dev spec p2/29).
+fn diagnostics(body: &Value) -> Vec<String> {
+    body["errors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["code"] == "VIEW_INVALID")
+        .filter_map(|e| e["meta"]["diagnostic"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Kn-dev spec p4/16 G1: a platform module has no install row, so a view's `module-route` source
+/// on its `GET` route resolves from the routes it serves every tenant, the source the manifest's
+/// `moduleRoutes` lists; an unknown module, or a route a view cannot read, still refuses.
+#[sqlx::test(migrations = false)]
+async fn a_view_reads_a_platform_module_route(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (h, _) = with_module(pool, connect).await;
+    let path = format!("/{}/api/ui-views", h.a.slug);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.a,
+            Some(h.a.admin),
+            Some(route_view("tenant.reports", MODULE, "reports")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // The client's list agrees: the manifest names the same route.
+    let (status, manifest) = h.get(&format!("/{}/api/ui/manifest", h.a.slug), &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK, "{manifest}");
+    let listed = manifest["data"]["attributes"]["moduleRoutes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     assert!(
-        manifests[0].starts_with(&format!("/ui/modules/{MODULE}/")),
-        "{}",
-        manifests[0]
+        listed
+            .iter()
+            .any(|r| r["module"] == json!(MODULE) && r["key"] == json!("reports")),
+        "{listed:?}"
     );
-    let response = h.http.get(h.running.url(&manifests[0])).send().await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let asset = manifests[0].replace("ui-manifest.json", "assets/panel.js");
-    let response = h.http.get(h.running.url(&asset)).send().await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    for (name, module, route) in [
+        ("tenant.unknown-module", "kn-nowhere", "reports"),
+        ("tenant.unknown-route", MODULE, "elsewhere"),
+        // `notes` takes POST only: a view reads none of it.
+        ("tenant.post-only", MODULE, "notes"),
+    ] {
+        let (status, body) = h
+            .call(
+                Method::POST,
+                &path,
+                &h.a,
+                Some(h.a.admin),
+                Some(route_view(name, module, route)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}: {body}");
+        assert!(
+            diagnostics(&body).iter().any(|c| c == "VIEW_SOURCE_UNRESOLVED"),
+            "{name}: {body}"
+        );
+    }
+}
+
+/// Kn-dev spec p4/16 G1: a platform module that does not serve (here, never registered: no
+/// distribution version serves every tenant) resolves no view source.
+#[sqlx::test(migrations = false)]
+async fn a_view_on_an_unserved_platform_module_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let native = core_modules::native::NativeAddresses::of([(MODULE, "http://127.0.0.1:9/modules/x")]).unwrap();
+    let h = harness(pool, connect, native, false).await;
+    let path = format!("/{}/api/ui-views", h.a.slug);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.a,
+            Some(h.a.admin),
+            Some(route_view("tenant.reports", MODULE, "reports")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        diagnostics(&body).iter().any(|c| c == "VIEW_SOURCE_UNRESOLVED"),
+        "{body}"
+    );
 }

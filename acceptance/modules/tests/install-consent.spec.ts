@@ -197,7 +197,7 @@ async function serve(
   };
   const published =
     base === null
-      ? publishModule(fixture, { ui: false, ...rest, manifest: withGrants })
+      ? publishModule(fixture, { ...rest, manifest: withGrants })
       : publishWithBaseUrl(fixture, base, { ...rest, manifest: withGrants });
   const versionId = made.version(await storeVersion(request, admin, published));
   return { id: published.id, versionId };
@@ -499,7 +499,6 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
 
     const missing = collectionName();
     const served = await serve(request, moduleFixture, null, {
-      ui: true,
       packageFiles: [records('fields', [fieldRow(missing, 'title')])],
       manifest: (manifest) => ({
         ...manifest,
@@ -512,9 +511,6 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
     const blockers = blockersOf(plan);
     expectFinding(blockers, 'REFERENCE_UNRESOLVED', { meta: { file: 'records/fields.json' } });
-    // Every contributor is built (C10, amended by spec p4/14 C17), so a UI the package cannot
-    // run is the `ui` contributor's own blocker: here a bundle with no `components` items.
-    expectFinding(blockers, 'MODULE_UI_INVALID', { pointer: '/ui', meta: { problem: 'DESCRIPTOR_MISSING' } });
     expectFinding(blockers, 'PORT_UNAVAILABLE', { pointer: '/requires/0' });
     expectFinding(warningsOf(plan), 'PORT_UNAVAILABLE', { pointer: '/requires/1' });
     expect(blockers.filter((found) => found.pointer === '/requires/1')).toEqual([]);
@@ -1179,7 +1175,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const platform = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
     const id = moduleId();
     const register = async (version: string): Promise<string> => {
-      const published = publishModule(moduleFixture, { id, version, ui: false });
+      const published = publishModule(moduleFixture, { id, version });
       return made.registryVersion(storedOf(await fetchVersion(request, platform, published.url, undefined, REGISTRY)).id);
     };
     const v1 = await register('1.0.0');

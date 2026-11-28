@@ -80,7 +80,9 @@ pub fn migrations() -> Vec<Migrations> {
 /// `provision-notify-stream` and `seed-notify-module` (spec p4/07 C27: kn-notify registers its own
 /// module version, `origin: distribution`, through kn-core's `module_seed`), then
 /// kn-observability's `seed-module` (spec p5/17 C9), then kn-mcp's `seed-mcp-module` (spec p5/14
-/// C21), then kn-files' `provision-files-consumer` and `seed-files-module` (spec p6/04 C1). The edge has no
+/// C21), then kn-files' `provision-files-consumer` and `seed-files-module` (spec p6/04 C1), and last kn-core's
+/// `retire-module-ui` (kn-dev spec p4/16 C7, C8), listed in kn-files' steps since they run last in
+/// every topology. The edge has no
 /// schema and no step of its own: core's steps write its routes, route policies and settings
 /// (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS` (spec p1/10).
 pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
@@ -93,7 +95,8 @@ pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
     // Kn-dev spec p5/14 C6, C21: kn-mcp has no schema; `seed-mcp-module` registers its version,
     // after kn-notify's.
     steps.extend(kn_mcp::migrate::steps());
-    // Kn-dev spec p6/04 C1: kn-files' durable record-delete consumer, then its version, last.
+    // Kn-dev spec p6/04 C1: kn-files' durable record-delete consumer, then its version, last; then
+    // kn-dev spec p4/16's `retire-module-ui`, which needs every seeder's package installed.
     steps.extend(kn_files::migrate::steps(nats, BUILD.name));
     steps
 }
@@ -364,7 +367,7 @@ mod tests {
         assert_eq!(names.first(), Some(&kn_core::migrate::PROVISION_STREAMS), "{names:?}");
         assert!(names.contains(&kn_core::module_seed::SEED_STEP), "{names:?}");
         assert_eq!(
-            names[names.len() - 7..],
+            names[names.len() - 8..],
             [
                 kn_identity::migrate::PROVISION_BUCKETS,
                 kn_notify::migrate::PROVISION_STREAM,
@@ -373,6 +376,8 @@ mod tests {
                 kn_mcp::migrate::SEED_MODULE,
                 kn_files::migrate::PROVISION_CONSUMER,
                 kn_files::migrate::SEED_MODULE,
+                // Kn-dev spec p4/16 C7, C8: after every seeder installed its package.
+                kn_core::migrate::RETIRE_MODULE_UI,
             ],
             "{names:?}"
         );

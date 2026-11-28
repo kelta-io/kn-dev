@@ -87,6 +87,7 @@ const FIXTURE_VALUES = (overrides = {}) => ({
   GRANT_HOLDER_USERNAME: "gate-grant-holder@example.test",
   GRANT_HOLDER_USER_ID: "01900000-0000-7000-8000-000000000103",
   A_TENANT_ID: "01900000-0000-7000-8000-000000000001",
+  RETIRED_MODULE_VERSION_ID: "01900000-0000-4000-8000-000000000201",
   EXPIRED_A_TOKEN: jwt({ sub: "gate-a@example.test", exp: now() - 600 }),
   EXPIRED_USABLE_AT: String(now() - 400),
   ...overrides,
@@ -425,6 +426,7 @@ describe("env.sh", () => {
     assert.equal(vars.MODULE_FIXTURE_ORIGIN, "https://module-fixture:8443");
     assert.equal(vars.CONFORMANCE_STUB_URL, "http://kn-module-stub:8080");
     assert.equal(vars.KN_BILLING_URL, "http://kn-billing:8080");
+    assert.equal(vars.RETIRED_MODULE_VERSION_ID, "01900000-0000-4000-8000-000000000201", "the retired version (spec p4/16 C6)");
     assert.ok(vars.PORTAL_TOKEN, "the billing portal case's PORTAL user");
     assert.equal(vars.COMPOSE, values.COMPOSE);
     assert.equal("KN_SLICES" in vars, false);

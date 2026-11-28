@@ -199,7 +199,7 @@ the registry ones also need `PLATFORM_*` and a platform admin's shell (`UI_PLATF
 | C12 | `modules-pages.spec.ts › (browser) settings save the whole object and show a refusal at its key` |
 | C12, C15 | `modules-pages.spec.ts › (browser) the package tab lists the rows the module created and adopted` |
 | C13, C16 | `modules-pages.spec.ts › (browser) a dead letter is listed on the install and replayed from its page` |
-| C8 | `modules-pages.spec.ts › (browser) the platform registry registers a version, shows its disclosure and withdraws it` |
+| C8 | `modules-pages.spec.ts › (browser) the platform registry registers a version and withdraws it (p4/16: no UI disclosure)` |
 | C17 | `modules-pages.spec.ts › (browser) the history tab opens the consent record of an install` |
 
 ### Internal (unit tests in the repos)

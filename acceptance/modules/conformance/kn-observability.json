@@ -1,6 +1,6 @@
 {
   "target": "kn-observability",
-  "description": "kn-observability, a native module (--native kn-observability), against kn-observability-conformance on the split gate stack only (kn-dev spec p5/23 C9): the twin reads core's internal API for its settings and tenant check. The kit sends a native module no lifecycle notice; kn-observability declares json routes and a UI, and no settings, wasm component, action, job, subscription or port. The outcomes are the kit's in-process run (kn-observability conformance_tests).",
+  "description": "kn-observability, a native module (--native kn-observability), against kn-observability-conformance on the split gate stack only (kn-dev spec p5/23 C9): the twin reads core's internal API for its settings and tenant check. The kit sends a native module no lifecycle notice; kn-observability declares json routes, and no UI code (kn-dev spec p4/16 C10), settings, wasm component, action, job, subscription or port. The outcomes are the kit's in-process run (kn-observability conformance_tests).",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
@@ -8,7 +8,7 @@
     "version.module-routes": "passed",
     "version.settings": "skipped",
     "version.tool-rows": "skipped",
-    "version.ui": "passed",
+    "version.no-ui": "passed",
     "version.wasm-components": "skipped",
     "auth.valid": "passed",
     "auth.tampered-body": "passed",

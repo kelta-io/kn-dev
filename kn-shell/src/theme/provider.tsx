@@ -136,8 +136,3 @@ export function useTheme(): ThemeValue {
   }
   return value;
 }
-
-/** The theme, or null outside a `ThemeProvider` (an isolated frame's `context`, kn-dev spec p4/14 C14). */
-export function useOptionalTheme(): ThemeValue | null {
-  return useContext(ThemeContext);
-}

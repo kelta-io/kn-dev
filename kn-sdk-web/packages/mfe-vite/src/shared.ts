@@ -2,7 +2,7 @@
 // bundle takes from the shell, never bundling its own copy. kn-shell's build reads it from here
 // (spec p4/08 C19: it moved with `@kn/mfe-vite`); `@kn/blocks/view-runtime` is the view runtime
 // (slice 29), and `@kn/shell-api/setup` the first-party members of the shell API (spec p4/08 C20).
-// Neither is on the module surface (`module-surface.json`). Formula transport stays lazy.
+// Formula transport stays lazy.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

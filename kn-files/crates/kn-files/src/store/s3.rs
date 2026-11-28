@@ -5,7 +5,7 @@
 //! **Security path** (rule 10): the store credential signs every call here and every link; it is
 //! a [`Secret`] and never leaves this module but as a signature.
 use super::sigv4::{self, Credentials, Scope};
-use super::{Head, Link, ObjectKey, ObjectStore, StoreError};
+use super::{Head, Link, ObjectKey, ObjectStore, ObjectStream, StoreError};
 use base64::Engine as _;
 use bytes::Bytes;
 use futures::future::BoxFuture;
@@ -52,6 +52,9 @@ impl std::fmt::Debug for S3Config {
 pub struct S3Store {
     config: S3Config,
     http: reqwest::Client,
+    /// The streamed download's client: the connect deadline and `request_timeout` as the idle
+    /// deadline between chunks, no deadline on the whole body.
+    stream_http: reqwest::Client,
 }
 
 impl std::fmt::Debug for S3Store {
@@ -148,7 +151,16 @@ impl S3Store {
             .connect_timeout(config.connect_timeout)
             .timeout(config.request_timeout)
             .build()?;
-        Ok(Self { config, http })
+        let stream_http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(config.connect_timeout)
+            .read_timeout(config.request_timeout)
+            .build()?;
+        Ok(Self {
+            config,
+            http,
+            stream_http,
+        })
     }
 
     fn scope(&self) -> Scope<'_> {
@@ -183,6 +195,17 @@ impl S3Store {
         headers: Vec<(String, String)>,
         body: Option<Bytes>,
     ) -> Result<reqwest::Response, StoreError> {
+        self.send_with(&self.http, method, key, headers, body).await
+    }
+
+    async fn send_with(
+        &self,
+        http: &reqwest::Client,
+        method: reqwest::Method,
+        key: &ObjectKey,
+        headers: Vec<(String, String)>,
+        body: Option<Bytes>,
+    ) -> Result<reqwest::Response, StoreError> {
         let url = self.call_url(key);
         let payload = body
             .as_deref()
@@ -198,7 +221,7 @@ impl S3Store {
             self.scope(),
             Timestamp::now(),
         );
-        let mut request = self.http.request(method, url);
+        let mut request = http.request(method, url);
         // `host` and `content-length` are the client's own, equal to the signed values.
         for (name, value) in signed
             .into_iter()
@@ -314,6 +337,41 @@ impl ObjectStore for S3Store {
                 return Err(refused(response).await);
             }
             read_capped(response, usize::try_from(len).unwrap_or(usize::MAX)).await
+        })
+    }
+
+    fn get_stream<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+    ) -> BoxFuture<'a, Result<ObjectStream, StoreError>> {
+        Box::pin(async move {
+            let response = self
+                .send_with(
+                    &self.stream_http,
+                    reqwest::Method::GET,
+                    key,
+                    Vec::new(),
+                    None,
+                )
+                .await?;
+            if !response.status().is_success() {
+                return Err(refused(response).await);
+            }
+            let size = response
+                .content_length()
+                .ok_or_else(|| StoreError::Unavailable("no Content-Length".to_owned()))?;
+            let body = futures::stream::unfold(Some(response), |response| async move {
+                let mut response = response?;
+                match response.chunk().await {
+                    Ok(Some(chunk)) => Some((Ok(chunk), Some(response))),
+                    Ok(None) => None,
+                    Err(e) => Some((Err(std::io::Error::other(transport(&e))), None)),
+                }
+            });
+            Ok(ObjectStream {
+                size,
+                body: Box::pin(body),
+            })
         })
     }
 

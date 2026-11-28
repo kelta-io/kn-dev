@@ -17,7 +17,7 @@ export const KNOWN_STYLE_HTML: readonly string[] = [
 /**
  * The one sink a whole document may reach: an iframe's `srcdoc`, the way a block shows untrusted
  * HTML (an inbound mail, say). A `blob:` or `data:` frame is no option: the shell's `frame-src`
- * admits only the isolated-UI origin.
+ * is `'none'` (kn-dev spec p4/16 C13), and a `srcdoc` frame is the page's own document.
  */
 export const SRCDOC_SINK = 'HTMLIFrameElement srcdoc';
 

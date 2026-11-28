@@ -414,7 +414,6 @@ export const componentSpecDescriptor: SetupDescriptor = {
       { id: 'component-events', description: 'The events section.' },
       { id: 'component-props', description: 'The props section.' },
       { id: 'component-slots', description: 'The slots section.' },
-      { id: 'component-source', description: 'Where the component comes from: a module and its version, or Kelta.' },
       { id: 'component-summary', description: 'The summary section.' },
       { id: 'component-test-ids', description: 'The test ids section.' },
       { id: 'event-{name}', description: 'An event.' },

@@ -1,7 +1,8 @@
-# The module UI SDK's release check (spec p4/08 C23, ops/monorepo D9): on each sdk-web/v* tag,
-# @kn/shell-api and @kn/mfe-vite build from the tag, their versions equal it, and a scratch module
-# installs `pnpm pack` tarballs of the SDK packages and builds with knModule
-# (kn-sdk-web/scripts/release-check.mjs). A dispatch checks the chosen tag.
+# The web SDK's release check (spec p4/08 C23 as amended by p4/16, ops/monorepo D9): on each
+# sdk-web/v* tag, @kn/shell-api and @kn/mfe-vite build from the tag, their versions equal it, and a
+# scratch module installs `pnpm pack` tarballs of the SDK packages, packs with kn-module-pack and
+# checks that a ui/ directory is refused (kn-sdk-web/scripts/release-check.mjs). A dispatch checks
+# the chosen tag.
 name: sdk-web-release-check
 
 on:

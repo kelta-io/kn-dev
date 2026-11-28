@@ -92,8 +92,8 @@ pub fn files() -> &'static [(&'static str, &'static [u8], &'static [u8])] {
     FILES
 }
 
-/// The error code of a seeded version that may not hold its routes or its UI (kn-dev spec p5/17
-/// C20): the seed's error, so the seeder's migrate step fails.
+/// The error code of a seeded version that may not hold its routes (kn-dev spec p5/17 C20): the
+/// seed's error, so the seeder's migrate step fails.
 pub const ROUTE_NOT_ALLOWED: &str = "MODULE_ROUTE_NOT_ALLOWED";
 
 /// Checks one seeded module (C22): C7's rules for the `seed` source, the package pin, then the
@@ -103,8 +103,7 @@ pub fn check(id: &str, manifest_bytes: Bytes, package_bytes: Bytes) -> Result<Se
     check_with_files(id, manifest_bytes, package_bytes, &[])
 }
 
-/// Whether a seeded version may hold `module-routes.json` and a UI bundle (kn-dev spec p5/17 C20,
-/// C22): its tier is `platform` and every capability it declares runs `native` (a version with
+/// Whether a seeded version may hold `module-routes.json` (kn-dev spec p5/17 C20): its tier is `platform` and every capability it declares runs `native` (a version with
 /// only routes counts). Its code is the platform's, deployed by the operator.
 pub fn serves_every_tenant(manifest: &Manifest) -> bool {
     serves_every_tenant_document(&manifest.document)
@@ -193,9 +192,9 @@ fn route_problems(manifest: &Manifest, routes: Option<&kn_routes::module::Module
 }
 
 /// [`check`] with the version's other files (`extra`: path below the manifest's directory and
-/// bytes): the UI bundle its manifest pins (`ui.manifest` and the assets it lists, each by
-/// digest), which only a version that [`serves_every_tenant`] may carry (kn-dev spec p5/17 C22).
-/// No other file is taken.
+/// bytes). Kn-dev spec p4/16 retired the one kind it took (a UI bundle, spec p5/17 C22): a
+/// manifest with a `ui` is `INVALID_MANIFEST` (`uiCodeRetired`), and any file in `extra` is
+/// refused.
 pub fn check_with_files(
     id: &str,
     manifest_bytes: Bytes,
@@ -216,9 +215,9 @@ pub fn check_with_files(
     if manifest.package.path != PACKAGE_FILE {
         problems.push(at(format!("its package is not {PACKAGE_FILE}")));
     }
-    if !manifest.wasm_components.is_empty() || (manifest.ui.is_some() && !serves_every_tenant(&manifest)) {
+    if !manifest.wasm_components.is_empty() {
         problems.push(at(format!(
-            "a seeded module carries only {MANIFEST_FILE} and {PACKAGE_FILE}, and a UI bundle only on a platform version whose capabilities are all native"
+            "a seeded module carries only {MANIFEST_FILE} and {PACKAGE_FILE}"
         )));
     }
     let package_sha = sha256_hex(&package_bytes);
@@ -244,6 +243,13 @@ pub fn check_with_files(
         .into_iter()
         .map(at)
         .collect();
+    // Kn-dev spec p4/16 C5: a module ships no `components` rows.
+    if checked.files.iter().any(|file| file.path == package::COMPONENTS_FILE) {
+        problems.push(at(format!(
+            "PACKAGE_TYPE_NOT_ALLOWED: {PACKAGE_FILE} holds {}, which no module writes",
+            package::COMPONENTS_FILE
+        )));
+    }
     // Kn-dev spec p5/16 C1: a direct action's permission is one its own package declares.
     problems.extend(
         manifest::direct_package_problems(&manifest.document, &checked.permission_names())
@@ -253,7 +259,7 @@ pub fn check_with_files(
     if !problems.is_empty() {
         return Err(problems);
     }
-    let mut files = vec![
+    let files = vec![
         File {
             kind: Kind::Manifest,
             path: MANIFEST_FILE.to_owned(),
@@ -267,67 +273,16 @@ pub fn check_with_files(
             bytes: package_bytes,
         },
     ];
-    files.extend(ui_files(&manifest, extra).map_err(|problems| problems.into_iter().map(at).collect::<Vec<_>>())?);
+    // Kn-dev spec p4/16 C1: a version has no UI files, so a seeder passes no other file.
+    if let Some((path, _)) = extra.first() {
+        return Err(vec![at(format!("{path} is not a file of its manifest"))]);
+    }
     Ok(SeedModule {
         id: id.to_owned(),
         manifest,
         package: checked,
         files,
     })
-}
-
-/// The UI bundle of `manifest` from `extra`, each file by its pinned digest, as a fetch would
-/// answer them (the UI manifest, then its assets by path); every file of `extra` must be one.
-fn ui_files(manifest: &Manifest, extra: &[(String, Bytes)]) -> Result<Vec<File>, Vec<String>> {
-    let find = |path: &str| extra.iter().find(|(p, _)| p == path).map(|(_, bytes)| bytes.clone());
-    let Some(pin) = &manifest.ui else {
-        return match extra.first() {
-            Some((path, _)) => Err(vec![format!("{path} is not a file of its manifest")]),
-            None => Ok(Vec::new()),
-        };
-    };
-    let pinned = |path: &str, sha256: &str| -> Result<Bytes, String> {
-        let bytes = find(path).ok_or_else(|| format!("{path} is missing"))?;
-        let found = sha256_hex(&bytes);
-        if found == sha256 {
-            Ok(bytes)
-        } else {
-            Err(format!("{path} is {found}, its manifest pins {sha256}"))
-        }
-    };
-    let ui_bytes = pinned(&pin.path, &pin.sha256).map_err(|p| vec![p])?;
-    let assets = crate::ui::check(&ui_bytes, &manifest.id, &manifest.version, usize::MAX)
-        .map_err(|problem| vec![format!("{}: {}", pin.path, problem.detail())])?;
-    let mut files = vec![File {
-        kind: Kind::UiManifest,
-        path: pin.path.clone(),
-        sha256: pin.sha256.clone(),
-        bytes: ui_bytes,
-    }];
-    let directory = pin.path.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let mut problems = Vec::new();
-    for asset in assets {
-        let path = if directory.is_empty() {
-            asset.path.clone()
-        } else {
-            format!("{directory}/{}", asset.path)
-        };
-        match pinned(&path, &asset.sha256) {
-            Ok(bytes) => files.push(File {
-                kind: Kind::UiAsset,
-                path,
-                sha256: asset.sha256,
-                bytes,
-            }),
-            Err(problem) => problems.push(problem),
-        }
-    }
-    for (path, _) in extra {
-        if !files.iter().any(|f| &f.path == path) {
-            problems.push(format!("{path} is not a file of its manifest"));
-        }
-    }
-    if problems.is_empty() { Ok(files) } else { Err(problems) }
 }
 
 /// Every seeded module, checked, in index order: parsed once per process. Every problem is listed.
@@ -518,28 +473,26 @@ pub async fn read_distribution_without(tx: &mut PlatformTx<'_>, skip: Option<&st
                 .ok_or_else(|| at(format!("{path}'s bytes are missing")))?;
             bytes.push(blob);
         }
-        // Kn-dev spec p5/17 C22: a platform version's UI bundle is stored with it.
-        let mut extra = Vec::new();
-        for entry in stored
-            .files
-            .iter()
-            .filter(|f| matches!(f.kind, Kind::UiManifest | Kind::UiAsset))
-        {
-            let blob = platform::blob(tx, &PgBlobs, &entry.sha256)
-                .await
-                .map_err(|e| at(e.to_string()))?
-                .ok_or_else(|| at(format!("{}'s bytes are missing", entry.path)))?;
-            extra.push((entry.path.clone(), blob));
-        }
         let package = bytes.pop().unwrap_or_default();
         let manifest = bytes.pop().unwrap_or_default();
-        let module = check_with_files(&module_id, manifest, package, &extra).map_err(|problems| problems.join("; "))?;
+        // Kn-dev spec p4/16 C6: a stored version with a `ui` is retired. It stays a row, but it is
+        // no part of the distribution set: its seeder registers the version that replaces it.
+        if retired(&manifest) {
+            continue;
+        }
+        let module = check(&module_id, manifest, package).map_err(|problems| problems.join("; "))?;
         if module.version() != version || !stored.same_files(&module.files) {
             return Err(at("its stored files are not its manifest's".to_owned()));
         }
         modules.push(module);
     }
     Ok(modules)
+}
+
+/// Whether a stored manifest's bytes are a retired version's (kn-dev spec p4/16 C6): it has a
+/// `ui` member, which no check passes now.
+pub fn retired(manifest: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(manifest).is_ok_and(|document| document.get("ui").is_some())
 }
 
 #[cfg(test)]

@@ -208,6 +208,7 @@ fn sort_other_than_newest_first_is_refused() {
 struct Fixed {
     scopes: Mutex<Vec<TenantScope>>,
     fail: Option<QueryError>,
+    trace: Option<TraceDetail>,
 }
 
 fn row(i: i128) -> RequestRow {
@@ -252,7 +253,8 @@ impl TelemetryQuery for Fixed {
         _trace: &'a TraceId,
     ) -> BoxFuture<'a, Result<TraceDetail, QueryError>> {
         self.scopes.lock().unwrap().push(*scope);
-        Box::pin(std::future::ready(Err(QueryError::NotFound)))
+        let result = self.trace.clone().ok_or(QueryError::NotFound);
+        Box::pin(std::future::ready(result))
     }
 
     fn logs<'a>(
@@ -865,4 +867,141 @@ async fn metric_failures_answer_424_with_the_metrics_backend() {
         assert_eq!(body["errors"][0]["meta"]["backend"], "metrics");
         assert_eq!(body["errors"][0]["meta"]["reason"].as_str(), reason);
     }
+}
+
+fn span(id: &str, parent: Option<&str>, at: i128) -> SpanRow {
+    let mut attributes = Map::new();
+    attributes.insert("http.route".to_owned(), json!("<b>core.api.records</b>"));
+    SpanRow {
+        span_id: id.to_owned(),
+        parent_span_id: parent.map(str::to_owned),
+        name: format!("span {id}"),
+        service: Some("kn-core".to_owned()),
+        kind: "server",
+        started_at: at,
+        duration_ns: 2_000_000,
+        status: "ok",
+        attributes,
+    }
+}
+
+/// Kn-dev spec p4/16 C10: a trace's spans as resources for the view's interval tree, and one span
+/// with its attributes for the property list; the path's ids are checked, a span the trace does
+/// not hold is `404`, and the answer is the call's tenant's trace only.
+#[tokio::test]
+async fn span_routes_answer_the_trace_s_spans_as_resources() {
+    let harness = Harness::start().await;
+    let trace = "ab".repeat(16);
+    let fixed = Arc::new(Fixed {
+        trace: Some(TraceDetail {
+            trace_id: trace.clone(),
+            entries: vec![row(1)],
+            spans: vec![
+                span("00000000000000a1", None, 1_000),
+                span("00000000000000a2", Some("00000000000000a1"), 2_000),
+            ],
+        }),
+        ..Fixed::default()
+    });
+    let api = Api::new(fixed.clone(), settings(&[]).await);
+    let module = api
+        .register(harness.builder(version_files()))
+        .build()
+        .unwrap();
+    let router = module.router();
+
+    let (status, body) = call(
+        &harness,
+        &router,
+        REQUEST_SPANS,
+        &format!("/requests/{trace}/spans"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let violations = kn_jsonapi::check::document(&body);
+    assert!(violations.is_empty(), "{violations:?} {body}");
+    let data = body["data"].as_array().unwrap();
+    assert_eq!(data.len(), 2);
+    assert_eq!(data[1]["type"], "spans");
+    assert_eq!(data[1]["id"], "00000000000000a2");
+    assert_eq!(data[1]["attributes"]["parentSpanId"], "00000000000000a1");
+    assert_eq!(data[1]["attributes"]["durationMs"], 2.0);
+    assert!(data[1]["attributes"].get("spanId").is_none());
+
+    let (status, body) = call(
+        &harness,
+        &router,
+        REQUEST_SPAN,
+        &format!("/requests/{trace}/spans/00000000000000a2"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["id"], "00000000000000a2");
+    assert_eq!(
+        body["data"]["attributes"]["attributes"]["http.route"],
+        "<b>core.api.records</b>"
+    );
+
+    for (key, rest, code) in [
+        (
+            REQUEST_SPAN,
+            format!("/requests/{trace}/spans/00000000000000ff"),
+            "SPAN_NOT_FOUND",
+        ),
+        (
+            REQUEST_SPAN,
+            format!("/requests/{trace}/spans/zz"),
+            "INVALID_SPAN_ID",
+        ),
+        (
+            REQUEST_SPANS,
+            "/requests/zz/spans".to_owned(),
+            "INVALID_TRACE_ID",
+        ),
+    ] {
+        let (_, body) = call(&harness, &router, key, &rest).await;
+        assert_eq!(body["errors"][0]["code"], code, "{rest}");
+    }
+    let (status, body) = call(
+        &harness,
+        &router,
+        REQUEST_SPANS,
+        &format!("/requests/{trace}/spans?filter%5Btenant%5D=x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["errors"][0]["code"], "INVALID_QUERY");
+    assert!(
+        fixed
+            .scopes
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|scope| scope.tenant() == harness.platform.tenant_id())
+    );
+}
+
+/// Kn-dev spec p4/16 C10: a trace's log lines without a range read the whole allowed window; any
+/// other log query keeps the last hour.
+#[test]
+fn a_trace_s_logs_default_to_the_allowed_window() {
+    let trace = "ab".repeat(16);
+    let parsed = logs(&[("filter[traceId]", trace.as_str())]).unwrap();
+    assert_eq!(
+        parsed
+            .filter
+            .range
+            .to
+            .duration_since(parsed.filter.range.from),
+        jiff::SignedDuration::from_hours(168)
+    );
+    let parsed = logs(&[]).unwrap();
+    assert_eq!(
+        parsed
+            .filter
+            .range
+            .to
+            .duration_since(parsed.filter.range.from),
+        jiff::SignedDuration::from_hours(1)
+    );
 }

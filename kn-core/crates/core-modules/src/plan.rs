@@ -314,8 +314,8 @@ fn module_grant_problem(prefix: &str, own: &BTreeSet<String>, row: &Map<String, 
         .then(|| format!("A module package grants only a permission it declares, named {prefix}<NAME>, not setupGrade"))
 }
 
-/// Kn-dev spec p4/08 C13: the namespace of a module's UI rows. A component's `key` and a view's,
-/// route's and slot assignment's `name` start `<moduleId>.`; a message's `key` starts
+/// Kn-dev spec p4/08 C13: the namespace of a module's UI rows. A view's, route's and slot
+/// assignment's `name` start `<moduleId>.`; a message's `key` starts
 /// `module.<moduleId>.`; a route's `path` is `/m/<moduleId>` or below it. The refusal's detail, if
 /// any. Other types have no namespace rule here.
 pub fn module_name_problem(kind: &str, row: &Map<String, Value>, module_id: &str) -> Option<String> {
@@ -323,7 +323,6 @@ pub fn module_name_problem(kind: &str, row: &Map<String, Value>, module_id: &str
     let under = |name: &str, prefix: &str| name.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty());
     let dotted = format!("{module_id}.");
     match kind {
-        "components" => (!under(text("key"), &dotted)).then(|| format!("A module's component key starts {dotted}")),
         "ui-views" | "ui-slot-assignments" => {
             (!under(text("name"), &dotted)).then(|| format!("A module's {kind} name starts {dotted}"))
         }
@@ -1018,43 +1017,17 @@ pub fn in_use(module_id: &str, before: &Value, after: Option<&Value>, dependants
     Some(Finding::new("MODULE_PORT_IN_USE", detail).with_meta(json!({"dependants": blocked})))
 }
 
-/// The sentence a registered version's UI carries in its consent and its registration answer
-/// (kn-dev spec p4/08 C2): what same-origin code can reach.
-pub const UI_DISCLOSURE: &str = "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.";
-
-/// The sentence an isolated version's UI carries in its consent (kn-dev spec p4/14 C17, T6,
-/// T11): what code in the sealed frame can reach.
-pub const ISOLATED_DISCLOSURE: &str = "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.";
-
-/// `consent.ui` (C5; kn-dev spec p4/08 C2, p4/14 C17): `null` without a `ui`. It lists the
-/// package's `components` items in key order with the disclosure of how the UI runs: a registered
-/// version's `same-origin`, a tenant version's `isolated`.
-pub fn ui(manifest: &Value, ui_sha256: Option<&str>, platform: bool, items: &Items) -> Value {
-    let (Some(_), Some(sha256)) = (manifest.get("ui"), ui_sha256) else {
-        return Value::Null;
-    };
-    let components: Vec<Value> = items
-        .items
-        .iter()
-        .filter(|(node, _)| node.kind == "components")
-        .map(|(node, row)| {
-            json!({
-                "key": node.key,
-                "displayName": row.get("displayName").cloned().unwrap_or(Value::String(node.key.clone())),
-                "placements": row.get("placements").cloned().unwrap_or_else(|| json!([])),
-            })
-        })
-        .collect();
-    let (runs, disclosure) = if platform {
-        ("same-origin", UI_DISCLOSURE)
-    } else {
-        ("isolated", ISOLATED_DISCLOSURE)
-    };
-    json!({
-        "sha256": sha256,
-        "runs": runs,
-        "components": components,
-        "disclosure": disclosure,
+/// Kn-dev spec p4/16 C6: the blocker of a plan whose target version ships UI code (its manifest
+/// has a `ui`): a retired version, kept as an immutable row. An install, an upgrade to it and an
+/// enable of an install on it (an enable re-plans the install's own version) are blocked; an
+/// active install of it keeps running everything but its UI, which nothing serves.
+pub fn retired_ui(manifest: &Value) -> Option<Finding> {
+    manifest.get("ui").is_some().then(|| {
+        Finding::at(
+            "MODULE_UI_RETIRED",
+            "This version ships UI code, which Kelta no longer runs. Install a version without it.",
+            "/ui",
+        )
     })
 }
 
@@ -1068,8 +1041,6 @@ pub struct Side<'a> {
     pub manifest: &'a Value,
     /// Its normalized base URL.
     pub base_url: Option<&'a str>,
-    /// The UI manifest's digest.
-    pub ui_sha256: Option<&'a str>,
     /// `tenant` or `platform`.
     pub source: &'a str,
 }
@@ -1292,14 +1263,6 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
                 entry.clone(),
             ));
         }
-    }
-    if after.manifest.get("ui").is_some() && after.ui_sha256 != before.ui_sha256 {
-        out.push(widening(
-            "ui",
-            "/ui".to_owned(),
-            json!(before.ui_sha256),
-            json!(after.ui_sha256),
-        ));
     }
     if origin(before.base_url) != origin(after.base_url) {
         out.push(widening(
@@ -1702,198 +1665,3 @@ pub fn principal_grants(manifest: &Value) -> Grants {
 
 #[cfg(test)]
 mod tests;
-
-// ---- Kn-dev spec p4/08 C17: no breaking change under a kept key ----
-
-/// The contract members of a component descriptor (spec p2/09 K8).
-pub const CONTRACT_MEMBERS: [&str; 5] = ["propsSchema", "events", "slots", "placements", "testIds"];
-
-/// What changed between two descriptors of one key.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Compat {
-    /// The contract members that differ by canonical value.
-    pub changed: Vec<&'static str>,
-    /// Each breaking change, as a sentence.
-    pub breaking: Vec<String>,
-}
-
-impl Compat {
-    /// A module upgrade's rule: blocked when the contract changed without a higher `version`, or
-    /// on any breaking change.
-    pub fn blocked(&self, before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
-        let version = |row: &Map<String, Value>| {
-            row.get("version")
-                .and_then(Value::as_str)
-                .and_then(|v| semver::Version::parse(v).ok())
-        };
-        let higher = match (version(before), version(after)) {
-            (Some(before), Some(after)) => after > before,
-            _ => false,
-        };
-        !self.breaking.is_empty() || (!self.changed.is_empty() && !higher)
-    }
-}
-
-fn types_of(schema: &Value) -> Option<BTreeSet<String>> {
-    match schema.get("type") {
-        Some(Value::String(one)) => Some(BTreeSet::from([one.clone()])),
-        Some(Value::Array(many)) => Some(many.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
-        _ => None,
-    }
-}
-
-fn names_of<'a>(list: Option<&'a Value>, field: &str) -> Vec<&'a str> {
-    list.and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| match item {
-            Value::String(name) => Some(name.as_str()),
-            other => other.get(field).and_then(Value::as_str),
-        })
-        .collect()
-}
-
-fn prop_changes(before: &Value, after: &Value, path: &str, out: &mut Vec<String>) {
-    let required = |schema: &Value| -> BTreeSet<String> {
-        names_of(schema.get("required"), "")
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
-    };
-    let (was, now) = (required(before), required(after));
-    let props = |schema: &'_ Value| {
-        schema
-            .get("properties")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let (old, new) = (props(before), props(after));
-    for (name, old_schema) in &old {
-        let dotted = if path.is_empty() {
-            name.clone()
-        } else {
-            format!("{path}.{name}")
-        };
-        let Some(new_schema) = new.get(name) else {
-            out.push(format!("prop {dotted} removed"));
-            continue;
-        };
-        if now.contains(name) && !was.contains(name) {
-            out.push(format!("prop {dotted} newly required"));
-        }
-        let (old_enum, new_enum) = (old_schema.get("enum"), new_schema.get("enum"));
-        let narrowed_enum = match (old_enum.and_then(Value::as_array), new_enum.and_then(Value::as_array)) {
-            (Some(old), Some(new)) => old.iter().any(|value| !new.contains(value)),
-            (None, Some(_)) => true,
-            _ => false,
-        };
-        if narrowed_enum {
-            out.push(format!("prop {dotted}'s enum narrowed"));
-        }
-        let narrowed_type = match (types_of(old_schema), types_of(new_schema)) {
-            (Some(old), Some(new)) => !old.is_subset(&new),
-            (None, Some(_)) => true,
-            _ => false,
-        };
-        if narrowed_type {
-            out.push(format!("prop {dotted}'s type narrowed"));
-        }
-        prop_changes(old_schema, new_schema, &dotted, out);
-    }
-    for name in now.difference(&was) {
-        if !old.contains_key(name) && path.is_empty() && new.contains_key(name) {
-            // A new prop that is required at once.
-            out.push(format!("prop {name} newly required"));
-        }
-    }
-}
-
-/// C17 (spec p2/09 K8's rules, kn-protocol's `component-compat-vectors.json`): the changes from
-/// `before` to `after`, two descriptors of one key.
-pub fn component_compat(before: &Map<String, Value>, after: &Map<String, Value>) -> Compat {
-    let mut compat = Compat::default();
-    for member in CONTRACT_MEMBERS {
-        if before.get(member) != after.get(member) {
-            compat.changed.push(member);
-        }
-    }
-    let get = |row: &Map<String, Value>, name: &str| row.get(name).cloned().unwrap_or(Value::Null);
-    prop_changes(
-        &get(before, "propsSchema"),
-        &get(after, "propsSchema"),
-        "",
-        &mut compat.breaking,
-    );
-    for (member, field, noun) in [
-        ("events", "name", "event"),
-        ("slots", "name", "slot"),
-        ("placements", "", "placement"),
-    ] {
-        let now = names_of(after.get(member), field);
-        for name in names_of(before.get(member), field) {
-            if !now.contains(&name) {
-                compat.breaking.push(format!("{noun} {name} removed"));
-            }
-        }
-    }
-    let (old_ids, new_ids) = (get(before, "testIds"), get(after, "testIds"));
-    let now = names_of(new_ids.get("parts"), "id");
-    for part in names_of(old_ids.get("parts"), "id") {
-        if !now.contains(&part) {
-            compat.breaking.push(format!("test-id part {part} removed"));
-        }
-    }
-    let root = |ids: &Value| match ids.get("root") {
-        Some(Value::String(root)) => root.clone(),
-        _ => "null".to_owned(),
-    };
-    if old_ids.is_object() && root(&old_ids) != root(&new_ids) {
-        compat.breaking.push(format!(
-            "root test id changed from {} to {}",
-            root(&old_ids),
-            root(&new_ids)
-        ));
-    }
-    compat
-}
-
-/// C17: each component the installed and the new package both hold, checked; a blocked one is
-/// `MODULE_COMPONENT_BREAKING` with `meta.key` and `meta.changes`.
-pub fn component_breaking(installed: &Items, next: &Items) -> Vec<Finding> {
-    let components = |items: &Items| -> BTreeMap<String, Map<String, Value>> {
-        items
-            .items
-            .iter()
-            .filter(|(node, _)| node.kind == "components")
-            .map(|(node, row)| (node.key.clone(), row.clone()))
-            .collect()
-    };
-    let (old, new) = (components(installed), components(next));
-    let mut out = Vec::new();
-    for (key, before) in &old {
-        let Some(after) = new.get(key) else {
-            continue;
-        };
-        let compat = component_compat(before, after);
-        if compat.blocked(before, after) {
-            let changes: Vec<String> = if compat.breaking.is_empty() {
-                compat
-                    .changed
-                    .iter()
-                    .map(|member| format!("{member} changed without a higher version"))
-                    .collect()
-            } else {
-                compat.breaking.clone()
-            };
-            out.push(
-                Finding::new(
-                    "MODULE_COMPONENT_BREAKING",
-                    format!("{key} changes its contract under the same key: {}", changes.join("; ")),
-                )
-                .with_meta(json!({"key": key, "changes": changes})),
-            );
-        }
-    }
-    out
-}

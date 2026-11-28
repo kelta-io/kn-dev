@@ -487,6 +487,17 @@
                     "maxLength": 200,
                     "type": "string"
                   },
+                  "fileName": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "maxItems": 16,
+                    "minItems": 1,
+                    "type": "array"
+                  },
                   "kind": {
                     "const": "moduleRoute"
                   },
@@ -496,8 +507,8 @@
                     "x-kn-bindable": true
                   },
                   "method": {
-                    "default": "POST",
                     "enum": [
+                      "GET",
                       "POST",
                       "DELETE"
                     ],
@@ -525,6 +536,9 @@
                   "route": {
                     "pattern": "^[a-z][a-z0-9-]{0,55}$",
                     "type": "string"
+                  },
+                  "save": {
+                    "type": "boolean"
                   },
                   "type": {
                     "maxLength": 100,
@@ -582,7 +596,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "bundle": null,
@@ -711,6 +725,42 @@
     "stateInit": "date-range",
     "surface": "runtime",
     "version": "1.0.0"
+  },
+  {
+    "bundle": null,
+    "events": [],
+    "key": "kn.empty-state",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "icon": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": false,
+        "name": "action"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
   },
   {
     "bundle": null,

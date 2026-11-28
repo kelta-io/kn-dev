@@ -1,9 +1,9 @@
 // `check-bundles.mjs` against a synthetic build: the clean one passes, and each change below fails
-// exactly its check (spec p2/09a B1–B6, B8; spec p2/09's B9; spec p3/13's B13; spec p4/08's B4
-// module scope, B15 and B16). `pnpm run test` runs it with `node --test`.
+// exactly its check (spec p2/09a B1–B6, B8; spec p2/09's B9; spec p3/13's B13; spec p4/16's B4: no
+// import map scope). `pnpm run test` runs it with `node --test`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -38,12 +38,8 @@ function model() {
     extraInline: '',
     importMapFirst: true,
     importMap: null,
-    scope: null,
     headerHash: null,
     pinned: true,
-    moduleFacadeExports: ['useState'],
-    moduleFacadeCode: 'export { useState } from "./react-1.js";\n',
-    moduleOnlyCode: 'export const helper = 1;\n',
   };
 }
 
@@ -74,17 +70,10 @@ function build(m) {
 
   const facade = 'assets/shared-react-1.js';
   const entry = 'assets/index-1.js';
-  const moduleFacade = 'assets/shared-module-react-1.js';
-  const moduleOnly = 'assets/module-only-1.js';
-  const refused = 'assets/shared-module-refused-1.js';
   write(join(dist, 'ui/shell', facade), 'export { useState } from "./react-1.js";\n');
   write(join(dist, 'ui/shell', entry), `const pin = ${JSON.stringify(m.pinned ? integrity : 'none')};\n`);
-  write(join(dist, 'ui/shell', moduleFacade), m.moduleFacadeCode);
-  write(join(dist, 'ui/shell', moduleOnly), m.moduleOnlyCode);
-  write(join(dist, 'ui/shell', refused), 'throw new Error("refused");\n');
   const imports = { react: `/ui/shell/${facade}`, 'react-dom': `/ui/shell/${facade}` };
-  const scope = m.scope ?? { react: `/ui/shell/${moduleFacade}`, 'react-dom': `/ui/shell/${refused}` };
-  const importMap = m.importMap ?? JSON.stringify({ imports, scopes: { '/ui/modules/': scope } });
+  const importMap = m.importMap ?? JSON.stringify({ imports });
   const mapScript = `<script type="importmap">${importMap}</script>`;
   const moduleScript = `<script type="module" crossorigin src="/ui/shell/${entry}"></script>`;
   const head = m.importMapFirst ? `${mapScript}${moduleScript}` : `${moduleScript}${mapScript}`;
@@ -118,15 +107,9 @@ function build(m) {
         },
       },
       facades: { react: { file: facade, exports: m.facadeExports } },
-      moduleSurface: { formatVersion: 1, specifiers: { react: { version: '1.0.0', exports: ['useState'] } } },
-      moduleFacades: { react: { file: moduleFacade, exports: m.moduleFacadeExports } },
-      moduleRefused: refused,
       chunks: {
         [entry]: chunk('index', m.shellModules, [facade], join(root, 'index.html')),
         [facade]: chunk('shared-react', ['node_modules/react/index.js']),
-        [moduleFacade]: chunk('shared-module-react', ['node_modules/react/index.js'], [facade, moduleOnly]),
-        [moduleOnly]: { ...chunk('module-only', ['node_modules/react/index.js']), isEntry: false },
-        [refused]: chunk('shared-module-refused', []),
       },
     }),
   );
@@ -142,11 +125,7 @@ function failing(m, options = {}) {
   const built = build(m);
   options.after?.(built);
   return [
-    ...new Set(
-      checkBundles({ ...built, budget: options.budget, moduleBudget: options.moduleBudget ?? 1_000 }).failures.map(
-        (f) => f.slice(0, f.indexOf(':')),
-      ),
-    ),
+    ...new Set(checkBundles({ ...built, budget: options.budget }).failures.map((f) => f.slice(0, f.indexOf(':')))),
   ];
 }
 
@@ -157,8 +136,7 @@ const changed = (edit) => {
 };
 
 /** Every failure of the build of `edit`, with the descriptor sentinels `sentinels` (B9). */
-const fails = (edit, sentinels = []) =>
-  checkBundles({ ...build(changed(edit)), sentinels, moduleBudget: 1_000 }).failures;
+const fails = (edit, sentinels = []) => checkBundles({ ...build(changed(edit)), sentinels }).failures;
 
 describe('check-bundles', () => {
   it('passes a clean build', () => {
@@ -195,74 +173,20 @@ describe('check-bundles', () => {
     assert.deepEqual(failing(changed((m) => (m.headerHash = sri('another map')))), ['B4']);
   });
 
-  it('B4: the module scope is exactly /ui/modules/, each top-level specifier to its module facade or the stub', () => {
-    const map = (scopes) =>
-      JSON.stringify({ imports: { react: '/ui/shell/assets/shared-react-1.js' }, ...(scopes ? { scopes } : {}) });
-    // No scope, or a second one.
-    assert.deepEqual(failing(changed((m) => (m.importMap = map(null)))), ['B4']);
+  it('B4: an import map with any scope (kn-dev spec p4/16 C15: no module scope)', () => {
+    const imports = { react: '/ui/shell/assets/shared-react-1.js' };
     assert.deepEqual(
       failing(
         changed((m) => {
-          m.importMap = map({
-            '/ui/modules/': {
-              react: '/ui/shell/assets/shared-module-react-1.js',
-              'react-dom': '/ui/shell/assets/shared-module-refused-1.js',
-            },
-            '/elsewhere/': {},
-          });
-        }),
-      ),
-      ['B4'],
-    );
-    // A top-level specifier off the surface mapped to a first-party facade, not the stub.
-    assert.deepEqual(
-      failing(
-        changed((m) => {
-          m.scope = {
-            react: '/ui/shell/assets/shared-module-react-1.js',
-            'react-dom': '/ui/shell/assets/shared-react-1.js',
-          };
-        }),
-      ),
-      ['B4'],
-    );
-    // A top-level specifier missing from the scope.
-    assert.deepEqual(failing(changed((m) => (m.scope = { react: '/ui/shell/assets/shared-module-react-1.js' }))), [
-      'B4',
-    ]);
-    // A scope value that is not a shell asset.
-    assert.deepEqual(
-      failing(
-        changed((m) => {
-          m.scope = {
-            react: '/ui/shell/assets/missing-1.js',
-            'react-dom': '/ui/shell/assets/shared-module-refused-1.js',
-          };
+          m.importMap = JSON.stringify({ imports, scopes: { '/ui/modules/': imports } });
         }),
       ),
       ['B4'],
     );
   });
 
-  it('B15: a module facade that exports more or fewer names than the surface', () => {
-    assert.deepEqual(failing(changed((m) => (m.moduleFacadeExports = ['useState', 'useId']))), ['B15']);
-    assert.deepEqual(failing(changed((m) => (m.moduleFacadeExports = []))), ['B15']);
-  });
-
-  it('B16: the module facades over their budget, counting only the chunks only they reach', () => {
-    const built = build(model());
-    const { moduleBytes } = checkBundles({ ...built, moduleBudget: 1_000 });
-    // The facade, the stub and the chunk only the facade reaches; not the first-party facade's chunk.
-    const expected =
-      model().moduleFacadeCode.length + model().moduleOnlyCode.length + 'throw new Error("refused");\n'.length;
-    assert.equal(moduleBytes, expected);
-    assert.deepEqual(failing(model(), { moduleBudget: expected - 1 }), ['B16']);
-  });
-
-  it('B5: an end-user graph over the budget, the module facades outside it', () => {
+  it('B5: an end-user graph over the budget', () => {
     assert.deepEqual(failing(model(), { budget: 10 }), ['B5']);
-    const bytes = (m) => checkBundles({ ...build(m), moduleBudget: 1_000 }).endUserBytes;
-    assert.equal(bytes(changed((m) => (m.moduleOnlyCode = 'x'.repeat(500)))), bytes(model()));
   });
 
   it('B6: a file off its hash, an unlisted file, a manifest the shell does not pin', () => {
@@ -431,25 +355,5 @@ describe('setup source checks (kn-dev spec p2/41)', () => {
       ['core.x', 'users'],
     );
     assert.equal(withoutComments("a // b\n'http://x' /* c */"), "a     \n'http://x'        ");
-  });
-});
-
-// kn-dev spec p4/08 C12: `catalog/module-surface.json` is kn-protocol's `ui/module-surface.json`,
-// read in place through a symlink (kn-dev spec ops/monorepo D6). biome.json keeps the formatter
-// off it; never reformat the file.
-describe('module surface', () => {
-  const path = new URL('../catalog/module-surface.json', import.meta.url);
-  const bytes = readFileSync(path);
-
-  it("is kn-protocol's ui/module-surface.json", () => {
-    assert.equal(
-      realpathSync(path),
-      realpathSync(new URL('../../kn-protocol/ui/module-surface.json', import.meta.url)),
-    );
-  });
-
-  it("keeps kn-protocol's formatting (two-space JSON, final newline)", () => {
-    const text = bytes.toString('utf8');
-    assert.equal(text, `${JSON.stringify(JSON.parse(text), null, 2)}\n`);
   });
 });

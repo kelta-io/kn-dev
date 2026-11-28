@@ -1,7 +1,7 @@
 # UI bundles
 
-Spec: kn-dev `specs/p2/09a-setup-mfe.md`. The setup UI is the first bundle; Phase 4 modules use the
-same contract.
+Spec: kn-dev `specs/p2/09a-setup-mfe.md`. The setup UI is the first bundle. Every bundle is
+first-party: a module's UI is catalog views, with no UI code (kn-dev spec p4/16).
 
 ## The chain from the HTML to every file
 
@@ -23,84 +23,14 @@ same contract.
    after that `BundleUnavailableError` and the `bundle-unavailable` notice, whose Retry loads
    again. A success clears the guard.
 
-## Module bundles (kn-dev spec p4/08)
+## No module code (kn-dev spec p4/16 C15)
 
-A tenant's installed modules ship UI under `/ui/modules/<id>/<hex>/`, served by kn-core, not by
-this image. The chain:
-
-1. **Refs** (C9): the manifest's `moduleBundles` relationship (included `ui-module-bundles`) is
-   read by `readModuleRef` in `src/boot/bundles.ts`. L1 (module id grammar, not reserved: `kn`,
-   `core`, `shell`, `tenant`, `label`), L2 (the manifest path is
-   `/ui/modules/<id>/<hex>/ui-manifest.json`), L3 (each exposed key starts with `<id>.`, kind
-   `block` or `action`), L4 (no first-party key) and L5's ref half (a block has its contract, an
-   action none) refuse a ref before any request; a refusal is logged once per check, never with a
-   value. The refs are replaced at each manifest re-read.
-2. **Load** (C9): on the first node or record page that needs a key, `createModuleLoader` fetches
-   the module's manifest with the ref's `integrity` (`credentials: 'omit'`), re-checks its hash and
-   schema, L5 (name, version and exposes equal the ref's), L6 (every file under the ref's
-   `assets/`) and each shared range against `catalog/module-surface.json`, preloads the file and
-   its closure with SRI, `import()`s it and accepts only a frozen `ModuleComponent`
-   `{key, kind, value}` whose `key` and `kind` match. It never reloads by itself.
-3. **Resolution** (C10, `src/views/moduleBlocks.tsx`): the compiled table and registry, then
-   first-party bundles, then a ref whose `moduleId` is the key's first segment. A failure shows
-   that node's `view-node-<id>-module-unavailable` (`role="status"`) with Retry
-   (`-module-retry`): the manifest is re-read; a changed or departed ref remounts the node, the
-   same ref reloads the page once (a browser keeps a failed module fetch). A key whose owner is
-   not first-party and that no ref exposes shows the status without Retry. Module record actions
-   join the provider through `src/router/recordActions.tsx`; a failed one is left out.
-4. **Scope** (C11, `scripts/module-scope.mjs`): the one inline import map gains
-   `"scopes": {"/ui/modules/": …}`: each surface specifier to its module facade
-   `/ui/shell/assets/shared-module-<name>-<hash>.js` (exactly the surface's names, B15), every
-   other top-level specifier to `shared-module-refused-<hash>.js`, which throws when evaluated. A
-   module therefore cannot reach `@kn/shell-api/setup`, `@kn/blocks/view-runtime`, `react-dom` or
-   `react-router`. The `Kn-Script-Hashes` include holds the whole map's hash. B4 checks the scope,
-   B16 the module facades' bytes (outside B5's end-user graph).
-
-## Isolated module UI (kn-dev spec p4/14)
-
-A module a tenant admin installed by URL (a tenant version) never runs on the app origin. Its UI
-runs in a sandboxed frame on the **isolated origin** (`edge.isolated-ui.origin`, served by kn-core
-through the edge's isolated host), and reaches the shell only through the message bridge
-`ui-bridge.v1`. Nothing of the frame enters the shell's module graph (C11): the shell never
-fetches, preloads or imports an isolated file and never adds the isolated origin to an import map.
-
-1. **Refs** (C10, `src/boot/isolated/refs.ts`): the manifest's `isolatedModules` (included
-   `ui-isolated-modules`: `moduleId`, `version`, `name`, `frames`, `exposes`), replaced at each
-   re-read. IL1 (module id grammar, not reserved), IL2 (`frames` is absolute, `https` or loopback
-   `http`, on neither `location.origin` nor the issuer's origin, at exactly
-   `/<slug>/module-ui/<moduleId>/<64 hex>/frames/`, no query, fragment or userinfo), IL3 (keys
-   start with `<moduleId>.`, kind `block` only), IL4 (`slots: []`), IL5 (no first-party key) and
-   IL6 (a module id in `moduleBundles` and `isolatedModules`, or twice, refuses every ref of it in
-   both: `partitionRefs`, applied in `Workspace` before either list is read). A refusal is logged
-   once per check, never with a value.
-2. **Resolution** (`src/views/moduleBlocks.tsx`, step 3): a key whose first segment is an
-   isolated ref's `moduleId` resolves to an entry with the ref's contract and the frame element as
-   its component. An isolated key is never a record action (IL3 admits blocks only).
-3. **The frame** (C12, C18, `src/boot/isolated/IsolatedBlock.tsx`): the attribution line
-   `view-node-<id>-module-source` ("Third-party module · {name} ({moduleId})",
-   `shell.module.isolatedSource`, sticky, outside the frame), then `<iframe>` with exactly `src`
-   (`frames` + `encodeURIComponent(key)` + `.html`), `sandbox="allow-scripts"`,
-   `referrerpolicy="no-referrer"`, `title`, `data-testid="view-node-<id>-module-frame"`, `class` and
-   the height (`150px` until the first `resize`). A bridge that ends shows
-   `view-node-<id>-module-unavailable` with Retry, which inserts a new element; the ref leaving
-   shows it without Retry; at most 32 frames per page (`IsolatedRefs.claimFrame`).
-4. **The bridge** (C13, C14, C16, `src/boot/isolated/bridge.ts`): the first exact `hello` from the
-   element's `contentWindow` with origin `"null"`, before its second `load`, gets `connect` with one
-   `MessageChannel` port, then `init`; any second `load` ends the bridge, and no window message is
-   read after `connect`. Each port message is checked against `ui-bridge.v1` and Annex B's limits
-   (`BRIDGE_LIMITS` from `@kn/shell-api/isolated`): `resize` clamped and 30/s, `emit` declared
-   events only and 20/s (to the node's `on` handler), `navigate` to `<moduleId>.` routes of the
-   route table with the person's focus in the frame, one per focus. `bridge.test.ts` runs
-   kn-protocol's vectors (symlinks in `@kn/sdk`'s `src/schemas/`).
-5. **Calls** (C15, `src/boot/isolated/calls.ts`): the path grammar first (`BRIDGE_NOT_ALLOWED`),
-   then `@kn/sdk`'s `moduleRoute` on `/{slug}/modules/<ref's moduleId>[path]`, at most four in
-   flight; the reply carries the status (a module's `401` too), `content-type`,
-   `content-disposition`, `content-language`, `retry-after` and the body as an `ArrayBuffer`. A
-   `cancel` aborts the call, and neither gets a reply.
-6. **The view builder** (C17, `mfe/setup/src/blocks/builder/IsolatedBindingNotice.tsx`): beside an
-   isolated block's props, "This block's module can receive what you bind into it"
-   (`setup.viewBuilder.isolatedBinding`); the builder reads the isolated keys from
-   `GET /api/ui/manifest`.
+A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its
+package, with no UI code. The module loader and module refs (p4/08), isolated frames and the
+`ui-bridge.v1` bridge (p4/14), the `/ui/modules/` import-map scope and its module facades are
+deleted. The import map has no `scopes` (B4), so the `Kn-Script-Hashes` include is the hash of the
+one map `knShellHost` writes. A view key whose owner is not first-party resolves like any unknown
+key: `view-node-<id>-unsupported`, and nothing is fetched (`src/views/unknown-key.test.tsx`).
 
 ## Who sees what
 

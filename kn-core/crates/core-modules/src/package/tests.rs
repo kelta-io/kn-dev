@@ -200,14 +200,12 @@ fn core_types() -> core_metadata::config::ConfigTypes {
     core_metadata::config::ConfigTypes::new(std::sync::Arc::new(registry))
 }
 
-/// Kn-dev spec p4/08 C13: `components` is a host type (a read-only catalog); the four UI types
-/// are written as the consenting admin.
+/// Kn-dev spec p4/08 C13: the four UI types are written as the consenting admin.
 #[test]
 fn ui_types_have_module_write() {
     use core_model::ModuleWrite;
     let types = core_types();
     for (kind, write) in [
-        ("components", ModuleWrite::Host),
         ("ui-views", ModuleWrite::User),
         ("ui-routes", ModuleWrite::User),
         ("ui-slot-assignments", ModuleWrite::User),
@@ -232,10 +230,6 @@ fn ui_names_carry_the_module_prefix() {
     };
     let view = |name: &str| json!({"name": name, "area": "app", "displayName": "V", "kind": "page", "layout": {}});
     let files = vec![
-        file(
-            "components",
-            json!([{"key": "acc-plans.card", "displayName": "Card"}, {"key": "kn.card", "displayName": "Card"}]),
-        ),
         file("ui-views", json!([view("acc-plans.page"), view("tenant.page")])),
         file(
             "ui-routes",
@@ -283,7 +277,6 @@ fn ui_names_carry_the_module_prefix() {
     assert_eq!(
         kinds,
         [
-            "components",
             "ui-views",
             "ui-routes",
             "ui-routes",
@@ -294,7 +287,53 @@ fn ui_names_carry_the_module_prefix() {
         "{refused:?}"
     );
     let admitted: Vec<String> = items.items.keys().map(|node| node.kind.clone()).collect();
-    assert_eq!(admitted.len(), 6, "{admitted:?}");
+    assert_eq!(admitted.len(), 5, "{admitted:?}");
+}
+
+/// Kn-dev spec p4/16 C5: `components` has no `moduleWrite`, so a package's `records/components.json`
+/// is the plan blocker `PACKAGE_TYPE_NOT_ALLOWED` with `meta.file` and `meta.type`, and the
+/// distribution seed refuses the file too. A module adds a component by proposing a generic one.
+#[test]
+fn components_is_not_module_writable() {
+    let types = core_types();
+    assert_eq!(types.collection("components").unwrap().spec.module_write, None);
+    assert!(!crate::plan::host_types(&types).contains("components"));
+    let files = vec![TreeFile {
+        path: COMPONENTS_FILE.to_owned(),
+        content: json!({"collection": "components", "records": [{"key": "acc-plans.card", "displayName": "Card"}]})
+            .to_string(),
+    }];
+    let items = crate::plan::items(&files, "acc-plans", &types);
+    assert!(items.items.is_empty());
+    let refused: Vec<Value> = items
+        .blockers
+        .iter()
+        .map(|finding| serde_json::to_value(finding).unwrap())
+        .collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0]["code"], "PACKAGE_TYPE_NOT_ALLOWED");
+    assert_eq!(
+        refused[0]["meta"],
+        json!({"type": "components", "file": "records/components.json"})
+    );
+
+    let package = serde_json::to_vec(&json!({"formatVersion": 1, "files": [
+        {"path": "package.json", "content": manifest("acme-insights")},
+        {"path": COMPONENTS_FILE, "content": records("components")},
+    ]}))
+    .unwrap();
+    let seeded = serde_json::to_vec(&json!({
+        "protocolVersion": 2, "id": "acme-insights", "version": "1.0.0", "name": "Insights",
+        "tier": "platform", "package": {"path": crate::seed::PACKAGE_FILE, "sha256": crate::sha256_hex(&package)},
+    }))
+    .unwrap();
+    let problems = crate::seed::check("acme-insights", seeded.into(), package.into()).unwrap_err();
+    assert_eq!(
+        problems,
+        [
+            "module acme-insights: PACKAGE_TYPE_NOT_ALLOWED: kn-package.json holds records/components.json, which no module writes"
+        ]
+    );
 }
 
 /// Kn-dev spec p5/12 C13: kn-notify's distribution package seeds its relay page, a setup route, its

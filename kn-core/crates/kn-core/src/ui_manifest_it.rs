@@ -6,6 +6,6 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use crate::authz_it::platform_modules as platform;
 
 #[sqlx::test(migrations = false)]
-async fn platform_module_bundle_is_listed(pool: PgPoolOptions, connect: PgConnectOptions) {
-    platform::platform_module_bundle_is_listed(pool, connect).await;
+async fn platform_module_ships_no_ui_code(pool: PgPoolOptions, connect: PgConnectOptions) {
+    platform::platform_module_ships_no_ui_code(pool, connect).await;
 }

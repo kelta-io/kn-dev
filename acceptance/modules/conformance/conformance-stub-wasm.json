@@ -8,7 +8,7 @@
     "version.module-routes": "skipped",
     "version.settings": "skipped",
     "version.tool-rows": "skipped",
-    "version.ui": "skipped",
+    "version.no-ui": "passed",
     "version.wasm-components": "passed",
     "auth.valid": "skipped",
     "auth.tampered-body": "skipped",

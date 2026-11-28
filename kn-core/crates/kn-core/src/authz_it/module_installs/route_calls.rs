@@ -1036,6 +1036,8 @@ pub(crate) async fn content_length_over_the_cap_is_502(pool: PgPoolOptions, conn
         "{body}"
     );
     assert_eq!(body["errors"][0]["meta"]["reason"], "TOO_LARGE");
+    // Kn-dev spec p4/16: the refusal names the cap it passed.
+    assert_eq!(body["errors"][0]["meta"]["limit"], 1024);
     // At the cap it passes.
     p.answers(http(200, &[("content-type", "application/json")], &vec![b'x'; 1024]));
     let response = p.send(Call::new(Method::GET, "/plans", Some(p.admin()))).await;
@@ -1092,6 +1094,159 @@ pub(crate) async fn a_body_over_the_cap_is_cut(pool: PgPoolOptions, connect: PgC
     };
     assert!(cut, "the response completed after {read} bytes");
     assert!(read <= 1024, "{read}");
+}
+
+// --- kn-dev spec p4/16: `responseMode: stream` ---
+
+/// One `responseMode: stream` download route.
+fn download_routes() -> Value {
+    json!([route(
+        "download",
+        "/download",
+        &["GET"],
+        json!({ "auth": "required", "permission": "API_ACCESS", "responseMode": "stream" })
+    )])
+}
+
+/// A download's head: `200`, `application/octet-stream`, `length` when given.
+fn download_head(length: Option<u64>) -> Vec<u8> {
+    let length = length.map(|n| format!("content-length: {n}\r\n")).unwrap_or_default();
+    format!("HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\n{length}connection: close\r\n\r\n")
+        .into_bytes()
+}
+
+/// Reads `response` to its end: the bytes read and whether the transfer failed (aborted) rather
+/// than completed.
+async fn read_out(response: &mut reqwest::Response) -> (usize, bool) {
+    let mut read = 0;
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => read += chunk.len(),
+            Ok(None) => return (read, false),
+            Err(_) => return (read, true),
+        }
+    }
+}
+
+/// A download passes through unbuffered: a body far over `modules.routes.max-response-bytes`
+/// reaches the caller whole, with its `Content-Length`, and its first half reaches the caller
+/// before the module sends the second (the module waits for the caller to have it).
+pub(crate) async fn a_stream_passes_bytes_unbuffered(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const HALF: usize = 100_000;
+    let settings = [("modules.routes.max-response-bytes", "1024")];
+    let p = Proxy::with(pool, connect, &settings, download_routes()).await;
+    let half_read = Arc::new(tokio::sync::Notify::new());
+    let module_waits = half_read.clone();
+    p.script(move |_| {
+        let half_read = module_waits.clone();
+        Box::new(move |mut tls: ModuleStream| {
+            Box::pin(async move {
+                let _ = tls.write_all(&download_head(Some(2 * HALF as u64))).await;
+                let _ = tls.write_all(&[b'a'; HALF]).await;
+                let _ = tls.flush().await;
+                half_read.notified().await;
+                let _ = tls.write_all(&[b'b'; HALF]).await;
+                let _ = tls.shutdown().await;
+            })
+        })
+    });
+    let mut response = p.send(Call::new(Method::GET, "/download", Some(p.admin()))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.content_length(), Some(2 * HALF as u64));
+    assert_eq!(response.headers()["content-type"], "application/octet-stream");
+    let mut body = Vec::new();
+    let mut told = false;
+    let whole = tokio::time::timeout(WAIT, async {
+        while let Some(chunk) = response.chunk().await.unwrap() {
+            body.extend_from_slice(&chunk);
+            if !told && body.len() >= HALF {
+                told = true;
+                half_read.notify_one();
+            }
+        }
+    })
+    .await;
+    assert!(
+        whole.is_ok(),
+        "the first half never reached the caller: {} bytes",
+        body.len()
+    );
+    assert_eq!(body.len(), 2 * HALF);
+    assert!(body[..HALF].iter().all(|b| *b == b'a') && body[HALF..].iter().all(|b| *b == b'b'));
+}
+
+/// A download's `2xx` without a `Content-Length` is `502 MODULE_RESPONSE_INVALID`
+/// `CONTENT_LENGTH`, and one over `modules.routes.max-stream-bytes` is `TOO_LARGE` with
+/// `meta.limit`: an error document, before any of the module's bytes.
+pub(crate) async fn a_stream_needs_a_content_length_within_the_cap(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let settings = [("modules.routes.max-stream-bytes", "1048576")];
+    let p = Proxy::with(pool, connect, &settings, download_routes()).await;
+    let mut raw = download_head(None);
+    raw.extend_from_slice(&[b'a'; 4096]);
+    p.answers(raw);
+    let (status, code, body) = p.refused(Call::new(Method::GET, "/download", Some(p.admin()))).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_GATEWAY, "MODULE_RESPONSE_INVALID"),
+        "{body}"
+    );
+    assert_eq!(body["errors"][0]["meta"]["reason"], "CONTENT_LENGTH", "{body}");
+
+    let mut raw = download_head(Some(1_048_577));
+    raw.extend_from_slice(&[b'a'; 4096]);
+    p.answers(raw);
+    let (status, code, body) = p.refused(Call::new(Method::GET, "/download", Some(p.admin()))).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_GATEWAY, "MODULE_RESPONSE_INVALID"),
+        "{body}"
+    );
+    assert_eq!(body["errors"][0]["meta"]["reason"], "TOO_LARGE", "{body}");
+    assert_eq!(body["errors"][0]["meta"]["limit"], 1_048_576, "{body}");
+
+    // At the cap it passes.
+    let mut raw = download_head(Some(1_048_576));
+    raw.extend_from_slice(&vec![b'a'; 1_048_576]);
+    p.answers(raw);
+    let mut response = p.send(Call::new(Method::GET, "/download", Some(p.admin()))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(read_out(&mut response).await, (1_048_576, false));
+}
+
+/// A download that ends short of its `Content-Length`, or goes quiet past
+/// `modules.routes.stream-idle-timeout-ms`, is aborted after its status line: the caller's
+/// transfer fails, never completes short.
+pub(crate) async fn a_stream_aborts_when_short_or_idle(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let settings = [("modules.routes.stream-idle-timeout-ms", "1000")];
+    let p = Proxy::with(pool, connect, &settings, download_routes()).await;
+    // Short: 500 of 1000 bytes, then the module closes.
+    let mut raw = download_head(Some(1000));
+    raw.extend_from_slice(&[b'a'; 500]);
+    p.answers(raw);
+    let mut response = p.send(Call::new(Method::GET, "/download", Some(p.admin()))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let (read, aborted) = read_out(&mut response).await;
+    assert!(aborted, "a short download completed after {read} bytes");
+    assert!(read <= 500, "{read}");
+
+    // Idle: 100 of 1000 bytes, then silence past the idle timeout.
+    p.script(|_| {
+        Box::new(|mut tls: ModuleStream| {
+            Box::pin(async move {
+                let _ = tls.write_all(&download_head(Some(1000))).await;
+                let _ = tls.write_all(&[b'a'; 100]).await;
+                let _ = tls.flush().await;
+                tokio::time::sleep(Duration::from_secs(8)).await;
+                let _ = tls.shutdown().await;
+            })
+        })
+    });
+    let started = Instant::now();
+    let mut response = p.send(Call::new(Method::GET, "/download", Some(p.admin()))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let (read, aborted) = read_out(&mut response).await;
+    assert!(aborted, "an idle download completed after {read} bytes");
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
 // --- C17 ---

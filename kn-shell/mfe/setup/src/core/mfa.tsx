@@ -3,7 +3,7 @@
 // `DELETE {issuer}/mfa-factors/{id}` through `useIssuer()`. A `403 REAUTHENTICATION_REQUIRED` (C11 →
 // Step-up) offers a fresh sign-in that comes back to the record; "Also reset the password" sends
 // spec p2/17's admin password reset after a reset. The issuer decides every refusal.
-import type { RecordActionProps } from '@kn/shell-api';
+import type { RecordActionProps } from '@kn/blocks';
 import { type IssuerAnswer, useIssuer, useMessages } from '@kn/shell-api/setup';
 import { Button, Dialog, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';

@@ -1122,6 +1122,23 @@
       "guard": true
     },
     {
+      "key": "modules.routes.max-stream-bytes",
+      "label": "Module stream answer cap",
+      "description": "P4/16: the largest Content-Length of a module route's answer under `responseMode: stream` (a GET download core and the edge pass through unbuffered). A stream answer without Content-Length, or with one over this cap, is 502 MODULE_RESPONSE_INVALID (CONTENT_LENGTH, or TOO_LARGE with meta.limit) before any byte goes.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 5497558138880
+      },
+      "default": 5368709120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "modules.routes.response-media-types",
       "label": "Module route answer media types",
       "description": "P4/06 C16: the media type essences (type/subtype, lower case, no parameters) a module route's answer may have; `type/*+suffix` allows a structured suffix. A body of any other type is 502 MODULE_RESPONSE_INVALID (CONTENT_TYPE). Types a browser runs or renders as a document are refused here (the check `passive-media-types`): text/html, application/xhtml+xml, image/svg+xml, every xml type, every javascript type and text/css. text/event-stream is used only by sse routes.",
@@ -5534,70 +5551,6 @@
         "maximum": 40000
       },
       "default": 10000,
-      "allowedScopes": [
-        "platform"
-      ],
-      "exposure": "platform"
-    },
-    {
-      "key": "modules.ui.max-file-bytes",
-      "label": "Module UI file max bytes",
-      "description": "P4/01 C12: the byte cap of one UI bundle file (ui-manifest.json or an asset); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
-      "category": "modules",
-      "schema": {
-        "type": "integer",
-        "minimum": 4096,
-        "maximum": 16777216
-      },
-      "default": 5242880,
-      "allowedScopes": [
-        "platform"
-      ],
-      "exposure": "platform"
-    },
-    {
-      "key": "modules.ui.max-bytes",
-      "label": "Module UI max bytes",
-      "description": "P4/01 C6: the byte cap of a UI bundle, all assets plus ui-manifest.json; past it INVALID_UI_BUNDLE TOO_LARGE.",
-      "category": "modules",
-      "schema": {
-        "type": "integer",
-        "minimum": 65536,
-        "maximum": 104857600
-      },
-      "default": 20971520,
-      "allowedScopes": [
-        "platform"
-      ],
-      "exposure": "platform"
-    },
-    {
-      "key": "modules.ui.max-files",
-      "label": "Module UI max files",
-      "description": "P4/01 C6: the most assets a UI bundle's ui-manifest.json may list; past it INVALID_UI_BUNDLE TOO_MANY_FILES.",
-      "category": "modules",
-      "schema": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 2000
-      },
-      "default": 500,
-      "allowedScopes": [
-        "platform"
-      ],
-      "exposure": "platform"
-    },
-    {
-      "key": "modules.ui.cache-bytes",
-      "label": "Module UI cache bytes",
-      "description": "P4/08 C6, C25: the bytes of module UI files each core process keeps in memory, by digest, least recently used out first; 0 turns the cache off.",
-      "category": "modules",
-      "schema": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 1073741824
-      },
-      "default": 67108864,
       "allowedScopes": [
         "platform"
       ],

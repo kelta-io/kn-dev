@@ -206,11 +206,10 @@ pub(crate) fn load_kn_notify() {
 /// real one): tier `platform`, no capability (only routes, so all are native), two `required`
 /// `http` routes (`reports`, `GET /reports/**`, and `notes`, `POST /notes`, both behind
 /// [`PLATFORM_MODULE_PERMISSION`]), its package content for every tenant (a permission granted to
-/// the System Administrator, a `ui-views`, `ui-routes`, `ui-messages`, `ui-setup-categories` and
-/// `components` row) and a UI bundle exposing the block [`PLATFORM_MODULE_BLOCK`].
+/// the System Administrator, and a `ui-views`, `ui-routes`, `ui-messages` and
+/// `ui-setup-categories` row). It ships no UI code (spec p4/16).
 pub(crate) fn platform_module() -> core_modules::seed::SeedModule {
     use serde_json::json;
-    use sha2::Digest as _;
     let id = PLATFORM_MODULE;
     let records = |collection: &str, rows: serde_json::Value| {
         json!({ "path": format!("records/{collection}.json"),
@@ -248,23 +247,12 @@ pub(crate) fn platform_module() -> core_modules::seed::SeedModule {
             "area": "setup", "text": "Insights" }]),
         ),
         records(
-            "components",
-            json!([{
-            "key": PLATFORM_MODULE_BLOCK, "displayName": "Insights panel", "category": "modules",
-            "version": "1.0.0", "placements": ["view", "slot"], "codeExport": null,
-            "propsSchema": {"type": "object", "additionalProperties": false, "properties": {}},
-            "events": [], "slots": [], "testIds": {"root": null, "parts": []},
-            "a11y": {"pattern": "region", "notes": "A module block.", "keyboard": []} }]),
-        ),
-        records(
             "ui-views",
             json!([{ "name": "acme-insights.overview", "displayName": "Insights",
             "description": "The insights overview", "active": true, "published": true, "area": "setup",
             "definition": { "schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [
                 { "kind": "component", "id": "heading", "type": "kn.page-header", "componentVersion": "1.1.0",
-                  "props": { "title": { "$message": "module.acme-insights.title" } }, "slots": {}, "events": {} },
-                { "kind": "component", "id": "panel", "type": PLATFORM_MODULE_BLOCK, "componentVersion": "1.0.0",
-                  "props": {}, "slots": {}, "events": {} } ] } }]),
+                  "props": { "title": { "$message": "module.acme-insights.title" } }, "slots": {}, "events": {} } ] } }]),
         ),
         records(
             "ui-routes",
@@ -276,41 +264,19 @@ pub(crate) fn platform_module() -> core_modules::seed::SeedModule {
         ),
     ];
     let package = serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap_or_default();
-    let asset = b"export function Panel() { return null; }\n".to_vec();
-    let sri = format!(
-        "sha256-{}",
-        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sha2::Sha256::digest(&asset))
-    );
-    let ui = serde_json::to_vec(&json!({
-        "name": id, "version": "1.0.0", "shared": {},
-        "exposes": { PLATFORM_MODULE_BLOCK: { "kind": "block", "file": "assets/panel.js", "export": "Panel", "imports": [] } },
-        "files": { "assets/panel.js": sri },
-    }))
-    .unwrap_or_default();
     let manifest = serde_json::to_vec(&json!({
         "protocolVersion": 2, "id": id, "version": "1.0.0", "name": "Insights", "tier": "platform",
         "package": { "path": core_modules::seed::PACKAGE_FILE, "sha256": core_modules::sha256_hex(&package) },
-        "ui": { "manifest": { "path": "ui/ui-manifest.json", "sha256": core_modules::sha256_hex(&ui) } },
     }))
     .unwrap_or_default();
-    core_modules::seed::check_with_files(
-        id,
-        bytes::Bytes::from(manifest),
-        bytes::Bytes::from(package),
-        &[
-            ("ui/ui-manifest.json".to_owned(), bytes::Bytes::from(ui)),
-            ("ui/assets/panel.js".to_owned(), bytes::Bytes::from(asset)),
-        ],
-    )
-    .unwrap_or_else(|problems| panic!("the platform module fixture: {problems:?}"))
+    core_modules::seed::check(id, bytes::Bytes::from(manifest), bytes::Bytes::from(package))
+        .unwrap_or_else(|problems| panic!("the platform module fixture: {problems:?}"))
 }
 
 /// [`platform_module`]'s id.
 pub(crate) const PLATFORM_MODULE: &str = "acme-insights";
 /// The permission its routes need.
 pub(crate) const PLATFORM_MODULE_PERMISSION: &str = "VIEW_INSIGHTS";
-/// The block its UI bundle exposes.
-pub(crate) const PLATFORM_MODULE_BLOCK: &str = "acme-insights.panel";
 
 /// [`platform_module`]'s seeder: its migrate step, as kn-notify's registers kn-notify.
 pub(crate) async fn register_platform_module(db: &Db) {
@@ -463,8 +429,6 @@ pub(crate) struct Running {
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     /// Its module route proxy, to observe its budgets, never to drive.
     pub(crate) module_routes: crate::module_routes::ModuleRoutes,
-    /// Its isolated module UI index, to observe the change deliveries it finished.
-    pub(crate) isolated_ui: core_modules::isolated_ui::IsolatedUi,
     stop: SignalSender,
     task: JoinHandle<Exit>,
     _stop_on_drop: StopOnDrop,
@@ -918,7 +882,6 @@ impl Running {
             signer,
             authorization: observed.authorization,
             module_routes: observed.module_routes,
-            isolated_ui: observed.isolated_ui,
             _stop_on_drop: StopOnDrop(stop.clone()),
             stop,
             task,

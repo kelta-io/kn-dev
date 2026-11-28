@@ -9,7 +9,7 @@
     "acceptance/edge": 12,
     "acceptance/identity": 16,
     "acceptance/metadata-contract": 10,
-    "acceptance/modules": 14,
+    "acceptance/modules": 13,
     "acceptance/platform": 25,
     "acceptance/platform-modules": 16,
     "acceptance/tenant-modules": 8,

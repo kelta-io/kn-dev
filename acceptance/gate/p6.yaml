@@ -39,7 +39,7 @@ suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
   # dispatch; then the kit against kn-alerting's twin (C6).
   - { id: kn-alerting, group: alerting, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-01|@p6-02", cases: 70, timeout: 3600 }
-  - { id: kn-conformance-alerting, group: alerting, dir: acceptance/modules, env: { TARGETS: kn-alerting }, probes: { conformance.sh: 43 } }
+  - { id: kn-conformance-alerting, group: alerting, dir: acceptance/modules, env: { TARGETS: kn-alerting }, probes: { conformance.sh: 44 } }
   # Sandboxes (spec p6/03): the config and auth folders' p6/03 cases, under their folders' mappings.
   - { id: kn-sandboxes-config, group: sandboxes, dir: acceptance/config, fixture: kn-config, grep: "@p6-03", cases: 28, timeout: 1800 }
   - { id: kn-sandboxes-auth, group: sandboxes, dir: acceptance/auth, fixture: kn-auth, grep: "@p6-03", cases: 12, timeout: 1800 }

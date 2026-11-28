@@ -5,7 +5,6 @@
   "table": "component",
   "fieldGrants": false,
   "readOnly": true,
-  "moduleWrite": "host",
   "naturalKey": [
     "key"
   ],

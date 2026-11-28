@@ -604,6 +604,14 @@ export class ViewController {
         // An unavailable prerequisite never widens the query.
         return { kind: result.kind };
       }
+      if (
+        source.kind === 'module-route' &&
+        pointer.startsWith('/query/') &&
+        (result.value === null || result.value === '')
+      ) {
+        // An empty filter is no filter: the parameter is left out and the read still goes.
+        continue;
+      }
       const usable =
         source.kind === 'module-route'
           ? routeValue(pointer, result.value) !== null
@@ -1283,8 +1291,9 @@ export class ViewController {
 
 /**
  * A `module-route` input as sent (kn-dev spec p4/16 G1): a path param is a non-empty string with
- * no `/`; a query value a non-empty string, or a number or boolean as text. Anything else is
- * `null`, which leaves the source missing.
+ * no `/`; a query value a non-empty string, or a number or boolean as text. A query value of
+ * `null` or `''` leaves its parameter out (`inputOf`); anything else is `null`, which leaves the
+ * source missing.
  */
 function routeValue(pointer: string, value: unknown): string | null {
   if (pointer.startsWith('/params/')) {
@@ -1305,6 +1314,7 @@ function moduleRouteSpec(
 ): ReadSpec {
   const params = (source.params ?? []).map((_, index) => String(inputs.get(`/params/${index}`)));
   const query: (readonly [string, string])[] = Object.keys(source.query ?? {})
+    .filter((name) => inputs.has(`/query/${name}`))
     .sort()
     .map((name) => [name, String(inputs.get(`/query/${name}`))] as const);
   if (source.pageSize !== undefined) {

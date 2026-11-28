@@ -8,7 +8,7 @@
     "version.module-routes": "passed",
     "version.settings": "passed",
     "version.tool-rows": "skipped",
-    "version.ui": "skipped",
+    "version.no-ui": "passed",
     "version.wasm-components": "skipped",
     "auth.valid": "passed",
     "auth.tampered-body": "passed",
@@ -62,7 +62,6 @@
   },
   "skipReasons": {
     "version.tool-rows": "the version has no action and no job",
-    "version.ui": "the version has no UI",
     "version.wasm-components": "the version has no wasm component",
     "auth.route-claim-missing": "the module serves no route",
     "auth.unknown-install": "http modules only (M13)",

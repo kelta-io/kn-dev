@@ -7,8 +7,10 @@ export const emptyStateDescriptor: ComponentDescriptor = {
   description: 'A message for a list or page with nothing to show, with an optional action.',
   category: 'primitives',
   icon: 'info',
-  version: '1.0.0',
-  placements: [],
+  version: '1.1.0',
+  placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/ui',
     name: 'EmptyState',
@@ -19,11 +21,13 @@ export const emptyStateDescriptor: ComponentDescriptor = {
       title: {
         type: 'string',
         title: 'Title',
+        'x-kn-bindable': true,
         'x-kn-order': 0,
       },
       description: {
         type: 'string',
         title: 'Description',
+        'x-kn-bindable': true,
         'x-kn-order': 1,
       },
       icon: {

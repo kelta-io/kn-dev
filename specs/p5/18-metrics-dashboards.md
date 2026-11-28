@@ -1,5 +1,8 @@
 # P5.18 — kn-observability: metrics and dashboards
 
+> **Amended by [p4/16](../p4/16-retire-module-code-ui.md) C10** (C15): the pages are views of
+> catalog parts; no UI bundle.
+>
 > **Status:** ✅ Built ([#677](https://github.com/kelta-io/kn-dev/pull/677); implementer, 2026-11-19; the build's departures are §10).
 > Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
 > me"; Q1–Q3 taken as recommended, §5), given after the reviewer bot's review: its 16 findings
@@ -215,7 +218,7 @@ requests.
 | C15, C17, R1, R2 | `P5.18 dashboards › (browser) the overview shows its tiles and charts` |
 | C15, C16, R6 | `› (browser) endpoint performance opens an endpoint's requests` |
 | C15, C17, R7 | `› (browser) the error dashboard lists failing endpoints` |
-| C15, R4 | `› (browser) the range is kept in the URL` |
+| C15, R4 | `› (browser) a range preset is the range of every part of the page` (p4/16: view state is not in the URL) |
 | C17 | `› (browser) the dashboards are in the setup hub` |
 
 ### Internal (kn-edge)

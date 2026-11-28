@@ -117,7 +117,6 @@ pub struct ModulesState {
     /// The sandbox's check of a JavaScript bundle (kn-dev spec p4/11); `None` where no sandbox
     /// runs, and a bundle is then refused.
     pub(crate) code: Option<Arc<dyn crate::contributors::wasm::BundleCheck>>,
-    issuer: Option<String>,
     /// The `period` quota meter module quotas consume through (kn-dev spec p6/08 C16); `None`
     /// where no consume route is served.
     meter: Option<core_settings::quota::QuotaMeter>,
@@ -162,7 +161,6 @@ impl ModulesState {
             installs: None,
             invocation: None,
             code: None,
-            issuer: None,
             meter: None,
         }
     }
@@ -184,20 +182,6 @@ impl ModulesState {
     pub fn with_bundle_check(mut self, check: Arc<dyn crate::contributors::wasm::BundleCheck>) -> Self {
         self.code = Some(check);
         self
-    }
-
-    /// The state with the issuer base (`KELTA_AUTH_ISSUER_URI`), which the isolated origin may
-    /// not share (kn-dev spec p4/14 C2).
-    #[must_use]
-    pub fn with_issuer(mut self, issuer: Option<String>) -> Self {
-        self.issuer = issuer;
-        self
-    }
-
-    /// The isolated origin while isolated UI is on (kn-dev spec p4/14 C2), from the platform's
-    /// current values.
-    pub fn isolated_origin(&self) -> Option<String> {
-        core_settings::validators::isolated_origin_of(&self.settings().platform(), self.issuer.as_deref())
     }
 
     /// The state with what module calls need (kn-dev spec p4/04).
@@ -509,10 +493,6 @@ pub fn fetch_error(error: &FetchError) -> ApiError {
                 pairs.push(("constraint", json!(constraint)));
             }
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "INVALID_PACKAGE", problem.detail()).with_meta(meta(&pairs))
-        }
-        FetchError::Ui { file, problem } => {
-            ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "INVALID_UI_BUNDLE", problem.detail())
-                .with_meta(meta(&[("file", json!(file)), ("problem", json!(problem.code()))]))
         }
         FetchError::Wasm { file, problem } => ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1719,23 +1699,9 @@ async fn register(
     Ok(registered(&stored, &links))
 }
 
-/// The registration's answer (C18): the version, and for a version with a `ui` the trust it
-/// grants in `meta.disclosure` (kn-dev spec p4/08 C2), the sentence the install plan's
-/// `consent.ui` carries.
+/// The registration's answer (C18): the version.
 fn registered(version: &Version, links: &LinkBuilder) -> Response {
-    let mut body = json!({ "data": resource(version, links, true, &Fields::All { manifest: true }) });
-    if let Some(meta) = registered_meta(version) {
-        body["meta"] = meta;
-    }
-    created(body)
-}
-
-/// `meta` of a registration's answer: the disclosure, for a version with a `ui`.
-pub fn registered_meta(version: &Version) -> Option<Value> {
-    version
-        .ui_sha256
-        .as_ref()
-        .map(|_| json!({ "disclosure": crate::plan::UI_DISCLOSURE }))
+    created(json!({ "data": resource(version, links, true, &Fields::All { manifest: true }) }))
 }
 
 /// `PATCH /{slug}/api/admin/module-versions/{id}`: `withdrawn` only.

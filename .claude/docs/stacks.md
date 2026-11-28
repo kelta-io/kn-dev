@@ -291,14 +291,8 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   `gate.sh`).
 - **Address**: `KN_PHASE=4` makes `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
   `module-fixture:8443` to `net.egress.allowed-hosts`, an exact host and port, keeping its entries.
-- **The isolated origin** (spec p4/14 C21): `KN_PHASE=4` also makes `scripts/stack-origin.sh`
-  (which `fixtures.sh` runs) set `edge.isolated-ui.origin` to `module-ui.localhost` on the stack
-  origin's scheme and port (`http://module-ui.localhost:8080`), keeping it when it is already that
-  value; a stack whose core has no such setting (a pin before p4/14) is left alone. Browsers
-  resolve `*.localhost` to loopback, so the one published edge port serves both hosts; Node does
-  not, and `acceptance/modules/support/isolated.ts` connects to `API_BASE_URL`'s address with the
-  isolated `Host`. No compose file changes. `scripts/test_stack_origin.py` runs the script against
-  a fake issuer and settings API.
+- **No isolated origin** (spec p4/16 C19): the stacks set no `edge.isolated-ui.origin` and add
+  no `module-ui.localhost` host; module UI code, and the origin that held it, is retired.
 - No other compose file names `module-fixture` or the bundle (`kn/tests/compose.rs`), except
   `compose/modules.yaml`, which names the fixture only as the installed modules' proxied base URLs.
 - **The module services** (spec p4/12 C25, p4/15 C4, C7; `compose/modules.yaml`, which both
@@ -584,8 +578,8 @@ shared overlay reaches `kn` too). The gate overlays are below (Phase 6 gate over
 - **Fixtures**: `acceptance/gate/fixtures.sh` with `KN_PHASE=6` (step 11) waits for the store,
   stores the key as the platform credential `kn-files-store` (type `kn-files-s3-access-key`),
   writes `files.store.bucket`, `.region`, `.path-style`, `.credential`, `.public-endpoint`
-  (`http://store.localhost:9000`, a site of its own, apart from `localhost`, `app.localhost` and
-  `module-ui.localhost`, as C3's site check requires) and `.endpoint` (`http://minio:9000`) last,
+  (`http://store.localhost:9000`, a site of its own, apart from `localhost` and `app.localhost`, as C3's
+  site check requires) and `.endpoint` (`http://minio:9000`) last,
   and sets tenant A's `kn-files-sweep` every minute. It adds the store's origin to
   `edge.connect-origins` only when the public endpoint is https (that setting takes https origins
   only), so the test stacks' shell CSP does not admit a browser upload; the black-box cases
