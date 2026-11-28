@@ -280,21 +280,35 @@ async fn provision(db: &Db, slug: &str) -> kn_db::TenantId {
 }
 
 /// A tenant as a module's UI left it: the module rows with their provenance, a view that places
-/// each, and two slot rows.
-fn seed_sql(tenant: Uuid) -> String {
-    let mut sql = String::new();
+/// each, and two slot rows. Bound statements on the admin connection (no raw SQL text).
+async fn seed(admin: &mut sqlx::PgConnection, tenant: Uuid) {
     for (key, package) in MODULE_ROWS {
         let id = Uuid::now_v7();
-        sql.push_str(&format!(
+        sqlx::query(
             "INSERT INTO component (id, tenant_id, key, display_name, category, version, placements, \
-             props_schema, events, slots, test_ids, a11y, updated_at) VALUES ('{id}', '{tenant}', '{key}', \
-             '{key}', 'data', '1.0.0', '[\"view\"]', '{{\"type\":\"object\"}}', '[]', '[]', \
-             '{{\"root\":\"x\",\"parts\":[]}}', '{{\"pattern\":\"none\",\"keyboard\":[]}}', now());\n\
-             INSERT INTO package_resource (id, tenant_id, package_key, resource_type, natural_key, \
-             resource_id, ownership, content_hash, package_version, updated_at) VALUES ('{}', '{tenant}', \
-             '{package}', 'components', '{key}', '{id}', 'CREATED', 'x', '1.0.0', now());\n",
-            Uuid::now_v7()
-        ));
+             props_schema, events, slots, test_ids, a11y, updated_at) VALUES ($1, $2, $3, $3, 'data', '1.0.0', \
+             '[\"view\"]', '{\"type\":\"object\"}', '[]', '[]', '{\"root\":\"x\",\"parts\":[]}', \
+             '{\"pattern\":\"none\",\"keyboard\":[]}', now())",
+        )
+        .bind(id)
+        .bind(tenant)
+        .bind(key)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO package_resource (id, tenant_id, package_key, resource_type, natural_key, \
+             resource_id, ownership, content_hash, package_version, updated_at) VALUES ($1, $2, $3, \
+             'components', $4, $5, 'CREATED', 'x', '1.0.0', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(package)
+        .bind(key)
+        .bind(id)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
     }
     let view = definition(json!([
         {"kind": "component", "id": "page", "type": "kn.section", "componentVersion": "1.1.0",
@@ -307,24 +321,33 @@ fn seed_sql(tenant: Uuid) -> String {
             node("gone", "acme-gone.widget", json!({})),
          ]}},
     ]));
-    let view = view.to_string().replace('\'', "''");
-    sql.push_str(&format!(
+    sqlx::query(
         "INSERT INTO ui_view (id, tenant_id, name, display_name, active, published, area, definition, updated_at) \
-         VALUES ('{}', '{tenant}', 'acme.case-page', 'Case page', true, true, 'app', '{view}', now());\n",
-        Uuid::now_v7()
-    ));
+         VALUES ($1, $2, 'acme.case-page', 'Case page', true, true, 'app', $3, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(&view)
+    .execute(&mut *admin)
+    .await
+    .unwrap();
     for (name, slot, key) in [
         ("acme.files", "detail.rail", "kn-files.attachments"),
         ("acme.gone", "detail.actions", "acme-gone.widget"),
     ] {
-        sql.push_str(&format!(
+        sqlx::query(
             "INSERT INTO ui_slot_assignment (id, tenant_id, name, slot, area, collection, target, sort_order, \
-             active, updated_at) VALUES ('{}', '{tenant}', '{name}', '{slot}', 'app', 'users', \
-             '{{\"kind\":\"component\",\"ref\":\"{key}\"}}', 0, true, now());\n",
-            Uuid::now_v7()
-        ));
+             active, updated_at) VALUES ($1, $2, $3, $4, 'app', 'users', $5, 0, true, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(name)
+        .bind(slot)
+        .bind(json!({"kind": "component", "ref": key}))
+        .execute(&mut *admin)
+        .await
+        .unwrap();
     }
-    sql
 }
 
 async fn migrate_step(tdb: &kn_db::testing::TestDatabase) -> Vec<String> {
@@ -351,10 +374,7 @@ async fn module_placements_rewrite_then_components_delete(pool: PgPoolOptions, c
     with_modules(&db).await;
     let tenant = provision(&db, "acme").await.as_uuid();
     let mut admin = tdb.admin().await;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(seed_sql(tenant)))
-        .execute(&mut admin)
-        .await
-        .unwrap();
+    seed(&mut admin, tenant).await;
 
     let lines = migrate_step(&tdb).await;
     let actions: Vec<(String, String, String)> = lines

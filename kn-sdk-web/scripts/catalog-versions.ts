@@ -303,10 +303,16 @@ export function checkAgainstLatestTag(directory = root): { readonly tag: string 
       .filter(Boolean);
     const previous = new Map<string, ComponentDescriptor>();
     for (const commit of commits) {
+      // A mirror commit (`mirror: kn-dev@<sha>`, scripts/monorepo/export.sh) squashes kn-dev's
+      // history since the release: kn-dev's own run walked each of those commits, so here it is
+      // the entries' starting point, not an introduction.
+      const squashed = git(['log', '-1', '--format=%s', commit], directory).startsWith('mirror: kn-dev@');
       for (const entry of catalogAt(commit, catalog.path, directory)) {
         if (!unreleased.has(entry.key)) continue;
         const before = previous.get(entry.key);
-        problems.push(...versionProblems(before ? [before] : [], [entry]).map((problem) => `${commit}: ${problem}`));
+        if (!squashed) {
+          problems.push(...versionProblems(before ? [before] : [], [entry]).map((problem) => `${commit}: ${problem}`));
+        }
         previous.set(entry.key, entry);
       }
     }

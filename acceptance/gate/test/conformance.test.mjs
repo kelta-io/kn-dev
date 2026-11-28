@@ -80,7 +80,8 @@ describe("conformance.sh", () => {
     assert.equal(parsed.length, want, "an INFO line is no case, and no SKIP line is printed");
     assert.ok(!words(result.stdout).includes("SKIP"));
     assert.match(result.stdout, /^PASS {3}conformance-stub › auth\.valid$/m);
-    assert.match(result.stdout, /^INFO {3}conformance-stub › version\.ui skipped as declared$/m);
+    assert.match(result.stdout, /^PASS {3}conformance-stub › version\.no-ui$/m);
+    assert.match(result.stdout, /^INFO {3}conformance-stub › version\.wasm-components skipped as declared$/m);
     assert.match(result.stdout, /^PASS {3}conformance-stub-wasm › version\.wasm-components$/m);
     assert.match(result.stdout, /^INFO {3}kn-billing › route\.sse-stream skipped as declared$/m);
   });

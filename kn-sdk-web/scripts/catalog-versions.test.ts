@@ -1,10 +1,15 @@
 /** K8 (spec p2/09 → Versions): component versions against the catalog at the latest `v*` tag. */
 
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { ComponentDescriptor } from '@kn/protocol';
 import { describe, expect, it } from 'vitest';
 import { recordListDescriptor } from '../packages/blocks/src/descriptors/record-list.ts';
 import compat from '../packages/sdk/src/schemas/component-compat-vectors.json' with { type: 'json' };
 import { buttonDescriptor as currentButton } from '../packages/ui/src/descriptors/button.ts';
+import { CATALOGS } from './catalog.ts';
 import {
   breakingChanges,
   checkAgainstLatestTag,
@@ -171,6 +176,33 @@ describe('component versions', () => {
     expect(problems[0]).toContain(reason);
     expect(problems[0]).toContain('needs a higher major than 1.0.0');
     expect(versionProblems([base], [{ ...minor, version: '2.0.0' }])).toEqual([]);
+  });
+
+  /** A repository with a release `v0.1.0` that lacks the button, then one commit adding it at 1.1.0. */
+  function repoAddingButton(subject: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'kn-catalog-versions-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir });
+    const write = (entries: ComponentDescriptor[]) => {
+      for (const catalog of CATALOGS) {
+        mkdirSync(join(dir, catalog.path, '..'), { recursive: true });
+        writeFileSync(join(dir, catalog.path), JSON.stringify(catalog === CATALOGS[0] ? entries : []));
+      }
+    };
+    git('init', '-q');
+    write([]);
+    git('add', '.');
+    git('commit', '-q', '-m', 'baseline');
+    git('tag', 'v0.1.0');
+    write([{ ...buttonDescriptor, version: '1.1.0' }]);
+    git('commit', '-q', '-am', subject);
+    return dir;
+  }
+
+  it('a mirror commit squashes kn-dev history: its unreleased entries are a starting point', () => {
+    expect(checkAgainstLatestTag(repoAddingButton('mirror: kn-dev@0123abc')).problems).toEqual([]);
+    const [problem] = checkAgainstLatestTag(repoAddingButton('feat: add the button')).problems;
+    expect(problem).toContain('a new descriptor starts at 1.0.0, not 1.1.0');
   });
 
   it('the committed catalogs agree with the latest release', { timeout: 120_000 }, () => {

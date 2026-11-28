@@ -269,4 +269,7 @@ is created.
 Unreleased component version changes still require the appropriate semver bump. K8 preserves
 released-entry checks against the latest tag; a release-absent entry must have a real committed
 first-parent introduction at1.0.0 and every later public transition must satisfy the same rules.
+In the mirror, a `mirror: kn-dev@<sha>` commit squashes kn-dev's history since the release, which
+kn-dev's own run walked: its unreleased entries are the walk's starting point, not introductions
+(an entry raised to 1.1.0 before its first release passes there too).
 Shallow checkout history is fetched explicitly or verification fails, never guessed empty.
