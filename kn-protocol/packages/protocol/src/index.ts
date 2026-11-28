@@ -5116,6 +5116,8 @@ export type CollectionSchemaField = {
     relationshipType: "LOOKUP" | "MASTER_DETAIL";
     relationshipName: string | null;
   };
+  /** A self-referencing LOOKUP marked as a tree (kn-dev spec p2/42 C4): it takes the `ancestorsOf` and `descendantOf` operators (also listed in `operators`), a write that would make a cycle is refused with `HIERARCHY_CYCLE`, and its field control is the tree picker `kn.tree-select`. Absent on every other field. */
+  hierarchical?: true;
   /** Resolved source options (global source included) for record users without setup-list permission. */
   picklist?: PicklistOptions;
   /** Generated supported filter operators and operands, from the server operator matrix. */

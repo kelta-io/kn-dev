@@ -17,7 +17,7 @@ What this server's consent opens for writing, at most (each also needs the perso
 
 | Grant | What it means | Config types it opens |
 |---|---|---|
-| `CUSTOMIZE_APPLICATION` | change the data model and the UI | `collections`, `fields`, `field-types` (the tenant's own `CUSTOM_` field types), `global-picklists`, `validation-rules`, `list-views`, `member-quotas`, `message-templates` (transactional mail copy included), `document-templates` and `document-assets` (PDF layouts and their images, kn-dev spec p6/12), `ui-menus`, `ui-messages`, `ui-routes`, `ui-setup-categories`, `ui-slot-assignments`, `ui-themes`, `ui-views` |
+| `CUSTOMIZE_APPLICATION` | change the data model and the UI | `collections`, `fields`, `field-types` (the tenant's own `CUSTOM_` field types), `global-picklists`, `validation-rules`, `list-views`, `member-quotas`, `message-templates` (transactional mail copy included), `document-templates` and `document-assets` (PDF layouts and their images, kn-dev spec p6/12), `ui-hierarchies` (trees, kn-dev spec p2/42, from kn-mcp 1.4.0), `ui-menus`, `ui-messages`, `ui-routes`, `ui-setup-categories`, `ui-slot-assignments`, `ui-themes`, `ui-views` |
 | `MANAGE_WORKFLOWS` | change automation | `flows`, `flow-tools`, `scheduled-jobs` (saved inactive: kn://docs/flows); `apis` is never writable through this server |
 | `VIEW_SETUP` | read setup | `setting-values` is never writable through this server |
 
