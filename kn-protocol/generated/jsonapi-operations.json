@@ -3014,6 +3014,14 @@
         {
           "name": "sumOf",
           "required": false
+        },
+        {
+          "name": "timeBucket",
+          "required": false
+        },
+        {
+          "name": "timeZone",
+          "required": false
         }
       ],
       "success": 200,
