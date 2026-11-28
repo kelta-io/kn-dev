@@ -1,7 +1,7 @@
 # P4.16 — Retire module code UI: a module's UI is catalog views only (security)
 
-> **Status:** ⚪ Draft, 2026-11-27. Waits for Craig's review and the reviewer bot (a security
-> slice: every part it deletes is on a rule 10 path).
+> **Status:** ⚪ Draft, 2026-11-27. §5 answered by Craig (2026-11-27). A security slice (every
+> part it deletes is on a rule 10 path): each PR waits for Craig's review and the reviewer bot.
 > **Decision (Craig, 2026-11-27):** module-supplied UI code goes, both same-origin module bundles
 > (spec p4/08) and isolated module frames (spec p4/14), so the same metadata can render on the web
 > and in fully native SwiftUI and Jetpack Compose apps. A module's UI is views of catalog
@@ -187,24 +187,25 @@ and sources say. The owner column says which spec builds it.
 | Module record actions (`kind: action`) | a record action is a `kn.module-route-button` or an `invoke` with the `module` adapter in a view | spec p4/12 C20, p6/06 C15 |
 | The module surface and its versioning | nothing imports it | spec p4/08 C12 |
 
-## 5. Open questions
+## 5. Open questions (answered)
 
-For Craig.
+Craig answered all three on 2026-11-27, each as recommended: Q1 (a), Q2 the three PRs in the
+order below, Q3 keep the fallback.
 
 - **Q1. `kn.html-document` on native.** Safe untrusted HTML (mail) has no native widget. The
   options: (a) a content-only web view with scripts and network off (WKWebView with JavaScript
   disabled and a content rule list; Android WebView with JavaScript off), the one exception to
   "the setup area is the only WebView"; (b) the server turns mail HTML into the rich-text AST
   (spec `ops/ui-portability` H7) and native draws that, losing layout and tables; (c) native shows
-  the text part only. **Recommendation: (a)**, recorded in the component's `renderers` note: it
+  the text part only. **Answer: (a)**, recorded in the component's `renderers` note: it
   shows a document, runs nothing, and mail readers on both platforms do the same.
 - **Q2. Order of the PRs.** The removal cannot land before the three modules' replacements, or
-  their pages break. **Recommendation:** three PRs in this slice, each green on its own: (1) G1,
+  their pages break. **Answer:** three PRs in this slice, each green on its own: (1) G1,
   G2, G6–G9 and the W4 parts it needs, if not already merged; (2) kn-files 1.1.0 and
   kn-observability 1.2.0 as views, plus kn-support's release (D2), plus C8's migration; (3) C1–C7
   and C12–C21. Every PR waits for Craig's review (rule 10).
 - **Q3. A tenant version's component with no replacement** (C8's fallback). None exists outside
-  tests. **Recommendation:** keep the `kn.empty-state` fallback, so the migration never fails on
+  tests. **Answer:** keep the `kn.empty-state` fallback, so the migration never fails on
   data it cannot map.
 
 ### Design calls (no answer needed)
