@@ -1,8 +1,8 @@
 # ops — UI portability: one UI from the same metadata on every host
 
 > **Status:** 🟡 In progress (implementer, 2026-11-27). §5 answered by Craig (2026-11-27), who asked
-> for the build. Done: PR 1 (R1–R5, R13–R17), PR 2 (R6–R12), PR 3 (R18–R24, R33, R34), PR 5 (rich text,
-> R25–R32; §9). Next: PR 4 (theme scale).
+> for the build. Done: PR 1 (R1–R5, R13–R17), PR 2 (R6–R12), PR 3 (R18–R24, R33, R34), PR 4 (theme
+> scale, R35, R36), PR 5 (rich text, R25–R32; §9): every PR of §7.
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/`, `kn-sdk-web/`, `kn-shell/`, `scripts/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens the PRs of §7's order.
 > **Reference:** none for the design. Today's Kelta has no native client. It shows the jobs only:
@@ -132,8 +132,8 @@ It moves no gate suite. It adds cases to `acceptance/ui-runtime`, `acceptance/ap
 
 | # | Rule | Source |
 |---|---|---|
-| R35 | `ui-theme-tokens.v1` gains an optional, mode-independent `scale`, complete when present. All sizes are logical points (CSS px, iOS pt, Android dp). <ul><li>**`typography`:** `family` for `body`, `heading` and `mono`, one of the closed `system`, `serif`, `mono` (platform font stacks: no web fonts and no `font-src`); `size` for `xs`, `sm`, `base`, `lg`, `xl` and `2xl` (10–40); `weight` for `regular`, `medium`, `semibold` and `bold` (100–900, step 100); `lineHeight` (1.0–2.0).</li><li>**`spacing`:** `unit` (2–8, the base step).</li><li>**`radius`:** `none`, `sm`, `md` and `lg` (0–32).</li></ul> kn-core refuses an out-of-range or incomplete scale with `400` at its pointer, as it does for color tokens. | p2/23 → The config type ui-themes |
-| R36 | The built-in scale lives in `kn-protocol/ui/theme-scale-defaults.json` and equals today's look (13px working text, ui-refresh). `@kn/ui` generates its CSS variables from that file, and every renderer reads it. A theme without `scale` uses it. On the web, density still scales control heights on top of the scale. | `specs/ops/ui-refresh.md` |
+| R35 | `ui-theme-tokens.v1` gains an optional, mode-independent `scale`, complete when present. All sizes are logical points (CSS px, iOS pt, Android dp). <ul><li>**`typography`:** `family` for `body`, `heading` and `mono`, one of the closed `system`, `serif`, `mono` (platform font stacks: no web fonts and no `font-src`); `size` for `xs`, `sm`, `base`, `lg`, `xl` and `2xl` (10–40); `weight` for `regular`, `medium`, `semibold` and `bold` (100–900, step 100: an `enum`, since kn-core's schema subset has no `multipleOf`); `lineHeight` (1.0–2.0).</li><li>**`spacing`:** `unit` (2–8, the base step).</li><li>**`radius`:** `none`, `sm`, `md` and `lg` (0–32).</li></ul> kn-core refuses an out-of-range or incomplete scale with `400` at its pointer, as it does for color tokens. | p2/23 → The config type ui-themes |
+| R36 | The built-in scale lives in `kn-protocol/ui/theme-scale-defaults.json` and equals today's look (13px working text, ui-refresh). `@kn/ui` generates its CSS variables from that file, and every renderer reads it. A theme without `scale` uses it. On the web, density still scales control heights on top of the scale. Each Tailwind text step is the scale step of its name, and working text (`--kn-font-size-body`) is `sm`. `@kn/ui`'s `toScale` is the client's copy of the schema check; `resolveTheme` carries the scale and the web `Theme` sets or clears its variables (`applyThemeScale`). The shell reads `tokens.scale` from the manifest's theme row (a malformed scale is the built-in one; the theme still applies) and keeps it for the first paint. | `specs/ops/ui-refresh.md` |
 
 ## 3. Deliberate changes
 
@@ -214,8 +214,8 @@ Design calls taken here, not questions:
 | R31 | `kn-core records_it::rich_text_migration::converts_each_tenant_in_its_tx` (it also reads a legacy value through the record route before the step), `::resumes_after_a_crash`, `::emits_no_record_events`; `kn-db tests::rename_column_keeps_its_values` | kn-core integration |
 | R32 | `RichTextEditor.test.tsx › saves a document, never HTML`, `› paste imports HTML through the mirror`; `FieldValue.test.tsx › rich_text detail shows formatting`, `› list cell shows one line of text` (replaces `› rich_text shows text, never HTML`) | kn-sdk-web unit |
 | R33, R34 | `kn-shell/src/views/file-input.test.tsx › refuses an oversized file before reading`, `› capture shown only when offered`; `› passes accept and the limit to the host picker, one file at a time`; `documents.test.tsx › download goes through Files.save`; `acceptance/platform-modules/tests/files.spec.ts` stays green | kn-shell unit; black-box |
-| R35 | `acceptance/ui-runtime/tests/themes.spec.ts › a theme's scale applies to body text and radius`, `› an incomplete scale answers 400 at its pointer`, `› a font family outside the enum is refused` | black-box |
-| R36 | `ui/src/tokens.test.ts › CSS variables equal theme-scale-defaults.json` | kn-sdk-web unit |
+| R35 | `acceptance/ui-runtime/tests/themes.spec.ts › Theme scale (ops/ui-portability R35, R36) › a theme's scale applies to body text and radius`, `› an incomplete scale answers 400 at its pointer`, `› a font family outside the enum is refused`; kn-core `core_metadata::theme::tests::an_incomplete_or_out_of_range_scale_is_refused_at_its_pointer`; `ui/src/tokens.test.ts › toScale …`; kn-shell `theme/apply.test.ts › a row's scale is read whole …` | black-box, unit |
+| R36 | `ui/src/tokens.test.ts › CSS variables equal theme-scale-defaults.json`; kn-core `theme::tests::the_built_in_scale_is_a_valid_scale`; `ui/src/theme.test.ts › a theme's scale resolves and the web host sets and clears its variables`; kn-shell `theme/apply.test.ts › first paint draws the stored scale …` | unit |
 | C1–C7 | Covered by the rows above (C1 R6; C2 R8; C3 R27; C4 R32; C5 R20; C6 R35; C7 R23) | — |
 
 Every test runs on Kelta Next only.

@@ -9,6 +9,7 @@
  */
 import type { Density } from './density.ts';
 import { applyDensity, DEFAULT_DENSITY, isDensity } from './density.ts';
+import { SCALE_VARIABLES, scaleVariables, type ThemeScale } from './scale.ts';
 import { applyTokens, COLOR_TOKENS, type TokenMap, tokenVar } from './tokens.ts';
 
 export const THEME_MODE_KEY = 'kelta_theme_mode';
@@ -27,6 +28,8 @@ export interface ThemeSource {
   readonly tokens: Readonly<Record<ResolvedMode, TokenMap>>;
   readonly density: Density;
   readonly defaultMode: ThemeMode;
+  /** The row's `tokens.scale` (kn-dev spec ops/ui-portability R35); absent or null is the built-in one. */
+  readonly scale?: ThemeScale | null;
 }
 
 export interface ThemeInputs {
@@ -47,6 +50,8 @@ export interface ResolvedTheme {
   readonly density: Density;
   /** The theme's tokens for `resolved`; null is the built-in tokens. */
   readonly tokens: TokenMap | null;
+  /** The theme's type, spacing and radius scale; null is the built-in scale (R35, R36). */
+  readonly scale: ThemeScale | null;
 }
 
 /** The mode to show: the user value, else the theme's default, else system (p2/23 R1, R2). */
@@ -76,6 +81,7 @@ export function resolveTheme(inputs: ThemeInputs): ResolvedTheme {
     resolved,
     density: effectiveDensity(inputs.density, inputs.theme),
     tokens: inputs.theme === null ? null : inputs.theme.tokens[resolved],
+    scale: inputs.theme?.scale ?? null,
   };
 }
 
@@ -136,16 +142,30 @@ export function applyThemeTokens(map: Partial<TokenMap> | null, root: HTMLElemen
   }
 }
 
-/** The web host's `Theme`: `data-theme`, the token variables (CSSOM) and `data-density` on `root`. */
+/** Sets the scale's variables on `root` (CSSOM); null removes them (the stylesheet's built-in scale). */
+export function applyThemeScale(scale: ThemeScale | null, root: HTMLElement = document.documentElement): void {
+  for (const name of SCALE_VARIABLES) {
+    root.style.removeProperty(name);
+  }
+  if (scale !== null) {
+    for (const [name, value] of Object.entries(scaleVariables(scale))) {
+      root.style.setProperty(name, value);
+    }
+  }
+}
+
+/** The web host's `Theme`: `data-theme`, the token and scale variables (CSSOM) and `data-density` on `root`. */
 export function webTheme(root: HTMLElement = document.documentElement): Theme {
   return {
     apply(theme) {
       applyThemeMode(theme.mode, root);
       applyThemeTokens(theme.tokens, root);
+      applyThemeScale(theme.scale, root);
       applyDensity(theme.density, root);
     },
     reset() {
       applyThemeTokens(null, root);
+      applyThemeScale(null, root);
       applyDensity(null, root);
     },
   };

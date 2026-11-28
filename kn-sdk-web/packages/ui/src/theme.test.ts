@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SCALE, SCALE_VARIABLES, type ThemeScale } from './scale.ts';
 import {
   applyThemeMode,
   readThemeMode,
@@ -60,6 +61,7 @@ describe('theme resolution (kn-dev spec ops/ui-portability R21)', () => {
       resolved: 'dark',
       density: 'normal',
       tokens: THEME.tokens.dark,
+      scale: null,
     });
     expect(resolveTheme({ mode: 'system', density: 'comfortable', theme: THEME, prefersDark: false })).toMatchObject({
       mode: 'system',
@@ -72,6 +74,7 @@ describe('theme resolution (kn-dev spec ops/ui-portability R21)', () => {
       resolved: 'dark',
       density: 'compact',
       tokens: null,
+      scale: null,
     });
     // Resolving wrote nothing.
     expect({ theme: html.dataset.theme, density: html.dataset.density, style: html.getAttribute('style') }).toEqual(
@@ -97,5 +100,28 @@ describe('theme resolution (kn-dev spec ops/ui-portability R21)', () => {
     expect(localStorage.getItem(THEME_MODE_KEY)).toBe('light');
     expect(cache.readMode()).toBe('light');
     expect(storageThemeCache({ getItem: () => null } as unknown as Storage).readMode()).toBe('system');
+  });
+
+  it("a theme's scale resolves and the web host sets and clears its variables (R35, R36)", () => {
+    const scale: ThemeScale = {
+      ...DEFAULT_SCALE,
+      typography: { ...DEFAULT_SCALE.typography, size: { ...DEFAULT_SCALE.typography.size, sm: 15 } },
+      radius: { ...DEFAULT_SCALE.radius, md: 9 },
+    };
+    const look = resolveTheme({ mode: null, density: null, theme: { ...THEME, scale }, prefersDark: false });
+    expect(look.scale).toEqual(scale);
+    const root = document.createElement('html');
+    const host = webTheme(root);
+    host.apply(look);
+    expect(root.style.getPropertyValue('--kn-font-size-body')).toBe('15px');
+    expect(root.style.getPropertyValue('--kn-radius-md')).toBe('9px');
+    // A theme with no scale returns to the stylesheet's built-in scale.
+    host.apply(resolveTheme({ mode: null, density: null, theme: THEME, prefersDark: false }));
+    for (const name of SCALE_VARIABLES) {
+      expect(root.style.getPropertyValue(name)).toBe('');
+    }
+    host.apply(look);
+    host.reset();
+    expect(root.style.getPropertyValue('--kn-radius-md')).toBe('');
   });
 });

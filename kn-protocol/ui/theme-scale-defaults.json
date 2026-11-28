@@ -1,0 +1,10 @@
+{
+  "typography": {
+    "family": { "body": "system", "heading": "system", "mono": "mono" },
+    "size": { "xs": 12, "sm": 13, "base": 16, "lg": 18, "xl": 20, "2xl": 24 },
+    "weight": { "regular": 400, "medium": 500, "semibold": 600, "bold": 700 },
+    "lineHeight": 1.5
+  },
+  "spacing": { "unit": 4 },
+  "radius": { "none": 0, "sm": 2, "md": 4, "lg": 6 }
+}

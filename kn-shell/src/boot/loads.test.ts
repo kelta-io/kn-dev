@@ -36,6 +36,7 @@ describe('boot/loads › the manifest theme (kn-dev spec p2/23)', () => {
       logo: { light: 'https://images.example.com/logo.png', dark: 'https://images.example.com/logo.png' },
       density: 'normal',
       defaultMode: 'light',
+      scale: null,
     });
   });
 

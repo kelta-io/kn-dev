@@ -86,6 +86,15 @@ export {
 } from './overlays.tsx';
 export { Select, type SelectOption, type SelectProps } from './Select.tsx';
 export {
+  DEFAULT_SCALE,
+  FONT_STACKS,
+  type FontFamily,
+  SCALE_VARIABLES,
+  scaleVariables,
+  type ThemeScale,
+  toScale,
+} from './scale.ts';
+export {
   type SortDirection,
   SortHeader,
   type SortHeaderProps,
@@ -102,6 +111,7 @@ export {
 export { Toaster, type ToastTone, toast } from './Toast.tsx';
 export {
   applyThemeMode,
+  applyThemeScale,
   applyThemeTokens,
   effectiveDensity,
   effectiveMode,

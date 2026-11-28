@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SCALE, FONT_STACKS, scaleVariables, toScale } from './scale.ts';
 import { applyTokens, COLOR_TOKENS, CONTRAST_PAIRS, contrastRatio, DARK, LIGHT, tokenVar } from './tokens.ts';
 
 const css = readFileSync(join(import.meta.dirname, 'styles', 'tokens.css'), 'utf8');
@@ -77,5 +78,81 @@ describe('tokens', () => {
     expect(document.documentElement.style.getPropertyValue('--kn-color-primary')).toBe('#123456');
     expect(document.querySelectorAll('style').length).toBe(before);
     document.documentElement.style.removeProperty('--kn-color-primary');
+  });
+});
+
+describe('scale (kn-dev spec ops/ui-portability R35, R36)', () => {
+  const root = (() => {
+    const start = css.indexOf(':root');
+    return css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
+  })();
+  const declared = new Map(
+    [...root.matchAll(/(--kn-[a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1] ?? '', (m[2] ?? '').trim()]),
+  );
+
+  it('CSS variables equal theme-scale-defaults.json', () => {
+    const variables = scaleVariables(DEFAULT_SCALE);
+    expect(Object.keys(variables).length).toBeGreaterThan(0);
+    for (const [name, value] of Object.entries(variables)) {
+      expect(declared.get(name), name).toBe(value);
+    }
+  });
+
+  it('the built-in scale is the schema scale, member for member', () => {
+    const scale = (themeSchema as unknown as { $defs: Record<string, { required: string[] }> }).$defs;
+    expect(Object.keys(DEFAULT_SCALE).sort()).toEqual([...(scale.scale?.required ?? [])].sort());
+    expect(DEFAULT_SCALE.typography.size.sm).toBe(13);
+  });
+
+  it('a family names a platform stack, never a web font', () => {
+    const serif = scaleVariables({
+      ...DEFAULT_SCALE,
+      typography: { ...DEFAULT_SCALE.typography, family: { body: 'serif', heading: 'mono', mono: 'mono' } },
+    });
+    expect(serif['--kn-font-sans']).toBe(FONT_STACKS.serif);
+    expect(serif['--kn-font-heading']).toBe(FONT_STACKS.mono);
+    expect(Object.values(serif).join(' ')).not.toMatch(/url\(|@font-face/);
+  });
+});
+
+describe('toScale (kn-dev spec ops/ui-portability R35): the schema check, on the client', () => {
+  const with_ = (path: readonly string[], value: unknown): unknown => {
+    const copy = structuredClone(DEFAULT_SCALE) as unknown as Record<string, unknown>;
+    let at = copy;
+    for (const key of path.slice(0, -1)) {
+      at = at[key] as Record<string, unknown>;
+    }
+    const last = path[path.length - 1] as string;
+    if (value === undefined) {
+      delete at[last];
+    } else {
+      at[last] = value;
+    }
+    return copy;
+  };
+
+  it('the built-in scale is a scale', () => {
+    expect(toScale(DEFAULT_SCALE)).toEqual(DEFAULT_SCALE);
+  });
+
+  it.each([
+    ['a missing group', ['radius'], undefined],
+    ['a missing step', ['typography', 'size', 'xl'], undefined],
+    ['a size over 40', ['typography', 'size', 'base'], 41],
+    ['a fractional size', ['typography', 'size', 'sm'], 13.5],
+    ['a weight off the hundreds', ['typography', 'weight', 'bold'], 650],
+    ['a family outside the enum', ['typography', 'family', 'body'], 'comic'],
+    ['a line height under 1', ['typography', 'lineHeight'], 0.9],
+    ['a spacing unit under 2', ['spacing', 'unit'], 1],
+    ['a radius over 32', ['radius', 'lg'], 33],
+    ['an unknown member', ['radius', 'xl'], 8],
+  ])('%s is no scale', (_name, path, value) => {
+    expect(toScale(with_(path, value))).toBeNull();
+  });
+
+  it('a non-object is no scale', () => {
+    for (const value of [null, undefined, 'scale', [DEFAULT_SCALE], 4]) {
+      expect(toScale(value)).toBeNull();
+    }
   });
 });

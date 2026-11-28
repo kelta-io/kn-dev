@@ -219,3 +219,59 @@ test.describe('P2.23 theme in the shell', forSlice('p2/23'), () => {
     }
   });
 });
+
+/**
+ * Kn-dev spec ops/ui-portability R35: a theme's optional type, spacing and radius scale. Kept
+ * out of P2.23's describe, so the slice's gate counts stay as they are: kn-ui-runtime's gate
+ * passes leave every `UI portability` describe out (`grepInvert`).
+ */
+test.describe('Theme scale (ops/ui-portability R35, R36)', () => {
+  test.describe.configure({ mode: 'serial' });
+  const scale = (): Json => ({
+    typography: {
+      family: { body: 'serif', heading: 'system', mono: 'mono' },
+      size: { xs: 12, sm: 15, base: 16, lg: 18, xl: 20, '2xl': 24 },
+      weight: { regular: 400, medium: 500, semibold: 600, bold: 700 },
+      lineHeight: 1.6,
+    },
+    spacing: { unit: 4 },
+    radius: { none: 0, sm: 3, md: 9, lg: 12 },
+  });
+
+  test('a theme\'s scale applies to body text and radius', async ({ page, request }) => {
+    const attributes = theme({ defaultMode: 'light', tokens: { light, dark, scale: scale() } });
+    const id = await createRow(request, '/api/ui-themes', 'ui-themes', attributes);
+    const restore = await writeTenantSetting(request, 'ui.theme.active', attributes.name);
+    try {
+      expect(attrs((await api(request, 'GET', `/api/ui-themes/${id}`)).body.data as Json)).toMatchObject({ tokens: { scale: scale() } });
+      await signIn(page, true);
+      await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('15px');
+      await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--kn-radius-md').trim())).toBe('9px');
+      expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain('serif');
+    } finally {
+      await restore();
+      await dropRow(request, `/api/ui-themes/${id}`);
+    }
+  });
+
+  test('an incomplete scale answers 400 at its pointer', async ({ request }) => {
+    const { md: _md, ...radius } = scale().radius as Record<string, number>;
+    const cases: Array<[Json, string]> = [
+      [{ ...scale(), radius }, '/data/attributes/tokens/scale/radius'],
+      [{ ...scale(), spacing: { unit: 40 } }, '/data/attributes/tokens/scale/spacing/unit'],
+    ];
+    for (const [value, pointer] of cases) {
+      const reply = await api(request, 'POST', '/api/ui-themes', jsonapi('ui-themes', theme({ tokens: { light, dark, scale: value } })));
+      expectRefused(reply, 400);
+      expect(pointers(reply)).toContain(pointer);
+    }
+  });
+
+  test('a font family outside the enum is refused', async ({ request }) => {
+    const value = scale();
+    (value.typography as { family: Json }).family = { body: 'Comic Sans MS', heading: 'system', mono: 'mono' };
+    const reply = await api(request, 'POST', '/api/ui-themes', jsonapi('ui-themes', theme({ tokens: { light, dark, scale: value } })));
+    expectRefused(reply, 400);
+    expect(pointers(reply)).toContain('/data/attributes/tokens/scale/typography/family/body');
+  });
+});

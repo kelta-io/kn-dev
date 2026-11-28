@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
   "title": "UI theme tokens v1 (the tokens of a ui-themes row)",
-  "description": "A tenant theme's colors (kn-dev spec p2/23 \u2192 The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it.",
+  "description": "A tenant theme's colors (kn-dev spec p2/23 \u2192 The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points.",
   "type": "object",
   "required": [
     "light",
@@ -17,6 +17,10 @@
     "dark": {
       "$ref": "#/$defs/colorMap",
       "description": "The dark mode's map."
+    },
+    "scale": {
+      "$ref": "#/$defs/scale",
+      "description": "The optional type, spacing and radius scale; absent reads as the built-in defaults."
     }
   },
   "x-kn-contrast-pairs": [
@@ -184,6 +188,187 @@
           "$ref": "#/$defs/color"
         }
       }
+    },
+    "scale": {
+      "type": "object",
+      "required": [
+        "typography",
+        "spacing",
+        "radius"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "typography": {
+          "type": "object",
+          "required": [
+            "family",
+            "size",
+            "weight",
+            "lineHeight"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "family": {
+              "type": "object",
+              "required": [
+                "body",
+                "heading",
+                "mono"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/fontFamily"
+                },
+                "heading": {
+                  "$ref": "#/$defs/fontFamily"
+                },
+                "mono": {
+                  "$ref": "#/$defs/fontFamily"
+                }
+              }
+            },
+            "size": {
+              "type": "object",
+              "required": [
+                "xs",
+                "sm",
+                "base",
+                "lg",
+                "xl",
+                "2xl"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "xs": {
+                  "$ref": "#/$defs/fontSize"
+                },
+                "sm": {
+                  "$ref": "#/$defs/fontSize"
+                },
+                "base": {
+                  "$ref": "#/$defs/fontSize"
+                },
+                "lg": {
+                  "$ref": "#/$defs/fontSize"
+                },
+                "xl": {
+                  "$ref": "#/$defs/fontSize"
+                },
+                "2xl": {
+                  "$ref": "#/$defs/fontSize"
+                }
+              },
+              "description": "Text sizes in logical points; `sm` is the working text of records and controls, and each step is the utility of its name (`text-sm`, \u2026)."
+            },
+            "weight": {
+              "type": "object",
+              "required": [
+                "regular",
+                "medium",
+                "semibold",
+                "bold"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "regular": {
+                  "$ref": "#/$defs/fontWeight"
+                },
+                "medium": {
+                  "$ref": "#/$defs/fontWeight"
+                },
+                "semibold": {
+                  "$ref": "#/$defs/fontWeight"
+                },
+                "bold": {
+                  "$ref": "#/$defs/fontWeight"
+                }
+              }
+            },
+            "lineHeight": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 2,
+              "description": "The body text's line height, a multiple of its size."
+            }
+          }
+        },
+        "spacing": {
+          "type": "object",
+          "required": [
+            "unit"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "unit": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 8,
+              "description": "The base spacing step in logical points: every padding, gap and margin is a multiple of it."
+            }
+          }
+        },
+        "radius": {
+          "type": "object",
+          "required": [
+            "none",
+            "sm",
+            "md",
+            "lg"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "none": {
+              "$ref": "#/$defs/radius"
+            },
+            "sm": {
+              "$ref": "#/$defs/radius"
+            },
+            "md": {
+              "$ref": "#/$defs/radius"
+            },
+            "lg": {
+              "$ref": "#/$defs/radius"
+            }
+          },
+          "description": "Corner radii in logical points."
+        }
+      },
+      "description": "The type, spacing and radius scale (kn-dev spec ops/ui-portability R35, C6), the same in both modes. All sizes are logical points (CSS px, iOS pt, Android dp). Complete when present: a theme without it uses kn-protocol's `ui/theme-scale-defaults.json`."
+    },
+    "fontFamily": {
+      "type": "string",
+      "enum": [
+        "system",
+        "serif",
+        "mono"
+      ],
+      "description": "A platform font stack: `system` (the system UI face), `serif` or `mono`. No web font is loaded, so no `font-src` is needed (spec p2/23)."
+    },
+    "fontSize": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 40
+    },
+    "fontWeight": {
+      "type": "integer",
+      "enum": [
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800,
+        900
+      ],
+      "description": "A font weight, 100 to 900 in steps of 100."
+    },
+    "radius": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 32
     }
   },
   "examples": [

@@ -9,4 +9,5 @@ export const THEME: UiTheme = {
   logo: null,
   density: 'compact',
   defaultMode: 'system',
+  scale: null,
 };

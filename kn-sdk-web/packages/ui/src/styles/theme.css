@@ -7,8 +7,21 @@
 @source "../";
 
 @theme inline {
+  /* The scale (kn-dev spec ops/ui-portability R35): each text step is the utility of its name;
+     `sm` is the working text. */
+  --spacing: var(--kn-spacing);
+  --text-xs: var(--kn-font-size-xs);
   --text-sm: var(--kn-font-size-body);
   --text-sm--line-height: 1.25rem;
+  --text-base: var(--kn-font-size-base);
+  --text-lg: var(--kn-font-size-lg);
+  --text-xl: var(--kn-font-size-xl);
+  --text-2xl: var(--kn-font-size-2xl);
+  --font-weight-normal: var(--kn-font-weight-regular);
+  --font-weight-medium: var(--kn-font-weight-medium);
+  --font-weight-semibold: var(--kn-font-weight-semibold);
+  --font-weight-bold: var(--kn-font-weight-bold);
+  --radius-none: var(--kn-radius-none);
   --color-bg: var(--kn-color-bg);
   --color-surface: var(--kn-color-surface);
   --color-muted: var(--kn-color-muted);
@@ -39,9 +52,17 @@
   }
   body {
     font-size: var(--kn-font-size-body);
-    line-height: 1.5;
+    line-height: var(--kn-line-height);
     background: var(--kn-color-bg);
     color: var(--kn-color-fg);
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--kn-font-heading);
   }
   ::selection {
     background: var(--kn-color-primary);
