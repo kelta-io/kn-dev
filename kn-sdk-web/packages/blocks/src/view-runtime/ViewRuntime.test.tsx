@@ -707,6 +707,7 @@ describe('faults', () => {
         'kn.table-header-cell',
         'kn.table-row',
         'kn.text-input',
+        'kn.tree',
       ].sort(),
     );
   });

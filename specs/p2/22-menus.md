@@ -223,16 +223,17 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
   button (`nav-views`); the items render in its popover (`nav-views-panel`, a portal outside the
   landmark), mounted only while it is open, groups open (`MenuItems` layout `sidebar`). The closed
   button shows the sum of its links' counts (`nav-views-count`; spec p3/12 C10, Craig 2026-11-23).
-- **Hierarchy** (as built by #741; made data 2026-11-23). A `kn.record-list` route's `hierarchy`
-  prop (`kn.record-list` 1.7.0, enum `tree` | `scoped`, absent for a plain list) chooses the
-  presentation. `tree`: the page browses the hierarchy that the `hierarchy-definition` entry of the
-  route's `collection` defines. When the route `core.app.home` targets `kn.record-list` with
-  `hierarchy: tree` and a literal `collection`, the app chrome keeps that hierarchy (title: the
-  route's `title` prop) beside every app page. `scoped`: the list shows the records of the branch
-  selected there, by the definition's `listScopes` for this route; its `view` stays a pinned saved
-  view (spec p2/28). The shell decides on the prop only, never on a route, view or collection name
-  (rules 0 and 1): #741 keyed both on magic `view` values, which a tenant's route rows now carry as
-  `hierarchy` instead. Tests: kn-shell `src/pages/hierarchyMode.test.ts`.
+- **Hierarchy** (as built by #741; made data 2026-11-23; rebuilt on `kn.tree` by spec p2/42, which
+  now owns it). A `kn.record-list` route's `hierarchy` prop (enum `tree` | `scoped`, absent for a
+  plain list; deprecated in `kn.record-list` 1.8.0, spec p2/42 C5) chooses the presentation.
+  `tree`: the page shows the `kn.tree` of the route's `tree` (a `ui-hierarchies` row), else the
+  first row whose root level reads `collection`, beside the selected record. When the route
+  `core.app.home` targets `kn.record-list` with `hierarchy: tree` and a literal `collection`, the
+  app chrome keeps that tree (title: the route's `title` prop) beside every app page. `scoped`: the
+  list shows the records under the node selected there, by a filter from the tree's levels (spec
+  p2/42 → Part 2 as built); its `view` stays a pinned saved view (spec p2/28). The shell decides on
+  the prop only, never on a route, view or collection name (rules 0 and 1). Tests: kn-shell
+  `src/pages/hierarchyMode.test.ts`.
 - **One renderer.** `shell-api` exports `MenuItems`, which takes a region's filtered items and the
   current area, and `useRegionItems`, which applies the area filter and the last resort.
   `AppChrome.tsx` and `SetupChrome.tsx` render through `MenuItems`, keeping only their layout;

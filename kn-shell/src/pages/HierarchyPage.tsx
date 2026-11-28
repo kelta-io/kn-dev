@@ -1,290 +1,149 @@
-import { useT } from '@kn/ui';
-// An opt-in list presentation for directory collections with a self lookup and typed target lookups.
-
-import { RecordDetail, RecordPageProvider, RouteLink } from '@kn/blocks';
+// The app's tree (kn-dev spec p2/42 C5, R4, R5, R9, R10): a `kn.record-list` route's deprecated
+// `hierarchy: tree` becomes the `kn.tree` block of its `ui-hierarchies` row beside the selected
+// node's record, the pair the seeded view (`kn.grid` of `kn.tree` and `kn.record-detail`) holds.
+// On `core.app.home` the app chrome keeps the frame beside every app page; a scoped list reads
+// its selection. Nothing here reads a whole collection: the block reads a level at a time.
+import { RecordDetail, RecordPageProvider, RouteLink, Tree, type TreeSelectPayload } from '@kn/blocks';
+import { fieldValue, type JsonApiListDocument } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
-import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Skeleton, useT } from '@kn/ui';
+import { useQuery } from '@tanstack/react-query';
+import { type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 import { useCurrentRow, useShellNavigation } from '../router/navigation.ts';
 import { type PageProps, routeNames } from '../router/params.ts';
-import { useShell } from '../shell/context.tsx';
+import { parseTarget } from '../router/targets.ts';
 import { AssignedView, useRouteSlots } from '../slots/slots.tsx';
-import { type DirectoryPreset, type DirectoryRow, directoryRecords, type ListScope } from './directoryRecords.ts';
-import { ancestorPath, HierarchyBreadcrumbs } from './HierarchyBreadcrumbs.tsx';
-
+import { type HierarchyRef, type HierarchyRow, hierarchyMode, hierarchyRef, treeFor } from './hierarchyMode.ts';
 import { Selection } from './hierarchySelection.ts';
-export function HierarchyFrame({
-  collection,
-  title,
-  children,
-}: {
-  collection: string;
-  title: string;
-  children: ReactNode;
-}) {
-  const navigation = useShellNavigation();
-  const t = useT();
-  const current = useCurrentRow()?.name ?? '';
-  const [query] = useSearchParams();
-  const breadcrumb = useLocation().state?.breadcrumb === true;
-  const node = query.get('node');
-  const overview = current === 'core.app.home' && node === 'root';
-  const home = current === 'core.app.home';
-  const [listScopes, setListScopes] = useState<Record<string, ListScope[]>>({});
-  const { principal, workspace } = useShell();
-  const storageKey = `hierarchy-selection:${workspace.slug}:${principal.userId ?? ''}:${collection}`;
-  const [presetKey, setPreset] = useState('');
-  const [presets, setPresets] = useState<DirectoryPreset[]>([]);
-  const client = useApi();
-  const [rows, setRows] = useState<DirectoryRow[]>([]);
-  const [failure, setFailure] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [term, setTerm] = useState('');
-  const [id, select] = useState('');
-  const [closed, collapse] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setReady(false);
-    setFailure(false);
-    setRows([]);
-    try {
-      select(sessionStorage.getItem(storageKey) ?? '');
-    } catch {
-      select('');
-    }
-    directoryRecords(client, collection, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) {
-          setRows(result.rows);
-          setPresets(result.presets);
-          setListScopes(result.listScopes);
-          setReady(true);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailure(true);
+/** The tenant's trees, read as config rows: their names and levels only. */
+function useHierarchies() {
+  const client = useApi();
+  return useQuery({
+    queryKey: ['kn', client.slug, 'records', 'ui-hierarchies', 'list', 'shell-trees'],
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const answer = await client.get<JsonApiListDocument>('/api/ui-hierarchies', {
+        query: [
+          ['fields[ui-hierarchies]', 'name,displayName,levels'],
+          ['sort', 'name'],
+          ['page[size]', '100'],
+        ],
+        signal,
       });
-    return () => controller.abort();
-  }, [client, collection, storageKey]);
-  const index = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
-  const childRows = useMemo(() => {
-    const groups = new Map<string, DirectoryRow[]>();
-    for (const row of rows) {
-      const parent = row.relationships?.parent_node?.data?.id;
-      const key = parent && index.has(parent) ? parent : '';
-      const group = groups.get(key) ?? [];
-      group.push(row);
-      groups.set(key, group);
-    }
-    return groups;
-  }, [rows, index]);
-  const search = term.trim().toLocaleLowerCase();
-  const visible = new Set<string>();
-  const matches = new Set<string>();
-  const preset = presets.find((p) => p.key === presetKey);
-  for (const row of rows) {
-    if (preset && (preset.kind !== row.attributes.node_kind || !preset.statuses.includes(row.attributes.status)))
-      continue;
-    if (![row.attributes.record_label, row.attributes.search_key].some((s) => s?.toLocaleLowerCase().includes(search)))
-      continue;
-    matches.add(row.id);
-    let ancestor: DirectoryRow | undefined = row;
-    while (ancestor && !visible.has(ancestor.id)) {
-      visible.add(ancestor.id);
-      ancestor = index.get(ancestor.relationships?.parent_node?.data?.id ?? '');
-    }
-  }
-  const first = !search && !preset ? childRows.get('')?.[0]?.id : matches.values().next().value;
-  const wanted = node && index.has(node) ? node : id;
-  const selected = overview ? undefined : index.get(visible.has(wanted) ? wanted : (first ?? ''));
-  useEffect(() => {
-    if (!node) return;
-    if (breadcrumb) {
-      setTerm('');
-      setPreset('');
-    }
-    if (node !== 'root') {
-      select(node);
-      try {
-        sessionStorage.setItem(storageKey, node);
-      } catch {}
-      collapse((old) => {
-        const next = new Set(old);
-        for (const row of ancestorPath(index.get(node), index)) next.delete(row.id);
-        return next;
+      return answer.data.data.flatMap((row): HierarchyRow[] => {
+        const name = fieldValue(row, 'name');
+        const levels = fieldValue(row, 'levels');
+        const displayName = fieldValue(row, 'displayName');
+        return typeof name === 'string' && Array.isArray(levels)
+          ? [{ name, displayName: typeof displayName === 'string' ? displayName : name, levels }]
+          : [];
       });
-    }
-  }, [node, storageKey, index, breadcrumb]);
-  function branch(parent: string, path: Set<string>): React.ReactNode {
-    return (childRows.get(parent) ?? [])
-      .filter((row) => visible.has(row.id) && !path.has(row.id))
-      .map((row) => {
-        const label = row.attributes.record_label;
-        const nested = childRows.get(row.id)?.some((child) => visible.has(child.id));
-        const expanded = Boolean(search || preset) || !closed.has(row.id);
-        return (
-          <li key={row.id}>
-            <div className="flex items-center gap-1">
-              {nested ? (
-                <button
-                  type="button"
-                  aria-label={t(expanded ? 'shell.hierarchy.collapse' : 'shell.hierarchy.expand', { label })}
-                  aria-expanded={expanded}
-                  disabled={Boolean(search || preset)}
-                  className="w-6"
-                  onClick={() =>
-                    collapse((old) => {
-                      const next = new Set(old);
-                      if (next.has(row.id)) next.delete(row.id);
-                      else next.add(row.id);
-                      return next;
-                    })
-                  }
-                >
-                  {expanded ? '▾' : '▸'}
-                </button>
-              ) : (
-                <span className="w-6" />
-              )}
-              <button
-                type="button"
-                className={
-                  'rounded px-2 py-1 text-left ' +
-                  (selected?.id === row.id ? 'bg-accent font-semibold' : 'hover:bg-accent')
-                }
-                aria-current={selected?.id === row.id ? 'true' : undefined}
-                onClick={() => {
-                  select(row.id);
-                  try {
-                    sessionStorage.setItem(storageKey, row.id);
-                  } catch {}
-                  navigation.navigate(
-                    home || !listScopes[current] ? 'core.app.home' : current,
-                    {},
-                    { query: { node: row.id } },
-                  );
-                }}
-              >
-                {label}
-              </button>
-            </div>
-            {nested && expanded && (
-              <ul className="ml-3 border-l border-border pl-1">{branch(row.id, new Set([...path, row.id]))}</ul>
-            )}
-          </li>
-        );
-      });
-  }
-  const path = ancestorPath(selected, index);
+    },
+  });
+}
+
+export function HierarchyFrame({ tree, children }: { readonly tree: HierarchyRef; readonly children: ReactNode }) {
+  const t = useT();
+  const navigation = useShellNavigation();
+  const current = useCurrentRow();
+  const rows = useHierarchies();
+  const [selected, setSelected] = useState<TreeSelectPayload | null>(null);
+  const row = rows.data === undefined ? undefined : treeFor(rows.data, tree);
+  const target = current === undefined ? undefined : parseTarget(current.target);
+  const scopedHere = target?.kind === 'component' && hierarchyMode(target.params) === 'scoped';
+  const onSelect = useCallback(
+    (payload: TreeSelectPayload | null) => {
+      setSelected(payload);
+      // A choice on another page shows the record at home; a scoped list stays and narrows (R9).
+      if (payload !== null && !scopedHere && current?.name !== 'core.app.home') {
+        navigation.navigate('core.app.home');
+      }
+    },
+    [navigation, scopedHere, current?.name],
+  );
+  const value = useMemo(() => (row ? { tree: row.name, levels: row.levels, selected } : null), [row, selected]);
+  const title = tree.title ?? row?.displayName ?? t('shell.hierarchy.name');
   return (
-    <Selection.Provider value={{ selected, path, listScopes, ready, overview, roots: childRows.get('') ?? [] }}>
+    <Selection.Provider value={value}>
       <div className="grid min-w-0 flex-1 content-start gap-4 p-3 md:grid-cols-[minmax(14rem,19rem)_minmax(0,1fr)]">
         <nav
-          aria-label={t('shell.hierarchy.name')}
-          className="max-h-[45vh] overflow-y-auto rounded-md border border-border p-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start"
+          aria-label={title}
+          className="min-w-0 rounded-md border border-border p-3 md:sticky md:top-16 md:self-start"
+          data-testid="hierarchy-frame"
         >
           <h2 className="mb-2 font-semibold">{title}</h2>
-          {presets.length > 0 && (
-            <label className="block text-sm">
-              {t('shell.hierarchy.show')}
-              <select
-                className="my-2 block w-full rounded border border-border bg-surface p-2"
-                value={presetKey}
-                onChange={(e) => setPreset(e.target.value)}
-              >
-                <option value="">{t('shell.hierarchy.all')}</option>
-                {presets.map((p) => (
-                  <option key={p.key} value={p.key}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="block">
-            {t('shell.hierarchy.search')}
-            <input
-              type="search"
-              className="my-2 block w-full rounded border border-border bg-surface p-2"
-              value={term}
-              onChange={(e) => setTerm(e.target.value)}
-            />
-          </label>
-          {failure ? (
+          {rows.isError ? (
             <p role="alert">{t('shell.hierarchy.loadError')}</p>
-          ) : !ready ? (
-            <p>{t('shell.hierarchy.loading')}</p>
-          ) : visible.size === 0 ? (
-            <p>{t('shell.hierarchy.empty')}</p>
+          ) : row === undefined ? (
+            <Skeleton className="h-8 w-full" />
+          ) : row === null ? (
+            <p role="alert" data-testid="hierarchy-missing">
+              {t('shell.hierarchy.missing')}
+            </p>
           ) : (
-            <ul>{branch('', new Set())}</ul>
+            <Tree
+              hierarchy={row.name}
+              breadcrumbs
+              persistKey={`${row.name}:app`}
+              onSelect={onSelect}
+              testId="hierarchy-tree"
+            />
           )}
         </nav>
-        <div className="min-w-0">
-          <HierarchyBreadcrumbs title={title} index={index} path={path} scopes={listScopes} overview={overview} />
-          {children}
-        </div>
+        <div className="min-w-0">{children}</div>
       </div>
     </Selection.Provider>
   );
 }
 
+/** A tree route's page: the selected node's record, or a prompt (R4). Outside the home frame, its own frame. */
 export function HierarchyPage(props: PageProps) {
+  const inFrame = useContext(Selection) !== null;
+  const ref = hierarchyRef(props);
+  if (inFrame || ref === null) return <SelectedRecord {...props} />;
+  return (
+    <HierarchyFrame tree={ref}>
+      <SelectedRecord {...props} />
+    </HierarchyFrame>
+  );
+}
+
+function SelectedRecord(props: PageProps) {
   const t = useT();
   const selection = useContext(Selection);
-  const selected = selection?.selected;
-
-  const ready = selection?.ready;
-  const target = Object.entries(selected?.relationships ?? {}).find(
-    ([key, rel]) => key.startsWith('target_') && rel.data,
-  )?.[1].data;
+  const target = selection?.selected ?? null;
   const routes = routeNames(props.routes);
-  const slots = useRouteSlots(true, target?.type ?? null);
+  const slots = useRouteSlots(true, target?.collection ?? null);
   const assigned = slots.page('detail.page');
-  const fallback =
-    target && routes ? <RecordDetail key={target.id} collection={target.type} id={target.id} routes={routes} /> : null;
-  if (selection?.overview && ready)
+  if (target === null || routes === null) {
     return (
-      <section aria-label={t('shell.hierarchy.selected')} className="p-4">
-        <h1 className="mb-3 text-xl font-semibold">{t('shell.hierarchy.roots')}</h1>
-        <ul>
-          {selection.roots.map((row) => (
-            <li key={row.id}>
-              <Link className="underline" to={`?${new URLSearchParams({ node: row.id })}`}>
-                {row.attributes.record_label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <p className="p-4" data-testid="hierarchy-select">
+        {t('shell.hierarchy.select')}
+      </p>
     );
+  }
+  const fallback = <RecordDetail key={target.id} collection={target.collection} id={target.id} routes={routes} />;
   return (
     <section aria-label={t('shell.hierarchy.selected')} className="min-w-0">
-      {target && routes ? (
-        <>
-          <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-sm">
-            <RouteLink route={routes.detail} params={{ collection: target.type, id: target.id }}>
-              {t('shell.hierarchy.open')}
-            </RouteLink>
-          </div>
-          <RecordPageProvider routes={routes} tabs={slots.tabs} rail={slots.rail}>
-            {assigned ? (
-              <AssignedView
-                key={target.id}
-                name={assigned.name}
-                area={assigned.area}
-                params={{ id: target.id, collection: target.type }}
-                notFound={fallback}
-              />
-            ) : (
-              fallback
-            )}
-          </RecordPageProvider>
-        </>
-      ) : (
-        ready && <p>{t('shell.hierarchy.select')}</p>
-      )}
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-sm">
+        <RouteLink route={routes.detail} params={{ collection: target.collection, id: target.id }}>
+          {t('shell.hierarchy.open')}
+        </RouteLink>
+      </div>
+      <RecordPageProvider routes={routes} tabs={slots.tabs} rail={slots.rail}>
+        {assigned ? (
+          <AssignedView
+            key={target.id}
+            name={assigned.name}
+            area={assigned.area}
+            params={{ id: target.id, collection: target.collection }}
+            notFound={fallback}
+          />
+        ) : (
+          fallback
+        )}
+      </RecordPageProvider>
     </section>
   );
 }

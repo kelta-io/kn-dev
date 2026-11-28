@@ -10,6 +10,7 @@ import {
   Page,
   PageHeader,
   Section,
+  Skeleton,
   Stack,
   type StackProps,
   Table,
@@ -19,7 +20,7 @@ import {
   TableHeaderCell,
   TableRow,
 } from '@kn/ui';
-import type { ComponentType, ReactNode } from 'react';
+import { type ComponentType, lazy, type ReactNode, Suspense } from 'react';
 import { ActionButton, type ActionButtonProps } from '../ActionButton.tsx';
 import { ChoiceInput, type ChoiceInputProps } from '../ChoiceInput.tsx';
 import type { RouteNames } from '../context.tsx';
@@ -37,9 +38,13 @@ import { RecordSection, type RecordSectionProps } from '../RecordSection.tsx';
 import { RelatedList, type RelatedListProps } from '../RelatedList.tsx';
 import type { SectionChild } from '../section-content.ts';
 import { TextInput, type TextInputProps } from '../TextInput.tsx';
+import type { TreeProps } from '../Tree.tsx';
 import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
+
+// `kn.tree` loads with the first view that places it: it stays out of the first page's graph.
+const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).Tree }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -220,6 +225,13 @@ const IMPLEMENTATIONS: Readonly<
   },
   'kn.record-input': {
     Component: ({ props, testId }) => <RecordInput {...as<RecordInputProps>(props)} testId={`${testId}-field`} />,
+  },
+  'kn.tree': {
+    Component: ({ props, testId }) => (
+      <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${testId}-tree-loading`} />}>
+        <LazyTree {...as<TreeProps>(props)} testId={`${testId}-tree`} />
+      </Suspense>
+    ),
   },
 };
 

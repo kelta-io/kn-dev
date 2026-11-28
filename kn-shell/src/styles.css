@@ -170,28 +170,3 @@
     }
   }
 }
-
-.hierarchy-breadcrumb {
-  padding: 0.45rem 0.75rem;
-  margin-bottom: 0.4rem;
-  font-size: 0.875rem;
-}
-.hierarchy-breadcrumb ol,
-.hierarchy-breadcrumb li {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-}
-.hierarchy-breadcrumb li {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.hierarchy-breadcrumb a {
-  color: var(--color-link, inherit);
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-}
-.hierarchy-breadcrumb [aria-hidden] {
-  opacity: 0.65;
-}

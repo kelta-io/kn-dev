@@ -515,6 +515,7 @@ function RecordFormBody({
                 error={fieldState.error?.message}
                 filter={fieldControls[field.name]?.filter}
                 disabled={form.formState.isSubmitting}
+                recordId={loaded?.record.id}
               />
             )}
           </KeepsWhenBlank.Provider>

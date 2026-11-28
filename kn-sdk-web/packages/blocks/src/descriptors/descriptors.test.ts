@@ -39,6 +39,18 @@ describeDescriptors({
       prefKey: "The `<view>/<node>` key of the user's collapse state, from the runtime.",
       contents: "The section's children as data, from the runtime.",
     },
+    'kn.tree': {
+      onSelect:
+        "A function: the shell's hierarchy frame scopes its pages by the selection; a view writes `state` instead.",
+      hidden: 'Node keys a host hides at run time, such as the record a parent picker edits.',
+      selectableLevels: 'The levels a host lets the user pick, such as the parent level of a Move to… dialog.',
+      selected: "A host's chosen node key, kept in its own state.",
+      levels: "Levels a host builds at run time, such as the field picker's one recursive level.",
+    },
+    'kn.tree-select': {
+      'aria-describedby': "The form field's description and error ids, from its label wrapper.",
+      'aria-invalid': "The form's validation state, at run time.",
+    },
     'kn.blocks-provider': {
       navigation: "The shell's router: href and navigate by route name.",
       recordActions: 'Record action implementations by key: code the shell and its bundles register.',

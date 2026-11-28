@@ -1,0 +1,38 @@
+{
+  "description": "kn-dev spec p2/42 R19: the WAI-ARIA tree pattern's keys over visible rows. Each case starts on row `from` (an index into `rows`) and presses `key`; `effect` is what the tree does.",
+  "rows": [
+    { "kind": "node", "key": "template/t1", "parent": "", "label": "Alpha", "expanded": true, "hasChildren": true },
+    { "kind": "node", "key": "stage/s1", "parent": "template/t1", "label": "Design", "expanded": false, "hasChildren": true },
+    { "kind": "node", "key": "stage/s2", "parent": "template/t1", "label": "Build", "expanded": false, "hasChildren": true },
+    { "kind": "node", "key": "template/t2", "parent": "", "label": "Beta", "expanded": false, "hasChildren": true },
+    { "kind": "node", "key": "template/t3", "parent": "", "label": "Bravo", "expanded": false, "hasChildren": false }
+  ],
+  "cases": [
+    { "from": 0, "key": "ArrowDown", "effect": { "type": "focus", "index": 1 } },
+    { "from": 4, "key": "ArrowDown", "effect": { "type": "none" } },
+    { "from": 1, "key": "ArrowUp", "effect": { "type": "focus", "index": 0 } },
+    { "from": 3, "key": "Home", "effect": { "type": "focus", "index": 0 } },
+    { "from": 0, "key": "End", "effect": { "type": "focus", "index": 4 } },
+    { "from": 1, "key": "ArrowRight", "effect": { "type": "expand", "key": "stage/s1" } },
+    { "from": 0, "key": "ArrowRight", "effect": { "type": "focus", "index": 1 } },
+    { "from": 4, "key": "ArrowRight", "effect": { "type": "none" } },
+    { "from": 0, "key": "ArrowLeft", "effect": { "type": "collapse", "key": "template/t1" } },
+    { "from": 2, "key": "ArrowLeft", "effect": { "type": "focus", "index": 0 } },
+    { "from": 1, "key": "*", "effect": { "type": "expandSiblings", "keys": ["stage/s1", "stage/s2"] } },
+    { "from": 3, "key": "Enter", "effect": { "type": "activate", "index": 3 } },
+    { "from": 3, "key": " ", "effect": { "type": "activate", "index": 3 } }
+  ],
+  "typeAhead": [
+    { "from": 0, "text": "b", "index": 2 },
+    { "from": 2, "text": "b", "index": 3 },
+    { "from": 3, "text": "br", "index": 4 },
+    { "from": 4, "text": "a", "index": 0 },
+    { "from": 0, "text": "z", "index": -1 }
+  ],
+  "window": [
+    { "count": 10000, "scrollTop": 0, "viewport": 320, "rowHeight": 32, "overscan": 10, "start": 0, "end": 20 },
+    { "count": 10000, "scrollTop": 3200, "viewport": 320, "rowHeight": 32, "overscan": 10, "start": 90, "end": 120 },
+    { "count": 15, "scrollTop": 0, "viewport": 320, "rowHeight": 32, "overscan": 10, "start": 0, "end": 15 },
+    { "count": 0, "scrollTop": 0, "viewport": 320, "rowHeight": 32, "overscan": 10, "start": 0, "end": 0 }
+  ]
+}

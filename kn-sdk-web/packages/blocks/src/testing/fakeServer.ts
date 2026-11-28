@@ -120,6 +120,44 @@ function compare(a: unknown, b: unknown): number {
   return String(a).localeCompare(String(b));
 }
 
+/**
+ * kn-dev spec p2/42 R11, R13 over a self lookup: `ancestorsOf` keeps the path from the root to
+ * `id`'s parent, root first; `descendantOf` every row below `id`. A cycle ends the walk.
+ */
+function walk(
+  all: readonly RecordResource[],
+  rows: readonly RecordResource[],
+  field: string,
+  op: 'ancestorsOf' | 'descendantOf',
+  id: string,
+): RecordResource[] {
+  const kept = new Set(rows.map((row) => row.id));
+  const byId = new Map(all.map((row) => [row.id, row]));
+  const found: RecordResource[] = [];
+  const seen = new Set<string>([id]);
+  if (op === 'ancestorsOf') {
+    let parent = fieldValue(byId.get(id) ?? { attributes: {} }, field);
+    while (typeof parent === 'string' && !seen.has(parent) && byId.has(parent)) {
+      seen.add(parent);
+      found.unshift(byId.get(parent) as RecordResource);
+      parent = fieldValue(byId.get(parent) as RecordResource, field);
+    }
+  } else {
+    const queue = [id];
+    while (queue.length > 0) {
+      const next = queue.shift() as string;
+      for (const row of all) {
+        if (fieldValue(row, field) === next && !seen.has(row.id)) {
+          seen.add(row.id);
+          found.push(row);
+          queue.push(row.id);
+        }
+      }
+    }
+  }
+  return found.filter((row) => kept.has(row.id));
+}
+
 function matches(value: unknown, op: string, wanted: string): boolean {
   const text = value === null || value === undefined ? null : String(value);
   switch (op) {
@@ -202,6 +240,10 @@ export function createFakeServer(options: FakeServerOptions): FakeServer {
       const filter = /^filter\[([^\]]+)\]\[([^\]]+)\]$/.exec(key);
       if (filter !== null) {
         const [, field = '', op = ''] = filter;
+        if (op === 'ancestorsOf' || op === 'descendantOf') {
+          rows = walk(store.records, rows, field, op, wanted);
+          continue;
+        }
         rows = rows.filter((row) => matches(field === 'id' ? row.id : fieldValue(row, field), op, wanted));
       }
     }

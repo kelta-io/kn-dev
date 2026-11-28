@@ -7,7 +7,7 @@ export const fieldControlDescriptor: ComponentDescriptor = {
   description: "The input for one field, picked by its field type's renderer.",
   category: 'data',
   icon: 'pencil',
-  version: '1.2.0',
+  version: '1.3.0',
   placements: [],
   codeExport: {
     module: '@kn/blocks',
@@ -71,6 +71,12 @@ export const fieldControlDescriptor: ComponentDescriptor = {
         default: false,
         'x-kn-order': 6,
       },
+      recordId: {
+        type: 'string',
+        title: 'Record id',
+        description: "The record being edited: a hierarchical lookup's picker never offers it or anything under it.",
+        'x-kn-order': 9,
+      },
     },
     additionalProperties: false,
     required: ['field', 'id', 'value'],
@@ -110,7 +116,7 @@ export const fieldControlDescriptor: ComponentDescriptor = {
       },
       {
         keys: 'Down, Enter, Escape',
-        action: "Open, choose and close a reference's combobox.",
+        action: "Open, choose and close a reference's combobox; a hierarchical lookup opens a tree.",
       },
       {
         keys: 'Ctrl/Cmd+B, I, U',

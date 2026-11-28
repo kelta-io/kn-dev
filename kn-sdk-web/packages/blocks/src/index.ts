@@ -120,5 +120,15 @@ export {
 } from './section-content.ts';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
+export {
+  Tree,
+  type TreePreset,
+  type TreeProps,
+  type TreeSelection,
+  type TreeSelectPayload,
+  useHierarchy,
+} from './Tree.tsx';
+export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
+export type { TreeLevel } from './tree/levels.ts';
 export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';

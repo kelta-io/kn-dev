@@ -48,6 +48,8 @@ import { documentOf, isEmptyDocument } from './richText.ts';
 import { focusControl } from './web/focus.ts';
 
 // Lexical loads only where a rich-text field is edited.
+// A hierarchical lookup's picker loads with its first use: the tree stays out of the first page's graph.
+const TreeSelect = lazy(async () => ({ default: (await import('./TreeSelect.tsx')).TreeSelect }));
 const RichTextEditor = lazy(async () => ({ default: (await import('./RichTextEditor.tsx')).RichTextEditor }));
 
 /** Set by an edit form: a blank `writeOnly` field keeps its stored value (spec p2/21 R12). */
@@ -73,6 +75,8 @@ export interface FieldControlProps {
   readonly disabled?: boolean | undefined;
   /** Moves focus to the control when it mounts (inline edit). */
   readonly focusOnMount?: boolean | undefined;
+  /** The record being edited: a hierarchical lookup's picker never offers it (kn-dev spec p2/42 R24). */
+  readonly recordId?: string | undefined;
 }
 
 /** How many options a reference search asks for. */
@@ -98,6 +102,7 @@ export function FieldControl({
   filter,
   disabled = false,
   focusOnMount = false,
+  recordId,
 }: FieldControlProps): ReactNode {
   const { ready, rendererOf } = useRenderers();
   const renderer = rendererOf(field);
@@ -150,6 +155,7 @@ export function FieldControl({
           }}
           onBlur={onBlur}
           filter={filter}
+          recordId={recordId}
           disabled={disabled || field.readOnly === true}
         />
       )}
@@ -173,6 +179,7 @@ interface ControlProps {
   readonly onChange: (value: ControlValue) => void;
   readonly onBlur: (() => void) | undefined;
   readonly filter: Readonly<Record<string, string>> | undefined;
+  readonly recordId: string | undefined;
   readonly disabled: boolean;
   readonly keepsWhenBlank: boolean;
 }
@@ -202,6 +209,7 @@ function Control({
   onChange,
   onBlur,
   filter,
+  recordId,
   disabled,
 }: ControlProps): ReactNode {
   const testId = `field-${field.name}`;
@@ -302,6 +310,7 @@ function Control({
           onBlur={onBlur}
           filter={filter}
           disabled={disabled}
+          recordId={recordId}
         />
       );
     default:
@@ -475,6 +484,7 @@ interface ReferenceControlProps {
   readonly onBlur: (() => void) | undefined;
   readonly filter: Readonly<Record<string, string>> | undefined;
   readonly disabled: boolean;
+  readonly recordId: string | undefined;
 }
 
 /**
@@ -490,7 +500,76 @@ function ReferenceControl({
   onBlur,
   filter,
   disabled,
+  recordId,
 }: ReferenceControlProps): ReactNode {
+  if (field.hierarchical === true) {
+    return (
+      <HierarchicalControl
+        aria={aria}
+        field={field}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        recordId={recordId}
+      />
+    );
+  }
+  return (
+    <SearchReferenceControl
+      aria={aria}
+      field={field}
+      value={value}
+      onChange={onChange}
+      onBlur={onBlur}
+      filter={filter}
+      disabled={disabled}
+    />
+  );
+}
+
+/** A hierarchical self lookup (kn-dev spec p2/42 R24): `kn.tree-select` over its own collection. */
+function HierarchicalControl({
+  aria,
+  field,
+  value,
+  onChange,
+  disabled,
+  recordId,
+}: Omit<ReferenceControlProps, 'onBlur' | 'filter'>): ReactNode {
+  const target = field.reference?.target ?? '';
+  const schema = useCollectionDefinition(target, { enabled: target !== '' });
+  if (schema.data === undefined) {
+    return <Skeleton className="h-8 w-full" />;
+  }
+  const { id, ...rest } = aria;
+  return (
+    <Suspense fallback={<Skeleton className="h-8 w-full" />}>
+      <TreeSelect
+        {...rest}
+        id={id}
+        collection={target}
+        field={field.name}
+        label={schema.data.displayField ?? 'id'}
+        value={value}
+        onChange={onChange}
+        recordId={recordId}
+        disabled={disabled}
+        fieldLabel={field.displayName ?? field.name}
+        testId={`field-${field.name}-tree-select`}
+      />
+    </Suspense>
+  );
+}
+
+function SearchReferenceControl({
+  aria,
+  field,
+  value,
+  onChange,
+  onBlur,
+  filter,
+  disabled,
+}: Omit<ReferenceControlProps, 'recordId'>): ReactNode {
   const t = useT();
   const client = useApi();
   const { rendererOf } = useRenderers();

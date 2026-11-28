@@ -32,6 +32,8 @@ import { routeLinkDescriptor } from './route-link.ts';
 import { searchBoxDescriptor } from './search-box.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
+import { treeDescriptor } from './tree.ts';
+import { treeSelectDescriptor } from './tree-select.ts';
 
 export {
   actionButtonDescriptor,
@@ -63,6 +65,8 @@ export {
   searchBoxDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
+  treeDescriptor,
+  treeSelectDescriptor,
 };
 
 /** Every descriptor of the package. */
@@ -96,4 +100,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   textInputDescriptor,
   choiceInputDescriptor,
   recordInputDescriptor,
+  treeDescriptor,
+  treeSelectDescriptor,
 ];

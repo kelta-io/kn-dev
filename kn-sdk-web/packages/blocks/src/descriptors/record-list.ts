@@ -8,7 +8,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.7.0',
+  version: '1.8.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -232,10 +232,19 @@ export const recordListDescriptor: ComponentDescriptor = {
       hierarchy: {
         type: 'string',
         enum: ['tree', 'scoped'],
-        title: 'Hierarchy',
+        title: 'Hierarchy (deprecated)',
         description:
-          "A route's hierarchy presentation (the shell reads it; a view node ignores it). `tree`: the page browses the hierarchy that `collection`'s `hierarchy-definition` entry defines, and on the route `core.app.home` the shell keeps that hierarchy beside every app page. `scoped`: the list shows the records of the branch selected in that hierarchy, by the definition's `listScopes` for this route. Absent: a plain list.",
+          "Deprecated since 1.8.0 and removed one minor later (kn-dev spec p2/42 C5): place a kn.tree in a view instead. The shell reads it on a route. `tree`: the page shows the kn.tree of the route's `tree` (or the ui-hierarchies row whose root level reads `collection`) beside the selected record, and on the route `core.app.home` the shell keeps that tree beside every app page. `scoped`: the list shows the records of `collection` under the node selected in that tree. Absent: a plain list.",
         'x-kn-order': 11,
+      },
+      tree: {
+        type: 'string',
+        title: 'Tree (deprecated)',
+        description:
+          'With `hierarchy: tree`: the ui-hierarchies row the page shows; absent, the first whose root level reads `collection`. Deprecated with `hierarchy`.',
+        minLength: 1,
+        maxLength: 100,
+        'x-kn-order': 12,
       },
     },
     additionalProperties: false,

@@ -121,7 +121,7 @@ export function AppChrome(): ReactNode {
       </header>
       {hierarchy ? (
         <Suspense fallback={null}>
-          <HierarchyFrame key={workspace.slug} collection={hierarchy.collection} title={hierarchy.title}>
+          <HierarchyFrame key={workspace.slug} tree={hierarchy}>
             <Main />
           </HierarchyFrame>
         </Suspense>

@@ -28,6 +28,7 @@ kn-sdk-rust/crates/kn-module/protocol/modules
 kn-sdk-rust/crates/kn-module/protocol/schemas
 kn-sdk-rust/crates/kn-routes/public-api
 kn-sdk-web/packages/blocks/src/rich-text-vectors.json
+kn-sdk-web/packages/blocks/src/tree/conformance
 kn-sdk-web/packages/mfe-vite/src/component.v1.schema.json
 kn-sdk-web/packages/mfe-vite/src/config-type-schema.v1.schema.json
 kn-sdk-web/packages/mfe-vite/src/module-surface.json

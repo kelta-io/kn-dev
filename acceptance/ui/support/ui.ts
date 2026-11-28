@@ -494,6 +494,8 @@ export interface FieldInput {
   readonly formula?: { readonly expression: string; readonly returnType: 'TEXT' | 'NUMBER' | 'BOOLEAN' };
   /** LOOKUP and MASTER_DETAIL: the target collection's name (sent as `reference.collection`). */
   readonly referenceTarget?: string;
+  /** p2/42: a self LOOKUP the tree operators walk. */
+  readonly hierarchical?: boolean;
 }
 
 export interface Collection {

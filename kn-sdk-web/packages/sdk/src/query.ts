@@ -27,6 +27,9 @@ export const FILTER_OPERATORS: readonly FilterOperator[] = [
   'iends',
   'ieq',
   'in',
+  // Self-lookup walks (kn-dev spec p2/42 R11, R13): only on a hierarchical lookup.
+  'ancestorsOf',
+  'descendantOf',
 ];
 
 export function isFilterOperator(value: string): value is FilterOperator {

@@ -1,0 +1,82 @@
+{
+  "description": "kn-dev spec p2/42 R18, R19, C10: the visible rows of a loaded tree. `data.nodes` are the loaded nodes, `data.children` the child lists by parent key (\"\" is the root), `data.counts` the known child counts. `expect` lists every row in order; a node row carries its aria level (`depth`), `aria-setsize` and `aria-posinset`.",
+  "data": {
+    "nodes": [
+      { "key": "template/t1", "level": "template", "id": "t1", "label": "Alpha", "leaf": false },
+      { "key": "template/t2", "level": "template", "id": "t2", "label": "Beta", "leaf": false },
+      { "key": "stage/s1", "level": "stage", "id": "s1", "label": "Design", "leaf": false },
+      { "key": "stage/s2", "level": "stage", "id": "s2", "label": "Build", "leaf": false },
+      { "key": "task/k1", "level": "task", "id": "k1", "label": "Sketch", "leaf": true }
+    ],
+    "children": {
+      "": { "nodes": ["template/t1", "template/t2"], "more": true, "loading": false, "total": 3 },
+      "template/t1": { "nodes": ["stage/s1", "stage/s2"], "more": false, "loading": false },
+      "stage/s1": { "nodes": ["task/k1"], "more": false, "loading": false }
+    },
+    "counts": { "template/t1": 2, "template/t2": 0, "stage/s1": 1 }
+  },
+  "cases": [
+    {
+      "name": "expanded branches, a leaf, an unknown count and a Show more row",
+      "expanded": ["template/t1", "stage/s1", "template/t2"],
+      "expect": [
+        { "kind": "node", "key": "template/t1", "depth": 1, "expanded": true, "hasChildren": true, "setsize": 3, "posinset": 1 },
+        { "kind": "node", "key": "stage/s1", "depth": 2, "expanded": true, "hasChildren": true, "setsize": 2, "posinset": 1 },
+        { "kind": "node", "key": "task/k1", "depth": 3, "expanded": false, "hasChildren": false, "setsize": 1, "posinset": 1 },
+        { "kind": "node", "key": "stage/s2", "depth": 2, "expanded": false, "hasChildren": true, "setsize": 2, "posinset": 2 },
+        { "kind": "node", "key": "template/t2", "depth": 1, "expanded": false, "hasChildren": false, "setsize": 3, "posinset": 2 },
+        { "kind": "more", "key": "#more", "depth": 1 }
+      ]
+    },
+    {
+      "name": "collapsed: only the roots",
+      "expanded": [],
+      "expect": [
+        { "kind": "node", "key": "template/t1", "depth": 1, "expanded": false, "hasChildren": true, "setsize": 3, "posinset": 1 },
+        { "kind": "node", "key": "template/t2", "depth": 1, "expanded": false, "hasChildren": false, "setsize": 3, "posinset": 2 },
+        { "kind": "more", "key": "#more", "depth": 1 }
+      ]
+    },
+    {
+      "name": "an expanded node whose list is not loaded shows a loading row",
+      "expanded": ["template/t1", "stage/s2"],
+      "expect": [
+        { "kind": "node", "key": "template/t1", "depth": 1, "expanded": true, "hasChildren": true, "setsize": 3, "posinset": 1 },
+        { "kind": "node", "key": "stage/s1", "depth": 2, "expanded": false, "hasChildren": true, "setsize": 2, "posinset": 1 },
+        { "kind": "node", "key": "stage/s2", "depth": 2, "expanded": true, "hasChildren": true, "setsize": 2, "posinset": 2 },
+        { "kind": "loading", "key": "stage/s2#loading", "depth": 3 },
+        { "kind": "node", "key": "template/t2", "depth": 1, "expanded": false, "hasChildren": false, "setsize": 3, "posinset": 2 },
+        { "kind": "more", "key": "#more", "depth": 1 }
+      ]
+    },
+    {
+      "name": "a hidden node hides its subtree and leaves the set size",
+      "expanded": ["template/t1", "stage/s1"],
+      "hidden": ["template/t1"],
+      "expect": [
+        { "kind": "node", "key": "template/t2", "depth": 1, "expanded": false, "hasChildren": false, "setsize": 2, "posinset": 1 },
+        { "kind": "more", "key": "#more", "depth": 1 }
+      ]
+    }
+  ],
+  "cycle": {
+    "description": "A cycle in loaded data never loops: a node shows once.",
+    "data": {
+      "nodes": [
+        { "key": "agreement/a", "level": "agreement", "id": "a", "label": "A", "leaf": false },
+        { "key": "agreement/b", "level": "agreement", "id": "b", "label": "B", "leaf": false }
+      ],
+      "children": {
+        "": { "nodes": ["agreement/a"], "more": false, "loading": false },
+        "agreement/a": { "nodes": ["agreement/b"], "more": false, "loading": false },
+        "agreement/b": { "nodes": ["agreement/a"], "more": false, "loading": false }
+      },
+      "counts": {}
+    },
+    "expanded": ["agreement/a", "agreement/b"],
+    "expect": [
+      { "kind": "node", "key": "agreement/a", "depth": 1, "expanded": true, "hasChildren": true, "setsize": 1, "posinset": 1 },
+      { "kind": "node", "key": "agreement/b", "depth": 2, "expanded": true, "hasChildren": true, "setsize": 1, "posinset": 1 }
+    ]
+  }
+}
