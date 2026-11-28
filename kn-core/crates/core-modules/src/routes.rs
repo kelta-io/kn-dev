@@ -158,7 +158,12 @@ pub fn readable(file: &kn_routes::module::ModuleRoutesFile) -> std::collections:
                 && route.kind == kn_routes::Kind::Http
                 && route.methods.contains(&kn_routes::Method::Get)
         })
-        .map(|route| (route.key.clone(), route.path.split('/').filter(|segment| *segment == "*").count()))
+        .map(|route| {
+            (
+                route.key.clone(),
+                route.path.split('/').filter(|segment| *segment == "*").count(),
+            )
+        })
         .collect()
 }
 

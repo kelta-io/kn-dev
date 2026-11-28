@@ -1019,18 +1019,30 @@ fn a_module_route_source_names_a_served_get_route() {
 
     let list = json!({"kind": "module-route", "module": "kn-sample", "route": "items", "pageSize": 50,
                       "query": {"status": "open", "owner": {"$route": "owner"}}});
-    assert!(check(list.clone(), true).diagnostics.is_empty(), "{:?}", check(list, true).diagnostics);
+    assert!(
+        check(list.clone(), true).diagnostics.is_empty(),
+        "{:?}",
+        check(list, true).diagnostics
+    );
     let one = json!({"kind": "module-route", "module": "kn-sample", "route": "item", "params": [{"$route": "id"}]});
     assert!(check(one, true).diagnostics.is_empty());
 
     let unserved = json!({"kind": "module-route", "module": "kn-other", "route": "items"});
     assert_eq!(
         found(&check(unserved.clone(), false)),
-        [(Severity::Warning, "VIEW_SOURCE_UNRESOLVED", "/sources/rows/route".to_owned())]
+        [(
+            Severity::Warning,
+            "VIEW_SOURCE_UNRESOLVED",
+            "/sources/rows/route".to_owned()
+        )]
     );
     assert_eq!(
         found(&check(unserved, true)),
-        [(Severity::Error, "VIEW_SOURCE_UNRESOLVED", "/sources/rows/route".to_owned())]
+        [(
+            Severity::Error,
+            "VIEW_SOURCE_UNRESOLVED",
+            "/sources/rows/route".to_owned()
+        )]
     );
     for route in ["imports", "hook"] {
         let source = json!({"kind": "module-route", "module": "kn-sample", "route": route});
@@ -1039,12 +1051,25 @@ fn a_module_route_source_names_a_served_get_route() {
     let missing_param = json!({"kind": "module-route", "module": "kn-sample", "route": "item"});
     assert_eq!(
         found(&check(missing_param, false)),
-        [(Severity::Error, "VIEW_SOURCE_INVALID", "/sources/rows/params".to_owned())]
+        [(
+            Severity::Error,
+            "VIEW_SOURCE_INVALID",
+            "/sources/rows/params".to_owned()
+        )]
     );
     let bad = json!({"kind": "module-route", "module": "kn-sample", "route": "items", "url": "https://x",
                      "query": {"__proto__": "x", "deep": {"a": 1}}, "pageSize": 0});
-    let pointers: Vec<String> = check(bad, false).diagnostics.into_iter().map(|item| item.pointer).collect();
-    for pointer in ["/sources/rows/url", "/sources/rows/query/__proto__", "/sources/rows/query/deep", "/sources/rows/pageSize"] {
+    let pointers: Vec<String> = check(bad, false)
+        .diagnostics
+        .into_iter()
+        .map(|item| item.pointer)
+        .collect();
+    for pointer in [
+        "/sources/rows/url",
+        "/sources/rows/query/__proto__",
+        "/sources/rows/query/deep",
+        "/sources/rows/pageSize",
+    ] {
         assert!(pointers.iter().any(|found| found == pointer), "{pointer}: {pointers:?}");
     }
     let over = json!({"kind": "module-route", "module": "kn-sample", "route": "items", "pageSize": 900});
@@ -1054,7 +1079,10 @@ fn a_module_route_source_names_a_served_get_route() {
     let mut view = both.clone();
     view["sources"]["more"] = json!({"kind": "module-route", "module": "kn-sample", "route": "item", "params": ["1"]});
     view["sources"]["again"] = json!({"kind": "module-route", "module": "kn-sample", "route": "items"});
-    assert_eq!(module_route_sources(&view), [("kn-sample", "item"), ("kn-sample", "items")]);
+    assert_eq!(
+        module_route_sources(&view),
+        [("kn-sample", "item"), ("kn-sample", "items")]
+    );
 }
 
 /// Kn-dev spec p4/16 G2: a prop marked `x-kn-source` names a declared source.

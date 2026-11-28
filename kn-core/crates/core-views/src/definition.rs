@@ -446,12 +446,7 @@ pub fn module_route_sources(definition: &Value) -> Vec<(&str, &str)> {
     let mut found: Vec<(&str, &str)> = sources
         .values()
         .filter(|source| source.get("kind").and_then(Value::as_str) == Some("module-route"))
-        .filter_map(|source| {
-            Some((
-                source.get("module")?.as_str()?,
-                source.get("route")?.as_str()?,
-            ))
-        })
+        .filter_map(|source| Some((source.get("module")?.as_str()?, source.get("route")?.as_str()?)))
         .collect();
     found.sort_unstable();
     found.dedup();
