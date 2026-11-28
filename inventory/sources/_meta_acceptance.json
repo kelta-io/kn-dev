@@ -14,6 +14,6 @@
     "acceptance/platform-modules": 16,
     "acceptance/tenant-modules": 8,
     "acceptance/ui": 36,
-    "acceptance/ui-runtime": 10
+    "acceptance/ui-runtime": 11
   }
 }
