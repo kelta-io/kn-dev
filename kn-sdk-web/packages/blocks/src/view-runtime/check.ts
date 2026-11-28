@@ -22,6 +22,18 @@ export interface ViewComponentContract {
   readonly props: ValueSchema;
   readonly slots: readonly { readonly name: string; readonly multiple: boolean }[];
   readonly events: readonly string[];
+  /** Where it runs (kn-dev spec ops/ui-portability R1); absent reads as `runtime` (R4a). */
+  readonly surface?: 'runtime' | 'authoring' | null;
+  /** The renderers that draw it (R2); absent reads as web only (R4a). */
+  readonly renderers?: readonly string[] | null;
+}
+
+/**
+ * Whether a contract is authoring code (kn-dev spec ops/ui-portability R6): `surface` decides; a
+ * contract with no `surface` is authoring only when it ships in the setup bundle (fails closed).
+ */
+export function isAuthoring(contract: ViewComponentContract & { readonly bundle?: string | null }): boolean {
+  return contract.surface == null ? contract.bundle === 'setup' : contract.surface === 'authoring';
 }
 
 const NAME = /^[a-z][A-Za-z0-9]*$/;
@@ -802,6 +814,45 @@ export function catalogProblems(
     } else {
       problems.push(...contractProblems(node, contract, pointer));
       problems.push(...stateRefProblems(node, contract, isRecord(definition.state) ? definition.state : {}, pointer));
+    }
+  }
+  return problems;
+}
+
+/** What [`portabilityProblems`] checks a definition for: the view's area and the required renderers. */
+export interface Portability {
+  readonly area: 'app' | 'portal' | 'setup';
+  /** `ui.portability.required-renderers` (client visibility; R7). */
+  readonly requiredRenderers: readonly string[];
+}
+
+/**
+ * Kn-dev spec ops/ui-portability R6, R8, R9, R12: Core's write checks of a view's nodes, mirrored.
+ * A view of area `setup` is exempt. An authoring node is `VIEW_SETUP_CODE` and nothing else; a
+ * runtime node without a required renderer is `VIEW_RENDERER_MISSING`, both at the node.
+ */
+export function portabilityProblems(
+  definition: unknown,
+  contractOf: (key: string) => (ViewComponentContract & { readonly bundle?: string | null }) | undefined,
+  { area, requiredRenderers }: Portability,
+): ViewProblem[] {
+  if (area === 'setup' || !isRecord(definition)) {
+    return [];
+  }
+  const problems: ViewProblem[] = [];
+  for (const { node, pointer } of walkNodes(definition.nodes)) {
+    if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
+      continue;
+    }
+    const contract = contractOf(node.type);
+    if (contract === undefined) {
+      continue;
+    }
+    const renderers = contract.renderers ?? ['web'];
+    if (isAuthoring(contract)) {
+      problems.push({ code: 'VIEW_SETUP_CODE', pointer });
+    } else if (requiredRenderers.some((renderer) => !renderers.includes(renderer))) {
+      problems.push({ code: 'VIEW_RENDERER_MISSING', pointer });
     }
   }
   return problems;

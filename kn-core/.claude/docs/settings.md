@@ -64,7 +64,7 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
   it fails, code `maxBytes`), every failing schema keyword (codes `type`, `nullable`, `enum`,
   `minValue`, `maxValue`, `minLength`, `maxLength`, `pattern`, `format`, …), then the check the
   schema names in `x-kn-check` (`tier-code`, `time-zone`, `log-filter`, `window-of`,
-  `at-least-twice`, `response-header-profiles`).
+  `at-least-twice`, `holds`, `response-header-profiles`).
 - Tenant writes: the pipeline on `setting-values` in the caller's `TenantTx` (row, version and
   `ConfigChanged` commit together, C9). Its `setting-value-checks` validator runs checks 2, 3
   and 6 for generic CRUD too. Checks 2 and 4 run at stage 1a in core-authz's `setting-access`
@@ -252,3 +252,9 @@ platform only.
 segment>"}` on an integer schema; the value must be at least twice the sibling key's effective
 value in the write's context (`bulk.batch-timeout-seconds` names `batch-max-seconds`), code
 `minValue`. Unlike `window-of` (which may add `atLeast`), it takes exactly `name` and `sibling`.
+
+**`holds`** (kn-dev spec ops/ui-portability R7, `core_settings::value::CHECKS`, kn-protocol
+`definition-schema.v1`): the object form `{"name": "holds", "value": "<string>"}` on an array
+schema; the value must list that string, code `contains` ("must hold …"). The subset has no
+`contains` keyword, so the rule is a named check: `ui.portability.required-renderers` names
+`{"name": "holds", "value": "web"}`, so web can never be dropped from the required renderers.

@@ -28,6 +28,7 @@
         "VIEW_PROP_INVALID",
         "VIEW_PROP_REQUIRED",
         "VIEW_PROP_UNKNOWN",
+        "VIEW_RENDERER_MISSING",
         "VIEW_SETUP_CODE",
         "VIEW_SLOT_INVALID",
         "VIEW_SLOT_UNKNOWN",

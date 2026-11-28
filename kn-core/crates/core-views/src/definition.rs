@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::binding::{self, Position, is_binding};
 use crate::catalog::{Catalog, Descriptor};
+use crate::portability::{self, Refusal};
 use crate::value::check;
 use crate::{Limits, Report, Severity, child, forbidden, graph, is_name, record, state};
 
@@ -34,6 +35,8 @@ pub struct Input<'a> {
     pub catalog: &'a dyn Catalog,
     /// The effective limits.
     pub limits: Limits,
+    /// `ui.portability.required-renderers` (kn-dev spec ops/ui-portability R7, R8).
+    pub required_renderers: &'a [String],
 }
 
 #[derive(Clone, Copy)]
@@ -421,13 +424,7 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
             "This component cannot be a view node",
         );
     }
-    if walk.input.area != Area::Setup && descriptor.bundle.as_deref() == Some("setup") {
-        let message = match walk.input.area {
-            Area::Portal => "A view of area portal may not hold a setup block",
-            _ => "A view of area app may not hold a setup block",
-        };
-        walk.report.error("VIEW_SETUP_CODE", at, message);
-    }
+    portable(descriptor, at, walk);
     let major = |version: &str| version.split('.').next().map(str::to_owned);
     let version = members
         .get("componentVersion")
@@ -440,9 +437,67 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
             "The component's major differs",
         );
     }
+    record_actions(descriptor, members.get("props"), &child(at, "props"), walk);
     check_props(descriptor, members.get("props"), &child(at, "props"), walk);
     check_slots(descriptor, members.get("slots"), &child(at, "slots"), depth, walk);
     check_events(descriptor, members.get("events"), &child(at, "events"), walk);
+}
+
+/// Kn-dev spec ops/ui-portability R6, R8, R9: a view of another area than setup names no
+/// authoring code (checked first) and no runtime component a required renderer cannot draw.
+fn portable(descriptor: &Descriptor, at: &str, walk: &mut Walk<'_>) {
+    if walk.input.area == Area::Setup {
+        return;
+    }
+    match portability::refusal_of(
+        descriptor.authoring,
+        &descriptor.renderers,
+        walk.input.required_renderers,
+    ) {
+        None => {}
+        Some(Refusal::SetupCode) => {
+            let message = match walk.input.area {
+                Area::Portal => "A view of area portal may not hold a setup block",
+                _ => "A view of area app may not hold a setup block",
+            };
+            walk.report.error("VIEW_SETUP_CODE", at, message);
+        }
+        Some(Refusal::RendererMissing(missing)) => {
+            walk.report
+                .error("VIEW_RENDERER_MISSING", at, &portability::missing_message(&missing));
+        }
+    }
+}
+
+/// R9: the record-action keys a node's props name (a prop whose items are `x-kn-ref` to
+/// `components`) are checked like nodes, each at its own pointer. A key the catalog lacks is the
+/// props check's to report.
+fn record_actions(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &mut Walk<'_>) {
+    let (Some(props), Some(known)) = (
+        props.and_then(Value::as_object),
+        descriptor.props_schema.get("properties").and_then(Value::as_object),
+    ) else {
+        return;
+    };
+    for (name, value) in props {
+        let names_components = known
+            .get(name)
+            .and_then(|schema| schema.get("items"))
+            .and_then(|items| items.get("x-kn-ref"))
+            .and_then(|reference| reference.get("type"))
+            .and_then(Value::as_str)
+            == Some("components");
+        let Some(list) = value.as_array().filter(|_| names_components) else {
+            continue;
+        };
+        let catalog = walk.input.catalog;
+        for (index, key) in list.iter().enumerate() {
+            let Some(action) = key.as_str().and_then(|key| catalog.component(key)) else {
+                continue;
+            };
+            portable(action, &format!("{}/{index}", child(at, name)), walk);
+        }
+    }
 }
 
 fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &mut Walk<'_>) {

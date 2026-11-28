@@ -1,6 +1,5 @@
 ---
 source: kn-core/crates/kn-core/src/wiring.rs
-assertion_line: 595
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
@@ -621,6 +620,8 @@ ui-slot-assignments on write target: ui-views.name
 ui-slot-assignments on AnyCreate: components.bundle
 ui-slot-assignments on AnyCreate: components.key
 ui-slot-assignments on AnyCreate: components.placements
+ui-slot-assignments on AnyCreate: components.renderers
+ui-slot-assignments on AnyCreate: components.surface
 ui-slot-assignments on AnyCreate: ui-slot-assignments.active
 ui-slot-assignments on AnyCreate: ui-slot-assignments.area
 ui-slot-assignments on AnyCreate: ui-slot-assignments.collection
@@ -636,6 +637,8 @@ ui-slot-assignments on AnyUpdate: collections.name
 ui-slot-assignments on AnyUpdate: components.bundle
 ui-slot-assignments on AnyUpdate: components.key
 ui-slot-assignments on AnyUpdate: components.placements
+ui-slot-assignments on AnyUpdate: components.renderers
+ui-slot-assignments on AnyUpdate: components.surface
 ui-slot-assignments on AnyUpdate: profiles.name
 ui-slot-assignments on AnyUpdate: ui-slot-assignments.active
 ui-slot-assignments on AnyUpdate: ui-slot-assignments.area

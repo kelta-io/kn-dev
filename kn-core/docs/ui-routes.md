@@ -287,7 +287,8 @@ skip them: `ui_routes::check` covers those at load.
 | `routeParamUnbound` | `target`, `path` | A redirect needs a parameter this row lacks; a path change takes away a parameter an enabled redirect needs. |
 | `routePermissionUnknown` | `permissions` | A name is not a permission. |
 | `routeExternalInvalid` | `target` | An `external` URL is unsafe, or the row has path parameters or is of area `setup`. |
-| `routeSetupCode` | the attribute | A row outside the setup area names setup-bundle code. |
+| `routeSetupCode` | the attribute | A row outside the setup area names authoring code: a component whose `surface` is `authoring` (kn-dev spec ops/ui-portability R6; a module entry with no `surface` reads as authoring only in the setup bundle). |
+| `routeRendererMissing` | `target` | An `app` or `portal` row's component target lacks a renderer `ui.portability.required-renderers` lists (kn-dev spec ops/ui-portability R8). Judged only when the target has no other error, so an authoring target answers `routeSetupCode` alone (R9). |
 | `routeSetupPermission` | `permissions` | A `setup` row has no permission, or lists one that is not setup-grade (spec p2/41 R6, X13). |
 
 `propsSchema` runs only when the target changes, on literal top-level params: a stored row never

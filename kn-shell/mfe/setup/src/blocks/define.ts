@@ -15,5 +15,5 @@ export function defineBlock(key: string, Component: ComponentType<ViewComponentP
   if (contract === undefined) {
     throw new Error(`${key} has no compiled contract: run pnpm run catalog`);
   }
-  return { ...contract, bundle: 'setup', Component, messages: SETUP_MESSAGES };
+  return { ...contract, bundle: 'setup', surface: 'authoring', Component, messages: SETUP_MESSAGES };
 }

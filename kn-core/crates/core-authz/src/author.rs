@@ -437,7 +437,7 @@ pub(crate) async fn referenced_components(
         .tenant()
         .ok_or_else(|| WriteError::Internal("component lookup needs a tenant".into()))?;
     let query = sqlx::query_scalar::<_, sqlx::types::Json<Record>>(
-        "SELECT jsonb_build_object('key',key,'version',version,'placements',placements,'bundle',bundle, \
+        "SELECT jsonb_build_object('key',key,'version',version,'placements',placements,'bundle',bundle,'surface',surface,'renderers',renderers, \
          'propsSchema',props_schema,'events',events,'slots',slots,'authorPermission',author_permission) \
          FROM component WHERE tenant_id = $1 AND key = ANY($2)",
     )

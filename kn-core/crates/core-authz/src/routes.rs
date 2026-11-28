@@ -43,6 +43,7 @@ const PERMISSION_UNKNOWN: &str = "routePermissionUnknown";
 const EXTERNAL_INVALID: &str = "routeExternalInvalid";
 const AREA_UNKNOWN: &str = "routeAreaUnknown";
 const SETUP_CODE: &str = "routeSetupCode";
+const RENDERER_MISSING: &str = "routeRendererMissing";
 const SETUP_PERMISSION: &str = "routeSetupPermission";
 
 fn text<'a>(row: &'a Record, field: &str) -> &'a str {
@@ -91,8 +92,10 @@ struct Facts<'a> {
     component: Option<&'a Record>,
     /// The `ui-views` row the target names.
     view: Option<&'a Record>,
-    /// The keys of the setup bundle's code.
+    /// The keys of authoring code (kn-dev spec ops/ui-portability R6).
     setup_keys: &'a BTreeSet<&'a str>,
+    /// `ui.portability.required-renderers` (kn-dev spec ops/ui-portability R7).
+    required_renderers: &'a [String],
     /// The tenant's permission names.
     permissions: &'a BTreeSet<&'a str>,
     /// The setup-grade names: core's and the distribution modules' (the registry's).
@@ -335,6 +338,28 @@ fn setup_code_errors(after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
         .collect()
 }
 
+/// Kn-dev spec ops/ui-portability R8: a route of area `app` or `portal` whose `component` target
+/// names a runtime component a required renderer cannot draw. An authoring target is
+/// [`setup_code_errors`]' (R9), which runs first.
+fn renderer_errors(after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
+    let component_target = after.get("target").and_then(|t| t.get("kind")).and_then(Value::as_str) == Some("component");
+    let (true, true, Some(component)) = (
+        matches!(text(after, "area"), "app" | "portal"),
+        component_target,
+        facts.component,
+    ) else {
+        return Vec::new();
+    };
+    match core_views::portability::refusal(component, facts.required_renderers) {
+        Some(core_views::portability::Refusal::RendererMissing(missing)) => vec![error(
+            "target",
+            RENDERER_MISSING,
+            core_views::portability::missing_message(&missing),
+        )],
+        _ => Vec::new(),
+    }
+}
+
 /// A route whose redirects, once its path changed, could not fill its parameters.
 fn dependant_errors(before: Option<&Record>, after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
     if before.is_none_or(|row| text(row, "path") == text(after, "path")) {
@@ -391,6 +416,9 @@ fn row_errors(before: Option<&Record>, after: &Record, target: &Target, facts: &
     let mut errors = name_errors(before, after, facts.recorded, facts.module);
     errors.extend(path_errors(after, facts));
     errors.extend(setup_code_errors(after, facts));
+    if !errors.iter().any(|e| e.pointer() == "/data/attributes/target") {
+        errors.extend(renderer_errors(after, facts));
+    }
     if !errors.iter().any(|e| e.pointer() == "/data/attributes/target") {
         errors.extend(target_errors(after, target, changed, facts));
     }
@@ -458,6 +486,7 @@ impl ValidatorHook for RouteRules {
                 return Err(refusal);
             }
             let components = crate::author::referenced_components(tx, target_value, None).await?;
+            let required_renderers = crate::portability::required(tx).await?;
             let permissions = rows(&context, tx, PERMISSIONS).await?;
             let view = match target.kind {
                 TargetKind::View => by_key(&context, tx, UI_VIEWS, "name", &target.reference).await?,
@@ -473,6 +502,7 @@ impl ValidatorHook for RouteRules {
                 component: components.iter().find(|row| text(row, "key") == target.reference),
                 view: view.as_ref(),
                 setup_keys: &ui_manifest::setup_keys(&components),
+                required_renderers: &required_renderers,
                 permissions: &permissions.iter().map(|row| text(row, "name")).collect(),
                 setup_grade: context.registry.setup_grade(),
                 module: context

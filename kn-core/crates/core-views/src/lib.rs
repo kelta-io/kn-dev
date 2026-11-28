@@ -14,6 +14,7 @@ mod chrome;
 mod definition;
 mod graph;
 mod metadata;
+pub mod portability;
 mod record;
 mod state;
 mod value;

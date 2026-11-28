@@ -218,7 +218,8 @@ const DEFINITION: &str = "SELECT active, published, area, required_permission, \
 
 /// Components of the tenant, at most `$2` rows.
 const COMPONENTS: &str = "SELECT jsonb_build_object('key', key, 'version', version, 'placements', placements, \
-     'bundle', bundle, 'propsSchema', props_schema, 'events', events, 'slots', slots) \
+     'bundle', bundle, 'surface', surface, 'renderers', renderers, 'propsSchema', props_schema, 'events', events, \
+     'slots', slots) \
      FROM component WHERE tenant_id = $1 ORDER BY key LIMIT $2";
 const ROUTES: &str = "SELECT name FROM ui_route WHERE tenant_id = $1";
 /// What placing or changing a `flow.launch` needs (kn-dev spec p3/12 C13), and what a caller of
@@ -781,12 +782,17 @@ impl Views {
         let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition, &known)
             .await
             .map_err(ApiError::from)?;
+        // Kn-dev spec ops/ui-portability R10: the validation reports what a write would refuse.
+        let required_renderers = crate::portability::required(&mut Tx::Tenant(&mut tx))
+            .await
+            .map_err(ApiError::from)?;
         let report = core_views::validate(&Input {
             definition,
             published,
             area,
             catalog: &catalog,
             limits: bounds.limits,
+            required_renderers: &required_renderers,
         });
         self.still_holds(subject, &ticket)?;
         tx.commit().await.map_err(|e| ApiError::busy(&e))?;
@@ -1249,12 +1255,15 @@ impl ValidatorHook for ViewDefinition {
             let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known).await?;
             let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
             let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
+            // Kn-dev spec ops/ui-portability R8, R10: every write runs the full check.
+            let required_renderers = crate::portability::required(tx).await?;
             let report = core_views::validate(&Input {
                 definition,
                 published,
                 area,
                 catalog: &catalog,
                 limits: bounds.limits,
+                required_renderers: &required_renderers,
             });
             if !report.valid() {
                 return Err(WriteError::View {

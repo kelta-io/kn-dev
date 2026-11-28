@@ -24,6 +24,7 @@ core-model.workspace = true
 core-protection.workspace = true
 core-query.workspace = true
 core-settings.workspace = true
+core-views.workspace = true
 futures.workspace = true
 http.workspace = true
 jiff.workspace = true

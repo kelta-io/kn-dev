@@ -29,7 +29,7 @@ import { BlocksProvider, useBlocks } from '../context.tsx';
 import type { RecordFormControls } from '../RecordForm.tsx';
 import { type SectionTab, type SectionTabRegister, SectionTabs } from '../record-page.tsx';
 import { isUserToken } from '../userToken.ts';
-import { compatible, contractProblems, isBinding, stateRefProblems } from './check.ts';
+import { compatible, contractProblems, isAuthoring, isBinding, stateRefProblems } from './check.ts';
 import {
   type ActionFailure,
   type ActionFailureCode,
@@ -63,7 +63,7 @@ export interface ViewRuntimeProps {
   readonly routeParams: Readonly<Record<string, string | boolean>>;
   /** Tenant and principal: a change clears everything before paint. */
   readonly principalKey: string;
-  /** True under a route of area `setup`: only then does a `bundle: setup` key resolve (spec p2/41). */
+  /** True under a route of area `setup`: only then does an `authoring` key resolve (spec p2/41; ops/ui-portability R6). */
   readonly setupRoute?: boolean | undefined;
   /** The text of a `$message` key. Absent or undefined renders the key, visibly. */
   readonly message?: ((key: string, values: Readonly<Record<string, unknown>>) => string | undefined) | undefined;
@@ -458,8 +458,7 @@ function ComponentView({ node }: { readonly node: ViewDefinitionComponentNode })
   const t = useT();
   const testId = `view-node-${node.id}`;
   const entry = registry.get(node.type);
-  const usable =
-    entry !== undefined && compatible(entry, node.componentVersion) && (entry.bundle !== 'setup' || setupRoute);
+  const usable = entry !== undefined && compatible(entry, node.componentVersion) && (!isAuthoring(entry) || setupRoute);
   const broken = useMemo(() => {
     if (!usable) {
       return false;

@@ -6,7 +6,13 @@
 import type { ViewRenderDocumentEffectiveLimits } from '@kn/sdk';
 import { describe, expect, it } from 'vitest';
 import corpus from '../../../sdk/src/schemas/view-corpus.v1.json' with { type: 'json' };
-import { catalogProblems, limitProblems, structureProblems, type ViewComponentContract } from './check.ts';
+import {
+  catalogProblems,
+  limitProblems,
+  portabilityProblems,
+  structureProblems,
+  type ViewComponentContract,
+} from './check.ts';
 import type { ValueSchema } from './values.ts';
 
 interface CorpusCase {
@@ -14,6 +20,13 @@ interface CorpusCase {
   readonly valid: boolean;
   readonly errors: readonly { readonly code: string; readonly pointer: string }[];
   readonly definition: unknown;
+  /** Kn-dev spec ops/ui-portability: the view's area (default `app`) and the required renderers. */
+  readonly area?: 'app' | 'portal' | 'setup';
+  readonly requiredRenderers?: readonly string[];
+  /** The errors are all the validator reports. */
+  readonly onlyErrors?: boolean;
+  /** A rule the client's mirror does not hold (record actions, R12). */
+  readonly serverOnly?: boolean;
 }
 
 const catalog = new Map<string, ViewComponentContract>(
@@ -27,23 +40,32 @@ const catalog = new Map<string, ViewComponentContract>(
       events: entry.events.map((event: { readonly name: string } | string) =>
         typeof event === 'string' ? event : event.name,
       ),
+      surface: (entry as { readonly surface?: 'runtime' | 'authoring' }).surface ?? null,
+      renderers: (entry as { readonly renderers?: readonly string[] }).renderers ?? null,
     },
   ]),
 );
 
-const problems = (definition: unknown) => [
+const problems = (definition: unknown, { area = 'app', requiredRenderers = ['web'] }: Partial<CorpusCase>) => [
   ...structureProblems(definition),
   ...catalogProblems(definition, (key) => catalog.get(key)),
+  ...portabilityProblems(definition, (key) => catalog.get(key), { area, requiredRenderers }),
 ];
 
 describe('view-corpus.v1', () => {
-  it.each(corpus.cases as readonly CorpusCase[])('$name', ({ definition, valid, errors }) => {
-    const found = problems(definition);
-    if (valid) {
+  it.each(corpus.cases as readonly CorpusCase[])('$name', (item) => {
+    const found = problems(item.definition, item);
+    if (item.serverOnly === true) {
+      return;
+    }
+    if (item.valid) {
       expect(found).toEqual([]);
     }
-    for (const error of errors) {
+    for (const error of item.errors) {
       expect(found).toContainEqual(error);
+    }
+    if (item.onlyErrors === true) {
+      expect(found).toHaveLength(item.errors.length);
     }
   });
 });
