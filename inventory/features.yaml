@@ -4782,6 +4782,7 @@
     - "kn-acc:api/tests/harness/push-device.spec.ts"
   notes: |
     finding: no per-tenant VAPID keys; key rotation invalidates every subscription.
+    Spec p8/02 R52 builds the APNs channel and a JSON:API device registry (`push-devices`) in kn-notify for the Apple app; Web Push and FCM wait for the web and Android renderers.
 
 - id: files.attachments
   name: "Record attachments (presigned upload, finalize, delete)"
@@ -7262,14 +7263,15 @@
   tests: []
   notes: |
     finding: no Playwright offline e2e; offline list reads are best-effort.
+    Spec p8/02 R47 and §5 Q3: the native app keeps only the last answers in memory with a stale banner and queues no writes; a replica is a later slice if a field-work tenant needs it.
 
 - id: shell.pwa-native
   name: "PWA and native (Capacitor) shell"
   area: shell
-  decision: later
-  decisionSource: draft
-  why: "no usage signal"
-  target: { repo: kn-shell, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "Craig 2026-11-27 and 2026-11-28: no Capacitor or Tauri WebView shell; native apps are fully native renderers over kn-ui-core (Apple: one SwiftUI app for iPhone, iPad and Mac, spec p8/02; Android and desktop: their own p8 slices)"
+  target: { repo: kn-apple, phase: 8 }
   status: partial
   owns:
     - "status-row:pwa-native-shell"
@@ -7277,7 +7279,25 @@
   docs: []
   tests: []
   notes: |
-    untestable: on-device native push is toolchain-bound and not in CI; installability can be smoke-tested.
+    planned: slice p8/02
+    The Apple job moves to `shell.native-apple`; on-device push is APNs through kn-notify (spec p8/02 R52), tested with `xcrun simctl push` in XCUITest.
+    Today: `kelta-ui/app/src/push/deviceRegistration.ts` (the Capacitor push hook, a no-op off native).
+
+- id: shell.native-apple
+  name: "Native Apple app (one SwiftUI app for iPhone, iPad and Mac over kn-ui-core)"
+  area: shell
+  decision: change
+  decisionSource: reviewed
+  why: "Craig 2026-11-28: one multiplatform SwiftUI app (native macOS, not Catalyst), user-facing side only, fully native over the shared Rust UI core through uniffi; the apple renderer of spec ops/ui-portability"
+  target: { repo: kn-apple, phase: 8 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    planned: slice p8/02
+    Kelta Next only: today's Kelta has no native renderer (spec p8/02 → Reference). Depends on `p2/xx-ui-core` (W3) and `p8/xx-native-auth` (W7). The watch companion is spec p8/02 §5 Q1.
 
 - id: core.query.hierarchy
   name: "Tree filter operators and the cycle check (ancestorsOf, descendantOf, HIERARCHY_CYCLE)"
