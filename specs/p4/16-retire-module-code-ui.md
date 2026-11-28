@@ -263,7 +263,11 @@ order below, Q3 keep the fallback.
   their pages break. **Answer:** three PRs in this slice, each green on its own: (1) G1,
   G2, G6–G9 and the W4 parts it needs, if not already merged; (2) kn-files 1.1.0 and
   kn-observability 1.2.0 as views, plus kn-support's release (D2), plus C8's migration; (3) C1–C7
-  and C12–C21. Every PR waits for Craig's review (rule 10).
+  and C12–C21. Every PR waits for Craig's review (rule 10). **Split (planning session,
+  2026-11-27):** PR 2 is two PRs. 2a is kn-files 1.1.0 as views, kn-support's release and C8's
+  migration, whose table maps only keys that have a replacement. 2b is C10, kn-observability
+  1.2.0. C10 lands after the W4 controls spec (p2/43, `kn.chart`, `kn.stat`,
+  `kn.date-range-input`) builds G3–G5, and PR 3 waits for 2b.
 - **Q3. A tenant version's component with no replacement** (C8's fallback). None exists outside
   tests. **Answer:** keep the `kn.empty-state` fallback, so the migration never fails on
   data it cannot map.
