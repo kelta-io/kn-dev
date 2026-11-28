@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decodeEntities, htmlDocument, htmlText, parseHtml, safeHref } from './html.ts';
+import { decodeEntities, htmlText, parseHtml, safeHref } from './html.ts';
+import { htmlDocument } from './web/htmlDocument.ts';
 
 describe('html', () => {
   it('reads tags, attributes and entities as data', () => {

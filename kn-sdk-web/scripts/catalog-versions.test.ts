@@ -68,6 +68,36 @@ describe('component versions', () => {
     );
   });
 
+  it('setting surface and renderers for the first time is no change (ops/ui-portability R5)', () => {
+    const { surface: _s, renderers: _r, ...unclassified } = buttonDescriptor;
+    const classified = changed(buttonDescriptor, '1.0.0', (copy) => {
+      copy.surface = 'runtime';
+      copy.renderers = ['web'];
+    });
+    expect(versionProblems([unclassified as ComponentDescriptor], [classified])).toEqual([]);
+  });
+
+  it('an added renderer is a minor change, a removed one or a changed surface a major one (R5)', () => {
+    const base = changed(buttonDescriptor, '1.0.0', (copy) => {
+      copy.surface = 'runtime';
+      copy.renderers = ['web'];
+    });
+    const added = changed(base, '1.0.0', (copy) => {
+      copy.renderers = ['web', 'apple'];
+    });
+    expect(versionProblems([base], [added])).toEqual(['kn.button: renderers changed; raise version 1.0.0']);
+    expect(versionProblems([base], [{ ...added, version: '1.1.0' }])).toEqual([]);
+    const removed = changed(added, '1.1.0', (copy) => {
+      copy.renderers = ['web'];
+    });
+    expect(versionProblems([added], [removed])[0]).toContain('renderer apple removed');
+    expect(versionProblems([added], [{ ...removed, version: '2.0.0' }])).toEqual([]);
+    const authoring = changed(base, '1.1.0', (copy) => {
+      copy.surface = 'authoring';
+    });
+    expect(versionProblems([base], [authoring])[0]).toContain('surface changed from runtime to authoring');
+  });
+
   it('a lower version fails', () => {
     const released = changed(buttonDescriptor, '2.0.0', () => {});
     expect(versionProblems([released], [buttonDescriptor])).toEqual([

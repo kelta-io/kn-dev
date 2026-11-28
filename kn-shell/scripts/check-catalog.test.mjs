@@ -1,4 +1,4 @@
-// `catalog.mjs`'s checks (kn-dev spec p2/09 S1, S2, S4): this checkout passes, and each change
+// `catalog.mjs`'s checks (kn-dev spec p2/09 S1, S2, S4; ops/ui-portability R1–R4 in S2, R13 as S5): this checkout passes, and each change
 // below fails its check. `pnpm run test` runs it with `node --test`.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,14 +9,19 @@ import {
   canonicalPretty,
   checkCatalog,
   entryProblems,
+  menuActionKeys,
   merge,
   placementProblems,
+  RENDERER_WEB_FILE,
   registryKeys,
   routeProblems,
   shellActionKeys,
   shellBlockContracts,
   shellBlockKeys,
+  slotComponentKeys,
   sources,
+  surfaceProblems,
+  webManifest,
 } from './catalog.mjs';
 
 /** A minimal valid descriptor. */
@@ -168,10 +173,93 @@ describe('catalog', () => {
       'S2: Bad.Key: placements are not a list of distinct values',
       'S2: Bad.Key: placement nowhere is not route, record-action or view',
       'S2: Bad.Key: placement nowhere is not route, record-action or view',
+      'S2: Bad.Key: a placed entry needs surface runtime or authoring',
+      'S2: Bad.Key: renderers is not a unique list of web, apple, android, desktop that holds web',
       'S2: Bad.Key: prop links is not a camelCase name outside links and relationships',
       'S2: Bad.Key: prop ok.Bad is not a camelCase name outside links and relationships',
       'S2: Bad.Key: events are not ordered by name',
     ]);
+  });
+
+  it('every setup-bundle key is authoring, every other placed key runtime with web (ops/ui-portability R4)', () => {
+    const { records } = JSON.parse(readFileSync(new URL('../catalog/components.json', import.meta.url), 'utf8'));
+    const placed = records.filter((entry) => entry.placements.length > 0);
+    assert.ok(placed.length > 0);
+    for (const entry of placed) {
+      if (entry.bundle === 'setup') {
+        assert.equal(entry.surface, 'authoring', entry.key);
+        assert.deepEqual(entry.renderers, ['web'], entry.key);
+      } else {
+        assert.equal(entry.surface, 'runtime', entry.key);
+        assert.deepEqual(entry.renderers, ['web'], entry.key);
+      }
+    }
+    for (const entry of records.filter((entry) => entry.placements.length === 0)) {
+      assert.equal(entry.surface, undefined, entry.key);
+      assert.equal(entry.renderers, undefined, entry.key);
+    }
+  });
+
+  it('S2: a setup expose is generated as authoring, drawn by web (R3)', () => {
+    const exposes = { 'core.block': { kind: 'block' } };
+    const [entry] = merge([{ name: 'test', descriptors: [descriptor('core.block', ['view'])] }], [], exposes).records;
+    assert.equal(entry.surface, 'authoring');
+    assert.deepEqual(entry.renderers, ['web']);
+    assert.deepEqual(entryProblems(entry), []);
+  });
+
+  it('S2: surface and renderers follow component.v1 (R1–R3)', () => {
+    const runtime = { ...descriptor('kn.a', ['view']), surface: 'runtime', renderers: ['web'] };
+    assert.deepEqual(surfaceProblems(runtime), []);
+    assert.deepEqual(surfaceProblems(descriptor('kn.a', ['view'])), [
+      'a placed entry needs surface runtime or authoring',
+      'renderers is not a unique list of web, apple, android, desktop that holds web',
+    ]);
+    assert.deepEqual(surfaceProblems({ ...descriptor('kn.a'), surface: 'runtime', renderers: ['web'] }), [
+      'a code-only entry has no surface or renderers',
+    ]);
+    assert.deepEqual(surfaceProblems({ ...runtime, renderers: ['apple'] }), [
+      'renderers is not a unique list of web, apple, android, desktop that holds web',
+    ]);
+    assert.deepEqual(surfaceProblems({ ...runtime, surface: 'authoring', renderers: ['web', 'apple'] }), [
+      'an authoring entry is drawn by web only',
+    ]);
+    assert.deepEqual(surfaceProblems({ ...runtime, bundle: 'setup' }), ['a setup-bundle entry is authoring']);
+    // A shell-owned setup page may be authoring without the bundle.
+    assert.deepEqual(surfaceProblems({ ...runtime, surface: 'authoring' }), []);
+  });
+
+  it('renderer-web.json is current (ops/ui-portability R13, S5)', () => {
+    assert.equal(readFileSync(RENDERER_WEB_FILE, 'utf8'), canonicalPretty(webManifest()));
+    const manifest = webManifest({
+      blocks: [{ key: 'kn.stack' }],
+      registry: ['shell.view'],
+      exposes: { 'core.act': { kind: 'action' }, 'kn.wizard': { kind: 'block' }, setup: { kind: 'chrome' } },
+      shellActions: ['core.approvals.submit'],
+      shellBlocks: ['kn.documents'],
+      slots: ['kn.action-button'],
+      menuActions: ['shell.sign-out'],
+    });
+    assert.deepEqual(manifest, {
+      renderer: 'web',
+      components: {
+        'record-action': ['core.act', 'core.approvals.submit'],
+        route: ['shell.view'],
+        slot: ['kn.action-button'],
+        view: ['kn.documents', 'kn.stack', 'kn.wizard'],
+      },
+      menuActions: ['shell.sign-out'],
+    });
+    assert.deepEqual(
+      slotComponentKeys("const SLOT_COMPONENTS = {\n  'kn.a': x,\n  'kn.b': y,\n};\nconst other = {\n  'kn.c': z,\n};"),
+      ['kn.a', 'kn.b'],
+    );
+    assert.deepEqual(
+      menuActionKeys(
+        "const actions = {\n    'shell.sign-out': x,\n    'shell.api-tokens': y,\n  };\nif (row.action === 'shell.density') {}",
+      ),
+      ['shell.api-tokens', 'shell.density', 'shell.sign-out'],
+    );
   });
 
   it('S2: the file is the components record file in canonical form', () => {

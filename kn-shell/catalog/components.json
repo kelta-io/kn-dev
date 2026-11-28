@@ -27,7 +27,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -73,7 +77,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -119,7 +127,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -165,7 +177,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -211,7 +227,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -271,7 +291,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -362,7 +386,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -406,7 +434,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -466,7 +498,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -530,7 +566,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -578,7 +618,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -618,7 +662,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -662,7 +710,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -697,7 +749,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -732,7 +788,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -784,7 +844,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -832,7 +896,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -912,7 +980,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -960,7 +1032,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -1008,7 +1084,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -1094,7 +1174,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": "action-button"
@@ -1157,7 +1241,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -1344,7 +1432,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -1398,7 +1490,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -1576,7 +1672,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -1673,7 +1773,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": "builder-canvas"
@@ -1702,7 +1806,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": "builder-diagnostics"
@@ -1731,7 +1839,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": "builder-inspector"
@@ -1760,7 +1872,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": "builder-palette"
@@ -1839,6 +1955,9 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The label, and an optional icon.",
@@ -1846,6 +1965,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -2046,7 +2166,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -2080,7 +2204,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -2142,7 +2270,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -2216,7 +2348,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -2270,7 +2406,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -2544,7 +2684,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -2607,7 +2751,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -2696,6 +2844,9 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Audit columns in display order.",
@@ -2708,6 +2859,7 @@
           "name": "filters"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -2754,7 +2906,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -2889,7 +3045,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -2941,7 +3101,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -3225,7 +3389,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -3314,7 +3482,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -3459,7 +3631,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -3636,7 +3812,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -3720,7 +3900,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -3930,7 +4114,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": "favorite-toggle"
@@ -4188,7 +4376,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -4410,7 +4602,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -4687,7 +4883,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -4939,7 +5139,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -5206,7 +5410,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -5242,6 +5450,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The items.",
@@ -5249,6 +5460,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -5509,7 +5721,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -6069,7 +6285,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -6162,7 +6382,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -6262,7 +6486,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -6425,7 +6653,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -6605,7 +6837,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -6707,7 +6943,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -6758,7 +6998,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -6873,7 +7117,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -7013,7 +7261,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -7051,7 +7303,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -7155,6 +7411,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The page's content.",
@@ -7162,6 +7421,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -7208,6 +7468,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Buttons beside the title.",
@@ -7220,6 +7483,7 @@
           "name": "description"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -7253,7 +7517,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -7357,7 +7625,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": "profile-editor-page"
@@ -7403,7 +7675,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -7459,6 +7735,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Controls of an actions column.",
@@ -7466,6 +7745,7 @@
           "name": "actions"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -7499,6 +7779,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Quota columns in display order.",
@@ -7511,6 +7794,7 @@
           "name": "heading"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -7654,7 +7938,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -7805,6 +8093,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Replaces the field list and related lists. Its blocks read this block's record.",
@@ -7827,6 +8118,7 @@
           "name": "tabs"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -7967,7 +8259,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -8124,6 +8420,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Replaces the flat fields: record sections holding record controls.",
@@ -8131,6 +8430,7 @@
           "name": "sections"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -8210,7 +8510,11 @@
         "required": [],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": "record-header"
@@ -8324,7 +8628,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -8629,7 +8937,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -8993,7 +9305,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -9053,6 +9369,9 @@
         "required": [],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Record fields, record controls and other blocks.",
@@ -9060,6 +9379,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": "record-section"
@@ -9157,7 +9477,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -9227,7 +9551,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -9336,7 +9664,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -9608,7 +9940,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -9679,6 +10015,9 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "Buttons beside the title.",
@@ -9691,6 +10030,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -9896,7 +10236,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -9954,7 +10298,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -9988,7 +10336,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -10052,6 +10404,9 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The header bar: brand, links, breadcrumb, user menu.",
@@ -10069,6 +10424,7 @@
           "name": "sidebar"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": "setup-frame"
@@ -10128,7 +10484,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -10203,7 +10563,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": "setup-stats"
@@ -10275,6 +10639,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The panel of tab 1.",
@@ -10297,6 +10664,7 @@
           "name": "tab4"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -10336,7 +10704,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -10478,6 +10850,9 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The items.",
@@ -10485,6 +10860,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -10655,6 +11031,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The head and body.",
@@ -10662,6 +11041,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -10692,6 +11072,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The rows.",
@@ -10699,6 +11082,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -10729,6 +11113,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The cell's content.",
@@ -10736,6 +11123,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -10766,6 +11154,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The header rows.",
@@ -10773,6 +11164,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -10803,6 +11195,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The header's content.",
@@ -10810,6 +11205,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -10840,6 +11236,9 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The cells.",
@@ -10847,6 +11246,7 @@
           "name": "children"
         }
       ],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": null
@@ -11017,7 +11417,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -11117,7 +11521,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -11281,7 +11689,11 @@
         },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -11613,7 +12025,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -11685,7 +12101,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -11760,6 +12180,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The builder's blocks.",
@@ -11767,6 +12190,7 @@
           "name": "children"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -11811,7 +12235,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -11923,6 +12351,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The wizard steps, in order.",
@@ -11930,6 +12361,7 @@
           "name": "steps"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [
           {
@@ -11999,6 +12431,9 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
           "description": "The step's blocks.",
@@ -12006,6 +12441,7 @@
           "name": "children"
         }
       ],
+      "surface": "authoring",
       "testIds": {
         "parts": [],
         "root": null
@@ -12033,7 +12469,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [],
         "root": "unauthorized-page"
@@ -12066,7 +12506,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -12132,7 +12576,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -12177,7 +12625,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -12215,7 +12667,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -12257,7 +12713,11 @@
         "properties": {},
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
@@ -12317,7 +12777,11 @@
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [],
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {

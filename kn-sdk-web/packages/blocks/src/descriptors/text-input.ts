@@ -10,6 +10,8 @@ export const textInputDescriptor: ComponentDescriptor = {
   icon: 'text-cursor-input',
   version: '1.0.0',
   placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'TextInput',

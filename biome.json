@@ -31,6 +31,7 @@
       "!kn-sdk-web/packages/mfe-vite/test/vectors",
       "!kn-shell/catalog/components.json",
       "!kn-shell/catalog/module-surface.json",
+      "!kn-shell/catalog/renderer-web.json",
       "!kn-shell/mfe/setup/src/blocks/compiled.json",
       "!kn-shell/src/views/compiled.json",
       "!kn-shell/test/fixtures/flow-corpus.v1.json"
@@ -252,6 +253,38 @@
                     "message": "spec p2/09 S3: descriptors are admin data the catalog page reads from GET /api/components; runtime code never imports them."
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "kn-sdk-web/packages/blocks/src/**/*.ts",
+        "kn-sdk-web/packages/blocks/src/view-runtime/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!**/*.stories.tsx",
+        "!kn-sdk-web/packages/blocks/src/testing/**",
+        "!kn-sdk-web/packages/blocks/src/web/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "window": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell.",
+                  "document": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell.",
+                  "localStorage": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell.",
+                  "sessionStorage": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell.",
+                  "MutationObserver": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell.",
+                  "location": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell.",
+                  "globalThis": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell.",
+                  "self": "spec ops/ui-portability R16: shared logic runs on every host (native renderers have no browser); a web-only implementation of a port sits in packages/blocks/src/web/ or in kn-shell."
+                }
               }
             }
           }

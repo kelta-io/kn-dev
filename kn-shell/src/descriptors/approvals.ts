@@ -19,6 +19,8 @@ function approvalDescriptor(
     icon,
     version: '1.0.0',
     placements: ['record-action'],
+    surface: 'runtime',
+    renderers: ['web'],
     codeExport: null,
     propsSchema: {
       type: 'object',

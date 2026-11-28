@@ -10,6 +10,8 @@ export const recordFormDescriptor: ComponentDescriptor = {
   icon: 'pencil',
   version: '1.3.0',
   placements: ['route', 'view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordForm',

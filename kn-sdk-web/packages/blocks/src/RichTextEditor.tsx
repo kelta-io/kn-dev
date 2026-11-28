@@ -41,7 +41,7 @@ import {
   type TextFormatType,
 } from 'lexical';
 import { type FocusEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { htmlDocument } from './html.ts';
+import { htmlDocument } from './web/htmlDocument.ts';
 
 /** Tag of the editor's own imports: they are not edits. */
 const IMPORT = 'kn-import';

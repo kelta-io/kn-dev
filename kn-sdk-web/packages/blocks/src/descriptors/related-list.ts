@@ -10,6 +10,8 @@ export const relatedListDescriptor: ComponentDescriptor = {
   icon: 'list',
   version: '1.0.0',
   placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RelatedList',

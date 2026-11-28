@@ -9,6 +9,8 @@ export const favoriteToggleDescriptor: ComponentDescriptor = {
   icon: 'star',
   version: '1.0.0',
   placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'FavoriteToggle',

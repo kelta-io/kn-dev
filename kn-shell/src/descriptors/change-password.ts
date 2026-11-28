@@ -9,6 +9,8 @@ export const changePasswordDescriptor: ComponentDescriptor = {
   icon: 'key-round',
   version: '1.0.0',
   placements: ['route'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: null,
   propsSchema: {
     type: 'object',

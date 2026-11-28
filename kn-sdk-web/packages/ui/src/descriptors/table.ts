@@ -9,6 +9,8 @@ export const tableDescriptor: ComponentDescriptor = {
   icon: 'table',
   version: '1.1.0',
   placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/ui',
     name: 'Table',

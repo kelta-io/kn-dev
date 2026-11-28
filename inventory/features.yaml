@@ -7279,13 +7279,18 @@
   decisionSource: reviewed
   why: "Craig 2026-11-27: web, desktop and fully native apps show the same UI from the same metadata; components carry surface and renderers, kn-core refuses what a required renderer cannot draw, CI checks renderer coverage, shared code uses host ports instead of browser globals"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - scripts/test_ui_portability.py
+    - kn-shell/scripts/check-catalog.test.mjs
+    - kn-sdk-web/scripts/guards.test.ts
+    - kn-sdk-web/scripts/catalog-versions.test.ts
   notes: |
-    Spec specs/ops/ui-portability.md (draft, 2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
+    Built so far (PR 1 of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17). Pending: the kn-core publish check and its mirrors (R6–R12), the ports (R18–R24, R33, R34), the theme scale (R35, R36), rich text (R25–R32).
+    Spec specs/ops/ui-portability.md (2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
     Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).
 
 - id: shell.i18n-bundles

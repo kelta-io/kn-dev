@@ -10,6 +10,8 @@ export const appConsentsDescriptor: ComponentDescriptor = {
   icon: 'key',
   version: '1.0.0',
   placements: ['route'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: null,
   propsSchema: {
     type: 'object',

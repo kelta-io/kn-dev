@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json",
   "title": "Component v1 (a component descriptor)",
-  "description": "The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.",
+  "description": "The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements`, `testIds`, `surface` or `renderers` changes it (see `version`). `surface` and `renderers` (kn-dev spec ops/ui-portability) say who sees a placed component and which renderers draw it. The record API serves an unset optional field as `null` and adds the four audit attributes.",
   "type": "object",
   "required": [
     "key",
@@ -55,7 +55,7 @@
     "version": {
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
-      "description": "The component's contract version (semver)."
+      "description": "The component's contract version (semver). Any change to `propsSchema`, `events`, `slots`, `placements`, `testIds`, `surface` or `renderers` changes it: a removal, a newly required prop, a changed `surface` or a removed renderer is a major change, an added renderer a minor one (kn-dev spec ops/ui-portability R5). Setting `surface` and `renderers` on a descriptor that had neither is not a change."
     },
     "placements": {
       "type": "array",
@@ -66,8 +66,39 @@
       "description": "Where metadata may name the component. Empty: code only (documented, importable through `codeExport`, never named by metadata)."
     },
     "bundle": {
-      "enum": ["setup", null],
-      "description": "`setup`: the component's code ships in the setup bundle (kn-dev spec p2/33 C7, generated from `mfe/setup/exposes.json`). A view of area `app` may not hold one (`VIEW_SETUP_CODE`, spec p2/41), and the runtime loads it only under a setup route. Absent or null: the shell's own code."
+      "enum": [
+        "setup",
+        null
+      ],
+      "description": "`setup`: the component's code ships in the setup bundle (kn-dev spec p2/33 C7, generated from `mfe/setup/exposes.json`), the web loading hint. The runtime loads it only under a setup route. A setup entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent or null: the shell's own code."
+    },
+    "surface": {
+      "enum": [
+        "runtime",
+        "authoring",
+        null
+      ],
+      "description": "Who sees the component (kn-dev spec ops/ui-portability R1, C1). `runtime`: an end-user page part, drawn by every renderer in `renderers`. `authoring`: designer or setup code, which runs on web only (and on desktop in the embedded web shell), so `renderers` is exactly `[\"web\"]`; a view of area `app` or `portal`, a route of another area than `setup` and an `app` slot may not name it (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Set exactly when `placements` is not empty (absent or null otherwise); a placed module descriptor may omit it until spec p4/16 removes module components, and reads as `runtime` with `renderers: [\"web\"]`."
+    },
+    "renderers": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "web",
+          "apple",
+          "android",
+          "desktop"
+        ]
+      },
+      "contains": {
+        "const": "web"
+      },
+      "description": "The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`. Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`). Set exactly when `surface` is."
     },
     "authorPermission": {
       "type": [
@@ -113,6 +144,123 @@
       "$ref": "#/$defs/a11y"
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "bundle"
+        ],
+        "properties": {
+          "bundle": {
+            "const": "setup"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "surface"
+        ],
+        "properties": {
+          "surface": {
+            "const": "authoring"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "surface"
+        ],
+        "properties": {
+          "surface": {
+            "const": "authoring"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "renderers"
+        ],
+        "properties": {
+          "renderers": {
+            "const": [
+              "web"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "placements": {
+            "maxItems": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "surface": {
+            "const": null
+          },
+          "renderers": {
+            "const": null
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "surface"
+        ],
+        "properties": {
+          "surface": {
+            "enum": [
+              "runtime",
+              "authoring"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "renderers"
+        ],
+        "properties": {
+          "renderers": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "renderers"
+        ],
+        "properties": {
+          "renderers": {
+            "type": "array"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "surface"
+        ],
+        "properties": {
+          "surface": {
+            "enum": [
+              "runtime",
+              "authoring"
+            ]
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "placement": {
       "description": "`route`: a `ui-routes` target of kind `component` (a page). `record-action`: a key in `kn.record-detail`'s `actions` prop (a record action). `view`: a node of a `ui-views` definition (kn-dev spec p2/29): only components safe as declarative nodes, never a provider, a hook or a router-only component. `slot`: a `ui-slot-assignments` target of kind `component` (kn-dev spec p2/34 C2), opted into per component; it receives no token and no action power beyond its descriptor.",

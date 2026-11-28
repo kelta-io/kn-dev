@@ -9,6 +9,8 @@ export const apiTokensDescriptor: ComponentDescriptor = {
   icon: 'key',
   version: '1.1.0',
   placements: ['route'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: null,
   propsSchema: {
     type: 'object',

@@ -10,6 +10,8 @@ export const actionButtonDescriptor: ComponentDescriptor = {
   icon: 'link',
   version: '1.0.0',
   placements: ['view', 'slot'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'ActionButton',

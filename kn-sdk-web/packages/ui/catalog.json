@@ -334,6 +334,9 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The label, and an optional icon.",
@@ -341,6 +344,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -858,6 +862,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The items.",
@@ -865,6 +872,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -1494,6 +1502,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The page's content.",
@@ -1501,6 +1512,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -1547,6 +1559,9 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "Buttons beside the title.",
@@ -1559,6 +1574,7 @@
         "name": "description"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -1659,6 +1675,9 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "Buttons beside the title.",
@@ -1671,6 +1690,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -1920,6 +1940,9 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The items.",
@@ -1927,6 +1950,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -2097,6 +2121,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The head and body.",
@@ -2104,6 +2131,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -2134,6 +2162,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The rows.",
@@ -2141,6 +2172,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -2171,6 +2203,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The cell's content.",
@@ -2178,6 +2213,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -2208,6 +2244,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The header rows.",
@@ -2215,6 +2254,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -2245,6 +2285,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The header's content.",
@@ -2252,6 +2295,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
@@ -2282,6 +2326,9 @@
       "properties": {},
       "type": "object"
     },
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "description": "The cells.",
@@ -2289,6 +2336,7 @@
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null

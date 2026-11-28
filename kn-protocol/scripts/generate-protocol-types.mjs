@@ -227,7 +227,8 @@ function convert(schema, file, indent) {
     }
   }
   if (Array.isArray(schema.allOf)) {
-    parts.push(...schema.allOf.map((s) => wrap(convert(s, file, indent))))
+    // A member with no type of its own (an `if`/`then` condition) adds nothing to the intersection.
+    parts.push(...schema.allOf.map((s) => convert(s, file, indent)).filter((t) => t !== 'unknown').map(wrap))
   }
   if (parts.length === 0) return 'unknown'
   return parts.join(' & ')

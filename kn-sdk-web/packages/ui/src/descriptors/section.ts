@@ -9,6 +9,8 @@ export const sectionDescriptor: ComponentDescriptor = {
   icon: 'layout-grid',
   version: '1.1.0',
   placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/ui',
     name: 'Section',

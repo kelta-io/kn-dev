@@ -10,6 +10,8 @@ export const fileInputDescriptor: ComponentDescriptor = {
   icon: 'file',
   version: '1.0.0',
   placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: null,
   propsSchema: {
     type: 'object',

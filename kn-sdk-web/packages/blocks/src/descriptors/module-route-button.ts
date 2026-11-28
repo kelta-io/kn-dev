@@ -10,6 +10,8 @@ export const moduleRouteButtonDescriptor: ComponentDescriptor = {
   icon: 'external-link',
   version: '1.0.1',
   placements: ['view', 'slot'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'ModuleRouteButton',

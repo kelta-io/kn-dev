@@ -10,6 +10,8 @@ export const recordDetailDescriptor: ComponentDescriptor = {
   icon: 'file',
   version: '1.4.0',
   placements: ['route', 'view'],
+  surface: 'runtime',
+  renderers: ['web'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordDetail',

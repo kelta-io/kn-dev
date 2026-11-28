@@ -631,6 +631,22 @@ for (const [i, schema] of (byFile.get(join(root, 'schemas/metadata/collection-ty
   }
 }
 
+// kn-dev spec ops/ui-portability R13: each renderer manifest is a renderer-manifest.v1, its lists
+// sorted (canonical); scripts/ui_portability.py checks it against the catalog.
+{
+  const validate = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/ui/renderer-manifest.v1.schema.json')
+  for (const file of [join(root, '../kn-shell/catalog/renderer-web.json')]) {
+    if (!existsSync(file)) {
+      fail(rel(file), 'missing renderer manifest')
+      continue
+    }
+    const doc = readData(file)
+    if (!validate(doc)) fail(rel(file), formatErrors(validate.errors))
+    const lists = [...Object.values(doc.components ?? {}), doc.menuActions ?? []]
+    if (lists.some((list) => JSON.stringify(list) !== JSON.stringify([...list].sort()))) fail(rel(file), 'lists are not sorted')
+  }
+}
+
 // 11. Module manifests and the distribution's modules (kn-dev spec p4/01 C1–C7, C21, Annex D).
 counts.moduleManifests = 0
 {
