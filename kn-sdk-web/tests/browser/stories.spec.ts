@@ -81,7 +81,9 @@ test('no story violates the shell CSP or fails axe', async ({ page }) => {
     for (const violation of serious) {
       failures.push(`${id}: axe ${violation.id} (${violation.impact}): ${violation.help}`);
     }
-    for (const title of await fresh.locator(NO_SCRIPT_FRAME).evaluateAll((frames) => frames.map((f) => (f as HTMLIFrameElement).title))) {
+    for (const title of await fresh
+      .locator(NO_SCRIPT_FRAME)
+      .evaluateAll((frames) => frames.map((f) => (f as HTMLIFrameElement).title))) {
       if (title.trim() === '') {
         failures.push(`${id}: a no-script frame has no title`);
       }
