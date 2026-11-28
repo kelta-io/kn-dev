@@ -1397,6 +1397,8 @@ impl Pipeline {
         if !errors.is_empty() {
             return Err(WriteError::Validation(errors));
         }
+        // Kn-dev spec p2/42 R15: a hierarchical self lookup never closes a cycle.
+        crate::hierarchy::check(tx, collection, body, stored).await?;
         let validators = &self.hooks.of(collection.name()).validators;
         if validators.is_empty() {
             return Ok(());

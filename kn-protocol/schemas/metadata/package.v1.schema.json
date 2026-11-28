@@ -387,6 +387,10 @@
           ],
           "description": "Formula source and immutable logical result type (spec p2/16)."
         },
+        "hierarchical": {
+          "description": "A `LOOKUP` on its own collection that is a tree (kn-dev spec p2/42 C4): the list grammar's\n`ancestorsOf` and `descendantOf`, and the cycle check on writes.",
+          "type": "boolean"
+        },
         "immutable": {
           "description": "Field-level immutability: an update may resend the stored value, never change it (C8).",
           "type": "boolean"
@@ -27556,6 +27560,61 @@
       ]
     },
     {
+      "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
+      "displayField": "displayName",
+      "displayName": "UI hierarchies",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key a `kn.tree` block's `hierarchy` names. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The tree's title.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the tree shows.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key.",
+          "name": "levels",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "ui-hierarchies",
+      "naturalKey": [
+        "name"
+      ],
+      "table": "ui_hierarchy",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
       "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.",
       "displayField": "key",
       "displayName": "UI messages",
@@ -50188,6 +50247,24 @@
           "label": "Largest in filter",
           "schema": {
             "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "query",
+          "default": 32,
+          "description": "The most levels an ancestorsOf or descendantOf filter walks on a hierarchical lookup (kn-dev spec p2/42 R14); deeper rows are left out and the answer says meta.truncated: true.",
+          "exposure": "platform",
+          "key": "query.hierarchy.max-depth",
+          "label": "Deepest tree walk",
+          "schema": {
+            "maximum": 1000,
             "minimum": 1,
             "type": "integer"
           }

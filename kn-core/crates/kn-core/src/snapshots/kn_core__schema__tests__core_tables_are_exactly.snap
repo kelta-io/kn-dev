@@ -145,6 +145,7 @@ tenant_module_version
 tenant_module_version_file
 tier
 trigger_type
+ui_hierarchy
 ui_input_head
 ui_input_tenant_head
 ui_menu

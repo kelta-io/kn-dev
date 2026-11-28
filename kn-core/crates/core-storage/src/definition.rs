@@ -55,6 +55,8 @@ pub struct FieldAttributes {
     pub classification: Option<Classification>,
     /// `searchable` (spec p2/32 §9.1).
     pub searchable: bool,
+    /// `hierarchical` (kn-dev spec p2/42 C4): a self lookup that is a tree.
+    pub hierarchical: bool,
     /// `relationshipName`.
     pub relationship_name: Option<String>,
     /// `inverseName` (spec p2/03): the to-many relationship the field gives its target.
@@ -135,6 +137,7 @@ impl UserField {
                 ..ReferenceSpec::to_collection(target)
             }),
             immutable: a.immutable,
+            hierarchical: a.hierarchical,
             // Spec p2/21 R10: `serverOnly` follows the class on a tenant field, nothing else.
             server_only: a.classification == Some(Classification::Secret),
             encrypted: a.encrypted,
@@ -393,7 +396,8 @@ macro_rules! field_select {
                   (SELECT jsonb_build_object('values', g.\"values\", 'restricted', coalesce(g.restricted,true)) \
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
                 ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
-                f.rollup::text, f.auto_number::text, coalesce(f.searchable, false) ",
+                f.rollup::text, f.auto_number::text, coalesce(f.searchable, false), \
+                coalesce(f.hierarchical, false) ",
             $from
         )
     };
@@ -625,6 +629,7 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                     DbError::Database(sqlx::Error::Decode(format!("field auto_number: {error}").into()))
                 })?,
             searchable: row.try_get(25)?,
+            hierarchical: row.try_get(26)?,
         },
     };
     Ok((row.try_get(1)?, field))

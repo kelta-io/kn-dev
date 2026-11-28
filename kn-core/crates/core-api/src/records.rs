@@ -66,6 +66,8 @@ pub const PAGE_SIZE_MAX_INTERNAL: &str = "query.page-size.max-internal";
 pub const FLOWS_PAGE_SIZE: &str = "flows.record-query.page-size";
 /// `query.filter.in-max-values` (C18).
 pub const IN_MAX_VALUES: &str = "query.filter.in-max-values";
+/// `query.hierarchy.max-depth` (kn-dev spec p2/42 R14).
+pub const HIERARCHY_MAX_DEPTH: &str = "query.hierarchy.max-depth";
 /// `query.cascade.max-records` (C22).
 pub const CASCADE_MAX_RECORDS: &str = "query.cascade.max-records";
 /// `api.request-timeout-seconds` (finding 20).
@@ -1788,6 +1790,9 @@ async fn perform<G: Gate>(
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
+            // Kn-dev spec p2/42 R11, R14: every step of a walk meets the read scope.
+            let depth = view.u64_or(HIERARCHY_MAX_DEPTH, core_query::hierarchy::DEFAULT_MAX_DEPTH);
+            core_query::hierarchy::bind(&mut query.filters, scope.conditions(), depth);
             // The read decision's scope narrows the list (spec p2/02).
             query.filters.extend(scope.conditions().iter().cloned());
             let limits = match call.origin {
@@ -1824,10 +1829,13 @@ async fn perform<G: Gate>(
                     computed_into(state, tx, collection, caller, &mut resources).await?;
                 }
                 omit_listed(collection, &mut resources);
-                let document = json!({
+                let mut document = json!({
                     "data": resources,
                     "meta": {"page": {"number": page.number, "size": page.size}, "hasMore": ahead.more},
                 });
+                if state.engine.truncated(tx, collection, &query).await? {
+                    document["meta"]["truncated"] = json!(true);
+                }
                 return Ok(Done::Read(Answer::of(document)));
             }
             // 10.
@@ -1852,6 +1860,14 @@ async fn perform<G: Gate>(
             omit_listed(collection, &mut resources);
             let mut document =
                 jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, link_params);
+            // Kn-dev spec p2/42 R14.
+            if state.engine.truncated(tx, collection, &query).await? {
+                if let Some(meta) = document.get_mut("meta").and_then(Value::as_object_mut) {
+                    meta.insert("truncated".into(), json!(true));
+                } else {
+                    document["meta"] = json!({"truncated": true});
+                }
+            }
             if let Some(included) = included {
                 included
                     .compound(call, tx, collection, &listed.records, &mut document)
@@ -1916,6 +1932,9 @@ async fn perform<G: Gate>(
                 return Err(refused.into());
             }
             let mut query = aggregate::parse(params, collection, scope, limits)?;
+            // Kn-dev spec p2/42: a walk in an aggregate's filters meets the scope at every step.
+            let depth = view.u64_or(HIERARCHY_MAX_DEPTH, core_query::hierarchy::DEFAULT_MAX_DEPTH);
+            core_query::hierarchy::bind(&mut query.filters, scope.conditions(), depth);
             if let Some(scoped) = scoped {
                 query.canonical.extend(scoped.consumed.iter().cloned());
                 query.canonical.sort_by(|a, b| a.0.cmp(&b.0));

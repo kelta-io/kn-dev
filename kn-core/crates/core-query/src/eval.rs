@@ -60,6 +60,8 @@ pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
         }
         // The request's assignments are no part of its image.
         Condition::Assigned { .. } => None,
+        // A walk reads other records (kn-dev spec p2/42): no image decides it.
+        Condition::Hierarchy(_) => None,
         Condition::Array { field, op, values } => {
             let stored = value_of(field, image)?;
             if stored.is_null() {

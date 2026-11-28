@@ -41,10 +41,16 @@ pub enum Operator {
     IEq,
     /// `in`: any listed value.
     In,
+    /// `ancestorsOf`: the records on the path from the root to the operand's parent, through a
+    /// hierarchical self lookup (kn-dev spec p2/42 R11).
+    AncestorsOf,
+    /// `descendantOf`: every record below the operand, at any depth up to
+    /// `query.hierarchy.max-depth`, through a hierarchical self lookup (kn-dev spec p2/42 R13).
+    DescendantOf,
 }
 
 /// The operators in the order today's messages list them (R16).
-pub const ACCEPTED: &str = "eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in, containsAny, containsAll";
+pub const ACCEPTED: &str = "eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in, containsAny, containsAll, ancestorsOf, descendantOf";
 
 /// What an operator does to its field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,11 +61,14 @@ pub enum Family {
     Ordering,
     /// The substring and case-insensitive operators: text, picklists and `JSON` text.
     Text,
+    /// `ancestorsOf`, `descendantOf`: a walk of a hierarchical self lookup, never a storage
+    /// type's comparison (kn-dev spec p2/42 R12).
+    Hierarchy,
 }
 
 impl Operator {
     /// Every operator.
-    pub const ALL: [Operator; 17] = [
+    pub const ALL: [Operator; 19] = [
         Operator::Eq,
         Operator::Neq,
         Operator::Gt,
@@ -77,6 +86,8 @@ impl Operator {
         Operator::In,
         Operator::ContainsAny,
         Operator::ContainsAll,
+        Operator::AncestorsOf,
+        Operator::DescendantOf,
     ];
 
     /// The operator a filter names: a short form or one of today's long-form aliases, in any
@@ -100,6 +111,8 @@ impl Operator {
             "iends" => Operator::IEnds,
             "ieq" => Operator::IEq,
             "in" | "any" => Operator::In,
+            "ancestorsof" => Operator::AncestorsOf,
+            "descendantof" => Operator::DescendantOf,
             _ => return None,
         };
         Some(op)
@@ -125,6 +138,8 @@ impl Operator {
             Operator::IEnds => "iends",
             Operator::IEq => "ieq",
             Operator::In => "in",
+            Operator::AncestorsOf => "ancestorsOf",
+            Operator::DescendantOf => "descendantOf",
         }
     }
 
@@ -142,7 +157,14 @@ impl Operator {
             | Operator::IStarts
             | Operator::IEnds
             | Operator::IEq => Family::Text,
+            Operator::AncestorsOf | Operator::DescendantOf => Family::Hierarchy,
         }
+    }
+
+    /// Whether it walks a hierarchical self lookup (kn-dev spec p2/42 R12): the grammar admits
+    /// it on such a field only, and no storage type's matrix row lists it.
+    pub fn is_hierarchy(self) -> bool {
+        self.family() == Family::Hierarchy
     }
 
     /// One matrix drives grammar, collection metadata, controls and SDK consumers.
@@ -191,6 +213,8 @@ impl Operator {
                 S::Integer | S::Float | S::Decimal | S::Date | S::Datetime | S::String | S::Text
             ),
             Family::Text => matches!(storage, S::String | S::Text | S::Json),
+            // A field's own metadata decides it, not its storage (kn-dev spec p2/42 R12).
+            Family::Hierarchy => false,
         }
     }
 }
@@ -223,6 +247,21 @@ mod tests {
             assert_eq!(Operator::parse(alias), Some(op), "{alias}");
         }
         assert_eq!(Operator::parse("like"), None);
+        assert_eq!(Operator::parse("ancestorsOf"), Some(Operator::AncestorsOf));
+        assert_eq!(Operator::parse("DESCENDANTOF"), Some(Operator::DescendantOf));
         assert_eq!(ACCEPTED.split(", ").count(), Operator::ALL.len());
+    }
+
+    /// Kn-dev spec p2/42 R12: no storage type's row lists a hierarchy operator.
+    #[test]
+    fn hierarchy_operators_apply_to_no_storage_type() {
+        for op in [Operator::AncestorsOf, Operator::DescendantOf] {
+            assert!(op.is_hierarchy());
+            for storage in StorageType::ALL {
+                assert!(!op.applies_to_column(storage, false), "{op:?} on {storage:?}");
+                assert!(!op.applies_to_column(storage, true), "{op:?} on many {storage:?}");
+            }
+        }
+        assert!(!Operator::Eq.is_hierarchy());
     }
 }

@@ -44,6 +44,7 @@ use crate::testing::migrated;
 
 mod flow_runs;
 mod golden;
+mod hierarchy;
 mod history_it;
 mod include;
 mod jobs;

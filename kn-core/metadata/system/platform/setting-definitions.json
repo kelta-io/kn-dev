@@ -284,6 +284,24 @@
       "exposure": "platform"
     },
     {
+      "key": "query.hierarchy.max-depth",
+      "label": "Deepest tree walk",
+      "description": "The most levels an ancestorsOf or descendantOf filter walks on a hierarchical lookup (kn-dev spec p2/42 R14); deeper rows are left out and the answer says meta.truncated: true.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "query.cascade.max-records",
       "label": "Largest cascade",
       "description": "The most records a delete may remove with its MASTER_DETAIL cascade; past it the delete answers 409 CASCADE_TOO_LARGE and deletes nothing.",

@@ -563,6 +563,18 @@ components:
         So `boolean`, `uuid` (`id`) and `reference` fields take only the four operators of every
         type, and `json` takes no ordering operator.
 
+        Tree operators (kn-dev spec p2/42 R11–R14), only on a `LOOKUP` field marked `hierarchical`
+        whose target is its own collection; on any other field they answer the matrix's `400`
+        above. The operand is a record id (one that is no UUID matches no row):
+        - `ancestorsOf`: the records on the path from the root to the operand's parent. Without
+          `sort` they come root first.
+        - `descendantOf`: every record below the operand, at any depth.
+
+        Both are one recursive query in the caller's transaction: the read scope applies to every
+        step, so a step the caller cannot read ends the walk, and the operand itself is never in
+        the answer. A walk stops at the setting `query.hierarchy.max-depth` (32): deeper rows are
+        left out and `meta.truncated` is `true`. A cycle already in the data ends the walk.
+
         Values are read as the field's type, after trimming: a `DATETIME` takes an RFC 3339
         instant, a local date-time with or without seconds (UTC) or a date (its start, UTC); a
         `DATE` takes `YYYY-MM-DD` or an instant (its UTC date); a number takes an integral decimal
@@ -902,6 +914,10 @@ components:
       required: [page]
       properties:
         page: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/pageMeta' }
+        truncated:
+          type: boolean
+          const: true
+          description: Present when an `ancestorsOf` or `descendantOf` walk stopped at `query.hierarchy.max-depth` with rows beyond it (kn-dev spec p2/42 R14).
     list-links:
       description: |
         Path-absolute with the tenant slug (`/{slug}/api/…`, spec p2/40 D8), percent-encoded
@@ -960,7 +976,7 @@ components:
             relationships: { $ref: '#/components/schemas/write-relationships' }
     filter-operator:
       description: The operators of `filter[{field}][{op}]` (R13, R14).
-      enum: [eq, neq, gt, gte, lt, lte, isnull, contains, containsAny, containsAll, starts, ends, icontains, istarts, iends, ieq, in]
+      enum: [eq, neq, gt, gte, lt, lte, isnull, contains, containsAny, containsAll, starts, ends, icontains, istarts, iends, ieq, in, ancestorsOf, descendantOf]
     filter-operator-alias:
       description: Long-form aliases, matched in any case, each for the operator it names.
       type: string

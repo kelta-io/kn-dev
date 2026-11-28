@@ -63,6 +63,8 @@ collections on write name: collections.name
 collections on write name: collections.systemCollection
 collections on write name: document-templates.collection
 collections on write name: document-templates.key
+collections on write name: ui-hierarchies.levels
+collections on write name: ui-hierarchies.name
 collections on write name: ui-menus.items
 collections on write name: ui-menus.name
 collections on write name: ui-slot-assignments.collection
@@ -116,6 +118,8 @@ collections on Delete: list-views.name
 collections on Delete: list-views.sort
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
+collections on Delete: ui-hierarchies.levels
+collections on Delete: ui-hierarchies.name
 collections on Delete: ui-menus.items
 collections on Delete: ui-menus.name
 collections on Delete: ui-slot-assignments.collection
@@ -145,6 +149,10 @@ fields on write fieldType: field-types.key
 fields on write fieldType: field-types.storageType
 fields on write fieldType: field-types.unique
 fields on write fieldType: fields.fieldType
+fields on write hierarchical: fields.collectionId
+fields on write hierarchical: fields.hierarchical
+fields on write hierarchical: fields.referenceCollectionId
+fields on write hierarchical: fields.relationshipType
 fields on write indexed: fields.columnName
 fields on write indexed: fields.fieldType
 fields on write indexed: fields.name
@@ -604,6 +612,11 @@ ui-themes on AnyUpdate: ui-themes.tokens
 ui-themes on Delete: document-templates.key
 ui-themes on Delete: document-templates.theme
 ui-themes on Delete: ui-themes.name
+ui-hierarchies on write levels: collections.name
+ui-hierarchies on write name: ui-hierarchies.name
+ui-hierarchies on AnyUpdate: collections.name
+ui-hierarchies on AnyUpdate: ui-hierarchies.levels
+ui-hierarchies on Delete: ui-hierarchies.name
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
 ui-messages on write locale: ui-messages.key

@@ -146,6 +146,10 @@ fn push_condition(
         Operator::ContainsAny | Operator::ContainsAll => {
             return Err(WriteError::Internal("a rollup filter reads single values".into()));
         }
+        // No storage type's matrix row lists them, so the rollup's check refused them already.
+        Operator::AncestorsOf | Operator::DescendantOf => {
+            return Err(WriteError::Internal("a rollup filter has no tree operator".into()));
+        }
     }
     Ok(())
 }

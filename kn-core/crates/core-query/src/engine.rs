@@ -769,6 +769,33 @@ impl Engine {
         Ok(Listed { records, sealed, total })
     }
 
+    /// Whether a bound walk of `query` stopped at `query.hierarchy.max-depth` with readable rows
+    /// beyond it (kn-dev spec p2/42 R14: `meta.truncated`). No walk: `false`, and no query runs.
+    pub async fn truncated(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        query: &ListQuery,
+    ) -> Result<bool, EngineError> {
+        let mut walks = crate::hierarchy::walks(&query.filters).peekable();
+        if walks.peek().is_none() {
+            return Ok(false);
+        }
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        for (walk, bound) in walks {
+            let (text, values) = crate::hierarchy::build(&crate::hierarchy::truncated(&source, walk, bound));
+            let beyond: bool = QueryBuilder::<Postgres>::with_arguments(text, values)
+                .build_query_scalar()
+                .fetch_one(tx.conn())
+                .await
+                .map_err(|e| read_error(collection, DbError::from(e)))?;
+            if beyond {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// One page of `query` without a count (kn-dev spec p3/06 C9): one row more than the page
     /// holds is read and tells whether a later page has any.
     pub async fn list_ahead(

@@ -188,6 +188,8 @@ fn condition(condition: &Condition) -> Expr {
             ..
         } => pending_approver(*tenant, collection, *approver),
         Condition::Assigned { tenant, approver } => assigned(*tenant, *approver),
+        // A walk needs its table: [`filtered_by`] builds it; anywhere else it matches no row.
+        Condition::Hierarchy(_) => Expr::val(false),
         Condition::Array { field, op, values } => {
             let column = column_of(&field.column);
             let values = Expr::val(values.clone());
@@ -225,7 +227,12 @@ fn condition(condition: &Condition) -> Expr {
                 Operator::IEnds => like(lower(column), lower(ends())),
                 Operator::IEq => lower(column).eq(lower(Expr::val(text))),
                 // The grammar makes these conditions of their own.
-                Operator::In | Operator::IsNull | Operator::ContainsAny | Operator::ContainsAll => Expr::val(false),
+                Operator::In
+                | Operator::IsNull
+                | Operator::ContainsAny
+                | Operator::ContainsAll
+                | Operator::AncestorsOf
+                | Operator::DescendantOf => Expr::val(false),
             }
         }
     }
@@ -318,9 +325,24 @@ fn filtered(source: &Source, query: &ListQuery) -> SelectStatement {
 pub fn filtered_by(source: &Source, filters: &[Condition]) -> SelectStatement {
     let mut select = source.select();
     for term in filters {
-        select.and_where(condition(term));
+        match term {
+            Condition::Hierarchy(walk) => select.and_where(crate::hierarchy::member(source, walk)),
+            term => select.and_where(condition(term)),
+        };
     }
     select
+}
+
+/// An ancestor walk's root-first order (kn-dev spec p2/42 R11), when the query sends no sort.
+fn walk_order(select: &mut SelectStatement, source: &Source, query: &ListQuery) {
+    if !query.sort.is_empty() {
+        return;
+    }
+    let path = crate::hierarchy::walks(&query.filters)
+        .find(|(walk, _)| walk.direction == crate::hierarchy::Direction::Ancestors);
+    if let Some((walk, bound)) = path {
+        select.order_by_expr(crate::hierarchy::depth(source, walk, bound), Order::Desc);
+    }
 }
 
 /// Narrows `select` to the records `scope` admits (spec p2/02: every read path applies the
@@ -350,6 +372,7 @@ pub(crate) fn ids(source: &Source, query: &ListQuery) -> SelectStatement {
 pub fn page(source: &Source, collection: &Collection, query: &ListQuery, page: &Page) -> SelectStatement {
     let mut select = filtered(source, query);
     select.expr(row_json(collection));
+    walk_order(&mut select, source, query);
     order(&mut select, collection, &query.sort);
     select.limit(page.size).offset(page.offset());
     select
@@ -360,6 +383,7 @@ pub fn page(source: &Source, collection: &Collection, query: &ListQuery, page: &
 pub fn page_ahead(source: &Source, collection: &Collection, query: &ListQuery, page: &Page) -> SelectStatement {
     let mut select = filtered(source, query);
     select.expr(row_json(collection));
+    walk_order(&mut select, source, query);
     order(&mut select, collection, &query.sort);
     select.limit(page.size.saturating_add(1)).offset(page.offset());
     select

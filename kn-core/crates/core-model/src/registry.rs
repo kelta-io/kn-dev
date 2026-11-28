@@ -1229,6 +1229,15 @@ fn resolve(
                 Err(error) => report(format!("field {fname}: invalid picklist configuration: {error}")),
             }
         }
+        // Kn-dev spec p2/42 C4: a tree is a LOOKUP on its own collection.
+        if field.hierarchical
+            && !(entry.relationship == Some(Relationship::Lookup)
+                && field.reference.as_ref().and_then(|r| r.collection.as_deref()) == Some(spec.name.as_str()))
+        {
+            report(format!(
+                "field {fname}: hierarchical applies only to a LOOKUP field that references its own collection"
+            ));
+        }
         match (entry.relationship, &field.reference) {
             (Some(_), None) => report(format!("field {fname}: a {} field needs a reference", field.type_key)),
             // Spec p2/08: a STRING field may reference an item by natural key, or a platform

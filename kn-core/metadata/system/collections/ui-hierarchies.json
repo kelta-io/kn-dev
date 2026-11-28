@@ -1,0 +1,55 @@
+{
+  "name": "ui-hierarchies",
+  "displayName": "UI hierarchies",
+  "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
+  "table": "ui_hierarchy",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The natural key a `kn.tree` block's `hierarchy` names. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The tree's title."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What the tree shows."
+    },
+    {
+      "name": "levels",
+      "type": "JSON",
+      "required": true,
+      "description": "The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json"
+    }
+  ]
+}

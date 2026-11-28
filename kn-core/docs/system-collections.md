@@ -32,6 +32,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-menus`](#ui-menus) | `ui_menu` | core package | `config` |
 | [`list-views`](#list-views) | `list_view` | core package | `config` |
 | [`ui-themes`](#ui-themes) | `ui_theme` | core package | `config` |
+| [`ui-hierarchies`](#ui-hierarchies) | `ui_hierarchy` | core package | `config` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -199,6 +200,7 @@ Immutable: `collectionId`, `columnName`.
 | `inverseName` | `STRING` | `inverse_name` | ≤ 100 chars | Name of the to-many relationship this reference field gives its target collection, listing the records that reference a target record. |
 | `cascadeDelete` | `BOOLEAN` | `cascade_delete` | default `false` | Whether deleting the parent deletes referencing records. |
 | `referenceCollectionId` | `LOOKUP` → `collections` | `reference_collection_id` |  | Id of the collection a relationship field points at. |
+| `hierarchical` | `BOOLEAN` | `hierarchical` | default `false` | Whether a LOOKUP on its own collection is a tree: the ancestorsOf and descendantOf filters, the cycle check on writes and the tree picker. |
 | `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether value changes are recorded in field history. |
 | `systemMaintained` | `BOOLEAN` | `system_maintained` | default `false` | Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400. |
 | `searchable` | `BOOLEAN` | `searchable` | default `false` | Whether the field's values are indexed for full-text search. |
@@ -652,6 +654,25 @@ Immutable: `name`.
 | `logo` | `JSON` | `logo` |  | Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark. |
 | `density` | `STRING` | `density` | required, default `"compact"`, one of compact, normal, comfortable | The density when the caller's ui.density is null. |
 | `defaultMode` | `STRING` | `default_mode` | required, default `"system"`, one of light, dark, system | The mode when the caller's ui.theme.mode is null. |
+
+## `ui-hierarchies`
+
+A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.
+
+UI hierarchies · table `ui_hierarchy` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key a `kn.tree` block's `hierarchy` names. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The tree's title. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the tree shows. |
+| `levels` | `JSON` | `levels` | required | The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key. |
 
 ## `ui-messages`
 

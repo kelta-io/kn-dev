@@ -292,6 +292,25 @@ impl FieldRules {
 /// The pointer name of a field's inverse name (spec p2/03 → Inverse name contract).
 const INVERSE_NAME: &str = "inverseName";
 
+/// The attribute that makes a self lookup a tree (kn-dev spec p2/42 C4).
+pub const HIERARCHICAL: &str = "hierarchical";
+
+/// Kn-dev spec p2/42 C4: `hierarchical: true` only on a `LOOKUP` whose target is the field's own
+/// collection `parent`. A `MASTER_DETAIL` is refused too: a tree's roots have no parent.
+fn hierarchical_error(parent: &Record, after: &Record) -> Option<FieldError> {
+    if !flag(after, HIERARCHICAL) {
+        return None;
+    }
+    let lookup = text(after, "relationshipType") == Some(Relationship::Lookup.as_str());
+    let own = uuid(after, "referenceCollectionId").is_some_and(|target| Some(target) == uuid(parent, "id"));
+    (!(lookup && own)).then(|| {
+        invalid(
+            HIERARCHICAL,
+            "hierarchical applies only to a LOOKUP field that references its own collection",
+        )
+    })
+}
+
 impl FieldRules {
     /// Spec p2/03 → Inverse name contract, items 2–5, for the field row `after` of the user
     /// collection `parent` (a create, or an update that sets or changes the name): only on a
@@ -717,6 +736,10 @@ impl ValidatorHook for FieldRules {
             if errors.is_empty() {
                 errors.extend(self.inverse_errors(&context, tx, &parent, before, after).await?);
             }
+            // Kn-dev spec p2/42 C4: a tree is a LOOKUP on the field's own collection.
+            if let Some(error) = hierarchical_error(&parent, after) {
+                errors.push(error);
+            }
             Ok(errors)
         }
         .boxed()
@@ -753,6 +776,17 @@ impl ValidatorHook for FieldRules {
             &Trigger::AnyCreate,
             FIELD_TYPES,
             &["key", "computed", "companions"],
+        ));
+        // Kn-dev spec p2/42 C4: `hierarchical` is judged on the merged row.
+        reads.extend(StoredRead::each(
+            &Trigger::Field(HIERARCHICAL.into()),
+            FIELDS,
+            &[
+                HIERARCHICAL,
+                "relationshipType",
+                "referenceCollectionId",
+                "collectionId",
+            ],
         ));
         // Spec p2/21: the protection rules judge the merged row against its type.
         for trigger in [Trigger::AnyCreate, Trigger::AnyUpdate] {

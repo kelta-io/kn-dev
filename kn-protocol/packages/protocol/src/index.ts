@@ -1383,6 +1383,8 @@ export type RecordListDocument = JsonApiDocumentCollectionDocument & {
  */
 export type RecordListMeta = {
   page: JsonApiDocumentPageMeta;
+  /** Present when an `ancestorsOf` or `descendantOf` walk stopped at `query.hierarchy.max-depth` with rows beyond it (kn-dev spec p2/42 R14). */
+  truncated?: true;
   [key: string]: unknown;
 };
 
@@ -1411,7 +1413,7 @@ export type RecordListLinks = {
  *
  * Source: `openapi/core/records.yaml#/components/schemas/filter-operator`.
  */
-export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "containsAny" | "containsAll" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
+export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "containsAny" | "containsAll" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in" | "ancestorsOf" | "descendantOf";
 
 /**
  * Realtime client message v1
@@ -5114,6 +5116,8 @@ export type CollectionSchemaField = {
     relationshipType: "LOOKUP" | "MASTER_DETAIL";
     relationshipName: string | null;
   };
+  /** A self-referencing LOOKUP marked as a tree (kn-dev spec p2/42 C4): it takes the `ancestorsOf` and `descendantOf` operators (also listed in `operators`), a write that would make a cycle is refused with `HIERARCHY_CYCLE`, and its field control is the tree picker `kn.tree-select`. Absent on every other field. */
+  hierarchical?: true;
   /** Resolved source options (global source included) for record users without setup-list permission. */
   picklist?: PicklistOptions;
   /** Generated supported filter operators and operands, from the server operator matrix. */

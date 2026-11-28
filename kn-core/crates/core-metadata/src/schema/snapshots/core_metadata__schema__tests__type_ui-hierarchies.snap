@@ -1,0 +1,227 @@
+---
+source: crates/core-metadata/src/schema/tests.rs
+expression: to_canonical_pretty(schema)
+---
+{
+  "$defs": {
+    "ui-hierarchy-levels.v1": {
+      "$defs": {
+        "filter": {
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/name"
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "neq",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "isnull",
+                "contains",
+                "starts",
+                "ends",
+                "icontains",
+                "istarts",
+                "iends",
+                "ieq",
+                "in"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "description": "The operand as the list grammar takes it; `$today`, `$now` and `$user` are bound when the level is read.",
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "type": "object"
+        },
+        "level": {
+          "additionalProperties": false,
+          "properties": {
+            "badge": {
+              "$ref": "#/$defs/name",
+              "description": "A field shown as a badge beside the label."
+            },
+            "collection": {
+              "description": "The level's collection, by name. A collection a tree names cannot be deleted.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "collections"
+              }
+            },
+            "filter": {
+              "description": "Fixed filters every read of the level carries (the list grammar's operators).",
+              "items": {
+                "$ref": "#/$defs/filter"
+              },
+              "maxItems": 10,
+              "type": "array"
+            },
+            "icon": {
+              "description": "A name of the catalog's icon set.",
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string"
+            },
+            "key": {
+              "description": "The level's key, unique in the tree: what a `select` event's `level` and a `parent.level` name.",
+              "maxLength": 50,
+              "minLength": 1,
+              "pattern": "^[a-z][a-zA-Z0-9]*$",
+              "type": "string"
+            },
+            "label": {
+              "$ref": "#/$defs/name",
+              "description": "The field a node shows as its label."
+            },
+            "open": {
+              "description": "The route a node opens (its id), with `id` and `collection` as its parameters; absent, the record's own page.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "parent": {
+              "additionalProperties": false,
+              "description": "The tie to an earlier level: `field` is this collection's lookup to that level's collection. Absent on the root level.",
+              "properties": {
+                "field": {
+                  "$ref": "#/$defs/name",
+                  "description": "This collection's lookup to the parent level's collection."
+                },
+                "level": {
+                  "description": "An earlier level's key.",
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "pattern": "^[a-z][a-zA-Z0-9]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "level",
+                "field"
+              ],
+              "type": "object"
+            },
+            "recursive": {
+              "$ref": "#/$defs/name",
+              "description": "This collection's hierarchical self lookup: a node of this level may hold nodes of the same level (kn-dev spec p2/42 R11–R13). Its roots are the rows whose lookup is empty (or, with `parent`, empty under the parent node)."
+            },
+            "searchFields": {
+              "description": "The fields server search matches (`icontains`); absent, the label.",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "sort": {
+              "description": "The list grammar's `sort` for the level's children; absent, by label (R2).",
+              "maxLength": 300,
+              "minLength": 1,
+              "pattern": "^[-+]?[a-zA-Z][a-zA-Z0-9_]*(,[-+]?[a-zA-Z][a-zA-Z0-9_]*)*$",
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/name",
+              "description": "A field that holds the node's status: presets filter by it (R8)."
+            }
+          },
+          "required": [
+            "key",
+            "collection",
+            "label"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "type": "string"
+        }
+      },
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json",
+      "description": "A tree's levels, root level first (kn-dev spec p2/42 C2). Each level is a collection and, after the first, the lookup that ties it to an earlier level. A level may also recurse on its own hierarchical self lookup. Field names are the list grammar's: a name the collection does not serve answers the level's read `400`. A level carries no join chain, no read-model fields and no status history (C2, C3): a level that should show current rows only uses `filter`, and a status is a field or a formula field.",
+      "items": {
+        "$ref": "#/$defs/level"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "UI hierarchy levels v1 (the levels of a ui-hierarchies row)",
+      "type": "array"
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
+  "properties": {
+    "description": {
+      "description": "What the tree shows.",
+      "maxLength": 500,
+      "title": "description",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
+    },
+    "displayName": {
+      "description": "The tree's title.",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "displayName",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 1
+    },
+    "levels": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json",
+      "description": "The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key.",
+      "title": "levels",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 3
+    },
+    "name": {
+      "description": "The natural key a `kn.tree` block's `hierarchy` names. Immutable.",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "title": "name",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-immutable": true,
+      "x-kn-order": 0
+    }
+  },
+  "required": [
+    "name",
+    "displayName",
+    "levels"
+  ],
+  "title": "UI hierarchies",
+  "type": "object",
+  "x-kn-display-field": "displayName",
+  "x-kn-natural-key": [
+    "name"
+  ],
+  "x-kn-natural-key-separator": ":",
+  "x-kn-package": "core",
+  "x-kn-type": "ui-hierarchies"
+}

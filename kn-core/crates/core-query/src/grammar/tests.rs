@@ -334,3 +334,94 @@ fn a_row_condition_on_a_protected_field_is_refused() {
     let unknown = parse(&params(&[("filter[nope]", "a")]), &collection, 200).unwrap_err();
     assert_eq!(secret.detail.replace("name", "nope"), unknown.detail);
 }
+
+/// `nodes`: a hierarchical self lookup, a plain one and a lookup on another collection.
+fn nodes() -> Collection {
+    const NODES: &str = r#"{
+      "name": "nodes", "displayName": "Nodes", "table": "node",
+      "fields": [
+        {"name": "name", "type": "STRING", "required": true},
+        {"name": "parent", "type": "LOOKUP", "reference": {"collection": "nodes"}, "hierarchical": true},
+        {"name": "sibling", "type": "LOOKUP", "reference": {"collection": "nodes"}},
+        {"name": "owner", "type": "LOOKUP", "reference": {"collection": "users"}}
+      ]
+    }"#;
+    let mut files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    files.push(("collections/nodes.json", NODES));
+    let package = core_model::Package::parse(
+        &files,
+        &core_model::kernel::collections(),
+        core_model::package::CORE_VERSION,
+    )
+    .unwrap();
+    core_model::SystemCollectionRegistry::build(
+        package,
+        Vec::new(),
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap()
+    .get("nodes")
+    .unwrap()
+    .clone()
+}
+
+/// Kn-dev spec p2/42 R11, R13: `ancestorsOf` and `descendantOf` parse on a hierarchical self
+/// lookup, unbound; a value that is no id matches no row.
+#[test]
+fn hierarchy_operators_on_a_self_lookup() {
+    use crate::hierarchy::Direction;
+    let collection = nodes();
+    let start = "0195a1b2-0000-7000-8000-000000000001";
+    for (op, direction) in [
+        ("ancestorsOf", Direction::Ancestors),
+        ("descendantOf", Direction::Descendants),
+    ] {
+        let key = format!("filter[parent][{op}]");
+        let query = parse(&params(&[(key.as_str(), start)]), &collection, 200).unwrap();
+        match &query.filters[..] {
+            [Condition::Hierarchy(walk)] => {
+                assert_eq!(walk.direction, direction);
+                assert_eq!(walk.start.to_string(), start);
+                assert_eq!(walk.field.name, "parent");
+                assert!(walk.bound.is_none());
+            }
+            other => panic!("{op}: {other:?}"),
+        }
+        let query = parse(&params(&[(key.as_str(), "not-an-id")]), &collection, 200).unwrap();
+        assert_eq!(query.filters, vec![Condition::Nothing]);
+    }
+}
+
+/// Kn-dev spec p2/42 R12: on any other field the operators answer the matrix's refusal.
+#[test]
+fn hierarchy_operators_refused_elsewhere() {
+    let collection = nodes();
+    for (field, type_name) in [
+        ("sibling", "LOOKUP"),
+        ("owner", "LOOKUP"),
+        ("name", "STRING"),
+        ("id", "ID"),
+    ] {
+        for op in ["ancestorsOf", "descendantOf"] {
+            let key = format!("filter[{field}][{op}]");
+            let error = parse(
+                &params(&[(key.as_str(), "0195a1b2-0000-7000-8000-000000000001")]),
+                &collection,
+                200,
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.detail,
+                format!("operator '{op}' does not apply to field '{field}' of type {type_name}"),
+                "{key}"
+            );
+        }
+    }
+    let error = parse_with(&[("filter[owner][descendantOf]", "0195a1b2-0000-7000-8000-000000000001")]).unwrap_err();
+    assert!(error.detail.contains("does not apply"), "{}", error.detail);
+}

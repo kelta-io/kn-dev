@@ -177,6 +177,8 @@ mod tests {
         // Spec p1/08 → Contracts touched.
         ("query.filter.in-max-values", r#"200"#, "P", "platform", false),
         ("query.cascade.max-records", r#"10000"#, "P T N", "platform", false),
+        // Kn-dev spec p2/42 R14.
+        ("query.hierarchy.max-depth", r#"32"#, "P T N", "platform", false),
         (
             "history.audit.default-range-seconds",
             r#"86400"#,

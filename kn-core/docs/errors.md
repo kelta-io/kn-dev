@@ -57,6 +57,7 @@ the edge).
 | 406 | `NOT_ACCEPTABLE` | `The Accept header allows no supported JSON:API media type` (`source.header` `Accept`) | spec p2/40 (kn-jsonapi) |
 | 409 | `TYPE_CONFLICT` | `Resource type '<sent>' does not match '<expected>'` (pointer `/data/type`) | spec p2/40 R10 |
 | 403 | `EXPORT_INCOMPLETE_VISIBILITY` | The caller cannot read all of the selection; nothing is masked | spec p2/20 |
+| 422 | `HIERARCHY_CYCLE` | `'<f>' cannot be the record itself or one of its descendants: that would make a cycle` (pointer `/data/relationships/<f>`), a `hierarchical` lookup | kn-dev spec p2/42 R15 |
 | 422 | `MEMBER_QUOTA_COLLECTION_INVALID` | A member quota's collection is not a tenant data collection, or only a module writes it, or (`meta.reason: owner-scope`) a portal quota's lookup owner is not portal scoped (pointer `/data/attributes/collection`) | spec p4/13 C5 |
 | 422 | `MEMBER_QUOTA_WHERE_INVALID` | A member quota's `where` fails spec p2/06's definition check 7 (pointer `/data/attributes/where`) | spec p4/13 C5 |
 | 400 | `AUTH_METHOD_NOT_SERVED` | An `auth-methods` user type (pointer `/data/attributes/userTypes/<i>`) or MFA rule (`/data/attributes/mfa/required`) no release serves | kn-dev spec p5/02 C2 |

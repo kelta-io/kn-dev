@@ -536,6 +536,10 @@ pub struct FieldSpec {
     /// Field-level immutability: an update may resend the stored value, never change it (C8).
     #[serde(default, skip_serializing_if = "is_false")]
     pub immutable: bool,
+    /// A `LOOKUP` on its own collection that is a tree (kn-dev spec p2/42 C4): the list grammar's
+    /// `ancestorsOf` and `descendantOf`, and the cycle check on writes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hierarchical: bool,
     /// Never served; a caller's value is dropped (R5).
     #[serde(default, skip_serializing_if = "is_false")]
     pub server_only: bool,
@@ -694,6 +698,7 @@ impl FieldSpec {
             validation: None,
             reference: None,
             immutable: false,
+            hierarchical: false,
             server_only: false,
             encrypted: false,
             classification: None,
