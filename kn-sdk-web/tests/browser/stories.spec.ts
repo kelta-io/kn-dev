@@ -29,6 +29,14 @@ const PAGE_RULES = ['region', 'landmark-one-main', 'page-has-heading-one', 'land
  */
 const NO_SCRIPT_FRAME = 'iframe[sandbox=""]';
 
+/**
+ * The one console error a no-script frame is expected to log: Playwright offers this harness's
+ * init script to every frame, and the empty sandbox refuses it. Matched as this exact text, which
+ * names `about:srcdoc`; any other error, in that frame or elsewhere, still fails the story.
+ */
+const SANDBOX_REFUSAL =
+  "Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set.";
+
 async function storyIds(page: Page): Promise<string[]> {
   await page.goto('/');
   const text = await page.locator('#story-index').textContent();
@@ -39,7 +47,7 @@ async function open(page: Page, id: string, theme: 'light' | 'dark'): Promise<()
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(`uncaught: ${error.message}`));
   page.on('console', (message) => {
-    if (message.type() === 'error') {
+    if (message.type() === 'error' && message.text() !== SANDBOX_REFUSAL) {
       problems.push(`console: ${message.text()}`);
     }
   });
