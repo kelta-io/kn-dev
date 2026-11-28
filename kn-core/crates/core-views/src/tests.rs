@@ -4,8 +4,8 @@ use core_formula::ValueType;
 use serde_json::{Value, json};
 
 use crate::{
-    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, Severity, is_record_page,
-    record_collections, validate,
+    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, ModuleRoute, Severity, is_record_page,
+    module_route_sources, record_collections, validate,
 };
 
 const CORPUS: &str = include_str!("../../../schemas/ui/view-corpus.v1.json");
@@ -27,6 +27,17 @@ impl Catalog for Fixture {
     }
     fn flow(&self, name: &str) -> bool {
         name == "escalate"
+    }
+    /// The corpus's one module: `kn-sample` serves `items` (`GET` list), `item` (`GET` one) and
+    /// `imports` (`POST` only).
+    fn module_route(&self, module: &str, route: &str) -> Option<ModuleRoute> {
+        match (module, route) {
+            ("kn-sample", "items") => Some(ModuleRoute::of("/items", ["GET", "POST"], "required", None)),
+            ("kn-sample", "item") => Some(ModuleRoute::of("/items/*", ["GET"], "required", Some("http"))),
+            ("kn-sample", "imports") => Some(ModuleRoute::of("/imports", ["POST"], "required", None)),
+            ("kn-sample", "hook") => Some(ModuleRoute::of("/hook", ["GET"], "public", None)),
+            _ => None,
+        }
     }
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
         (collection == "collections" && field == "name").then_some(ValueType::Text)
@@ -631,6 +642,9 @@ fn seeded_views_are_valid() {
         fn flow(&self, _name: &str) -> bool {
             true
         }
+        fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
+            None
+        }
         fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
             None
         }
@@ -981,4 +995,85 @@ fn flow_launch_bound_flow_is_invalid() {
         diagnostics(&bare, false),
         vec![("VIEW_ACTION_INVALID", "/actions/run/input".to_owned(), Severity::Error)]
     );
+}
+
+/// Kn-dev spec p4/16 G1: a `module-route` source names a readable route the tenant serves and
+/// fills its `*` segments; anything else is refused at its pointer.
+#[test]
+fn a_module_route_source_names_a_served_get_route() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let with = |source: Value| {
+        let mut view = definition(json!([]));
+        view["sources"] = json!({ "rows": source });
+        view
+    };
+    let check = |source: Value, published: bool| run(&with(source), &catalog, published, Area::App, Limits::default());
+    let found = |report: &crate::Report| {
+        report
+            .diagnostics
+            .iter()
+            .map(|item| (item.severity, item.code, item.pointer.clone()))
+            .collect::<Vec<_>>()
+    };
+
+    let list = json!({"kind": "module-route", "module": "kn-sample", "route": "items", "pageSize": 50,
+                      "query": {"status": "open", "owner": {"$route": "owner"}}});
+    assert!(check(list.clone(), true).diagnostics.is_empty(), "{:?}", check(list, true).diagnostics);
+    let one = json!({"kind": "module-route", "module": "kn-sample", "route": "item", "params": [{"$route": "id"}]});
+    assert!(check(one, true).diagnostics.is_empty());
+
+    let unserved = json!({"kind": "module-route", "module": "kn-other", "route": "items"});
+    assert_eq!(
+        found(&check(unserved.clone(), false)),
+        [(Severity::Warning, "VIEW_SOURCE_UNRESOLVED", "/sources/rows/route".to_owned())]
+    );
+    assert_eq!(
+        found(&check(unserved, true)),
+        [(Severity::Error, "VIEW_SOURCE_UNRESOLVED", "/sources/rows/route".to_owned())]
+    );
+    for route in ["imports", "hook"] {
+        let source = json!({"kind": "module-route", "module": "kn-sample", "route": route});
+        assert_eq!(codes(&check(source, true)), ["VIEW_SOURCE_UNRESOLVED"], "{route}");
+    }
+    let missing_param = json!({"kind": "module-route", "module": "kn-sample", "route": "item"});
+    assert_eq!(
+        found(&check(missing_param, false)),
+        [(Severity::Error, "VIEW_SOURCE_INVALID", "/sources/rows/params".to_owned())]
+    );
+    let bad = json!({"kind": "module-route", "module": "kn-sample", "route": "items", "url": "https://x",
+                     "query": {"__proto__": "x", "deep": {"a": 1}}, "pageSize": 0});
+    let pointers: Vec<String> = check(bad, false).diagnostics.into_iter().map(|item| item.pointer).collect();
+    for pointer in ["/sources/rows/url", "/sources/rows/query/__proto__", "/sources/rows/query/deep", "/sources/rows/pageSize"] {
+        assert!(pointers.iter().any(|found| found == pointer), "{pointer}: {pointers:?}");
+    }
+    let over = json!({"kind": "module-route", "module": "kn-sample", "route": "items", "pageSize": 900});
+    assert_eq!(codes(&check(over, true)), ["VIEW_LIMIT_EXCEEDED"]);
+
+    let both = with(json!({"kind": "module-route", "module": "kn-sample", "route": "items"}));
+    let mut view = both.clone();
+    view["sources"]["more"] = json!({"kind": "module-route", "module": "kn-sample", "route": "item", "params": ["1"]});
+    view["sources"]["again"] = json!({"kind": "module-route", "module": "kn-sample", "route": "items"});
+    assert_eq!(module_route_sources(&view), [("kn-sample", "item"), ("kn-sample", "items")]);
+}
+
+/// Kn-dev spec p4/16 G2: a prop marked `x-kn-source` names a declared source.
+#[test]
+fn an_x_kn_source_prop_names_a_declared_source() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let table = json!({"kind": "component", "id": "rows", "type": "kn.data-table", "componentVersion": "1.0.0",
+                       "props": {"source": "items"}, "slots": {}, "events": {}});
+    let mut view = definition(json!([table]));
+    assert_eq!(
+        run(&view, &catalog, false, Area::App, Limits::default())
+            .diagnostics
+            .iter()
+            .map(|item| (item.severity, item.code, item.pointer.as_str()))
+            .collect::<Vec<_>>(),
+        [(Severity::Warning, "VIEW_SOURCE_UNRESOLVED", "/nodes/0/props/source")]
+    );
+    view["sources"] = json!({"items": {"kind": "module-route", "module": "kn-sample", "route": "items"}});
+    let report = run(&view, &catalog, true, Area::App, Limits::default());
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
 }

@@ -69,6 +69,10 @@ pub struct PackageTree {
     /// The version's direct actions, by tool key (kn-dev spec p6/06 C15): a view of the package
     /// may invoke them in the apply that installs them. Empty for an uninstall.
     pub direct_actions: BTreeSet<String>,
+    /// The version's routes a view may read (kn-dev spec p4/16 G1): each readable route's key and
+    /// the `*` segments of its path. A view of the package may read them in the apply that
+    /// installs them. Empty for an uninstall.
+    pub readable_routes: BTreeMap<String, usize>,
 }
 
 /// A computed package plan and what it was computed from. The snapshot, the provenance and the
@@ -398,7 +402,8 @@ impl<'db> ApplySession<'db> {
             .with_package(installed.key.clone())
             // Kn-dev spec p6/06 C15: the version's direct actions, which a package view may
             // invoke before the install row that records them is written.
-            .with_direct_actions(tree.direct_actions.clone()),
+            .with_direct_actions(tree.direct_actions.clone())
+            .with_readable_routes(tree.readable_routes.clone()),
         );
         let actor = Actor::User {
             tenant_id: self.caller.tenant.id,

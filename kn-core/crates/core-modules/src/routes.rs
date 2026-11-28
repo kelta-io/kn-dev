@@ -147,6 +147,21 @@ pub async fn check_set(tx: &mut TenantTx<'_>) -> Result<(), String> {
         .map_err(|refused| format!("the tenant's module routes are refused: {refused}"))
 }
 
+/// The routes of `file` a view may read (kn-dev spec p4/16 G1): each `auth: required` `http`
+/// route that takes `GET`, by key, with the count of `*` segments of its path, which a
+/// `module-route` source fills from its `params`.
+pub fn readable(file: &kn_routes::module::ModuleRoutesFile) -> std::collections::BTreeMap<String, usize> {
+    file.routes
+        .iter()
+        .filter(|route| {
+            route.permission().is_some()
+                && route.kind == kn_routes::Kind::Http
+                && route.methods.contains(&kn_routes::Method::Get)
+        })
+        .map(|route| (route.key.clone(), route.path.split('/').filter(|segment| *segment == "*").count()))
+        .collect()
+}
+
 /// The served set (C7): the derived routes of the tenant's `active` installs, sorted by route id.
 /// The edge's tenant document carries exactly this as `moduleRoutes` (C8;
 /// [`core_authz::loader::SERVED_MODULE_ROUTES`] is the one query).

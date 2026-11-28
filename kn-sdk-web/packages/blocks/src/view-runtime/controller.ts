@@ -20,6 +20,7 @@ import {
   type ViewDefinitionSource,
   type ViewRenderDocumentEffectiveLimits,
 } from '@kn/sdk';
+import type { ModuleRouteRef } from '../module-route-button/redirect.ts';
 import {
   bindingRefs,
   isBinding,
@@ -125,6 +126,11 @@ export interface ViewPorts {
   readonly reread?: (() => void) | undefined;
   /** Preview (spec p2/35 R15): a navigation, submit or invoke does not run, and this is told instead. */
   readonly inert?: ((action: InertAction) => void) | undefined;
+  /**
+   * The UI manifest's `moduleRoutes` (kn-dev spec p4/12 C34): where a `module-route` source finds
+   * its route (kn-dev spec p4/16 G1). Absent: no module route is callable.
+   */
+  readonly moduleRoutes?: (() => readonly ModuleRouteRef[]) | undefined;
 }
 
 /** The actions a preview does not run. */
@@ -163,13 +169,54 @@ type ReadSpec =
       readonly sort: readonly string[] | undefined;
       readonly pageSize: number;
     }
-  | { readonly kind: 'record'; readonly collection: string; readonly select: readonly string[]; readonly id: string };
+  | { readonly kind: 'record'; readonly collection: string; readonly select: readonly string[]; readonly id: string }
+  | {
+      readonly kind: 'module-route';
+      readonly module: string;
+      readonly route: string;
+      readonly params: readonly string[];
+      readonly query: ReadonlyArray<readonly [string, string]>;
+      readonly pageSize: number | undefined;
+    };
+
+/** A `module-route` read's answer that was not a `2xx` (kn-dev spec p4/16 G1). */
+export interface ModuleRouteError {
+  /** The answer's status; null when no request was made. */
+  readonly status: number | null;
+  /** The first error object's `code`. */
+  readonly code: string | null;
+}
+
+/** Thrown by a `module-route` read that got no usable `2xx`: the read fails, `error` stays readable. */
+class ModuleRouteFailure extends Error {
+  constructor(readonly error: ModuleRouteError) {
+    super('module route read failed');
+  }
+}
+
+const JSON_API = 'application/vnd.api+json';
+/** A `module-route` answer is a page of rows: the client's cap on one answer. */
+const MAX_MODULE_ANSWER_BYTES = 4 * 1024 * 1024;
+
+/** A source's paging, for a block that reads it whole (kn-dev spec p4/16 G2). */
+export interface SourcePaging {
+  /** A next page exists. */
+  readonly more: boolean;
+  /** A next page is being read. */
+  readonly loading: boolean;
+  /** The last next page failed; `loadMore` tries again. */
+  readonly failed: boolean;
+}
 
 interface Read {
   readonly key: string;
   readonly spec: ReadSpec;
   status: 'queued' | 'running' | 'ready' | 'error';
   value: unknown;
+  /** The next page's link (`links.next`), when the answer had one. */
+  next: string | null;
+  /** A next page in flight, or the last one failed. */
+  paging: 'idle' | 'loading' | 'failed';
   denied: boolean;
   users: number;
   readonly abort: AbortController;
@@ -336,12 +383,24 @@ export class ViewController {
   }
 
   private resolveSource(name: string, path: unknown): Resolved {
+    const segments = Array.isArray(path) ? path : [];
     const status = this.sourceStatus(name);
+    if (status.kind === 'error' && segments[0] === 'error') {
+      // A failed module-route read keeps its `error` readable (kn-dev spec p4/16 G1).
+      const failed = this.readOf(name);
+      if (failed !== undefined && isRecord(failed.value)) {
+        return this.walk(failed.value, segments);
+      }
+    }
     if (status.kind !== 'value') {
       return status;
     }
-    let current = status.value;
-    for (const segment of Array.isArray(path) ? path : []) {
+    return this.walk(status.value, segments);
+  }
+
+  private walk(start: unknown, segments: readonly unknown[]): Resolved {
+    let current = start;
+    for (const segment of segments) {
       current = ownValue(current, segment as string | number);
       if (current === undefined) {
         return MISSING;
@@ -502,15 +561,22 @@ export class ViewController {
         return { kind: result.kind };
       }
       const usable =
-        typeof result.value === 'string' ||
-        (source.kind === 'query' &&
-          (typeof result.value === 'number' || typeof result.value === 'boolean' || Array.isArray(result.value)));
+        source.kind === 'module-route'
+          ? routeValue(pointer, result.value) !== null
+          : typeof result.value === 'string' ||
+            (source.kind === 'query' &&
+              (typeof result.value === 'number' || typeof result.value === 'boolean' || Array.isArray(result.value)));
       if (!usable) {
         return { kind: 'missing' };
       }
-      resolved.set(pointer, result.value);
+      resolved.set(pointer, source.kind === 'module-route' ? routeValue(pointer, result.value) : result.value);
     }
-    const spec = source.kind === 'record' ? recordSpec(source, resolved) : querySpec(source, resolved);
+    const spec =
+      source.kind === 'record'
+        ? recordSpec(source, resolved)
+        : source.kind === 'module-route'
+          ? moduleRouteSpec(source, resolved)
+          : querySpec(source, resolved);
     return { kind: 'ready', key: canonical(spec), spec };
   }
 
@@ -560,6 +626,8 @@ export class ViewController {
       spec,
       status: 'queued',
       value: undefined,
+      next: null,
+      paging: 'idle',
       denied: false,
       users: 1,
       abort: new AbortController(),
@@ -649,26 +717,43 @@ export class ViewController {
       this.changed();
     };
     this.fetch(read.spec, read.abort.signal).then(
-      (value) =>
+      ({ value, next }) =>
         settle(() => {
           read.status = 'ready';
           read.value = value;
+          read.next = next;
         }),
       (error: unknown) =>
         settle(() => {
           read.status = 'error';
-          read.denied = classifyError(error) === 'forbidden';
+          if (error instanceof ModuleRouteFailure) {
+            read.value = deepFreeze({ data: null, meta: null, error: error.error });
+            read.denied = error.error.status === 403;
+          } else {
+            read.denied = classifyError(error) === 'forbidden';
+          }
         }),
     );
   }
 
-  /** One page, through the ordinary record API; the result is frozen and holds only `data` and `meta`. */
-  private async fetch(spec: ReadSpec, signal: AbortSignal): Promise<unknown> {
+  /**
+   * One page, through the ordinary record API or a module's own route; the result is frozen and
+   * holds only `data`, `meta` and, for a module route, `error`. `next` is the page's `links.next`.
+   */
+  private async fetch(spec: ReadSpec, signal: AbortSignal): Promise<{ value: unknown; next: string | null }> {
+    if (spec.kind === 'module-route') {
+      const route = this.findRoute(spec.module, spec.route);
+      if (route === null) {
+        throw new ModuleRouteFailure({ status: null, code: null });
+      }
+      const page = await this.moduleRead(routePath(this.ports.client.slug, route, spec.params), spec.query, signal);
+      return { value: deepFreeze({ data: page.data, meta: page.meta, error: null }), next: page.next };
+    }
     const fields = spec.select.length > 0 ? { [spec.collection]: spec.select } : undefined;
     const api = records(this.ports.client, spec.collection);
     if (spec.kind === 'record') {
       const found = await api.get(spec.id, { ...(fields === undefined ? {} : { fields }), signal });
-      return deepFreeze({ data: found.document.data });
+      return { value: deepFreeze({ data: found.document.data }), next: null };
     }
     const page = await api.list(
       {
@@ -683,7 +768,135 @@ export class ViewController {
     if (!Array.isArray(rows) || rows.length > spec.pageSize) {
       throw new TypeError('A source answered more rows than its page');
     }
-    return deepFreeze({ data: rows, meta: page.document.meta });
+    return { value: deepFreeze({ data: rows, meta: page.document.meta }), next: nextLink(page.document) };
+  }
+
+  /** The route of `module` with `key` that takes a `GET`, from the UI manifest, or null. */
+  private findRoute(module: string, key: string): ModuleRouteRef | null {
+    const routes = this.ports.moduleRoutes?.() ?? [];
+    return (
+      routes.find((route) => route.module === module && route.key === key && route.methods.includes('GET')) ?? null
+    );
+  }
+
+  /** One `GET` of a module route as the caller: a JSON:API page, or a `ModuleRouteFailure`. */
+  private async moduleRead(
+    path: string,
+    query: ReadonlyArray<readonly [string, string]>,
+    signal: AbortSignal,
+  ): Promise<{ data: unknown; meta: unknown; next: string | null }> {
+    const answer = await this.ports.client.moduleRoute({
+      method: 'GET',
+      path,
+      query,
+      headers: { accept: JSON_API },
+      signal,
+      maxBodyBytes: MAX_MODULE_ANSWER_BYTES,
+    });
+    const document = parseDocument(answer.body);
+    const media = (answer.headers.get('content-type') ?? '').split(';', 1)[0]?.trim().toLowerCase();
+    if (answer.status < 200 || answer.status > 299) {
+      throw new ModuleRouteFailure({ status: answer.status, code: firstCode(document) });
+    }
+    if (media !== JSON_API || !isRecord(document) || !Object.hasOwn(document, 'data')) {
+      throw new ModuleRouteFailure({ status: answer.status, code: null });
+    }
+    return { data: document.data, meta: document.meta ?? null, next: nextLink(document) };
+  }
+
+  // ---- paging (kn-dev spec p4/16 G2) ------------------------------------------------------
+
+  private readOf(name: string): Read | undefined {
+    const key = this.entries.get(name)?.key;
+    return key === null || key === undefined ? undefined : this.reads.get(key);
+  }
+
+  /** A failed module-route read's `error` member, `{status, code}`; null otherwise. */
+  sourceError(name: string): unknown {
+    const read = this.readOf(name);
+    return read?.status === 'error' && isRecord(read.value) ? (read.value.error ?? null) : null;
+  }
+
+  /** Whether the source has a next page, and its state. */
+  sourcePaging(name: string): SourcePaging {
+    const read = this.readOf(name);
+    return {
+      more: read?.status === 'ready' && read.next !== null,
+      loading: read?.paging === 'loading',
+      failed: read?.paging === 'failed',
+    };
+  }
+
+  /**
+   * Reads the source's next page and appends its rows: the source's `data` grows and its `meta`
+   * becomes the last page's. A second call while one runs does nothing.
+   */
+  loadMore(name: string): void {
+    const read = this.readOf(name);
+    if (
+      !this.live ||
+      read === undefined ||
+      read.status !== 'ready' ||
+      read.next === null ||
+      read.paging === 'loading'
+    ) {
+      return;
+    }
+    const generation = this.generation;
+    const link = read.next;
+    const spec = read.spec;
+    read.paging = 'loading';
+    this.changed();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), this.limits.sourceTimeoutMs);
+    const page =
+      spec.kind === 'module-route'
+        ? this.moduleNext(spec.module, link, abort.signal)
+        : this.ports.client
+            .getLink<{ data?: unknown; meta?: unknown; links?: unknown }>(link, { signal: abort.signal })
+            .then((response) => ({
+              data: response.data.data,
+              meta: response.data.meta ?? null,
+              next: nextLink(response.data),
+            }));
+    page.then(
+      (next) => {
+        clearTimeout(timer);
+        if (generation !== this.generation || this.reads.get(read.key) !== read) {
+          return;
+        }
+        const before = isRecord(read.value) && Array.isArray(read.value.data) ? read.value.data : [];
+        if (!Array.isArray(next.data)) {
+          read.paging = 'failed';
+        } else {
+          read.value = deepFreeze({ ...(read.value as object), data: [...before, ...next.data], meta: next.meta });
+          read.next = next.next;
+          read.paging = 'idle';
+        }
+        this.changed();
+      },
+      () => {
+        clearTimeout(timer);
+        if (generation === this.generation && this.reads.get(read.key) === read) {
+          read.paging = 'failed';
+          this.changed();
+        }
+      },
+    );
+  }
+
+  /** A module route's `links.next`: only a link below the same module's prefix is followed. */
+  private moduleNext(
+    module: string,
+    link: string,
+    signal: AbortSignal,
+  ): Promise<{ data: unknown; meta: unknown; next: string | null }> {
+    const { path, query } = splitLink(link);
+    const prefix = `/${this.ports.client.slug}/modules/${module}`;
+    if (path !== prefix && !path.startsWith(`${prefix}/`)) {
+      return Promise.reject(new TypeError('A next link outside the module'));
+    }
+    return this.moduleRead(path, query, signal);
   }
 
   // ---- state a block writes ---------------------------------------------------------------
@@ -948,6 +1161,90 @@ export class ViewController {
     const table = adapters?.[action.adapter];
     return table !== undefined && Object.hasOwn(table, action.operation) ? table[action.operation] : undefined;
   }
+}
+
+/**
+ * A `module-route` input as sent (kn-dev spec p4/16 G1): a path param is a non-empty string with
+ * no `/`; a query value a non-empty string, or a number or boolean as text. Anything else is
+ * `null`, which leaves the source missing.
+ */
+function routeValue(pointer: string, value: unknown): string | null {
+  if (pointer.startsWith('/params/')) {
+    return typeof value === 'string' && value !== '' && !value.includes('/') ? value : null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value === 'boolean') {
+    return String(value);
+  }
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function moduleRouteSpec(
+  source: Extract<ViewDefinitionSource, { kind: 'module-route' }>,
+  inputs: Map<string, unknown>,
+): ReadSpec {
+  const params = (source.params ?? []).map((_, index) => String(inputs.get(`/params/${index}`)));
+  const query: (readonly [string, string])[] = Object.keys(source.query ?? {})
+    .sort()
+    .map((name) => [name, String(inputs.get(`/query/${name}`))] as const);
+  if (source.pageSize !== undefined) {
+    query.push(['page[size]', String(source.pageSize)]);
+  }
+  return {
+    kind: 'module-route',
+    module: source.module,
+    route: source.route,
+    params,
+    query,
+    pageSize: source.pageSize,
+  };
+}
+
+/**
+ * `/{slug}/modules/<module>` and the route's path, each `*` segment the next param, encoded. The
+ * source's check made the counts equal; a short list leaves no `*` in a request.
+ */
+function routePath(slug: string, route: ModuleRouteRef, params: readonly string[]): string {
+  let index = 0;
+  const below = route.path === '/' ? '' : route.path;
+  const filled = below
+    .split('/')
+    .map((segment) => (segment === '*' ? encodeURIComponent(params[index++] ?? '') : segment))
+    .join('/');
+  return `/${slug}/modules/${route.module}${filled}`;
+}
+
+function parseDocument(body: ArrayBuffer): unknown {
+  try {
+    return body.byteLength === 0 ? null : JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return null;
+  }
+}
+
+function firstCode(document: unknown): string | null {
+  const errors = isRecord(document) && Array.isArray(document.errors) ? document.errors : [];
+  const first: unknown = errors[0];
+  const code = isRecord(first) ? first.code : undefined;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,99}$/.test(code) ? code : null;
+}
+
+/** A document's `links.next`: a string link, or a link object's `href`. */
+function nextLink(document: unknown): string | null {
+  const links = isRecord(document) && isRecord(document.links) ? document.links : null;
+  const next = links?.next;
+  if (typeof next === 'string' && next !== '') {
+    return next;
+  }
+  return isRecord(next) && typeof next.href === 'string' && next.href !== '' ? next.href : null;
+}
+
+/** A link's path and query: a path-absolute link, or an absolute one (the client checks its origin). */
+function splitLink(link: string): { path: string; query: (readonly [string, string])[] } {
+  const url = new URL(link, 'https://link.invalid');
+  return { path: url.pathname, query: [...url.searchParams.entries()] };
 }
 
 function recordSpec(source: Extract<ViewDefinitionSource, { kind: 'record' }>, inputs: Map<string, unknown>): ReadSpec {

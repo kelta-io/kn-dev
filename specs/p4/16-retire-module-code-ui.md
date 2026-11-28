@@ -177,6 +177,39 @@ and sources say. The owner column says which spec builds it.
 | G9 | **`kn.property-list`**: label and value pairs from an object binding, values as text | span attributes; any key-value detail | C10 | this slice |
 | G10 | `kn.empty-state` | C8's fallback node | C8 | W4 controls batch 1 |
 
+### The built shapes (implementer, PR 1)
+
+Where the table above leaves a shape open, PR 1 builds this:
+
+- **G1, the source.** `{kind: "module-route", module, route, params?, query?, pageSize?,
+  activation?}`. `params` is a list, one literal or binding per `*` segment of the route's path,
+  in order (module route paths have no named parameters, spec p4/06 C1); `query` maps a name to a
+  literal or binding; `pageSize` (1–1000, under `ui.views.max-source-page-size`) is sent as
+  `page[size]`. A value that is not a non-empty string without `/` leaves the source `missing`:
+  no request. The client finds the route in the UI manifest's `moduleRoutes` (spec p4/12 C34);
+  absent there (not installed, inactive, or the caller lacks its permission), the read fails
+  with no request. The normalized result is `{data, meta, error}`; `error` is `null` after a
+  `2xx` and `{status, code}` after any other answer (`code` the first error object's, or
+  `null`; `status` `null` when no request was made). A failed read keeps `error` readable, so
+  `{"$source": "x", "path": ["error", "status"]}` resolves while a path into `data` is the
+  node's error (R4). `links.next` stays inside the runtime, for G2's "Load more". The server's
+  check (core-views, `Catalog::module_route`) answers `VIEW_SOURCE_UNRESOLVED` (a warning on a
+  draft, an error on publish) for a module or route the tenant does not serve, or a route that
+  is not `auth: required`, `kind: http` with `GET`; and `VIEW_SOURCE_INVALID` when `params`
+  does not match the path's `*` count. The route's answer is JSON:API at run time: any other
+  media type fails the read.
+- **G2, the table.** Props: `source` (marked `x-kn-source`: names a declared source, else
+  `VIEW_SOURCE_UNRESOLVED`, the counterpart of p6/06 C17's `x-kn-state`), whose `data` list is
+  the rows; `columns` (`{label, path, format}`, `path` a list of segments into a row, as a
+  source binding's); `rowKey` (a path, default `["id"]`); `select` (an `x-kn-state` string
+  entry: choosing a row writes its key, which is the `setState` row action); `rowActions`
+  (`navigate`, to a route with params from row paths; `moduleRoute`, a call to a module route
+  with path params from row paths, a confirm message and a reread of the page's sources after
+  a `2xx`, or a navigation when the route declares a redirect answer, the rules of
+  `kn.module-route-button`). A row action is not `invoke`: a module's own route is what C9's
+  delete and download call, and `invoke` stays a view action. "Load more" follows the source's
+  `links.next` and appends.
+
 ## 4. Not ported
 
 | What | Why | Evidence |

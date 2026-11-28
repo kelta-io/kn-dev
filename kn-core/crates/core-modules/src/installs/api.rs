@@ -659,6 +659,11 @@ async fn assemble(
         direct_actions: target
             .map(|t| crate::direct::tool_keys(&module_id, &t.manifest))
             .unwrap_or_default(),
+        // Kn-dev spec p4/16 G1: a package view may read the version's own `GET` routes.
+        readable_routes: target
+            .and_then(|t| package::module_routes(&t.files).ok().flatten())
+            .map(|file| crate::routes::readable(&file))
+            .unwrap_or_default(),
     };
 
     // C24, C27, C28: the removals' fixed point.

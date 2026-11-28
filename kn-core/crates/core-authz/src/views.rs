@@ -23,7 +23,9 @@ use core_metadata::{FieldError, ViewCeilings, WriteError};
 use core_model::canonical::{sha256_hex, to_canonical_string};
 use core_model::{Collection, SystemCollectionRegistry};
 use core_settings::api::RequestHead;
-use core_views::{Area, Catalog, CollectionField, Descriptor, Input, Limits, Report, Severity, record_collections};
+use core_views::{
+    Area, Catalog, CollectionField, Descriptor, Input, Limits, ModuleRoute, Report, Severity, record_collections,
+};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use kn_db::{
@@ -229,6 +231,11 @@ pub(crate) const MANAGE_WORKFLOWS: &str = "MANAGE_WORKFLOWS";
 const FLOWS: &str = "SELECT name FROM flow WHERE tenant_id = $1 AND name = ANY($2)";
 /// What a caller needs to learn whether a `module` invoke's operation is a direct action (kn-dev
 /// spec p6/06 C15): the permission that reads the installed versions' manifests.
+/// The served routes of the active installs of the modules `$2` (kn-dev spec p4/16 G1; spec p4/06
+/// C7's served set): module, route key and the derived route.
+const MODULE_ROUTES: &str = "SELECT r.module_id, r.route_key, r.definition FROM tenant_module_route r \
+     JOIN tenant_module m ON m.tenant_id = r.tenant_id AND m.id = r.tenant_module_id \
+     WHERE r.tenant_id = $1 AND m.status = 'active' AND r.module_id = ANY($2)";
 const MODULE_OPERATIONS_READ: &str = core_settings::authz::VIEW_SETUP;
 /// The direct actions among `$2` (kn-dev spec p6/06 C15): a key the install of its own module
 /// records in `direct_actions`, and that module's `flow-tools` row of kind `module`, as a direct
@@ -967,6 +974,9 @@ struct TenantCatalog<'a> {
     /// when the caller may not learn them, so every well-formed one answers as found (kn-dev spec
     /// p6/06 C15, as C13 for flows).
     operations: Option<BTreeSet<String>>,
+    /// The module routes the definition's `module-route` sources name that the tenant serves
+    /// (kn-dev spec p4/16 G1); `None` when the caller may not learn them, as for direct actions.
+    module_routes: Option<BTreeMap<(String, String), ModuleRoute>>,
     registry: &'a SystemCollectionRegistry,
 }
 
@@ -978,7 +988,17 @@ struct Known<'k> {
     operations: bool,
     /// The module a package apply installs and its version's direct actions: its install row is
     /// written after the package's rows, so its own views are checked against these alone.
-    applying: Option<(&'k str, &'k BTreeSet<String>)>,
+    applying: Option<Applying<'k>>,
+}
+
+/// The module a package apply installs, with its version's direct actions and readable routes
+/// (kn-dev spec p6/06 C15, p4/16 G1).
+#[derive(Clone, Copy)]
+struct Applying<'k> {
+    module: &'k str,
+    operations: &'k BTreeSet<String>,
+    /// Readable route key → `*` segments.
+    routes: &'k BTreeMap<String, usize>,
 }
 
 /// Whether the shell's `adapter` offers `operation` (kn-dev spec p6/06 C15): `flow.launch`, or a
@@ -1056,7 +1076,13 @@ impl<'a> TenantCatalog<'a> {
             Some(found.into_iter().collect())
         };
         let operations = if known.operations {
-            Some(Self::operations(tx, tenant, definition, known.applying).await?)
+            Some(Self::operations(tx, tenant, definition, known.applying.map(|a| (a.module, a.operations))).await?)
+        } else {
+            None
+        };
+        // Who may learn direct actions may learn the routes the tenant serves (VIEW_SETUP).
+        let module_routes = if known.operations {
+            Some(Self::module_routes(tx, tenant, definition, known.applying).await?)
         } else {
             None
         };
@@ -1066,8 +1092,63 @@ impl<'a> TenantCatalog<'a> {
             collections,
             flows,
             operations,
+            module_routes,
             registry,
         })
+    }
+
+    /// The routes among the definition's `module-route` sources (kn-dev spec p4/16 G1). A route of
+    /// the module `applying` installs is that version's alone; any other is read from the active
+    /// installs' served routes ([`MODULE_ROUTES`]), in one query bound to the modules named.
+    async fn module_routes(
+        tx: &mut Tx<'_, '_>,
+        tenant: TenantId,
+        definition: &Value,
+        applying: Option<Applying<'_>>,
+    ) -> Result<BTreeMap<(String, String), ModuleRoute>, WriteError> {
+        let mut found = BTreeMap::new();
+        let mut asked = BTreeSet::new();
+        let wanted = core_views::module_route_sources(definition);
+        for (module, route) in &wanted {
+            match applying {
+                Some(apply) if apply.module == *module => {
+                    if let Some(stars) = apply.routes.get(*route) {
+                        found.insert(
+                            ((*module).to_owned(), (*route).to_owned()),
+                            ModuleRoute {
+                                stars: Some(*stars),
+                                readable: true,
+                            },
+                        );
+                    }
+                }
+                _ => {
+                    asked.insert((*module).to_owned());
+                }
+            }
+        }
+        if asked.is_empty() {
+            return Ok(found);
+        }
+        let query = sqlx::query_as::<_, (String, String, Value)>(MODULE_ROUTES)
+            .bind(tenant.as_uuid())
+            .bind(asked.into_iter().collect::<Vec<_>>());
+        let rows = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        for (module, key, stored) in rows {
+            if !wanted.iter().any(|(m, r)| *m == module && *r == key) {
+                continue;
+            }
+            let methods = stored["methods"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let path = stored["path"].as_str().unwrap_or_default();
+            let route = ModuleRoute::of(
+                path,
+                methods.iter().filter_map(Value::as_str),
+                stored["auth"].as_str().unwrap_or_default(),
+                stored["kind"].as_str(),
+            );
+            found.insert((module, key), route);
+        }
+        Ok(found)
     }
 
     /// The direct actions among the definition's `module` invokes (kn-dev spec p6/06 C15). An
@@ -1143,6 +1224,18 @@ impl Catalog for TenantCatalog<'_> {
 
     fn flow(&self, name: &str) -> bool {
         self.flows.as_ref().is_none_or(|flows| flows.contains(name))
+    }
+
+    /// The route as the tenant serves it (kn-dev spec p4/16 G1). A caller who may not learn the
+    /// served routes is answered "readable, any params" for every well-formed name.
+    fn module_route(&self, module: &str, route: &str) -> Option<ModuleRoute> {
+        match &self.module_routes {
+            None => Some(ModuleRoute {
+                stars: None,
+                readable: true,
+            }),
+            Some(routes) => routes.get(&(module.to_owned(), route.to_owned())).copied(),
+        }
     }
 
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
@@ -1250,7 +1343,13 @@ impl ValidatorHook for ViewDefinition {
                 flows: true,
                 operations,
                 // The module this package apply installs, with its version's direct actions.
-                applying: apply.and_then(|apply| Some((apply.module()?, apply.direct_actions()))),
+                applying: apply.and_then(|apply| {
+                    Some(Applying {
+                        module: apply.module()?,
+                        operations: apply.direct_actions(),
+                        routes: apply.readable_routes(),
+                    })
+                }),
             };
             let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known).await?;
             let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
