@@ -1,6 +1,7 @@
 # P8.02 — The Apple renderer: one native SwiftUI app for iPhone, iPad and Mac
 
-> **Status:** ⚪ Draft (extractor, 2026-11-28); §5 waits for Craig.
+> **Status:** ⚪ Draft (extractor, 2026-11-28). §5 answered by Craig (2026-11-28), each as
+> recommended, and recorded here; the spec awaits Craig's approval.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** none yet
@@ -76,7 +77,7 @@ cases to `acceptance/api` (device registry, R52) and `acceptance/edge` (associat
 | # | Rule | Source |
 |---|---|---|
 | R1 | `kn-apple/` holds the following: <ul><li>`Package.swift`, the Swift package **KeltaKit**, with the libraries `KeltaKit` (the renderer and the ports) and `KeltaCore` (the generated uniffi Swift bindings over the binary target `KnUiCore`);</li><li>`Kelta.xcodeproj` with the app targets (R2), using Xcode's folder-synchronized groups, so adding a file does not edit the project file;</li><li>`catalog/renderer-apple.json` (R15);</li><li>`scripts/` (R4);</li><li>`CLAUDE.md` and `.claude/docs/`.</li></ul> No generator (XcodeGen, Tuist) is needed. | rule 6: explicit wiring |
-| R2 | Targets: one multiplatform app target `Kelta` for iOS, iPadOS and macOS (one SwiftUI `App`, `WindowGroup` scenes; no Catalyst), a Notification Service Extension per platform (R53), and the test targets `KeltaKitTests` (unit and conformance) and `KeltaUITests` (XCUITest). The watch target is §5 Q1. | Craig 2026-11-28 |
+| R2 | Targets: one multiplatform app target `Kelta` for iOS, iPadOS and macOS (one SwiftUI `App`, `WindowGroup` scenes; no Catalyst), a Notification Service Extension per platform (R53), and the test targets `KeltaKitTests` (unit and conformance) and `KeltaUITests` (XCUITest). The watch target is §2.W (§5 Q1). | Craig 2026-11-28 |
 | R3 | Minimum OS: **iOS and iPadOS 26, macOS 26**, at Swift 6 language mode with strict concurrency (§5 Q2). Raising the minimum is a release-note change, never a silent one. | §5 Q2 |
 | R4 | The core ships as **`KnUiCore.xcframework`**, built from the same kn-dev commit by `kn-apple/scripts/build-core.sh`. <ul><li>It runs `cargo build --release -p kn-ui-core-ffi` for `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `aarch64-apple-darwin` and `x86_64-apple-darwin`.</li><li>It joins the two macOS slices with `lipo` and runs `uniffi-bindgen generate --language swift`.</li><li>It makes the framework with `xcodebuild -create-xcframework`.</li></ul> The framework and the generated Swift are build outputs, never committed (`.gitignore`). `Package.swift` names the framework as a local `binaryTarget(path:)`. A mismatch between the bindings and the framework fails at build, not at run. | ROADMAP → Releases: one commit is one version |
 | R5 | The Rust toolchain is the workspace's pinned `rust-toolchain.toml`, with the Apple targets added to it. The Swift toolchain is the Xcode version pinned in `kn-apple/.xcode-version` and checked by `build-core.sh`. | reproducible builds |
@@ -193,7 +194,7 @@ them through uniffi **foreign traits** (callback interfaces) that KeltaKit imple
 | R62 | **The smoke flows** (XCUITest, on the fixture HTTP port): sign-in stubbed by a test Auth port; open the home route; open a menu's record list and scroll past a page; search; open a record; edit and save it (the `PATCH` the fixture expects, with `If-Match`); approve a pending record; open a dashboard with a chart and a stat; expand a tree; pick and upload a file (a fixture presigned link); open a notification from a simulated push payload; switch to dark mode and the largest Dynamic Type size and find no truncated label; and on macOS, the File, View and Go shortcuts. **Nightly** runs the same flows against a live `kn` stack started natively on the macOS runner (`kn serve` with Postgres and NATS from their release binaries). | the jobs of §1 |
 | R63 | **The source guard.** No Swift file in `KeltaKit` decides data: a `swiftlint` custom rule refuses `JSONSerialization`, `JSONDecoder` of a view definition, and any import of `JavaScriptCore`. `WebKit` may be imported only in the `kn.html-document` view. | ops/ui-portability R16 (same intent) |
 
-### W. The watch companion (only if §5 Q1 is answered yes)
+### W. The watch companion (§5 Q1: yes)
 
 | # | Rule | Source |
 |---|---|---|
@@ -214,7 +215,7 @@ them through uniffi **foreign traits** (callback interfaces) that KeltaKit imple
 | C4 | **Push is APNs only, through kn-notify** (R52). The device registry is new and JSON:API. | yes (API) | `notify.push` had 1 tenant with 2 devices. Web Push (VAPID) and FCM wait for the web and Android renderers; the registry's `platform` grows by value. |
 | C5 | **Universal links from a platform setting** (R51). | yes (a new public path) | Rule 1: an operator's own app build needs its app id served without a deploy. |
 | C6 | **Personal API tokens and app consents open the web** (R17, R18). | yes | They are account administration, which Craig placed on the web. |
-| C7 | **ops/ui-portability R14 (d)** stops failing every `apple` claim; it requires `renderer-apple.json` instead (R16). With §5 Q1 yes, R1 gains `watch` (W1). | no | The renderer now exists. |
+| C7 | **ops/ui-portability R14 (d)** stops failing every `apple` claim; it requires `renderer-apple.json` instead (R16). R1 gains `watch` (W1, §5 Q1). | no | The renderer now exists. |
 
 ## 4. Not ported / out of this slice
 
@@ -230,38 +231,42 @@ them through uniffi **foreign traits** (callback interfaces) that KeltaKit imple
 | Tenant-defined keyboard shortcuts | No job; shortcuts are host mechanisms (R39) | — |
 | visionOS, tvOS, CarPlay | No job | — |
 
-## 5. Open questions
+## 5. Open questions (answered)
 
-Product questions only, each with the extractor's recommendation.
+Craig answered on 2026-11-28: "Yes to all five" (Q1–Q4 and Q6), each as recommended. Q5's
+design is accepted as recommended; the account and the app's name are operator configuration,
+outside the repo.
 
-- **Q1. Is there an Apple Watch companion, and how is it scoped?** **Recommendation: yes, as §2.W.**
+- **Q1. Is there an Apple Watch companion, and how is it scoped?** **Answer (Craig, 2026-11-28): yes, as §2.W.**
   It is a watchOS target in the same Xcode project that reuses KeltaKit's ports and the core. It
   has a **new renderer id `watch`**, claimed only by the few keys that fit a wrist (`kn.stat`,
   `kn.alert`, a compact record summary, approve and reject, notifications). Watch
   views are their own small views (`formFactor: watch`), checked by the same R8 validator against
   `watch`. That keeps R14 from forcing every `apple` key onto the watch, and keeps the required
-  renderers of app views unchanged. This PR amends ops/ui-portability R1 to name `watch`, marked
-  pending this answer. The schema enums change only when the watch is built. Cost: tier-3 Rust
-  targets on nightly for the watch slices (W4). If **no**, drop §2.W and revert the R1 note.
-- **Q2. Minimum OS.** **Recommendation: iOS, iPadOS and macOS 26** (watchOS 26), the
+  renderers of app views unchanged. This PR amends ops/ui-portability R1 to name `watch`. The schema
+  enums change only when the watch is built. Cost: tier-3 Rust targets on nightly for the watch
+  slices (W4).
+- **Q2. Minimum OS.** **Answer (Craig, 2026-11-28): iOS, iPadOS and macOS 26** (watchOS 26), the
   current major minus one at the first release. Then raise it once a year, when a new major
   ships, to "current minus one". This gives Swift 6 concurrency, `@Observable`, `onGeometryChange`,
   the `AttributedString` `TextEditor` (R45) and the newest Swift Charts accessibility, with no
   back-deployment shims. The alternative, iOS 18 and macOS 15, reaches a few more old devices,
   but needs a UIKit rich-text editor and more availability checks.
-- **Q3. Offline.** **Recommendation: R47's minimum** for the first release: the last answers in
+- **Q3. Offline.** **Answer (Craig, 2026-11-28): R47's minimum** for the first release: the last answers in
   memory, a stale banner, and no queued writes. A later slice adds an encrypted replica of pinned
   lists with queued writes and `If-Match` conflicts, only when a field-work tenant needs it. That
   slice needs its own security review (device loss, wipe, field-level security on the device).
-- **Q4. Multi-window on iPad and Mac.** **Recommendation: yes** (R41). Records and views open in
+- **Q4. Multi-window on iPad and Mac.** **Answer (Craig, 2026-11-28): yes** (R41). Records and views open in
   their own windows, restored at relaunch. One sign-in per workspace covers all its windows. The
   cost is small in SwiftUI, and it is how Mac users work. Multiple workspaces side by side in
   separate windows come with it.
-- **Q5. Who publishes the App Store app?** **Recommendation:** one app under the platform
+- **Q5. Who publishes the App Store app?** **Answer (Craig, 2026-11-28): accepted as
+  recommended:** one app under the platform
   operator's account, named for the product, generic for every tenant (R56). A customer who wants
   their own listing builds the same source with their own release environment, an operator task
-  with no code change. Craig to name the account and the app's name; neither goes in the repo.
-- **Q6. Push on by default for a tenant?** **Recommendation: yes** (`notify.push.enabled` default
+  with no code change. The account and the app's name are operator configuration (the `apple-release` environment,
+  R55), outside the repo.
+- **Q6. Push on by default for a tenant?** **Answer (Craig, 2026-11-28): yes** (`notify.push.enabled` default
   `true`). Each user still decides through the OS prompt. A push carries only what the in-app
   notification shows (R53).
 
@@ -326,7 +331,7 @@ Design calls taken here, not questions:
 | R60 | The three fixture kinds above; `acceptance/ui-runtime/tests/native-fixtures.spec.ts › committed smoke fixtures equal the stack's answers` | unit; black-box |
 | R61, R62 | The `Apple` job itself; the flows listed in R62 (`KeltaUITests/SmokeTests.swift`) | CI (macOS); nightly live stack |
 | R63 | `kn-apple/.swiftlint.yml` custom rules; `scripts/test_apple_hygiene.py › a KeltaKit file importing JavaScriptCore fails`, `› WebKit outside HtmlDocumentView fails` | lint; unit, negative on purpose |
-| W1–W6 | Only with §5 Q1 yes: `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; XCUITest `WatchSmokeTests` (home, approve from a notification) | unit; black-box; XCUITest |
+| W1–W6 | `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; XCUITest `WatchSmokeTests` (home, approve from a notification) | unit; black-box; XCUITest |
 | C1, C3, C6 | Covered by R18, R47, R17 | — |
 
 Every test runs on Kelta Next only.
@@ -349,7 +354,7 @@ Every test runs on Kelta Next only.
   regenerated `catalog.json`, `compiled.json`, `kn-shell/catalog/components.json`.
 - `scripts/ui_portability.py`: R14 (d) reads `renderer-apple.json` (and `renderer-watch.json`
   under W5).
-- With §5 Q1 yes, at build time: the `renderers` enum of `component.v1` and `renderer-manifest.v1`
+- For the watch (§5 Q1), at build time: the `renderers` enum of `component.v1` and `renderer-manifest.v1`
   gains `watch`; `view.v1`/`ui-views` gains `formFactor`; `ui-manifest.v1` gains `watchViews`;
   the `ui.portability.required-renderers` check refuses `watch`.
 
@@ -370,7 +375,7 @@ touches them waits for Craig.
    flows and fixtures, the universal-link route (R42–R51, R60–R63; security).
 3. Push: kn-notify's APNs channel and device registry, the app's registration and the service
    extension, plus `apple-release.yml` (R52–R59; security).
-4. With §5 Q1 yes: the watch (W1–W6; security).
+4. The watch (W1–W6; security).
 
 ## 8. Docs to update
 
@@ -380,7 +385,7 @@ touches them waits for Craig.
   job and its `affects.toml` entry.
 - `kn-notify/CLAUDE.md`: the push channel and the `apns` credential.
 - `kn-edge/CLAUDE.md`: the association route.
-- `specs/ops/ui-portability.md`: R14 (d) (C7); R1's `watch` note (this PR, pending §5 Q1).
+- `specs/ops/ui-portability.md`: R14 (d) (C7); R1's `watch` note (this PR, §5 Q1).
 - `specs/p2/43`, `p2/44`, `p2/45` → Renderers: the apple notes are now built by this slice.
 - `ROADMAP.md` → Frontend tooling: Capacitor/Tauri replaced (this PR).
 - Inventory: `shell.native-apple` (new, this PR), `shell.pwa-native`'s decision (this PR),
@@ -414,5 +419,5 @@ touches them waits for Craig.
 - **the `Auth` port** of R21: `accessToken()`, single-flight refresh, `unauthorized()`, sign-out
   revoking the refresh token;
 - **multi-workspace:** independent sessions per workspace (R57);
-- with §5 Q1 yes, the watch hand-over (W4);
+- the watch hand-over (W4, §5 Q1);
 - a test double for `KeltaKitTests` and XCUITest.
