@@ -24,10 +24,21 @@ public struct RenderSession {
     public let store: TreeStore
     public let copy: RendererCopy
     let send: @MainActor (_ node: String, _ name: String, _ payload: JSONValue?) -> Void
+    /// Follows a model's link (`{route, params}`) and opens an `href`: the host's navigation.
+    let follow: @MainActor (JSONValue) -> Void
+    let openHref: @MainActor (String) -> Void
 
-    public init(store: TreeStore, copy: RendererCopy = RendererCopy(), send: @escaping @MainActor (String, String, JSONValue?) -> Void) {
+    public init(
+        store: TreeStore,
+        copy: RendererCopy = RendererCopy(),
+        follow: @escaping @MainActor (JSONValue) -> Void = { _ in },
+        openHref: @escaping @MainActor (String) -> Void = { _ in },
+        send: @escaping @MainActor (String, String, JSONValue?) -> Void
+    ) {
         self.store = store
         self.copy = copy
+        self.follow = follow
+        self.openHref = openHref
         self.send = send
     }
 

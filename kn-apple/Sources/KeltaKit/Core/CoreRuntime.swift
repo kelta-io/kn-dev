@@ -143,6 +143,17 @@ public final class CoreRuntime {
         }
     }
 
+    /// A link the user followed in a node (a model's `{route, params}`, R27): the same as the
+    /// core's `navigate`.
+    public func follow(_ link: JSONValue) {
+        perform(["kind": "navigate", "route": link["route"] ?? .null, "params": link["params"] ?? [:]])
+    }
+
+    /// An `href` the user followed (a phone, an email, a web URL), after R28's checks.
+    public func openHref(_ href: String) {
+        perform(["kind": "openExternal", "url": .string(href)])
+    }
+
     private func perform(_ effect: JSONValue) {
         guard let effects else { return }
         switch effect["kind"]?.string {

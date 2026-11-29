@@ -32,7 +32,9 @@ public struct CoreScreen: View {
     public var body: some View {
         Group {
             if let view {
-                RootContent(session: RenderSession(store: view.store, copy: copy) { node, name, payload in
+                RootContent(session: RenderSession(
+                    store: view.store, copy: copy, follow: runtime.follow, openHref: runtime.openHref
+                ) { node, name, payload in
                     try? view.dispatch(node: node, name: name, payload: payload)
                 })
             } else if failed {

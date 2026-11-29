@@ -1,0 +1,722 @@
+// The record keys of the apple renderer (kn-dev spec p8/02 R14, R27, R29; p2/34; p1/11 → Record
+// detail and form): `kn.record-detail`, its header, sections, fields and related lists, and
+// `kn.record-form` with `kn.record-control`. The core reads the record, decides which fields show
+// and which are editable, writes every text and runs the save; these views draw its model and send
+// its events (`editField`, `fieldChange`, `commitField`, `submit`, `delete`, `action {key}`, …).
+import SwiftUI
+
+// MARK: Shared pieces
+
+/// How one value shows (`record-list` `$defs/display`): text, a link to a record's route, an
+/// `href`, rich text, an error or empty.
+struct DisplayValue: View {
+    let value: JSONValue?
+    let session: RenderSession
+    var linked = true
+
+    var body: some View {
+        let text = value?["text"]?.string ?? ""
+        if let document = value?["richText"], document.object != nil {
+            RichTextView(document: document)
+        } else if let error = value?["error"]?.string {
+            Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+        } else if let unavailable = value?["unavailable"]?.string {
+            Text(unavailable).italic().foregroundStyle(.secondary)
+        } else if value?["empty"]?.bool == true {
+            Text(text.isEmpty ? "—" : text).foregroundStyle(.secondary)
+        } else if linked, let link = value?["link"], link.object != nil {
+            Button(text) { session.follow(link) }
+                .buttonStyle(.borderless)
+                .accessibilityAddTraits(.isLink)
+                .accessibilityRemoveTraits(.isButton)
+        } else if linked, let href = value?["href"]?.string {
+            Button(text) { session.openHref(href) }
+                .buttonStyle(.borderless)
+                .accessibilityAddTraits(.isLink)
+                .accessibilityRemoveTraits(.isButton)
+        } else if value?["code"]?.bool == true {
+            Text(text).font(.callout.monospaced()).textSelection(.enabled)
+        } else {
+            Text(text).textSelection(.enabled)
+        }
+    }
+}
+
+/// A failed read (`record-list` `$defs/error`): its detail, its request id, Retry.
+struct ModelErrorNotice: View {
+    let error: JSONValue?
+    let session: RenderSession
+    var retry: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ErrorNotice(
+                testId: "error-message",
+                title: error?["detail"]?.string ?? session.copy.text("blocks.view.error"),
+                retry: retry,
+                copy: session.copy
+            )
+            if let requestId = error?["requestId"]?.string {
+                Text(verbatim: requestId).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+/// A model's loading state: a progress view named by the core's text.
+struct ModelLoading: View {
+    let text: String?
+    let session: RenderSession
+
+    var body: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(text ?? session.copy.text("blocks.view.loading"))
+    }
+}
+
+/// A grid of `span`-wide cells: `columns` per row when wide, one column when compact (R37).
+struct SpanGrid<Item: Identifiable, Cell: View>: View {
+    let columns: Int
+    let items: [Item]
+    let span: (Item) -> Int
+    @ViewBuilder let cell: (Item) -> Cell
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let count = width < 600 ? 1 : max(1, columns)
+        Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 12) {
+            ForEach(rows(count), id: \.first?.id) { row in
+                GridRow {
+                    ForEach(row) { item in
+                        cell(item).gridCellColumns(min(count, max(1, span(item))))
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func rows(_ count: Int) -> [[Item]] {
+        var out: [[Item]] = []
+        var row: [Item] = []
+        var used = 0
+        for item in items {
+            let wide = min(count, max(1, span(item)))
+            if used + wide > count, !row.isEmpty {
+                out.append(row)
+                row = []
+                used = 0
+            }
+            row.append(item)
+            used += wide
+        }
+        if !row.isEmpty { out.append(row) }
+        return out
+    }
+}
+
+/// A conflict after a stale save: keep editing, or reload the record.
+struct ConflictNotice: View {
+    let conflict: JSONValue
+    let session: RenderSession
+    let node: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(conflict["title"]?.string ?? "", systemImage: "exclamationmark.triangle").font(.headline)
+            Text(conflict["description"]?.string ?? "")
+            HStack {
+                Button(conflict["keepEditing"]?.string ?? "") { session.dispatch(node, "keepEditing") }
+                    .accessibilityIdentifier("conflict-keep-editing")
+                Button(conflict["reload"]?.string ?? "") { session.dispatch(node, "reloadRecord") }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("conflict-reload")
+            }
+            .disabled(conflict["busy"]?.bool == true)
+        }
+        .padding(12)
+        .background(.yellow.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("conflict-notice")
+    }
+}
+
+/// The delete confirmation (`deleting`): confirm, then the cascade stage with its count (R29).
+struct DeleteConfirmation: ViewModifier {
+    let deleting: JSONValue?
+    let session: RenderSession
+    let node: String
+
+    func body(content: Content) -> some View {
+        content.alert(
+            deleting?["title"]?.string ?? "",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { session.dispatch(node, "cancelDelete") } })
+        ) {
+            Button(deleting?["confirmLabel"]?.string ?? "", role: .destructive) { session.dispatch(node, "confirmDelete") }
+                .accessibilityIdentifier("confirm-delete")
+                .disabled(deleting?["busy"]?.bool == true)
+            Button(session.copy.text("blocks.view.cancel"), role: .cancel) { session.dispatch(node, "cancelDelete") }
+        } message: {
+            Text(deleting?["error"]?["title"]?.string ?? deleting?["description"]?.string ?? "")
+        }
+    }
+}
+
+/// One field of a record: its label and value, with the inline edit when the core allows it.
+struct DetailField: Identifiable {
+    let model: JSONValue
+    var id: String { model["field"]?.string ?? "" }
+}
+
+/// A field's value, or its inline editor (`editing`): the events go to `node` with the field.
+struct InlineField: View {
+    let field: JSONValue
+    let node: String
+    let session: RenderSession
+
+    var body: some View {
+        let name = field["field"]?.string ?? ""
+        let send: NodeSend = { event, payload in
+            var members = payload?.object ?? [:]
+            members["field"] = .string(name)
+            session.dispatch(node, event, .object(members))
+        }
+        Group {
+            if field["editable"]?.bool != true {
+                DisplayValue(value: field["value"], session: session)
+            } else if let editing = field["editing"], editing.object != nil {
+                InlineEditor(field: field, editing: editing, session: session, send: send)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    DisplayValue(value: field["value"], session: session)
+                    Spacer(minLength: 4)
+                    Button { send("editField", nil) } label: { Image(systemName: "pencil") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(field["editLabel"]?.string ?? field["label"]?.string ?? name)
+                        .accessibilityIdentifier("inline-field-\(name)-edit")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inline-field-\(name)")
+    }
+}
+
+/// The open inline edit: the field control, Save and Cancel; Return commits a single line.
+struct InlineEditor: View {
+    let field: JSONValue
+    let editing: JSONValue
+    let session: RenderSession
+    let send: NodeSend
+
+    var body: some View {
+        var control: [String: JSONValue] = [
+            "field": field["field"] ?? "", "label": field["label"] ?? "", "renderer": editing["renderer"] ?? "text",
+            "value": editing["value"] ?? .null, "error": editing["error"] ?? .null, "required": false, "help": .null,
+            "disabled": editing["busy"] ?? false,
+        ]
+        for key in ["options", "free", "reference"] { if let value = editing[key] { control[key] = value } }
+        return VStack(alignment: .leading, spacing: 6) {
+            FieldControl(control: .object(control), copy: session.copy) { name, payload in
+                // The control's edit is the detail's `fieldChange`; a reference's typing is `search`.
+                if name == "change" {
+                    send("fieldChange", ["value": payload?["value"] ?? .null])
+                } else if name == "search" {
+                    send("search", ["text": payload?["text"] ?? ""])
+                }
+            }
+            .onSubmit { if editing["multiline"]?.bool != true { send("commitField", nil) } }
+            HStack {
+                Button(session.copy.text("blocks.form.save")) { send("commitField", nil) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.return, modifiers: .command)
+                Button(session.copy.text("blocks.form.cancel")) { send("cancelField", nil) }
+                    .keyboardShortcut(.escape, modifiers: [])
+                if editing["busy"]?.bool == true { ProgressView().controlSize(.small) }
+            }
+            .disabled(editing["busy"]?.bool == true)
+        }
+    }
+}
+
+// MARK: kn.record-detail
+
+struct RecordDetailNode: View {
+    let node: NodeRecord
+    let session: RenderSession
+
+    var body: some View {
+        let model = node.model
+        VStack(alignment: .leading, spacing: 16) {
+            switch model?["status"]?.string {
+            case "ready":
+                ready(model ?? .null)
+            case "error":
+                ModelErrorNotice(error: model?["error"], session: session) { session.dispatch(node.id, "$retry") }
+            default:
+                ModelLoading(text: model?["loadingText"]?.string, session: session)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(DeleteConfirmation(deleting: model?["deleting"].flatMap { $0.object == nil ? nil : $0 }, session: session, node: node.id))
+    }
+
+    @ViewBuilder
+    private func ready(_ model: JSONValue) -> some View {
+        header(model)
+        if let conflict = model["conflict"], conflict.object != nil {
+            ConflictNotice(conflict: conflict, session: session, node: node.id)
+        }
+        let groups = model["groups"]?.array ?? []
+        if groups.count > 1 {
+            Picker(model["tabsLabel"]?.string ?? "", selection: Binding(
+                get: { model["tab"]?.string ?? "" },
+                set: { session.dispatch(node.id, "tab", ["name": .string($0)]) }
+            )) {
+                ForEach(groups.compactMap { $0["name"]?.string }, id: \.self) { name in
+                    Text(groups.first { $0["name"]?.string == name }?["label"]?.string ?? name).tag(name)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("record-tabs")
+        }
+        let tab = model["tab"]?.string
+        let tabs = node.children("tabs")
+        if let tab, tabs.contains(tab) {
+            NodeView(id: tab)
+        } else if tab == nil || tab == groups.first?["name"]?.string || groups.isEmpty {
+            details(model)
+        }
+        if model["rail"]?.bool == true {
+            // No container of its own: one with a single field would take the field node's id.
+            VStack(alignment: .leading, spacing: 12) {
+                if let label = model["railLabel"]?.string {
+                    Text(label).font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("record-rail")
+                }
+                Slot(node: node, name: "rail")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func header(_ model: JSONValue) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) { titleBlock(model); Spacer(); headerActions(model) }
+            VStack(alignment: .leading, spacing: 8) { titleBlock(model); headerActions(model) }
+        }
+    }
+
+    private func titleBlock(_ model: JSONValue) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if node.children("header").isEmpty {
+                Text(model["title"]?.string ?? "").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("record-title")
+            } else {
+                Slot(node: node, name: "header")
+            }
+            if let approval = model["approval"], approval.object != nil {
+                Label(approval["label"]?.string ?? "", systemImage: approval["locked"]?.bool == true ? "lock" : "hourglass")
+                    .font(.footnote)
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(.orange.opacity(0.2), in: Capsule())
+                    .accessibilityIdentifier("record-approval-badge")
+                if let locked = approval["lockedLabel"]?.string { Text(locked).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func headerActions(_ model: JSONValue) -> some View {
+        HStack {
+            Slot(node: node, name: "actions")
+            if let edit = model["edit"], let link = edit["link"], link.object != nil {
+                Button(edit["label"]?.string ?? "") { session.follow(link) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("edit-button")
+            }
+            let menu = model["menu"]?.array ?? []
+            if !menu.isEmpty {
+                let actions = Set((model["actions"]?.array ?? []).compactMap { $0["key"]?.string })
+                Menu {
+                    ForEach(menu.compactMap { $0["key"]?.string }, id: \.self) { key in
+                        let item = menu.first { $0["key"]?.string == key }
+                        Button(item?["label"]?.string ?? key, role: item?["tone"]?.string == "danger" ? .destructive : nil) {
+                            if actions.contains(key) {
+                                session.dispatch(node.id, "action", ["key": .string(key)])
+                            } else {
+                                session.dispatch(node.id, key)
+                            }
+                        }
+                        .accessibilityIdentifier(key == "delete" ? "delete-button" : "record-action-\(key)")
+                    }
+                } label: {
+                    Label(model["menuLabel"]?.string ?? "", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                }
+                .accessibilityLabel(model["menuLabel"]?.string ?? "")
+                .accessibilityIdentifier("record-menu")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func details(_ model: JSONValue) -> some View {
+        if !node.children("body").isEmpty {
+            Slot(node: node, name: "body")
+        } else {
+            let fields = (model["fields"]?.array ?? []).map(DetailField.init)
+            SpanGrid(columns: 2, items: fields, span: { _ in 1 }) { field in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(field.model["label"]?.string ?? "").font(.caption).foregroundStyle(.secondary)
+                    InlineField(field: field.model, node: node.id, session: session)
+                }
+                .accessibilityIdentifier("record-field-\(field.id)")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("field-values")
+            ForEach(Array((model["relatedLists"]?.array ?? []).enumerated()), id: \.offset) { index, list in
+                RelatedListView(model: list, session: session, page: { number in
+                    session.dispatch(node.id, "relatedPage", ["list": .number(Double(list["list"]?.number ?? Double(index))), "number": .number(Double(number))])
+                }, retry: {
+                    session.dispatch(node.id, "retryRelated", ["list": .number(Double(list["list"]?.number ?? Double(index)))])
+                })
+            }
+        }
+        ForEach(model["relatedGroups"]?.array?.compactMap(\.string) ?? [], id: \.self) { NodeView(id: $0) }
+    }
+}
+
+// MARK: kn.related-list
+
+struct RelatedListView: View {
+    let model: JSONValue
+    let session: RenderSession
+    let page: (Int) -> Void
+    let retry: () -> Void
+
+    var body: some View {
+        switch model["status"]?.string {
+        case "hidden":
+            EmptyView()
+        case "error":
+            VStack(alignment: .leading, spacing: 6) {
+                if let title = model["title"]?.string { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
+                ModelErrorNotice(error: model["error"], session: session, retry: retry)
+            }
+        case "ready":
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(model["title"]?.string ?? "").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if let more = model["more"], let link = more["link"] {
+                        Button(more["label"]?.string ?? "") { session.follow(link) }.buttonStyle(.borderless)
+                    }
+                }
+                let columns = (model["columns"]?.array ?? []).compactMap { $0["label"]?.string }
+                let rows = model["rows"]?.array ?? []
+                if rows.isEmpty {
+                    Text(model["emptyText"]?.string ?? "").foregroundStyle(.secondary)
+                } else {
+                    ForEach(rows.indices, id: \.self) { index in
+                        RowCells(row: rows[index], columns: columns, session: session)
+                    }
+                }
+                if let pagination = model["pagination"], pagination.object != nil {
+                    Pager(pagination: pagination, session: session, go: page)
+                }
+            }
+            .padding(12)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("related-list-\(model["list"]?.number.map { String(Int($0)) } ?? "")")
+        default:
+            ModelLoading(text: model["title"]?.string, session: session)
+        }
+    }
+}
+
+/// One row of cells under its column labels; the row opens its link.
+struct RowCells: View {
+    let row: JSONValue
+    let columns: [String]
+    let session: RenderSession
+
+    var body: some View {
+        let cells = row["cells"]?.array ?? []
+        let content = VStack(alignment: .leading, spacing: 2) {
+            ForEach(cells.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline) {
+                    if index < columns.count {
+                        Text(columns[index]).font(.caption).foregroundStyle(.secondary).frame(minWidth: 80, alignment: .leading)
+                    }
+                    DisplayValue(value: cells[index], session: session, linked: false)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+        Group {
+            if let link = row["link"], link.object != nil {
+                Button { session.follow(link) } label: { content.contentShape(Rectangle()) }.buttonStyle(.plain)
+            } else {
+                content
+            }
+        }
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("row-\(row["key"]?.string ?? "")")
+    }
+}
+
+/// Page n of m, with previous and next (`pagination`).
+struct Pager: View {
+    let pagination: JSONValue
+    let session: RenderSession
+    let go: (Int) -> Void
+
+    var body: some View {
+        let page = Int(pagination["page"]?.number ?? 1)
+        let pages = pagination["pages"]?.number.map(Int.init)
+        HStack {
+            Button { go(page - 1) } label: { Image(systemName: "chevron.left") }
+                .disabled(page <= 1)
+                .accessibilityLabel(session.copy.text("blocks.pagination.previous"))
+                .accessibilityIdentifier("pagination-previous")
+            Text(verbatim: pages.map { "\(page) / \($0)" } ?? "\(page)").monospacedDigit()
+            Button { go(page + 1) } label: { Image(systemName: "chevron.right") }
+                .disabled(pages.map { page >= $0 } ?? false)
+                .accessibilityLabel(session.copy.text("blocks.pagination.next"))
+                .accessibilityIdentifier("pagination-next")
+        }
+        .buttonStyle(.borderless)
+    }
+}
+
+// MARK: kn.record-header, kn.record-section, kn.record-field, kn.record-control
+
+struct RecordHeaderNode: View {
+    let node: NodeRecord
+    let session: RenderSession
+
+    var body: some View {
+        let model = node.model
+        if model?["status"]?.string == "ready" {
+            HStack(alignment: .center, spacing: 12) {
+                if let avatar = model?["avatar"]?.string, !avatar.isEmpty {
+                    Text(verbatim: String(avatar.prefix(2)).uppercased())
+                        .font(.headline)
+                        .frame(width: 40, height: 40)
+                        .background(.tint.opacity(0.2), in: Circle())
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model?["title"]?.string ?? "").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    ForEach(Array((model?["meta"]?.array ?? []).enumerated()), id: \.offset) { _, meta in
+                        HStack(spacing: 4) {
+                            Text(meta["label"]?.string ?? "").foregroundStyle(.secondary)
+                            DisplayValue(value: meta["value"], session: session)
+                        }
+                        .font(.footnote)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        } else if model?["status"]?.string == "loading" {
+            ModelLoading(text: nil, session: session)
+        }
+    }
+}
+
+struct RecordSectionNode: View {
+    let node: NodeRecord
+    let session: RenderSession
+
+    var body: some View {
+        let model = node.model
+        if model?["shows"]?.bool == true {
+            let collapsed = model?["collapsed"]?.bool == true
+            VStack(alignment: .leading, spacing: 8) {
+                if let title = model?["title"]?.string {
+                    if let toggle = model?["toggleLabel"]?.string {
+                        Button { session.dispatch(node.id, "toggle") } label: {
+                            HStack {
+                                Text(title).font(.headline)
+                                Spacer()
+                                Image(systemName: collapsed ? "chevron.right" : "chevron.down").accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityHint(toggle)
+                        .accessibilityValue(collapsed ? "collapsed" : "expanded")
+                        .accessibilityIdentifier("\(node.testId)-toggle")
+                    } else {
+                        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                    }
+                }
+                if !collapsed {
+                    let tabs = model?["groupTabs"]?.array ?? []
+                    if !tabs.isEmpty {
+                        Picker("", selection: Binding(
+                            get: { model?["groupTab"]?.string ?? "" },
+                            set: { session.dispatch(node.id, "groupTab", ["name": .string($0)]) }
+                        )) {
+                            ForEach(tabs.compactMap { $0["name"]?.string }, id: \.self) { name in
+                                Text(tabs.first { $0["name"]?.string == name }?["label"]?.string ?? name).tag(name)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        if let shown = model?["groupTab"]?.string { NodeView(id: shown) }
+                    } else {
+                        let columns = Int(model?["columns"]?.number ?? 2)
+                        SpanGrid(columns: columns, items: node.children().map(ChildId.init), span: { child in
+                            Int(session.store.node(child.id)?.props["span"]?.number ?? 1)
+                        }) { child in
+                            NodeView(id: child.id)
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+}
+
+struct ChildId: Identifiable {
+    let id: String
+}
+
+struct RecordFieldNode: View {
+    let node: NodeRecord
+    let session: RenderSession
+
+    var body: some View {
+        let model = node.model ?? .null
+        switch model["status"]?.string {
+        case "ready":
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model["label"]?.string ?? "").font(.caption).foregroundStyle(.secondary)
+                InlineField(field: model, node: node.id, session: session)
+                if let help = model["help"]?.string { Text(help).font(.footnote).foregroundStyle(.secondary) }
+            }
+        case "unknown":
+            ErrorNotice(testId: "record-field-unknown", title: model["errorText"]?.string ?? "", copy: session.copy)
+        case "loading":
+            ModelLoading(text: nil, session: session)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+struct RecordControlNode: View {
+    let node: NodeRecord
+    let session: RenderSession
+
+    var body: some View {
+        let model = node.model ?? .null
+        let field = model["field"]?.string ?? ""
+        switch model["status"]?.string {
+        case "ready":
+            FieldControl(control: model, copy: session.copy) { name, payload in session.dispatch(node.id, name, payload) }
+                .accessibilityIdentifier("record-control-\(field)")
+        case "readOnly":
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model["label"]?.string ?? "").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                DisplayValue(value: model["value"], session: session)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("record-control-\(field)")
+        case "unknown":
+            ErrorNotice(testId: "record-control-unknown", title: model["errorText"]?.string ?? "", copy: session.copy)
+        case "loading":
+            ModelLoading(text: nil, session: session)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+// MARK: kn.record-form
+
+struct RecordFormNode: View {
+    let node: NodeRecord
+    let session: RenderSession
+
+    var body: some View {
+        let model = node.model ?? .null
+        VStack(alignment: .leading, spacing: 16) {
+            switch model["status"]?.string {
+            case "ready":
+                ready(model)
+            case "error":
+                ModelErrorNotice(error: model["error"], session: session) { session.dispatch(node.id, "retry") }
+            default:
+                ModelLoading(text: model["loadingText"]?.string ?? session.copy.text("blocks.form.loading"), session: session)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func ready(_ model: JSONValue) -> some View {
+        Text(model["title"]?.string ?? "").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        if let summary = model["summary"], summary.object != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(summary["title"]?.string ?? "").font(.headline)
+                ForEach(Array((summary["items"]?.array ?? []).enumerated()), id: \.offset) { _, item in
+                    Label(item["text"]?.string ?? "", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("form-summary")
+        }
+        if let failure = model["failure"], failure.object != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(failure["title"]?.string ?? "", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                if let detail = failure["detail"]?.string { Text(detail) }
+                if let id = failure["requestId"]?.string { Text(verbatim: id).font(.caption.monospaced()).foregroundStyle(.secondary) }
+            }
+            .accessibilityIdentifier("form-failure")
+        }
+        if let conflict = model["conflict"], conflict.object != nil {
+            ConflictNotice(conflict: conflict, session: session, node: node.id)
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            if node.children("sections").isEmpty {
+                ForEach(Array((model["fields"]?.array ?? []).enumerated()), id: \.offset) { _, control in
+                    FieldControl(control: control, copy: session.copy) { name, payload in session.dispatch(node.id, name, payload) }
+                }
+            } else {
+                Slot(node: node, name: "sections")
+            }
+        }
+        .disabled(model["saving"]?.bool == true)
+        HStack {
+            if let save = model["saveLabel"]?.string {
+                Button { session.dispatch(node.id, "submit") } label: {
+                    HStack {
+                        if model["saving"]?.bool == true { ProgressView().controlSize(.small) }
+                        Text(save)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(model["saving"]?.bool == true)
+                .accessibilityIdentifier("save-button")
+            }
+            if let cancel = model["cancel"], let link = cancel["link"], link.object != nil {
+                Button(cancel["label"]?.string ?? session.copy.text("blocks.form.cancel")) { session.follow(link) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("cancel-button")
+            }
+        }
+    }
+}

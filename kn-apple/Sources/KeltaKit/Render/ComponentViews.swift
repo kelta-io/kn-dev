@@ -86,6 +86,20 @@ enum ComponentViews {
         "kn.button": NodeViewEntry(draw: { node, session in
             AnyView(NodeButton(node: node, session: session))
         }, container: false),
+        "kn.text-input": entry { node, session in TextInputNode(node: node, session: session) },
+        "kn.choice-input": entry { node, session in ChoiceInputNode(node: node, session: session) },
+        "kn.record-input": entry { node, session in RecordInputNode(node: node, session: session) },
+        "kn.record-detail": entry { node, session in RecordDetailNode(node: node, session: session) },
+        "kn.record-header": entry { node, session in RecordHeaderNode(node: node, session: session) },
+        "kn.record-section": entry { node, session in RecordSectionNode(node: node, session: session) },
+        "kn.record-field": entry { node, session in RecordFieldNode(node: node, session: session) },
+        "kn.record-control": entry { node, session in RecordControlNode(node: node, session: session) },
+        "kn.record-form": entry { node, session in RecordFormNode(node: node, session: session) },
+        "kn.related-list": entry { node, session in
+            RelatedListView(model: node.model ?? .null, session: session,
+                            page: { session.dispatch(node.id, "page", ["number": .number(Double($0))]) },
+                            retry: { session.dispatch(node.id, "retry") })
+        },
         "kn.property-list": entry { node, session in
             PropertyList(node: node, copy: session.copy)
         },
@@ -117,6 +131,36 @@ enum ComponentViews {
                 .accessibilityAddTraits(.isHeader)
         },
     ]
+
+    /// The children a node's view draws, in slot order: every slot of a layout key; for a
+    /// record key only what its model shows (the shown tab, an open section, a ready form).
+    static func shown(_ node: NodeRecord) -> [String] {
+        let model = node.model
+        let all = node.slots.keys.sorted().flatMap { node.children($0) }
+        switch node.key {
+        case "kn.record-detail":
+            guard model?["status"]?.string == "ready" else { return [] }
+            var out = node.children("header") + node.children("actions")
+            let groups = model?["groups"]?.array ?? []
+            let tab = model?["tab"]?.string
+            if let tab, node.children("tabs").contains(tab) {
+                out.append(tab)
+            } else if tab == nil || tab == groups.first?["name"]?.string || groups.isEmpty {
+                out += node.children("body")
+                out += (model?["relatedGroups"]?.array ?? []).compactMap(\.string)
+            }
+            if model?["rail"]?.bool == true { out += node.children("rail") }
+            return out
+        case "kn.record-form":
+            return model?["status"]?.string == "ready" ? node.children("sections") : []
+        case "kn.record-section":
+            guard model?["shows"]?.bool == true, model?["collapsed"]?.bool != true else { return [] }
+            if !(model?["groupTabs"]?.array ?? []).isEmpty { return model?["groupTab"]?.string.map { [$0] } ?? [] }
+            return node.children()
+        default:
+            return all
+        }
+    }
 
     static func entry<V: View>(@ViewBuilder _ draw: @escaping @MainActor @Sendable (NodeRecord, RenderSession) -> V) -> NodeViewEntry {
         NodeViewEntry(draw: { AnyView(draw($0, $1)) }, container: true)
