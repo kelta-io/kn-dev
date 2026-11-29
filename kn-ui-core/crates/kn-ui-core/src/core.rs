@@ -7,11 +7,14 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use crate::admission::{ServedCatalog, refusals};
-use crate::check::{limits_of, source_refs, Limits};
+use crate::check::{Limits, limits_of, source_refs};
 use crate::controller::{Controller, Env};
 use crate::daterange::view_time_zone;
 use crate::diff::diff_node;
-use crate::io::{ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, Request, TimerCont};
+use crate::egress::Request;
+use crate::io::{
+    ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, TimerCont,
+};
 use crate::json::{as_f64, empty_object, members, object, str_of};
 use crate::project::{STATE_INPUTS, project};
 
@@ -29,7 +32,10 @@ pub struct Output {
 impl Output {
     /// The output as one JSON document, `{patches, effects}`.
     pub fn to_json(&self) -> Value {
-        object([("patches", Value::Array(self.patches.clone())), ("effects", Value::Array(self.effects.clone()))])
+        object([
+            ("patches", Value::Array(self.patches.clone())),
+            ("effects", Value::Array(self.effects.clone())),
+        ])
     }
 }
 
@@ -112,7 +118,12 @@ impl Shared<'_> {
 }
 
 fn controller_of(sessions: &mut [Session], id: u64) -> Option<&mut Controller> {
-    sessions.iter_mut().find_map(|session| session.controller.as_mut().filter(|controller| controller.id == id))
+    sessions.iter_mut().find_map(|session| {
+        session
+            .controller
+            .as_mut()
+            .filter(|controller| controller.id == id)
+    })
 }
 
 impl UiCore {
@@ -155,14 +166,24 @@ impl UiCore {
 
     /// The session's current tree (`render-tree.v1`), as last sent.
     pub fn tree(&self, session: &str) -> Option<&Value> {
-        self.sessions.iter().find(|s| s.id() == session).and_then(|s| s.tree.as_ref())
+        self.sessions
+            .iter()
+            .find(|s| s.id() == session)
+            .and_then(|s| s.tree.as_ref())
     }
 
     /// One input (`core-input.v1`) at `now`: the patches and effects it causes.
     pub fn handle(&mut self, input: &Value, now: Option<&str>) -> Output {
-        self.now = now.map_or_else(|| str_of(&self.context, "now").unwrap_or_default().to_owned(), str::to_owned);
+        self.now = now.map_or_else(
+            || str_of(&self.context, "now").unwrap_or_default().to_owned(),
+            str::to_owned,
+        );
         self.io.effects.clear();
-        let before: BTreeMap<u64, u64> = self.sessions.iter().map(|s| (s.number, s.generation)).collect();
+        let before: BTreeMap<u64, u64> = self
+            .sessions
+            .iter()
+            .map(|s| (s.number, s.generation))
+            .collect();
         self.apply(input);
         self.settle();
         let mut patches = Vec::new();
@@ -183,7 +204,11 @@ impl UiCore {
                     diff_node(&old["root"], &tree["root"], &mut ops);
                 }
                 _ => {
-                    ops.push(object([("op", Value::from("replace")), ("id", Value::from(ROOT)), ("node", tree["root"].clone())]));
+                    ops.push(object([
+                        ("op", Value::from("replace")),
+                        ("id", Value::from(ROOT)),
+                        ("node", tree["root"].clone()),
+                    ]));
                     view = Some(tree["view"].clone());
                 }
             }
@@ -200,14 +225,19 @@ impl UiCore {
             }
             session.tree = Some(tree);
         }
-        Output { patches, effects: std::mem::take(&mut self.io.effects) }
+        Output {
+            patches,
+            effects: std::mem::take(&mut self.io.effects),
+        }
     }
 
     fn apply(&mut self, input: &Value) {
         match str_of(input, "kind") {
             Some("open") => self.open(input),
             Some("answer") => {
-                let id = str_of(input, "id").and_then(|id| id.strip_prefix('e')).and_then(|n| n.parse::<u64>().ok());
+                let id = str_of(input, "id")
+                    .and_then(|id| id.strip_prefix('e'))
+                    .and_then(|n| n.parse::<u64>().ok());
                 if let Some(id) = id {
                     self.answer(id, input.get("result").unwrap_or(&Value::Null));
                 }
@@ -255,11 +285,19 @@ impl UiCore {
         let session = Session {
             number: self.next_session,
             view: view.unwrap_or_default().to_owned(),
-            params: target.get("params").and_then(Value::as_object).cloned().unwrap_or_default(),
+            params: target
+                .get("params")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
             setup: str_of(input, "area") == Some("setup"),
             preview: input.get("preview") == Some(&Value::Bool(true)),
             generation: 1,
-            phase: if view.is_some() { Phase::Watching } else { Phase::NotFound },
+            phase: if view.is_some() {
+                Phase::Watching
+            } else {
+                Phase::NotFound
+            },
             subscription: None,
             acked: false,
             admitted: None,
@@ -286,27 +324,49 @@ impl UiCore {
             ("subscriptionId", Value::from(uuid)),
             ("view", Value::from(session.view.as_str())),
         ]);
-        self.io.push(object([("kind", Value::from("realtime.send")), ("frame", frame)]));
+        self.io.push(object([
+            ("kind", Value::from("realtime.send")),
+            ("frame", frame),
+        ]));
         if session.setup {
             self.read_render(index);
             return;
         }
-        let cont = TimerCont::Ack { session: session.number, generation: session.generation };
+        let cont = TimerCont::Ack {
+            session: session.number,
+            generation: session.generation,
+        };
         self.io.timer(session.number, ACK_TIMEOUT_MS, cont);
     }
 
     fn read_render(&mut self, index: usize) {
         let session = &mut self.sessions[index];
         session.phase = Phase::Reading;
-        let request = Request::get(format!("/api/ui-views/{}/render", session.view), Vec::new(), REQUEST_TIMEOUT_MS);
-        let cont = HttpCont::Render { session: session.number, generation: session.generation };
-        self.io.http(session.number, request, cont);
+        let request = Request::get(
+            format!("/api/ui-views/{}/render", session.view),
+            Vec::new(),
+            REQUEST_TIMEOUT_MS,
+        );
+        let (number, generation) = (session.number, session.generation);
+        let cont = HttpCont::Render {
+            session: number,
+            generation,
+        };
+        if self.io.http(number, request, cont).is_none() {
+            self.render_answered(number, generation, &Reply::Failed(Failure::Network));
+        }
     }
 
     fn end_watch(&mut self, index: usize) {
         if let Some(subscription) = self.sessions[index].subscription.take() {
-            let frame = object([("type", Value::from("view.unsubscribe")), ("subscriptionId", Value::from(subscription))]);
-            self.io.push(object([("kind", Value::from("realtime.send")), ("frame", frame)]));
+            let frame = object([
+                ("type", Value::from("view.unsubscribe")),
+                ("subscriptionId", Value::from(subscription)),
+            ]);
+            self.io.push(object([
+                ("kind", Value::from("realtime.send")),
+                ("frame", frame),
+            ]));
         }
     }
 
@@ -337,7 +397,9 @@ impl UiCore {
             .io
             .pending
             .iter()
-            .filter(|(_, pending)| pending.session == number && !matches!(pending.kind, PendingKind::Timer(_)))
+            .filter(|(_, pending)| {
+                pending.session == number && !matches!(pending.kind, PendingKind::Timer(_))
+            })
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -346,12 +408,16 @@ impl UiCore {
     }
 
     fn index_of(&self, number: u64) -> Option<usize> {
-        self.sessions.iter().position(|session| session.number == number)
+        self.sessions
+            .iter()
+            .position(|session| session.number == number)
     }
 
     fn answer(&mut self, id: u64, result: &Value) {
         // A late answer to a cancelled or unknown id is dropped (R12).
-        let Some(pending) = self.io.pending.remove(&id) else { return };
+        let Some(pending) = self.io.pending.remove(&id) else {
+            return;
+        };
         match pending.kind {
             PendingKind::Http(cont) => {
                 let reply = reply_of(result);
@@ -361,14 +427,22 @@ impl UiCore {
                 }
                 self.http_answered(cont, &reply);
             }
-            PendingKind::Confirm { controller, run, record, input } => {
+            PendingKind::Confirm {
+                controller,
+                run,
+                record,
+                input,
+            } => {
                 self.io.confirm_open = false;
                 let yes = result.get("confirmed") == Some(&Value::Bool(true));
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     controller.confirmed(&mut self.io, run, yes, record, input);
                 }
             }
-            PendingKind::Timer(TimerCont::Ack { session, generation }) => {
+            PendingKind::Timer(TimerCont::Ack {
+                session,
+                generation,
+            }) => {
                 if let Some(index) = self.index_of(session) {
                     let session = &mut self.sessions[index];
                     if session.generation == generation && session.phase == Phase::Watching {
@@ -389,18 +463,29 @@ impl UiCore {
 
     fn http_answered(&mut self, cont: HttpCont, reply: &Reply) {
         match cont {
-            HttpCont::Render { session, generation } => self.render_answered(session, generation, reply),
+            HttpCont::Render {
+                session,
+                generation,
+            } => self.render_answered(session, generation, reply),
             HttpCont::Source { controller, serial } => {
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     controller.source_answered(&mut self.io, serial, reply);
                 }
             }
-            HttpCont::LoadMore { controller, serial, module } => {
+            HttpCont::LoadMore {
+                controller,
+                serial,
+                module,
+            } => {
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     controller.page_answered(&mut self.io, serial, module.is_some(), reply);
                 }
             }
-            HttpCont::Adapter { controller, run, step } => {
+            HttpCont::Adapter {
+                controller,
+                run,
+                step,
+            } => {
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     controller.adapter_answered(&mut self.io, run, step, reply);
                 }
@@ -409,7 +494,9 @@ impl UiCore {
     }
 
     fn render_answered(&mut self, number: u64, generation: u64, reply: &Reply) {
-        let Some(index) = self.index_of(number) else { return };
+        let Some(index) = self.index_of(number) else {
+            return;
+        };
         if self.sessions[index].generation != generation {
             return;
         }
@@ -417,7 +504,11 @@ impl UiCore {
             if matches!(reply, Reply::Failed(Failure::Cancelled)) {
                 return;
             }
-            let phase = if reply.error_status() == Some(404) { Phase::NotFound } else { Phase::Error };
+            let phase = if reply.error_status() == Some(404) {
+                Phase::NotFound
+            } else {
+                Phase::Error
+            };
             self.fail(index, phase);
             return;
         };
@@ -436,9 +527,19 @@ impl UiCore {
         let env = shared.env();
         let session = &mut self.sessions[index];
         session.phase = Phase::Open;
-        session.admitted = Some(Admitted { name: session.view.clone(), content_hash: view.content_hash });
-        let mut controller =
-            Controller::new(&mut self.io, number, view.definition, view.limits, session.params.clone(), session.preview, &env);
+        session.admitted = Some(Admitted {
+            name: session.view.clone(),
+            content_hash: view.content_hash,
+        });
+        let mut controller = Controller::new(
+            &mut self.io,
+            number,
+            view.definition,
+            view.limits,
+            session.params.clone(),
+            session.preview,
+            &env,
+        );
         controller.start(&mut self.io);
         session.controller = Some(controller);
     }
@@ -457,7 +558,9 @@ impl UiCore {
         let host = kind == "disconnected" || kind == "credentialsLost";
         for index in 0..self.sessions.len() {
             let session = &mut self.sessions[index];
-            let ours = session.subscription.is_some() && frame.get("subscriptionId").and_then(Value::as_str) == session.subscription.as_deref();
+            let ours = session.subscription.is_some()
+                && frame.get("subscriptionId").and_then(Value::as_str)
+                    == session.subscription.as_deref();
             if !host && !ours {
                 continue;
             }
@@ -488,7 +591,9 @@ impl UiCore {
 
     fn event(&mut self, input: &Value) {
         let target = str_of(input, "session").unwrap_or_default();
-        let Some(index) = self.sessions.iter().position(|s| s.id() == target) else { return };
+        let Some(index) = self.sessions.iter().position(|s| s.id() == target) else {
+            return;
+        };
         let shared = Shared {
             catalog: &self.catalog,
             manifest: &self.manifest,
@@ -503,7 +608,9 @@ impl UiCore {
         if str_of(input, "generation") != Some(session.generation.to_string().as_str()) {
             return;
         }
-        let Some(controller) = session.controller.as_mut() else { return };
+        let Some(controller) = session.controller.as_mut() else {
+            return;
+        };
         let id = str_of(input, "node").unwrap_or_default();
         let name = str_of(input, "name").unwrap_or_default();
         let payload = input.get("payload").cloned().unwrap_or_else(empty_object);
@@ -513,8 +620,17 @@ impl UiCore {
             }
             return;
         }
-        let Some(shaped) = session.tree.as_ref().and_then(|tree| find_node(&tree["root"], id)).cloned() else { return };
-        let Some(definition) = controller.node(id).cloned() else { return };
+        let Some(shaped) = session
+            .tree
+            .as_ref()
+            .and_then(|tree| find_node(&tree["root"], id))
+            .cloned()
+        else {
+            return;
+        };
+        let Some(definition) = controller.node(id).cloned() else {
+            return;
+        };
         match name {
             "$retry" => {
                 if str_of(&shaped, "status") == Some("error") {
@@ -530,24 +646,37 @@ impl UiCore {
             "$close" => return controller.close_dialog(io, id),
             _ => {}
         }
-        if str_of(&shaped, "status") != Some("ready") || str_of(&definition, "kind") != Some("component") {
+        if str_of(&shaped, "status") != Some("ready")
+            || str_of(&definition, "kind") != Some("component")
+        {
             return;
         }
         let key = str_of(&definition, "type").unwrap_or_default();
         if name == "change" && STATE_INPUTS.contains(&key) {
-            if let (Some(state), Some(value)) = (shaped["props"].get("state").and_then(Value::as_str), payload.get("value")) {
+            if let (Some(state), Some(value)) = (
+                shaped["props"].get("state").and_then(Value::as_str),
+                payload.get("value"),
+            ) {
                 controller.write_state(io, state, value.clone());
             }
             return;
         }
         if name == "loadMore" {
-            let names = env.catalog.get(key).map(|entry| source_refs(&definition, entry, controller.source_map())).unwrap_or_default();
+            let names = env
+                .catalog
+                .get(key)
+                .map(|entry| source_refs(&definition, entry, controller.source_map()))
+                .unwrap_or_default();
             for source in names {
                 controller.load_more(io, &env, &source);
             }
             return;
         }
-        if definition.get("events").and_then(|events| events.get(name)).is_some() {
+        if definition
+            .get("events")
+            .and_then(|events| events.get(name))
+            .is_some()
+        {
             controller.dispatch(io, &env, id, name);
         }
     }
@@ -573,12 +702,20 @@ impl UiCore {
                             controller.reconcile(io, &env);
                         }
                     }
-                    Job::Resume { controller, run, outcome } => {
+                    Job::Resume {
+                        controller,
+                        run,
+                        outcome,
+                    } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
                             controller.resume(io, &env, run, outcome);
                         }
                     }
-                    Job::ReadFailed { controller, serial, module } => {
+                    Job::ReadFailed {
+                        controller,
+                        serial,
+                        module,
+                    } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
                             controller.read_failed(io, serial, module);
                         }
@@ -592,7 +729,9 @@ impl UiCore {
             }
             let mut moved = false;
             for session in &mut self.sessions {
-                let Some(controller) = session.controller.as_mut() else { continue };
+                let Some(controller) = session.controller.as_mut() else {
+                    continue;
+                };
                 let projection = project(controller, &env, shared.renderer(), session.setup);
                 let stale: Vec<String> = session
                     .holds
@@ -607,9 +746,9 @@ impl UiCore {
                     }
                 }
                 for (id, names) in projection.holds {
-                    if !session.holds.contains_key(&id) {
+                    if let std::collections::btree_map::Entry::Vacant(e) = session.holds.entry(id) {
                         controller.hold(io, &names);
-                        session.holds.insert(id, names);
+                        e.insert(names);
                         moved = true;
                     }
                 }
@@ -640,23 +779,40 @@ fn tree_of(session: &Session, shared: &Shared<'_>) -> Value {
             ("kind", Value::from("root")),
             ("status", Value::from(status)),
             ("slots", object([("children", Value::Array(children))])),
-            ("model", object([("controlErrors", Value::Array(control_errors))])),
+            (
+                "model",
+                object([("controlErrors", Value::Array(control_errors))]),
+            ),
             ("testId", Value::from("view-runtime")),
         ])
     };
     let root = match (session.phase, &session.controller) {
         (Phase::NotFound | Phase::Error, _) => {
             let mut root = root("error", Vec::new(), Vec::new());
-            let code = if session.phase == Phase::NotFound { "VIEW_NOT_FOUND" } else { "VIEW_UNAVAILABLE" };
+            let code = if session.phase == Phase::NotFound {
+                "VIEW_NOT_FOUND"
+            } else {
+                "VIEW_UNAVAILABLE"
+            };
             if let Some(map) = root.as_object_mut() {
-                map.insert("error".to_owned(), object([("code", Value::from(code)), ("retryable", Value::Bool(false))]));
+                map.insert(
+                    "error".to_owned(),
+                    object([
+                        ("code", Value::from(code)),
+                        ("retryable", Value::Bool(false)),
+                    ]),
+                );
             }
             root
         }
         (_, Some(controller)) if session.shown => {
             let env = shared.env();
             let projection = project(controller, &env, shared.renderer(), session.setup);
-            let errors = controller.failed_controls().into_iter().map(Value::String).collect();
+            let errors = controller
+                .failed_controls()
+                .into_iter()
+                .map(Value::String)
+                .collect();
             root("ready", projection.children, errors)
         }
         _ => root("pending", Vec::new(), Vec::new()),
@@ -688,8 +844,13 @@ fn reply_of(result: &Value) -> Reply {
         });
     }
     Reply::Answer {
-        status: as_f64(result.get("status").unwrap_or(&Value::Null)).map_or(0, |status| status as u64),
-        headers: result.get("headers").and_then(Value::as_object).cloned().unwrap_or_default(),
+        status: as_f64(result.get("status").unwrap_or(&Value::Null))
+            .map_or(0, |status| status as u64),
+        headers: result
+            .get("headers")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
         body: result.get("body").cloned(),
     }
 }
@@ -703,9 +864,15 @@ struct AdmittedView {
 const MAX_COUNTER: &str = "9223372036854775807";
 
 fn counter(value: Option<&Value>, zero: bool) -> bool {
-    let Some(text) = value.and_then(Value::as_str) else { return false };
+    let Some(text) = value.and_then(Value::as_str) else {
+        return false;
+    };
     let digits = text.len() <= 19 && !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-    let form = if text == "0" { zero } else { !text.starts_with('0') };
+    let form = if text == "0" {
+        zero
+    } else {
+        !text.starts_with('0')
+    };
     digits && form && (text.len() < MAX_COUNTER.len() || text <= MAX_COUNTER)
 }
 
@@ -723,7 +890,10 @@ fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option
     }
     let hash = str_of(attributes, "contentHash")?;
     let area = str_of(attributes, "area");
-    let hash_ok = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let hash_ok = hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     let stamp = meta.get("viewStamp").filter(|s| s.is_object())?;
     let stamp_ok = counter(stamp.get("authzRevision"), true)
         && counter(stamp.get("catalogGeneration"), false)
@@ -739,5 +909,9 @@ fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option
     if !refusals(&definition, area.unwrap_or_default(), served, &limits).is_empty() {
         return None;
     }
-    Some(AdmittedView { content_hash: hash.to_owned(), definition, limits })
+    Some(AdmittedView {
+        content_hash: hash.to_owned(),
+        definition,
+        limits,
+    })
 }

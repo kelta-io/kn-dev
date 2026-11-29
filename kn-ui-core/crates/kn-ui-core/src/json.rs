@@ -12,7 +12,9 @@ pub(crate) fn is_forbidden(name: &str) -> bool {
 
 /// An object with a `$` member is always read as a binding, valid or not.
 pub(crate) fn is_binding(value: &Value) -> bool {
-    value.as_object().is_some_and(|map| map.keys().any(|name| name.starts_with('$')))
+    value
+        .as_object()
+        .is_some_and(|map| map.keys().any(|name| name.starts_with('$')))
 }
 
 /// Exactly `{"$user": "id"}` (kn-dev spec p3/12 D4): a literal, never a binding.
@@ -95,12 +97,15 @@ pub(crate) fn js_float(float: f64) -> String {
 
 /// A number as `f64`, when it has one.
 pub(crate) fn as_f64(value: &Value) -> Option<f64> {
-    value.as_number().and_then(|number| number.to_string().parse::<f64>().ok())
+    value
+        .as_number()
+        .and_then(|number| number.to_string().parse::<f64>().ok())
 }
 
 /// JavaScript's `Number.isSafeInteger`.
 pub(crate) fn is_safe_integer(value: &Value) -> bool {
-    as_f64(value).is_some_and(|float| float.fract() == 0.0 && float.abs() <= 9_007_199_254_740_991.0)
+    as_f64(value)
+        .is_some_and(|float| float.fract() == 0.0 && float.abs() <= 9_007_199_254_740_991.0)
 }
 
 /// `String(value)` of a scalar: the text a node shows. Anything else is `''`.
@@ -117,9 +122,13 @@ pub(crate) fn text_of(value: Option<&Value>) -> String {
 pub(crate) fn same_json(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(_), Value::Number(_)) => as_f64(a) == as_f64(b),
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q)),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q))
+        }
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(name, member)| y.get(name).is_some_and(|other| same_json(member, other)))
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(name, member)| y.get(name).is_some_and(|other| same_json(member, other)))
         }
         _ => a == b,
     }
@@ -132,7 +141,12 @@ pub(crate) fn canonical(value: &Value) -> String {
 }
 
 pub(crate) fn object(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
-    Value::Object(pairs.into_iter().map(|(name, value)| (name.to_owned(), value)).collect::<Map<_, _>>())
+    Value::Object(
+        pairs
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect::<Map<_, _>>(),
+    )
 }
 
 pub(crate) fn str_of<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
@@ -144,7 +158,10 @@ pub(crate) fn empty_object() -> Value {
 }
 
 pub(crate) fn members(value: Option<&Value>) -> impl Iterator<Item = (&String, &Value)> {
-    value.and_then(Value::as_object).into_iter().flat_map(|map| map.iter())
+    value
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|map| map.iter())
 }
 
 #[cfg(test)]
@@ -153,7 +170,11 @@ mod tests {
 
     #[test]
     fn numbers_print_as_javascript_does() {
-        let n = |text: &str| js_number(&serde_json::from_str::<serde_json::Number>(text).unwrap_or_else(|_| 0.into()));
+        let n = |text: &str| {
+            js_number(
+                &serde_json::from_str::<serde_json::Number>(text).unwrap_or_else(|_| 0.into()),
+            )
+        };
         assert_eq!(n("20"), "20");
         assert_eq!(n("1.5"), "1.5");
         assert_eq!(n("1.0"), "1");

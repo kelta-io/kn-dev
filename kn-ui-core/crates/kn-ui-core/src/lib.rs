@@ -13,6 +13,7 @@ mod controller;
 mod core;
 mod daterange;
 mod diff;
+mod egress;
 mod io;
 mod json;
 mod project;

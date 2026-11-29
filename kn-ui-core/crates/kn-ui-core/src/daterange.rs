@@ -14,17 +14,21 @@ const DAY: i64 = 86_400_000;
 
 /// The seeded catalog, kn-protocol `ui/date-range-presets.json` (R29).
 static PRESETS: LazyLock<Vec<Value>> = LazyLock::new(|| {
-    serde_json::from_str::<Value>(include_str!("../../../../kn-protocol/ui/date-range-presets.json"))
-        .ok()
-        .and_then(|catalog| catalog.get("presets").and_then(Value::as_array).cloned())
-        .unwrap_or_default()
+    serde_json::from_str::<Value>(include_str!(
+        "../../../../kn-protocol/ui/date-range-presets.json"
+    ))
+    .ok()
+    .and_then(|catalog| catalog.get("presets").and_then(Value::as_array).cloned())
+    .unwrap_or_default()
 });
 
 /// The default preset key (R29).
 const DEFAULT_PRESET: &str = "24h";
 
 fn preset_by_key(key: &str) -> Option<&'static Value> {
-    PRESETS.iter().find(|preset| preset.get("key").and_then(Value::as_str) == Some(key))
+    PRESETS
+        .iter()
+        .find(|preset| preset.get("key").and_then(Value::as_str) == Some(key))
 }
 
 /// The zone of `name`: an IANA zone from the bundled database, `UTC`, or none.
@@ -77,7 +81,15 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if month <= 2 { yoe + era * 400 + 1 } else { yoe + era * 400 }, month, day)
+    (
+        if month <= 2 {
+            yoe + era * 400 + 1
+        } else {
+            yoe + era * 400
+        },
+        month,
+        day,
+    )
 }
 
 /// Epoch milliseconds of a wall time read as UTC; out-of-range fields carry over.
@@ -93,7 +105,15 @@ fn wall_of(ms: i64) -> Wall {
     let rest = ms.rem_euclid(DAY) / SECOND;
     let (year, month, day) = civil_from_days(days);
     let weekday = (days + 3).rem_euclid(7) + 1;
-    Wall { year, month, day, hour: rest / 3600, minute: rest / 60 % 60, second: rest % 60, weekday }
+    Wall {
+        year,
+        month,
+        day,
+        hour: rest / 3600,
+        minute: rest / 60 % 60,
+        second: rest % 60,
+        weekday,
+    }
 }
 
 fn days_in_month(year: i64, month: i64) -> i64 {
@@ -127,7 +147,11 @@ fn offset_at(instant: i64, zone: &TimeZone) -> Result<i64, ()> {
 /// The instant of a local wall time: its first occurrence when it repeats, the first instant
 /// after it when it does not exist.
 fn instant_of_wall(wall: i64, zone: &TimeZone) -> Result<i64, ()> {
-    let mut offsets = vec![offset_at(wall - DAY, zone)?, offset_at(wall, zone)?, offset_at(wall + DAY, zone)?];
+    let mut offsets = vec![
+        offset_at(wall - DAY, zone)?,
+        offset_at(wall, zone)?,
+        offset_at(wall + DAY, zone)?,
+    ];
     offsets.dedup();
     let mut best: Option<i64> = None;
     for offset in &offsets {
@@ -161,7 +185,11 @@ fn instant_of(zone: &TimeZone, year: i64, month: i64, day: i64) -> Result<i64, (
 }
 
 fn date_text(year: i64, month: i64, day: i64) -> String {
-    let year = if year < 0 { format!("-{:06}", -year) } else { format!("{year:04}") };
+    let year = if year < 0 {
+        format!("-{:06}", -year)
+    } else {
+        format!("{year:04}")
+    };
     format!("{year}-{month:02}-{day:02}")
 }
 
@@ -217,7 +245,8 @@ fn parse_date(text: &str) -> Option<(i64, i64, i64)> {
     let year: i64 = text.get(0..4)?.parse().ok()?;
     let month: i64 = text.get(5..7)?.parse().ok()?;
     let day: i64 = text.get(8..10)?.parse().ok()?;
-    ((1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month)).then_some((year, month, day))
+    ((1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month))
+        .then_some((year, month, day))
 }
 
 fn bound_ms(text: &str, zone: &TimeZone) -> Option<i64> {
@@ -263,10 +292,22 @@ impl Unit {
 
 fn shift_wall(wall: Wall, unit: Unit, count: i64) -> i64 {
     match unit {
-        Unit::Minute | Unit::Hour | Unit::Day => {
-            wall_ms(wall.year, wall.month, wall.day + count, wall.hour, wall.minute, wall.second)
-        }
-        Unit::Week => wall_ms(wall.year, wall.month, wall.day + 7 * count, wall.hour, wall.minute, wall.second),
+        Unit::Minute | Unit::Hour | Unit::Day => wall_ms(
+            wall.year,
+            wall.month,
+            wall.day + count,
+            wall.hour,
+            wall.minute,
+            wall.second,
+        ),
+        Unit::Week => wall_ms(
+            wall.year,
+            wall.month,
+            wall.day + 7 * count,
+            wall.hour,
+            wall.minute,
+            wall.second,
+        ),
         Unit::Month | Unit::Quarter | Unit::Year => {
             let months = match unit {
                 Unit::Month => count,
@@ -284,10 +325,24 @@ fn shift_wall(wall: Wall, unit: Unit, count: i64) -> i64 {
 
 fn unit_start(local: Wall, unit: Unit, week_start: i64) -> Wall {
     wall_of(match unit {
-        Unit::Minute => wall_ms(local.year, local.month, local.day, local.hour, local.minute, 0),
+        Unit::Minute => wall_ms(
+            local.year,
+            local.month,
+            local.day,
+            local.hour,
+            local.minute,
+            0,
+        ),
         Unit::Hour => wall_ms(local.year, local.month, local.day, local.hour, 0, 0),
         Unit::Day => wall_ms(local.year, local.month, local.day, 0, 0, 0),
-        Unit::Week => wall_ms(local.year, local.month, local.day - (local.weekday - week_start + 7) % 7, 0, 0, 0),
+        Unit::Week => wall_ms(
+            local.year,
+            local.month,
+            local.day - (local.weekday - week_start + 7) % 7,
+            0,
+            0,
+            0,
+        ),
         Unit::Month => wall_ms(local.year, local.month, 1, 0, 0, 0),
         Unit::Quarter => wall_ms(local.year, (local.month - 1) / 3 * 3 + 1, 1, 0, 0, 0),
         Unit::Year => wall_ms(local.year, 1, 1, 0, 0, 0),
@@ -296,7 +351,14 @@ fn unit_start(local: Wall, unit: Unit, week_start: i64) -> Wall {
 
 fn unit_boundary(start: Wall, unit: Unit, count: i64, zone: &TimeZone) -> Result<i64, ()> {
     if let Some(fixed) = unit.fixed_ms() {
-        let wall = wall_ms(start.year, start.month, start.day, start.hour, start.minute, 0);
+        let wall = wall_ms(
+            start.year,
+            start.month,
+            start.day,
+            start.hour,
+            start.minute,
+            0,
+        );
         return Ok(instant_of_wall(wall, zone)? + count * fixed);
     }
     instant_of_wall(shift_wall(start, unit, count), zone)
@@ -332,7 +394,10 @@ pub(crate) enum Choice<'a> {
     Preset(&'a Value),
     /// A hand-set range (R32): the date-range block's own choice, with the block models.
     #[cfg_attr(not(test), allow(dead_code))]
-    Custom { from: &'a str, to: &'a str },
+    Custom {
+        from: &'a str,
+        to: &'a str,
+    },
 }
 
 /// The range `choice` stands for at `now` in `zone_name`, with its previous range (R28, R30).
@@ -347,7 +412,12 @@ pub(crate) fn resolve_range(
         return None;
     }
     let zone = time_zone(zone_name)?;
-    let now = now.parse::<Timestamp>().ok()?.as_millisecond().div_euclid(SECOND) * SECOND;
+    let now = now
+        .parse::<Timestamp>()
+        .ok()?
+        .as_millisecond()
+        .div_euclid(SECOND)
+        * SECOND;
     let (from, to, previous_from, previous_to) = match choice {
         Choice::Custom { from, to } => {
             let start = bound_ms(from, &zone)?;
@@ -357,8 +427,9 @@ pub(crate) fn resolve_range(
             }
             match (parse_date(from), parse_date(to)) {
                 (Some(first), Some(last)) => {
-                    let days = (wall_ms(last.0, last.1, last.2, 0, 0, 0) - wall_ms(first.0, first.1, first.2, 0, 0, 0))
-                        .div_euclid(DAY);
+                    let days = (wall_ms(last.0, last.1, last.2, 0, 0, 0)
+                        - wall_ms(first.0, first.1, first.2, 0, 0, 0))
+                    .div_euclid(DAY);
                     let previous = instant_of(&zone, first.0, first.1, first.2 - days).ok()?;
                     (start, end, previous, start)
                 }
@@ -379,7 +450,11 @@ pub(crate) fn resolve_range(
                     boundary(offset)?,
                     if to_date { now } else { boundary(offset + 1)? },
                     boundary(offset - 1)?,
-                    if to_date { one_unit_before(now, unit, &zone).ok()? } else { boundary(offset)? },
+                    if to_date {
+                        one_unit_before(now, unit, &zone).ok()?
+                    } else {
+                        boundary(offset)?
+                    },
                 )
             } else {
                 let length = duration_ms(preset.get("rolling").and_then(Value::as_str)?)?;
@@ -411,14 +486,32 @@ pub(crate) struct Clock<'a> {
 }
 
 /// `stateInit: date-range` (R31): the start preset's entries, or none when the props are not usable.
-pub(crate) fn init_date_range(props: &Map<String, Value>, clock: &Clock<'_>) -> Option<Vec<(String, Value)>> {
-    let text = |name: &str| props.get(name).and_then(Value::as_str).filter(|value| !value.is_empty());
+pub(crate) fn init_date_range(
+    props: &Map<String, Value>,
+    clock: &Clock<'_>,
+) -> Option<Vec<(String, Value)>> {
+    let text = |name: &str| {
+        props
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
     let from_state = text("fromState")?;
     let to_state = text("toState")?;
-    let preset = preset_by_key(text("defaultPreset").unwrap_or(DEFAULT_PRESET)).or_else(|| preset_by_key(DEFAULT_PRESET))?;
+    let preset = preset_by_key(text("defaultPreset").unwrap_or(DEFAULT_PRESET))
+        .or_else(|| preset_by_key(DEFAULT_PRESET))?;
     let date = props.get("granularity").and_then(Value::as_str) == Some("date");
-    let range = resolve_range(&Choice::Preset(preset), clock.now, clock.time_zone, clock.week_start, date)?;
-    let mut entries = vec![(from_state.to_owned(), Value::String(range.from)), (to_state.to_owned(), Value::String(range.to))];
+    let range = resolve_range(
+        &Choice::Preset(preset),
+        clock.now,
+        clock.time_zone,
+        clock.week_start,
+        date,
+    )?;
+    let mut entries = vec![
+        (from_state.to_owned(), Value::String(range.from)),
+        (to_state.to_owned(), Value::String(range.to)),
+    ];
     if let Some(name) = text("previousFromState") {
         entries.push((name.to_owned(), Value::String(range.previous_from)));
     }
@@ -426,7 +519,10 @@ pub(crate) fn init_date_range(props: &Map<String, Value>, clock: &Clock<'_>) -> 
         entries.push((name.to_owned(), Value::String(range.previous_to)));
     }
     if let Some(name) = text("presetState") {
-        entries.push((name.to_owned(), preset.get("key").cloned().unwrap_or(Value::Null)));
+        entries.push((
+            name.to_owned(),
+            preset.get("key").cloned().unwrap_or(Value::Null),
+        ));
     }
     Some(entries)
 }
@@ -438,7 +534,10 @@ mod tests {
     use super::{Choice, resolve_range, view_time_zone};
 
     fn file(name: &str) -> Value {
-        let path = format!("{}/../../../kn-protocol/ui/conformance/date-range/{name}", env!("CARGO_MANIFEST_DIR"));
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/date-range/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
         let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
         serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"))
     }
@@ -446,7 +545,10 @@ mod tests {
     #[test]
     fn every_resolve_vector() {
         let vectors = file("resolve.json");
-        let cases = vectors["cases"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let cases = vectors["cases"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         assert!(!cases.is_empty());
         for case in cases {
             let name = case["name"].as_str().unwrap_or_default();
@@ -478,7 +580,12 @@ mod tests {
         let vectors = file("view-time-zone.json");
         for case in vectors["cases"].as_array().into_iter().flatten() {
             let zone = view_time_zone(&[case["profile"].as_str(), case["device"].as_str()]);
-            assert_eq!(zone, case["zone"].as_str().unwrap_or_default(), "{}", case["name"]);
+            assert_eq!(
+                zone,
+                case["zone"].as_str().unwrap_or_default(),
+                "{}",
+                case["name"]
+            );
         }
     }
 }

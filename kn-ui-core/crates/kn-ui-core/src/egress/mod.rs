@@ -1,0 +1,262 @@
+//! Egress (kn-dev spec p2/46 R9, R44, R60; a security path): the one module that builds the
+//! effects that leave the core for the network or another app, and the URL policy applied before
+//! any of them. An `http` effect names only a workspace-relative `/api/…` or `/modules/…` path; an
+//! `openExternal` URL is `http`, `https`, `mailto` or `tel`; a module redirect goes only to a host
+//! its route declares; an `upload` goes over HTTPS to a listed origin; `navigate` names only a
+//! route the manifest lists. A refused URL emits no effect.
+
+use serde_json::{Map, Value};
+
+use crate::io::{HttpCont, Io, Pending, PendingKind, TimerCont, effect_id};
+use crate::json::{object, str_of};
+
+#[cfg(test)]
+mod tests;
+
+// `openExternal`, a module redirect and `upload` are emitted by the models of PR 2b (forms, the
+// module route button, rich text links); their policy lands here first, tested on its own.
+
+/// A request's parts.
+pub(crate) struct Request {
+    pub(crate) method: &'static str,
+    pub(crate) path: String,
+    pub(crate) query: Vec<(String, String)>,
+    pub(crate) headers: Map<String, Value>,
+    pub(crate) body: Option<Value>,
+    pub(crate) timeout_ms: u64,
+}
+
+impl Request {
+    pub(crate) fn get(
+        path: impl Into<String>,
+        query: Vec<(String, String)>,
+        timeout_ms: u64,
+    ) -> Self {
+        Self {
+            method: "GET",
+            path: path.into(),
+            query,
+            headers: Map::new(),
+            body: None,
+            timeout_ms,
+        }
+    }
+
+    pub(crate) fn post(path: impl Into<String>, body: Value, timeout_ms: u64) -> Self {
+        Self {
+            method: "POST",
+            path: path.into(),
+            query: Vec::new(),
+            headers: Map::new(),
+            body: Some(body),
+            timeout_ms,
+        }
+    }
+}
+
+/// The headers a request may carry (R9): a closed set.
+const HEADERS: [&str; 3] = ["If-Match", "Content-Type", "Accept"];
+
+/// Whether `path` is one the host may send: workspace-relative under `/api/` or `/modules/`, with
+/// no scheme, authority, query, fragment, backslash, control character or dot segment. The host
+/// adds `/{slug}` and its own origin; the core never names one.
+pub(crate) fn request_path_allowed(path: &str) -> bool {
+    (path.starts_with("/api/") || path.starts_with("/modules/"))
+        && !path.starts_with("//")
+        && !path.contains(['?', '#', '\\'])
+        && !path.chars().any(|c| c.is_control() || c.is_whitespace())
+        && path.split('/').all(|segment| {
+            let decoded = segment.to_ascii_lowercase().replace("%2e", ".");
+            decoded != "." && decoded != ".."
+        })
+        && !path.to_ascii_lowercase().contains("%2f")
+        && !path.to_ascii_lowercase().contains("%5c")
+}
+
+impl Io {
+    /// One `http` effect and its guard `timer` (R13); `None` (and nothing emitted) for a request
+    /// the policy refuses, which the caller answers as a failed read.
+    pub(crate) fn http(&mut self, session: u64, request: Request, cont: HttpCont) -> Option<u64> {
+        if !request_path_allowed(&request.path)
+            || request
+                .headers
+                .keys()
+                .any(|name| !HEADERS.contains(&name.as_str()))
+        {
+            return None;
+        }
+        let id = self.next_effect();
+        let mut effect = object([
+            ("kind", Value::from("http")),
+            ("id", Value::from(effect_id(id))),
+            ("method", Value::from(request.method)),
+            ("path", Value::from(request.path)),
+            (
+                "query",
+                Value::Array(
+                    request
+                        .query
+                        .into_iter()
+                        .map(|(name, value)| Value::Array(vec![name.into(), value.into()]))
+                        .collect(),
+                ),
+            ),
+            ("headers", Value::Object(request.headers)),
+            ("timeoutMs", Value::from(request.timeout_ms)),
+        ]);
+        if let (Some(body), Some(map)) = (request.body, effect.as_object_mut()) {
+            map.insert("body".to_owned(), body);
+        }
+        self.effects.push(effect);
+        self.timer(session, request.timeout_ms, TimerCont::Guard { http: id });
+        self.pending.insert(
+            id,
+            Pending {
+                session,
+                kind: PendingKind::Http(cont),
+            },
+        );
+        Some(id)
+    }
+
+    /// A `navigate` effect to a route the manifest lists; false (nothing emitted) otherwise.
+    pub(crate) fn navigate(
+        &mut self,
+        manifest: &Value,
+        route: &str,
+        params: Map<String, Value>,
+        replace: bool,
+    ) -> bool {
+        if !route_listed(manifest, route) {
+            return false;
+        }
+        self.effects.push(object([
+            ("kind", Value::from("navigate")),
+            ("route", Value::from(route)),
+            ("params", Value::Object(params)),
+            ("replace", Value::Bool(replace)),
+        ]));
+        true
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    /// An `openExternal` effect for a URL that passes [`external_url`]; false otherwise.
+    pub(crate) fn open_external(&mut self, url: &str, new_tab: bool) -> bool {
+        let Some(url) = external_url(url) else {
+            return false;
+        };
+        self.effects.push(object([
+            ("kind", Value::from("openExternal")),
+            ("url", Value::from(url)),
+            ("newTab", Value::Bool(new_tab)),
+            ("replace", Value::Bool(!new_tab)),
+        ]));
+        true
+    }
+}
+
+/// Whether the manifest lists `route` (its `routes`: route names, or objects with a `name`).
+pub(crate) fn route_listed(manifest: &Value, route: &str) -> bool {
+    manifest
+        .get("routes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|entry| entry.as_str().or_else(|| str_of(entry, "name")) == Some(route))
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+/// The parts of an absolute URL this policy reads; `None` for anything it does not parse.
+struct Absolute<'a> {
+    scheme: String,
+    /// The authority (`//…` up to the path), absent for `mailto:` and `tel:`.
+    authority: Option<&'a str>,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn absolute(url: &str) -> Option<Absolute<'_>> {
+    if url.is_empty()
+        || url.len() > 2048
+        || url
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return None;
+    }
+    let colon = url.find(':')?;
+    let scheme = &url[..colon];
+    let mut chars = scheme.chars();
+    if !chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        || !chars.all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    {
+        return None;
+    }
+    let rest = &url[colon + 1..];
+    let authority = rest
+        .strip_prefix("//")
+        .map(|after| after.split(['/', '?', '#']).next().unwrap_or_default());
+    Some(Absolute {
+        scheme: scheme.to_ascii_lowercase(),
+        authority,
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+/// The URL `openExternal` may open (ops/ui-portability R23): `http` or `https` with a host and no
+/// userinfo, or `mailto:` / `tel:` with something after the colon. Every other scheme
+/// (`javascript:`, `data:`, `file:`, `blob:`, an app's own) is refused.
+pub(crate) fn external_url(url: &str) -> Option<&str> {
+    let parsed = absolute(url)?;
+    let ok = match parsed.scheme.as_str() {
+        "http" | "https" => parsed
+            .authority
+            .is_some_and(|authority| !authority.is_empty() && !authority.contains('@')),
+        "mailto" | "tel" => parsed.authority.is_none() && url.len() > parsed.scheme.len() + 1,
+        _ => false,
+    };
+    ok.then_some(url)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+/// A module route's redirect answer (kn-dev spec p4/12 C19, C20): an absolute `https` URL with no
+/// userinfo and no explicit port whose host is one the route's `redirect` answer declares.
+pub(crate) fn redirect_target<'u>(url: &'u str, route: &Value) -> Option<&'u str> {
+    let answer = route.get("answer")?;
+    if str_of(answer, "kind") != Some("redirect") {
+        return None;
+    }
+    let parsed = absolute(url)?;
+    let authority = parsed.authority?;
+    if parsed.scheme != "https" || authority.contains(['@', ':']) || authority.is_empty() {
+        return None;
+    }
+    let host = authority.to_ascii_lowercase();
+    answer
+        .get("hosts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|listed| listed.eq_ignore_ascii_case(&host))
+        .then_some(url)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+/// Whether an `upload` may go to `url` (kn-dev spec p2/45 R4): HTTPS, no userinfo, and its origin
+/// (`https://host[:port]`) one of `edge.connect-origins`.
+pub(crate) fn upload_allowed(url: &str, origins: &[&str]) -> bool {
+    let Some(parsed) = absolute(url) else {
+        return false;
+    };
+    let Some(authority) = parsed.authority else {
+        return false;
+    };
+    if parsed.scheme != "https" || authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let origin = format!("https://{}", authority.to_ascii_lowercase());
+    let origin = origin.strip_suffix(":443").unwrap_or(&origin);
+    origins
+        .iter()
+        .any(|listed| listed.trim_end_matches('/').eq_ignore_ascii_case(origin))
+}

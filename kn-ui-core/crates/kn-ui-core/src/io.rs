@@ -17,7 +17,11 @@ pub(crate) const ACK_TIMEOUT_MS: u64 = 5_000;
 #[derive(Debug, Clone)]
 pub(crate) enum Reply {
     /// An answer with its status (any status but `401`, which signs out first).
-    Answer { status: u64, headers: Map<String, Value>, body: Option<Value> },
+    Answer {
+        status: u64,
+        headers: Map<String, Value>,
+        body: Option<Value>,
+    },
     /// No answer: the network, the guard timer, or the host's own cancel.
     Failed(Failure),
 }
@@ -33,7 +37,9 @@ impl Reply {
     /// The body of a `2xx`, as a client's `get` reads it.
     pub(crate) fn ok_body(&self) -> Option<&Value> {
         match self {
-            Self::Answer { status, body, .. } if (200..=299).contains(status) => Some(body.as_ref().unwrap_or(&Value::Null)),
+            Self::Answer { status, body, .. } if (200..=299).contains(status) => {
+                Some(body.as_ref().unwrap_or(&Value::Null))
+            }
             _ => None,
         }
     }
@@ -55,9 +61,17 @@ pub(crate) enum HttpCont {
     /// A source read.
     Source { controller: u64, serial: u64 },
     /// A source's next page.
-    LoadMore { controller: u64, serial: u64, module: Option<String> },
+    LoadMore {
+        controller: u64,
+        serial: u64,
+        module: Option<String>,
+    },
     /// An adapter's request in an action run.
-    Adapter { controller: u64, run: u64, step: AdapterStep },
+    Adapter {
+        controller: u64,
+        run: u64,
+        step: AdapterStep,
+    },
 }
 
 /// Where an adapter's run stands.
@@ -66,7 +80,11 @@ pub(crate) enum AdapterStep {
     /// `module`: the `module-action-calls` POST answered.
     ModuleCall { module: String },
     /// `flow.launch`: the flow's read answered.
-    FlowRead { flow: String, record: Option<Value>, input: Value },
+    FlowRead {
+        flow: String,
+        record: Option<Value>,
+        input: Value,
+    },
     /// `flow.launch`: the run's POST answered.
     FlowRun,
 }
@@ -80,7 +98,12 @@ pub(crate) enum TimerCont {
 #[derive(Debug, Clone)]
 pub(crate) enum PendingKind {
     Http(HttpCont),
-    Confirm { controller: u64, run: u64, record: Option<Value>, input: Value },
+    Confirm {
+        controller: u64,
+        run: u64,
+        record: Option<Value>,
+        input: Value,
+    },
     Timer(TimerCont),
 }
 
@@ -101,10 +124,23 @@ pub(crate) enum StepOutcome {
 /// Work queued behind the current step, in order: what the web runtime runs as microtasks.
 #[derive(Debug, Clone)]
 pub(crate) enum Job {
-    Reconcile { controller: u64 },
-    Resume { controller: u64, run: u64, outcome: StepOutcome },
-    ReadFailed { controller: u64, serial: u64, module: Option<Value> },
-    PageFailed { controller: u64, serial: u64 },
+    Reconcile {
+        controller: u64,
+    },
+    Resume {
+        controller: u64,
+        run: u64,
+        outcome: StepOutcome,
+    },
+    ReadFailed {
+        controller: u64,
+        serial: u64,
+        module: Option<Value>,
+    },
+    PageFailed {
+        controller: u64,
+        serial: u64,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -122,28 +158,8 @@ pub(crate) fn effect_id(number: u64) -> String {
     format!("e{number}")
 }
 
-/// A request's parts.
-pub(crate) struct Request {
-    pub(crate) method: &'static str,
-    pub(crate) path: String,
-    pub(crate) query: Vec<(String, String)>,
-    pub(crate) headers: Map<String, Value>,
-    pub(crate) body: Option<Value>,
-    pub(crate) timeout_ms: u64,
-}
-
-impl Request {
-    pub(crate) fn get(path: impl Into<String>, query: Vec<(String, String)>, timeout_ms: u64) -> Self {
-        Self { method: "GET", path: path.into(), query, headers: Map::new(), body: None, timeout_ms }
-    }
-
-    pub(crate) fn post(path: impl Into<String>, body: Value, timeout_ms: u64) -> Self {
-        Self { method: "POST", path: path.into(), query: Vec::new(), headers: Map::new(), body: Some(body), timeout_ms }
-    }
-}
-
 impl Io {
-    fn next_effect(&mut self) -> u64 {
+    pub(crate) fn next_effect(&mut self) -> u64 {
         self.next_effect += 1;
         self.next_effect
     }
@@ -163,32 +179,6 @@ impl Io {
         self.effects.push(effect);
     }
 
-    /// One `http` effect and its guard `timer` (R13).
-    pub(crate) fn http(&mut self, session: u64, request: Request, cont: HttpCont) -> u64 {
-        let id = self.next_effect();
-        let mut effect = object([
-            ("kind", Value::from("http")),
-            ("id", Value::from(effect_id(id))),
-            ("method", Value::from(request.method)),
-            ("path", Value::from(request.path)),
-            (
-                "query",
-                Value::Array(
-                    request.query.into_iter().map(|(name, value)| Value::Array(vec![name.into(), value.into()])).collect(),
-                ),
-            ),
-            ("headers", Value::Object(request.headers)),
-            ("timeoutMs", Value::from(request.timeout_ms)),
-        ]);
-        if let (Some(body), Some(map)) = (request.body, effect.as_object_mut()) {
-            map.insert("body".to_owned(), body);
-        }
-        self.effects.push(effect);
-        self.timer(session, request.timeout_ms, TimerCont::Guard { http: id });
-        self.pending.insert(id, Pending { session, kind: PendingKind::Http(cont) });
-        id
-    }
-
     pub(crate) fn timer(&mut self, session: u64, after_ms: u64, cont: TimerCont) -> u64 {
         let id = self.next_effect();
         self.effects.push(object([
@@ -196,12 +186,23 @@ impl Io {
             ("id", Value::from(effect_id(id))),
             ("afterMs", Value::from(after_ms)),
         ]));
-        self.pending.insert(id, Pending { session, kind: PendingKind::Timer(cont) });
+        self.pending.insert(
+            id,
+            Pending {
+                session,
+                kind: PendingKind::Timer(cont),
+            },
+        );
         id
     }
 
     /// A `confirm` effect; `None` when one is already open (the adapter gets "no").
-    pub(crate) fn confirm(&mut self, session: u64, prompt: Value, kind: PendingKind) -> Option<u64> {
+    pub(crate) fn confirm(
+        &mut self,
+        session: u64,
+        prompt: Value,
+        kind: PendingKind,
+    ) -> Option<u64> {
         if self.confirm_open {
             return None;
         }
@@ -218,7 +219,9 @@ impl Io {
 
     /// Withdraws a pending effect: a `cancel` for a request or a confirm, nothing for a timer.
     pub(crate) fn cancel(&mut self, id: u64) {
-        let Some(pending) = self.pending.remove(&id) else { return };
+        let Some(pending) = self.pending.remove(&id) else {
+            return;
+        };
         match pending.kind {
             PendingKind::Timer(_) => {}
             PendingKind::Confirm { .. } => {
@@ -230,6 +233,9 @@ impl Io {
     }
 
     pub(crate) fn push_cancel(&mut self, id: u64) {
-        self.effects.push(object([("kind", Value::from("cancel")), ("id", Value::from(effect_id(id)))]));
+        self.effects.push(object([
+            ("kind", Value::from("cancel")),
+            ("id", Value::from(effect_id(id))),
+        ]));
     }
 }

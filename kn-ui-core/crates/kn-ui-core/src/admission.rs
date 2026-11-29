@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 
 use core_formula::ValueType;
-use core_views::{Area, Catalog, CollectionField, Descriptor, Input, ModuleRoute, Severity, Slot, validate};
+use core_views::{
+    Area, Catalog, CollectionField, Descriptor, Input, ModuleRoute, Severity, Slot, validate,
+};
 use serde_json::Value;
 
 use crate::check::Limits;
@@ -25,13 +27,22 @@ impl ServedCatalog {
     /// Reads the served catalog entries (`kn-protocol/schemas/ui/catalog-entry`): `props` is the
     /// props schema and `events` a list of names.
     pub(crate) fn new(entries: &BTreeMap<String, Value>) -> Self {
-        let components = entries.iter().filter_map(|(key, entry)| Some((key.clone(), descriptor(key, entry)?))).collect();
+        let components = entries
+            .iter()
+            .filter_map(|(key, entry)| Some((key.clone(), descriptor(key, entry)?)))
+            .collect();
         Self { components }
     }
 }
 
 fn strings(value: Option<&Value>) -> Vec<String> {
-    value.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }
 
 fn descriptor(key: &str, entry: &Value) -> Option<Descriptor> {
@@ -47,13 +58,22 @@ fn descriptor(key: &str, entry: &Value) -> Option<Descriptor> {
         bundle: str_of(entry, "bundle").map(str::to_owned),
         authoring: core_views::portability::is_authoring(row),
         renderers: core_views::portability::renderers_of(row),
-        props_schema: entry.get("props").or_else(|| entry.get("propsSchema")).cloned().unwrap_or(Value::Null),
+        props_schema: entry
+            .get("props")
+            .or_else(|| entry.get("propsSchema"))
+            .cloned()
+            .unwrap_or(Value::Null),
         events: entry
             .get("events")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .filter_map(|event| event.as_str().or_else(|| str_of(event, "name")).map(str::to_owned))
+            .filter_map(|event| {
+                event
+                    .as_str()
+                    .or_else(|| str_of(event, "name"))
+                    .map(str::to_owned)
+            })
             .collect(),
         slots: entry
             .get("slots")
@@ -63,8 +83,14 @@ fn descriptor(key: &str, entry: &Value) -> Option<Descriptor> {
             .filter_map(|slot| {
                 Some(Slot {
                     name: str_of(slot, "name")?.to_owned(),
-                    multiple: slot.get("multiple").and_then(Value::as_bool).unwrap_or(false),
-                    conditional: slot.get("conditional").and_then(Value::as_bool).unwrap_or(false),
+                    multiple: slot
+                        .get("multiple")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    conditional: slot
+                        .get("conditional")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                 })
             })
             .collect(),
@@ -87,7 +113,10 @@ impl Catalog for ServedCatalog {
         true
     }
     fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
-        Some(ModuleRoute { stars: None, readable: true })
+        Some(ModuleRoute {
+            stars: None,
+            readable: true,
+        })
     }
     fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
         None
@@ -124,7 +153,12 @@ fn in_props(pointer: &str) -> bool {
 }
 
 /// The view-wide refusals of `definition`, as `(code, pointer)`, in document order.
-pub(crate) fn refusals(definition: &Value, area: &str, catalog: &ServedCatalog, limits: &Limits) -> Vec<(&'static str, String)> {
+pub(crate) fn refusals(
+    definition: &Value,
+    area: &str,
+    catalog: &ServedCatalog,
+    limits: &Limits,
+) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     if definition.to_string().len() as u64 > limits.max_bytes {
         out.push(("VIEW_LIMIT_EXCEEDED", String::new()));
@@ -133,7 +167,11 @@ pub(crate) fn refusals(definition: &Value, area: &str, catalog: &ServedCatalog, 
     let report = validate(&Input {
         definition,
         published: true,
-        area: if area == "app" { Area::App } else { Area::Setup },
+        area: if area == "app" {
+            Area::App
+        } else {
+            Area::Setup
+        },
         catalog,
         limits: core_views::Limits {
             max_bytes: limits.max_bytes,

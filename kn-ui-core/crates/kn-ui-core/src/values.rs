@@ -49,49 +49,80 @@ pub(crate) fn value_problem(schema: &Value, value: &Value) -> Option<String> {
 
 fn problem_at(schema: &Value, value: &Value, pointer: String) -> Option<String> {
     if let Some(options) = schema.get("anyOf").and_then(Value::as_array) {
-        return if options.iter().any(|option| value_problem(option, value).is_none()) { None } else { Some(pointer) };
+        return if options
+            .iter()
+            .any(|option| value_problem(option, value).is_none())
+        {
+            None
+        } else {
+            Some(pointer)
+        };
     }
     if let Some(kind) = schema.get("type") {
         let fits = match kind {
             Value::String(name) => matches_type(name, value),
-            Value::Array(names) => names.iter().filter_map(Value::as_str).any(|name| matches_type(name, value)),
+            Value::Array(names) => names
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|name| matches_type(name, value)),
             _ => false,
         };
         if !fits {
             return Some(pointer);
         }
     }
-    if let Some(options) = schema.get("enum").and_then(Value::as_array) {
-        if !options.iter().any(|option| same_json(option, value)) {
-            return Some(pointer);
-        }
+    if let Some(options) = schema.get("enum").and_then(Value::as_array)
+        && !options.iter().any(|option| same_json(option, value))
+    {
+        return Some(pointer);
     }
-    if let Some(constant) = schema.get("const") {
-        if !same_json(constant, value) {
-            return Some(pointer);
-        }
+    if let Some(constant) = schema.get("const")
+        && !same_json(constant, value)
+    {
+        return Some(pointer);
     }
     if let Value::String(text) = value {
         let size = text.chars().count() as f64;
-        let over = schema.get("maxLength").and_then(as_f64_ref).is_some_and(|max| size > max);
-        let under = schema.get("minLength").and_then(as_f64_ref).is_some_and(|min| size < min);
-        let pattern = schema.get("pattern").and_then(Value::as_str).is_some_and(|p| !pattern_matches(p, text));
+        let over = schema
+            .get("maxLength")
+            .and_then(as_f64_ref)
+            .is_some_and(|max| size > max);
+        let under = schema
+            .get("minLength")
+            .and_then(as_f64_ref)
+            .is_some_and(|min| size < min);
+        let pattern = schema
+            .get("pattern")
+            .and_then(Value::as_str)
+            .is_some_and(|p| !pattern_matches(p, text));
         if over || under || pattern {
             return Some(pointer);
         }
     }
     if value.is_number() {
         let number = as_f64(value).unwrap_or(f64::NAN);
-        let under = schema.get("minimum").and_then(as_f64_ref).is_some_and(|min| number < min);
-        let over = schema.get("maximum").and_then(as_f64_ref).is_some_and(|max| number > max);
+        let under = schema
+            .get("minimum")
+            .and_then(as_f64_ref)
+            .is_some_and(|min| number < min);
+        let over = schema
+            .get("maximum")
+            .and_then(as_f64_ref)
+            .is_some_and(|max| number > max);
         if under || over {
             return Some(pointer);
         }
     }
     if let Value::Array(items) = value {
         let size = items.len() as f64;
-        let over = schema.get("maxItems").and_then(as_f64_ref).is_some_and(|max| size > max);
-        let under = schema.get("minItems").and_then(as_f64_ref).is_some_and(|min| size < min);
+        let over = schema
+            .get("maxItems")
+            .and_then(as_f64_ref)
+            .is_some_and(|max| size > max);
+        let under = schema
+            .get("minItems")
+            .and_then(as_f64_ref)
+            .is_some_and(|min| size < min);
         if over || under {
             return Some(pointer);
         }
@@ -104,7 +135,13 @@ fn problem_at(schema: &Value, value: &Value, pointer: String) -> Option<String> 
         }
     }
     if let Value::Object(map) = value {
-        for name in schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        for name in schema
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             if !map.contains_key(name) {
                 return Some(format!("{pointer}/{name}"));
             }
@@ -112,17 +149,18 @@ fn problem_at(schema: &Value, value: &Value, pointer: String) -> Option<String> 
         let properties = schema.get("properties");
         let additional = schema.get("additionalProperties");
         for (name, member) in map {
-            let declared = properties.and_then(|declared| own_value(declared, &Value::String(name.clone())));
+            let declared =
+                properties.and_then(|declared| own_value(declared, &Value::String(name.clone())));
             if let Some(declared) = declared {
                 if let Some(problem) = problem_at(declared, member, format!("{pointer}/{name}")) {
                     return Some(problem);
                 }
             } else if additional == Some(&Value::Bool(false)) {
                 return Some(format!("{pointer}/{name}"));
-            } else if let Some(inner) = additional.filter(|inner| inner.is_object()) {
-                if let Some(problem) = problem_at(inner, member, format!("{pointer}/{name}")) {
-                    return Some(problem);
-                }
+            } else if let Some(inner) = additional.filter(|inner| inner.is_object())
+                && let Some(problem) = problem_at(inner, member, format!("{pointer}/{name}"))
+            {
+                return Some(problem);
             }
         }
     }
@@ -143,9 +181,22 @@ mod tests {
     fn the_subset_reports_the_first_place() {
         let schema = json!({"type": "object", "required": ["a"], "properties": {"a": {"type": "string", "maxLength": 2}}});
         assert_eq!(value_problem(&schema, &json!({"a": "ok"})), None);
-        assert_eq!(value_problem(&schema, &json!({"a": "long"})).as_deref(), Some("/a"));
+        assert_eq!(
+            value_problem(&schema, &json!({"a": "long"})).as_deref(),
+            Some("/a")
+        );
         assert_eq!(value_problem(&schema, &json!({})).as_deref(), Some("/a"));
-        assert_eq!(value_problem(&json!({"type": "integer"}), &json!(1.0)), None);
-        assert_eq!(value_problem(&json!({"anyOf": [{"type": "null"}, {"type": "string"}]}), &json!(3)).as_deref(), Some(""));
+        assert_eq!(
+            value_problem(&json!({"type": "integer"}), &json!(1.0)),
+            None
+        );
+        assert_eq!(
+            value_problem(
+                &json!({"anyOf": [{"type": "null"}, {"type": "string"}]}),
+                &json!(3)
+            )
+            .as_deref(),
+            Some("")
+        );
     }
 }

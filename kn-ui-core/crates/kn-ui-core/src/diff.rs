@@ -26,7 +26,13 @@ fn diff_value(id: &str, path: &str, before: &Value, after: &Value, ops: &mut Vec
                 }
             } else if new.len() == old.len() {
                 for (index, (a, b)) in old.iter().zip(new).enumerate() {
-                    diff_value(id, &format!("{path}{}", pointer(&index.to_string())), a, b, ops);
+                    diff_value(
+                        id,
+                        &format!("{path}{}", pointer(&index.to_string())),
+                        a,
+                        b,
+                        ops,
+                    );
                 }
             } else {
                 ops.push(op("replace", id, path, Some(after.clone())));
@@ -38,15 +44,30 @@ fn diff_value(id: &str, path: &str, before: &Value, after: &Value, ops: &mut Vec
 }
 
 fn op(kind: &str, id: &str, path: &str, value: Option<Value>) -> Value {
-    let mut out = object([("op", Value::from(kind)), ("id", Value::from(id)), ("path", Value::from(path))]);
+    let mut out = object([
+        ("op", Value::from(kind)),
+        ("id", Value::from(id)),
+        ("path", Value::from(path)),
+    ]);
     if let (Some(value), Some(map)) = (value, out.as_object_mut()) {
         map.insert("value".to_owned(), value);
     }
     out
 }
 
-fn diff_members(id: &str, path: &str, before: &Map<String, Value>, after: &Map<String, Value>, ops: &mut Vec<Value>, skip: &[&str]) {
-    let names: BTreeSet<&String> = before.keys().chain(after.keys()).filter(|name| !skip.contains(&name.as_str())).collect();
+fn diff_members(
+    id: &str,
+    path: &str,
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+    ops: &mut Vec<Value>,
+    skip: &[&str],
+) {
+    let names: BTreeSet<&String> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|name| !skip.contains(&name.as_str()))
+        .collect();
     for name in names {
         let at = format!("{path}{}", pointer(name));
         match (before.get(name), after.get(name)) {
@@ -66,25 +87,51 @@ fn id_of(node: &Value) -> &str {
 pub(crate) fn diff_node(before: &Value, after: &Value, ops: &mut Vec<Value>) {
     let id = id_of(after);
     if before.get("kind") != after.get("kind") || before.get("key") != after.get("key") {
-        ops.push(object([("op", Value::from("replace")), ("id", Value::from(id)), ("node", after.clone())]));
+        ops.push(object([
+            ("op", Value::from("replace")),
+            ("id", Value::from(id)),
+            ("node", after.clone()),
+        ]));
         return;
     }
     let empty = Map::new();
-    diff_members(id, "", before.as_object().unwrap_or(&empty), after.as_object().unwrap_or(&empty), ops, &["slots"]);
-    let old_slots = before.get("slots").and_then(Value::as_object).unwrap_or(&empty);
-    let new_slots = after.get("slots").and_then(Value::as_object).unwrap_or(&empty);
+    diff_members(
+        id,
+        "",
+        before.as_object().unwrap_or(&empty),
+        after.as_object().unwrap_or(&empty),
+        ops,
+        &["slots"],
+    );
+    let old_slots = before
+        .get("slots")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let new_slots = after
+        .get("slots")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     let names: BTreeSet<&String> = old_slots.keys().chain(new_slots.keys()).collect();
     let none = Vec::new();
     for slot in names {
-        let old = old_slots.get(slot).and_then(Value::as_array).unwrap_or(&none);
-        let next = new_slots.get(slot).and_then(Value::as_array).unwrap_or(&none);
+        let old = old_slots
+            .get(slot)
+            .and_then(Value::as_array)
+            .unwrap_or(&none);
+        let next = new_slots
+            .get(slot)
+            .and_then(Value::as_array)
+            .unwrap_or(&none);
         let kept: BTreeSet<&str> = next.iter().map(id_of).collect();
         let mut current: Vec<Value> = Vec::new();
         for child in old {
             if kept.contains(id_of(child)) {
                 current.push(child.clone());
             } else {
-                ops.push(object([("op", Value::from("remove")), ("id", Value::from(id_of(child)))]));
+                ops.push(object([
+                    ("op", Value::from("remove")),
+                    ("id", Value::from(id_of(child))),
+                ]));
             }
         }
         for (index, child) in next.iter().enumerate() {
