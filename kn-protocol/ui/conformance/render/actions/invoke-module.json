@@ -1,0 +1,708 @@
+{
+  "description": "invoke with adapter module is POST /api/module-action-calls with a counter-derived idempotency key (R19); outcome output rereads every source; then the list goes on.",
+  "catalog": [
+    {
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "button"
+      }
+    }
+  ],
+  "manifest": {
+    "adapters": {
+      "module": true
+    }
+  },
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "48cfdb9e26acf9508ad4872d3391471d92486cad4132dae0da29e6cd9bd4aee7",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {},
+                  "sources": {
+                    "items": {
+                      "kind": "query",
+                      "collection": "items",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20
+                    }
+                  },
+                  "actions": {
+                    "call": {
+                      "kind": "invoke",
+                      "adapter": "module",
+                      "operation": "billing.sync",
+                      "input": {
+                        "collection": "items",
+                        "id": "i1",
+                        "mode": "full"
+                      }
+                    },
+                    "done": {
+                      "kind": "toast",
+                      "message": "Synced",
+                      "severity": "success"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "kind": "component",
+                      "id": "sync",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "syncText",
+                            "value": "Sync"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "call",
+                          "done"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "text",
+                      "id": "count",
+                      "value": {
+                        "$source": "items",
+                        "path": [
+                          "meta",
+                          "page",
+                          "total"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "48cfdb9e26acf9508ad4872d3391471d92486cad4132dae0da29e6cd9bd4aee7"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "sync",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "syncText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Sync",
+                              "testId": "view-node-syncText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-sync"
+                      },
+                      {
+                        "id": "count",
+                        "kind": "text",
+                        "status": "pending",
+                        "text": "",
+                        "testId": "view-node-count"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "items",
+                "id": "i1",
+                "attributes": {
+                  "name": "One"
+                }
+              }
+            ],
+            "meta": {
+              "page": {
+                "total": 1
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/text",
+                "value": "1"
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "the call; the button is busy",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "sync",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "sync",
+                "path": "/busy",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e6",
+            "method": "POST",
+            "path": "/api/module-action-calls",
+            "query": [],
+            "headers": {},
+            "body": {
+              "data": {
+                "type": "module-action-calls",
+                "attributes": {
+                  "action": "billing.sync",
+                  "parameters": {
+                    "mode": "full"
+                  },
+                  "idempotencyKey": "00000000-0000-4000-8000-000000000002"
+                },
+                "relationships": {
+                  "record": {
+                    "data": {
+                      "type": "items",
+                      "id": "i1"
+                    }
+                  }
+                }
+              }
+            },
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e7",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "a second activation while it runs is ignored",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "sync",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [],
+        "effects": []
+      }
+    },
+    {
+      "note": "output: every source reads again",
+      "input": {
+        "kind": "answer",
+        "id": "e6",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "module-action-calls",
+              "id": "c1",
+              "attributes": {
+                "outcome": "output"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "sync",
+                "path": "/busy",
+                "value": false
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "pending"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/text",
+                "value": ""
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e8",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e9",
+            "afterMs": 5000
+          },
+          {
+            "kind": "toast",
+            "severity": "success",
+            "text": "Synced"
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "kind": "answer",
+        "id": "e8",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "items",
+                "id": "i1",
+                "attributes": {
+                  "name": "One"
+                }
+              },
+              {
+                "type": "items",
+                "id": "i2",
+                "attributes": {
+                  "name": "Two"
+                }
+              }
+            ],
+            "meta": {
+              "page": {
+                "total": 2
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/text",
+                "value": "2"
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "48cfdb9e26acf9508ad4872d3391471d92486cad4132dae0da29e6cd9bd4aee7"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "sync",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "syncText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Sync",
+                        "testId": "view-node-syncText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-sync"
+                },
+                {
+                  "id": "count",
+                  "kind": "text",
+                  "status": "ready",
+                  "text": "2",
+                  "testId": "view-node-count"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

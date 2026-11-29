@@ -1,0 +1,689 @@
+{
+  "description": "A failed read behind a prop is VIEW_SOURCE_FAILED with Retry; a 403 is VIEW_SOURCE_DENIED. `$retry` repeats only that read.",
+  "catalog": [
+    {
+      "bundle": null,
+      "events": [],
+      "key": "kn.page-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "titleTestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": false,
+          "name": "description"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "heading"
+      }
+    },
+    {
+      "bundle": null,
+      "events": [],
+      "key": "kn.section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "region"
+      }
+    }
+  ],
+  "manifest": {},
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "9d62fa4c96ab5316cbc766abd6cc3e3c096a9399e4fe295c369b61c1e484c6f1",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {},
+                  "sources": {
+                    "broken": {
+                      "kind": "query",
+                      "collection": "items",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20
+                    },
+                    "secret": {
+                      "kind": "query",
+                      "collection": "secrets",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20
+                    }
+                  },
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "kind": "component",
+                      "id": "failed",
+                      "type": "kn.page-header",
+                      "componentVersion": "1.1.0",
+                      "props": {
+                        "title": {
+                          "$source": "broken",
+                          "path": [
+                            "data",
+                            0,
+                            "attributes",
+                            "name"
+                          ]
+                        }
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "denied",
+                      "type": "kn.section",
+                      "componentVersion": "1.1.0",
+                      "props": {
+                        "title": {
+                          "$source": "secret",
+                          "path": [
+                            "data",
+                            0,
+                            "attributes",
+                            "name"
+                          ]
+                        }
+                      },
+                      "slots": {},
+                      "events": {}
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "9d62fa4c96ab5316cbc766abd6cc3e3c096a9399e4fe295c369b61c1e484c6f1"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "failed",
+                        "kind": "component",
+                        "key": "kn.page-header",
+                        "version": "1.1.0",
+                        "status": "pending",
+                        "props": {},
+                        "slots": {},
+                        "events": [],
+                        "busy": false,
+                        "a11y": {
+                          "role": "heading",
+                          "traits": []
+                        },
+                        "testId": "view-node-failed"
+                      },
+                      {
+                        "id": "denied",
+                        "kind": "component",
+                        "key": "kn.section",
+                        "version": "1.1.0",
+                        "status": "pending",
+                        "props": {},
+                        "slots": {},
+                        "events": [],
+                        "busy": false,
+                        "a11y": {
+                          "role": "region",
+                          "traits": []
+                        },
+                        "testId": "view-node-denied"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          },
+          {
+            "kind": "http",
+            "id": "e6",
+            "method": "GET",
+            "path": "/api/secrets",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[secrets]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e7",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "a failed read",
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 500,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "errors": [
+              {
+                "status": "500",
+                "code": "INTERNAL"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "add",
+                "id": "failed",
+                "path": "/error",
+                "value": {
+                  "code": "VIEW_SOURCE_FAILED",
+                  "retryable": true
+                }
+              },
+              {
+                "op": "replace",
+                "id": "failed",
+                "path": "/status",
+                "value": "error"
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "a denied read",
+      "input": {
+        "kind": "answer",
+        "id": "e6",
+        "result": {
+          "status": 403,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "errors": [
+              {
+                "status": "403",
+                "code": "FORBIDDEN"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "add",
+                "id": "denied",
+                "path": "/error",
+                "value": {
+                  "code": "VIEW_SOURCE_DENIED",
+                  "retryable": true
+                }
+              },
+              {
+                "op": "replace",
+                "id": "denied",
+                "path": "/status",
+                "value": "error"
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "Retry repeats the failed read",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "failed",
+        "name": "$retry"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "remove",
+                "id": "failed",
+                "path": "/error"
+              },
+              {
+                "op": "replace",
+                "id": "failed",
+                "path": "/status",
+                "value": "pending"
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e8",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e9",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the retried read answers",
+      "input": {
+        "kind": "answer",
+        "id": "e8",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "items",
+                "id": "i1",
+                "attributes": {
+                  "name": "Back"
+                }
+              }
+            ],
+            "meta": {
+              "page": {
+                "total": 1
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "add",
+                "id": "failed",
+                "path": "/a11y/label",
+                "value": "Back"
+              },
+              {
+                "op": "add",
+                "id": "failed",
+                "path": "/props/title",
+                "value": "Back"
+              },
+              {
+                "op": "replace",
+                "id": "failed",
+                "path": "/status",
+                "value": "ready"
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "9d62fa4c96ab5316cbc766abd6cc3e3c096a9399e4fe295c369b61c1e484c6f1"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "failed",
+                  "kind": "component",
+                  "key": "kn.page-header",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {
+                    "title": "Back"
+                  },
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "heading",
+                    "label": "Back",
+                    "traits": []
+                  },
+                  "testId": "view-node-failed"
+                },
+                {
+                  "id": "denied",
+                  "kind": "component",
+                  "key": "kn.section",
+                  "version": "1.1.0",
+                  "status": "error",
+                  "props": {},
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "region",
+                    "traits": []
+                  },
+                  "testId": "view-node-denied",
+                  "error": {
+                    "code": "VIEW_SOURCE_DENIED",
+                    "retryable": true
+                  }
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

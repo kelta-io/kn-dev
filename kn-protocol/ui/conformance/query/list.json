@@ -1,0 +1,1682 @@
+{
+  "description": "The list's query (kn-dev spec p2/46 R47; spec p1/08's grammar, p2/28's list state, p3/12 C11 and p4/09 C13's fixed filters): each case's input and the exact output. `fields` holds the members of the collection's fields the query reads. A refused input is `{\"refused\": true}`: the list reads nothing. `query`: a structured query to its pairs, in the order filter, sort, page, fields, include, params. `conditions`: a list's conditions merged with the fixed `base` (a fixed filter wins on its field and operator), with the pairs they send. `fixed`: route tokens filled from `params`, then user tokens from `userId`, then the criteria. `aggregate`: the pairs of an `_aggregate` read. `url`: a page's query read as list state (`parsed`) and written back (`written`). `sort`: a header click (`add`: Shift). `effective`: the URL over the saved view over the block's defaults, and the user's mode choice; a member absent from `expect` is unset (`columns`: the list's own choice, `pageSize`: the server's `query.page-size.default`).",
+  "fields": [
+    {
+      "name": "title"
+    },
+    {
+      "name": "amount"
+    },
+    {
+      "name": "stage",
+      "operators": [
+        {
+          "name": "eq"
+        },
+        {
+          "name": "neq"
+        },
+        {
+          "name": "in"
+        },
+        {
+          "name": "isnull"
+        }
+      ]
+    },
+    {
+      "name": "tags",
+      "operators": [
+        {
+          "name": "containsAny"
+        },
+        {
+          "name": "containsAll"
+        },
+        {
+          "name": "eq",
+          "operand": "string-array"
+        }
+      ]
+    },
+    {
+      "name": "score",
+      "computed": true
+    },
+    {
+      "name": "owner"
+    }
+  ],
+  "query": [
+    {
+      "name": "empty",
+      "input": {},
+      "expect": []
+    },
+    {
+      "name": "scalar filters",
+      "input": {
+        "filter": {
+          "title": {
+            "eq": "A"
+          },
+          "amount": {
+            "gt": 5,
+            "lte": 10
+          },
+          "done": {
+            "eq": true
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[title][eq]",
+          "A"
+        ],
+        [
+          "filter[amount][gt]",
+          "5"
+        ],
+        [
+          "filter[amount][lte]",
+          "10"
+        ],
+        [
+          "filter[done][eq]",
+          "true"
+        ]
+      ]
+    },
+    {
+      "name": "in joins with commas",
+      "input": {
+        "filter": {
+          "stage": {
+            "in": [
+              "open",
+              "won"
+            ]
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[stage][in]",
+          "open,won"
+        ]
+      ]
+    },
+    {
+      "name": "in with a comma is refused",
+      "input": {
+        "filter": {
+          "stage": {
+            "in": [
+              "a,b"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "empty in is refused",
+      "input": {
+        "filter": {
+          "stage": {
+            "in": []
+          }
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "string arrays are JSON",
+      "input": {
+        "filter": {
+          "tags": {
+            "containsAny": [
+              "a",
+              "b"
+            ],
+            "eq": [
+              "x"
+            ]
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[tags][containsAny]",
+          "[\"a\",\"b\"]"
+        ],
+        [
+          "filter[tags][eq]",
+          "[\"x\"]"
+        ]
+      ]
+    },
+    {
+      "name": "a number in a string array is refused",
+      "input": {
+        "filter": {
+          "tags": {
+            "containsAll": [
+              1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an unknown operator is refused",
+      "input": {
+        "filter": {
+          "title": {
+            "like": "A"
+          }
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a bad field is refused",
+      "input": {
+        "filter": {
+          "ti tle": {
+            "eq": "A"
+          }
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an array for a scalar operator is refused",
+      "input": {
+        "filter": {
+          "title": {
+            "gt": [
+              "A"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "sort levels and a relationship path",
+      "input": {
+        "sort": [
+          "title",
+          "-amount",
+          "owner.name"
+        ]
+      },
+      "expect": [
+        [
+          "sort",
+          "title,-amount,owner.name"
+        ]
+      ]
+    },
+    {
+      "name": "an empty sort is refused",
+      "input": {
+        "sort": []
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a repeated sort field is refused",
+      "input": {
+        "sort": [
+          "title",
+          "-title"
+        ]
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a sort path two deep is refused",
+      "input": {
+        "sort": [
+          "owner.team.name"
+        ]
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "page number only",
+      "input": {
+        "page": {
+          "number": 2
+        }
+      },
+      "expect": [
+        [
+          "page[number]",
+          "2"
+        ]
+      ]
+    },
+    {
+      "name": "page number and size",
+      "input": {
+        "page": {
+          "number": 3,
+          "size": 50
+        }
+      },
+      "expect": [
+        [
+          "page[number]",
+          "3"
+        ],
+        [
+          "page[size]",
+          "50"
+        ]
+      ]
+    },
+    {
+      "name": "page zero is refused",
+      "input": {
+        "page": {
+          "number": 0
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a fractional page size is refused",
+      "input": {
+        "page": {
+          "number": 1,
+          "size": 2.5
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "fields per type",
+      "input": {
+        "fields": {
+          "deals": [
+            "title",
+            "amount"
+          ],
+          "users": [
+            "name"
+          ]
+        }
+      },
+      "expect": [
+        [
+          "fields[deals]",
+          "title,amount"
+        ],
+        [
+          "fields[users]",
+          "name"
+        ]
+      ]
+    },
+    {
+      "name": "an empty fieldset",
+      "input": {
+        "fields": {
+          "deals": []
+        }
+      },
+      "expect": [
+        [
+          "fields[deals]",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "a bad type is refused",
+      "input": {
+        "fields": {
+          "Deals": [
+            "title"
+          ]
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "include paths",
+      "input": {
+        "include": [
+          "owner",
+          "owner.team"
+        ]
+      },
+      "expect": [
+        [
+          "include",
+          "owner,owner.team"
+        ]
+      ]
+    },
+    {
+      "name": "an empty include writes nothing",
+      "input": {
+        "include": []
+      },
+      "expect": []
+    },
+    {
+      "name": "implementation params",
+      "input": {
+        "params": {
+          "groupBy": "stage",
+          "filter-mode": "x"
+        }
+      },
+      "expect": [
+        [
+          "groupBy",
+          "stage"
+        ],
+        [
+          "filter-mode",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "a reserved param is refused",
+      "input": {
+        "params": {
+          "search": "x"
+        }
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "every member in order",
+      "input": {
+        "params": {
+          "groupBy": "stage"
+        },
+        "include": [
+          "owner"
+        ],
+        "fields": {
+          "deals": [
+            "title"
+          ]
+        },
+        "page": {
+          "number": 1,
+          "size": 20
+        },
+        "sort": [
+          "-amount"
+        ],
+        "filter": {
+          "title": {
+            "icontains": "a"
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[title][icontains]",
+          "a"
+        ],
+        [
+          "sort",
+          "-amount"
+        ],
+        [
+          "page[number]",
+          "1"
+        ],
+        [
+          "page[size]",
+          "20"
+        ],
+        [
+          "fields[deals]",
+          "title"
+        ],
+        [
+          "include",
+          "owner"
+        ],
+        [
+          "groupBy",
+          "stage"
+        ]
+      ]
+    }
+  ],
+  "conditions": [
+    {
+      "name": "ANDed conditions",
+      "conditions": [
+        {
+          "field": "stage",
+          "op": "in",
+          "value": [
+            "open",
+            "won"
+          ]
+        },
+        {
+          "field": "amount",
+          "op": "gt",
+          "value": 5
+        }
+      ],
+      "expect": {
+        "criteria": {
+          "stage": {
+            "in": [
+              "open",
+              "won"
+            ]
+          },
+          "amount": {
+            "gt": 5
+          }
+        },
+        "pairs": [
+          [
+            "filter[stage][in]",
+            "open,won"
+          ],
+          [
+            "filter[amount][gt]",
+            "5"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "two operators on one field",
+      "conditions": [
+        {
+          "field": "amount",
+          "op": "gte",
+          "value": 1
+        },
+        {
+          "field": "amount",
+          "op": "lt",
+          "value": 9
+        }
+      ],
+      "expect": {
+        "criteria": {
+          "amount": {
+            "gte": 1,
+            "lt": 9
+          }
+        },
+        "pairs": [
+          [
+            "filter[amount][gte]",
+            "1"
+          ],
+          [
+            "filter[amount][lt]",
+            "9"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a fixed filter wins on its field and operator",
+      "conditions": [
+        {
+          "field": "title",
+          "op": "eq",
+          "value": "A"
+        }
+      ],
+      "base": {
+        "title": {
+          "eq": "B"
+        }
+      },
+      "expect": {
+        "criteria": {
+          "title": {
+            "eq": "B"
+          }
+        },
+        "pairs": [
+          [
+            "filter[title][eq]",
+            "B"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a fixed filter beside the user's",
+      "conditions": [
+        {
+          "field": "title",
+          "op": "eq",
+          "value": "A"
+        }
+      ],
+      "base": {
+        "title": {
+          "neq": "C"
+        },
+        "stage": {
+          "eq": "open"
+        }
+      },
+      "expect": {
+        "criteria": {
+          "title": {
+            "eq": "A",
+            "neq": "C"
+          },
+          "stage": {
+            "eq": "open"
+          }
+        },
+        "pairs": [
+          [
+            "filter[title][eq]",
+            "A"
+          ],
+          [
+            "filter[title][neq]",
+            "C"
+          ],
+          [
+            "filter[stage][eq]",
+            "open"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "an unknown field reads nothing",
+      "conditions": [
+        {
+          "field": "gone",
+          "op": "eq",
+          "value": "x"
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an unknown operator reads nothing",
+      "conditions": [
+        {
+          "field": "title",
+          "op": "nope",
+          "value": "x"
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a computed field reads nothing",
+      "conditions": [
+        {
+          "field": "score",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an operator the type does not list reads nothing",
+      "conditions": [
+        {
+          "field": "stage",
+          "op": "contains",
+          "value": "o"
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a scalar for a list operator reads nothing",
+      "conditions": [
+        {
+          "field": "stage",
+          "op": "in",
+          "value": "open"
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a list for a scalar operator reads nothing",
+      "conditions": [
+        {
+          "field": "stage",
+          "op": "eq",
+          "value": [
+            "open"
+          ]
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a string-array operand takes a list",
+      "conditions": [
+        {
+          "field": "tags",
+          "op": "eq",
+          "value": [
+            "a"
+          ]
+        }
+      ],
+      "expect": {
+        "criteria": {
+          "tags": {
+            "eq": [
+              "a"
+            ]
+          }
+        },
+        "pairs": [
+          [
+            "filter[tags][eq]",
+            "[\"a\"]"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "an empty list reads nothing",
+      "conditions": [
+        {
+          "field": "stage",
+          "op": "in",
+          "value": []
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a comma in an in value reads nothing",
+      "conditions": [
+        {
+          "field": "stage",
+          "op": "in",
+          "value": [
+            "a,b"
+          ]
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a field and operator twice reads nothing",
+      "conditions": [
+        {
+          "field": "title",
+          "op": "eq",
+          "value": "a"
+        },
+        {
+          "field": "title",
+          "op": "eq",
+          "value": "b"
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    }
+  ],
+  "fixed": [
+    {
+      "name": "scalars and lists",
+      "filters": [
+        {
+          "field": "stage",
+          "op": "in",
+          "value": [
+            "open"
+          ]
+        },
+        {
+          "field": "amount",
+          "op": "gt",
+          "value": 3
+        }
+      ],
+      "expect": {
+        "criteria": {
+          "stage": {
+            "in": [
+              "open"
+            ]
+          },
+          "amount": {
+            "gt": 3
+          }
+        },
+        "pairs": [
+          [
+            "filter[stage][in]",
+            "open"
+          ],
+          [
+            "filter[amount][gt]",
+            "3"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a route token takes the route's parameter",
+      "filters": [
+        {
+          "field": "owner",
+          "op": "eq",
+          "value": {
+            "$route": "owner"
+          }
+        }
+      ],
+      "params": {
+        "owner": "u7"
+      },
+      "expect": {
+        "criteria": {
+          "owner": {
+            "eq": "u7"
+          }
+        },
+        "pairs": [
+          [
+            "filter[owner][eq]",
+            "u7"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a route token with no parameter reads nothing",
+      "filters": [
+        {
+          "field": "owner",
+          "op": "eq",
+          "value": {
+            "$route": "owner"
+          }
+        }
+      ],
+      "params": {},
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an empty route parameter reads nothing",
+      "filters": [
+        {
+          "field": "owner",
+          "op": "eq",
+          "value": {
+            "$route": "owner"
+          }
+        }
+      ],
+      "params": {
+        "owner": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a user token takes the signed-in user",
+      "filters": [
+        {
+          "field": "owner",
+          "op": "eq",
+          "value": {
+            "$user": "id"
+          }
+        }
+      ],
+      "userId": "u1",
+      "expect": {
+        "criteria": {
+          "owner": {
+            "eq": "u1"
+          }
+        },
+        "pairs": [
+          [
+            "filter[owner][eq]",
+            "u1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a user token with nobody signed in reads nothing",
+      "filters": [
+        {
+          "field": "owner",
+          "op": "eq",
+          "value": {
+            "$user": "id"
+          }
+        }
+      ],
+      "userId": null,
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a token that is not exactly {\"$user\": \"id\"} cannot be sent",
+      "filters": [
+        {
+          "field": "owner",
+          "op": "eq",
+          "value": {
+            "$user": "name"
+          }
+        }
+      ],
+      "userId": "u1",
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an operator the field refuses reads nothing",
+      "filters": [
+        {
+          "field": "stage",
+          "op": "contains",
+          "value": "o"
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a list for a scalar operator reads nothing",
+      "filters": [
+        {
+          "field": "amount",
+          "op": "eq",
+          "value": [
+            "1"
+          ]
+        }
+      ],
+      "expect": {
+        "refused": true
+      }
+    }
+  ],
+  "aggregate": [
+    {
+      "name": "group only",
+      "filter": {},
+      "groupBy": "stage",
+      "sumOf": [],
+      "expect": [
+        [
+          "groupBy",
+          "stage"
+        ]
+      ]
+    },
+    {
+      "name": "filters, group and sums",
+      "filter": {
+        "amount": {
+          "gt": 0
+        },
+        "stage": {
+          "in": [
+            "open",
+            "won"
+          ]
+        }
+      },
+      "groupBy": "stage",
+      "sumOf": [
+        "amount",
+        "score"
+      ],
+      "expect": [
+        [
+          "filter[amount][gt]",
+          "0"
+        ],
+        [
+          "filter[stage][in]",
+          "open,won"
+        ],
+        [
+          "groupBy",
+          "stage"
+        ],
+        [
+          "sumOf",
+          "amount,score"
+        ]
+      ]
+    }
+  ],
+  "url": [
+    {
+      "name": "clean",
+      "query": {},
+      "expect": {
+        "parsed": {},
+        "written": {}
+      }
+    },
+    {
+      "name": "every member",
+      "query": {
+        "view": "mine",
+        "filter": "[{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"open\"}]",
+        "sort": "title,-amount",
+        "page": "2",
+        "pageSize": "50",
+        "group": "stage",
+        "mode": "kanban",
+        "cols": "title,amount"
+      },
+      "expect": {
+        "parsed": {
+          "view": "mine",
+          "filter": [
+            {
+              "field": "stage",
+              "op": "eq",
+              "value": "open"
+            }
+          ],
+          "sort": [
+            {
+              "field": "title",
+              "direction": "asc"
+            },
+            {
+              "field": "amount",
+              "direction": "desc"
+            }
+          ],
+          "page": 2,
+          "pageSize": 50,
+          "group": "stage",
+          "mode": "kanban",
+          "cols": [
+            "title",
+            "amount"
+          ]
+        },
+        "written": {
+          "view": "mine",
+          "filter": "[{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"open\"}]",
+          "sort": "title,-amount",
+          "page": "2",
+          "pageSize": "50",
+          "group": "stage",
+          "mode": "kanban",
+          "cols": "title,amount"
+        }
+      }
+    },
+    {
+      "name": "explicit none",
+      "query": {
+        "view": "",
+        "group": ""
+      },
+      "expect": {
+        "parsed": {
+          "view": null,
+          "group": null
+        },
+        "written": {
+          "view": "",
+          "group": ""
+        }
+      }
+    },
+    {
+      "name": "a filter that is not JSON is invalid",
+      "query": {
+        "filter": "[{"
+      },
+      "expect": {
+        "parsed": {
+          "filter": "invalid"
+        },
+        "written": {}
+      }
+    },
+    {
+      "name": "a filter that is not conditions is invalid",
+      "query": {
+        "filter": "{\"field\":\"a\"}"
+      },
+      "expect": {
+        "parsed": {
+          "filter": "invalid"
+        },
+        "written": {}
+      }
+    },
+    {
+      "name": "a condition with an object value is invalid",
+      "query": {
+        "filter": "[{\"field\":\"a\",\"op\":\"eq\",\"value\":{\"x\":1}}]"
+      },
+      "expect": {
+        "parsed": {
+          "filter": "invalid"
+        },
+        "written": {}
+      }
+    },
+    {
+      "name": "bad numbers, group, mode and columns are dropped",
+      "query": {
+        "page": "0",
+        "pageSize": "01",
+        "group": "1bad",
+        "mode": "grid",
+        "cols": "a,,a,1b"
+      },
+      "expect": {
+        "parsed": {
+          "group": null,
+          "cols": [
+            "a"
+          ]
+        },
+        "written": {
+          "group": "",
+          "cols": "a"
+        }
+      }
+    },
+    {
+      "name": "a sort keeps its good, first levels",
+      "query": {
+        "sort": "a,-a,b c,-d"
+      },
+      "expect": {
+        "parsed": {
+          "sort": [
+            {
+              "field": "a",
+              "direction": "asc"
+            },
+            {
+              "field": "d",
+              "direction": "desc"
+            }
+          ]
+        },
+        "written": {
+          "sort": "a,-d"
+        }
+      }
+    }
+  ],
+  "sort": [
+    {
+      "name": "a click sorts by a new field",
+      "current": [
+        {
+          "field": "a",
+          "direction": "asc"
+        }
+      ],
+      "field": "b",
+      "add": false,
+      "expect": {
+        "next": [
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ],
+        "written": "b",
+        "reparsed": [
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a click on the first level flips it",
+      "current": [
+        {
+          "field": "a",
+          "direction": "asc"
+        },
+        {
+          "field": "b",
+          "direction": "desc"
+        }
+      ],
+      "field": "a",
+      "add": false,
+      "expect": {
+        "next": [
+          {
+            "field": "a",
+            "direction": "desc"
+          }
+        ],
+        "written": "-a",
+        "reparsed": [
+          {
+            "field": "a",
+            "direction": "desc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a click on a later level sorts by it alone",
+      "current": [
+        {
+          "field": "a",
+          "direction": "asc"
+        },
+        {
+          "field": "b",
+          "direction": "desc"
+        }
+      ],
+      "field": "b",
+      "add": false,
+      "expect": {
+        "next": [
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ],
+        "written": "b",
+        "reparsed": [
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "shift adds a level",
+      "current": [
+        {
+          "field": "a",
+          "direction": "asc"
+        }
+      ],
+      "field": "b",
+      "add": true,
+      "expect": {
+        "next": [
+          {
+            "field": "a",
+            "direction": "asc"
+          },
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ],
+        "written": "a,b",
+        "reparsed": [
+          {
+            "field": "a",
+            "direction": "asc"
+          },
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "shift flips a level in place",
+      "current": [
+        {
+          "field": "a",
+          "direction": "asc"
+        },
+        {
+          "field": "b",
+          "direction": "desc"
+        }
+      ],
+      "field": "b",
+      "add": true,
+      "expect": {
+        "next": [
+          {
+            "field": "a",
+            "direction": "asc"
+          },
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ],
+        "written": "a,b",
+        "reparsed": [
+          {
+            "field": "a",
+            "direction": "asc"
+          },
+          {
+            "field": "b",
+            "direction": "asc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "shift adds nothing past five levels",
+      "current": [
+        {
+          "field": "a",
+          "direction": "asc"
+        },
+        {
+          "field": "b",
+          "direction": "asc"
+        },
+        {
+          "field": "c",
+          "direction": "asc"
+        },
+        {
+          "field": "d",
+          "direction": "asc"
+        },
+        {
+          "field": "e",
+          "direction": "asc"
+        }
+      ],
+      "field": "f",
+      "add": true,
+      "expect": {
+        "next": [
+          {
+            "field": "a",
+            "direction": "asc"
+          },
+          {
+            "field": "b",
+            "direction": "asc"
+          },
+          {
+            "field": "c",
+            "direction": "asc"
+          },
+          {
+            "field": "d",
+            "direction": "asc"
+          },
+          {
+            "field": "e",
+            "direction": "asc"
+          }
+        ],
+        "written": "a,b,c,d,e",
+        "reparsed": [
+          {
+            "field": "a",
+            "direction": "asc"
+          },
+          {
+            "field": "b",
+            "direction": "asc"
+          },
+          {
+            "field": "c",
+            "direction": "asc"
+          },
+          {
+            "field": "d",
+            "direction": "asc"
+          },
+          {
+            "field": "e",
+            "direction": "asc"
+          }
+        ]
+      }
+    }
+  ],
+  "effective": [
+    {
+      "name": "nothing: the table, page 1",
+      "url": {},
+      "view": null,
+      "defaults": {},
+      "expect": {
+        "filters": [],
+        "sort": [],
+        "page": 1,
+        "group": null,
+        "mode": "table",
+        "modeConfig": {}
+      }
+    },
+    {
+      "name": "the block's defaults",
+      "url": {},
+      "view": null,
+      "defaults": {
+        "columns": [
+          "title"
+        ],
+        "sort": [
+          {
+            "field": "title",
+            "direction": "asc"
+          }
+        ]
+      },
+      "expect": {
+        "columns": [
+          "title"
+        ],
+        "filters": [],
+        "sort": [
+          {
+            "field": "title",
+            "direction": "asc"
+          }
+        ],
+        "page": 1,
+        "group": null,
+        "mode": "table",
+        "modeConfig": {}
+      }
+    },
+    {
+      "name": "the view over the defaults",
+      "url": {},
+      "view": {
+        "columns": [
+          "amount"
+        ],
+        "filters": [
+          {
+            "field": "stage",
+            "op": "eq",
+            "value": "open"
+          }
+        ],
+        "sort": [
+          {
+            "field": "amount",
+            "direction": "desc"
+          }
+        ],
+        "pageSize": 50,
+        "groupBy": "stage",
+        "mode": "kanban",
+        "modeConfig": {
+          "laneField": "stage"
+        }
+      },
+      "defaults": {
+        "columns": [
+          "title"
+        ],
+        "sort": [
+          {
+            "field": "title",
+            "direction": "asc"
+          }
+        ]
+      },
+      "expect": {
+        "columns": [
+          "amount"
+        ],
+        "filters": [
+          {
+            "field": "stage",
+            "op": "eq",
+            "value": "open"
+          }
+        ],
+        "sort": [
+          {
+            "field": "amount",
+            "direction": "desc"
+          }
+        ],
+        "page": 1,
+        "pageSize": 50,
+        "group": "stage",
+        "mode": "kanban",
+        "modeConfig": {
+          "laneField": "stage"
+        }
+      }
+    },
+    {
+      "name": "a view with no columns or sort keeps the defaults",
+      "url": {},
+      "view": {
+        "columns": [],
+        "filters": [],
+        "sort": []
+      },
+      "defaults": {
+        "columns": [
+          "title"
+        ],
+        "sort": [
+          {
+            "field": "title",
+            "direction": "asc"
+          }
+        ]
+      },
+      "expect": {
+        "columns": [
+          "title"
+        ],
+        "filters": [],
+        "sort": [
+          {
+            "field": "title",
+            "direction": "asc"
+          }
+        ],
+        "page": 1,
+        "group": null,
+        "mode": "table",
+        "modeConfig": {}
+      }
+    },
+    {
+      "name": "the URL over the view",
+      "url": {
+        "filter": [],
+        "sort": [
+          {
+            "field": "title",
+            "direction": "asc"
+          }
+        ],
+        "page": 3,
+        "pageSize": 10,
+        "group": null,
+        "mode": "gallery",
+        "cols": [
+          "owner"
+        ]
+      },
+      "view": {
+        "columns": [
+          "amount"
+        ],
+        "filters": [
+          {
+            "field": "stage",
+            "op": "eq",
+            "value": "open"
+          }
+        ],
+        "sort": [
+          {
+            "field": "amount",
+            "direction": "desc"
+          }
+        ],
+        "pageSize": 50,
+        "groupBy": "stage",
+        "mode": "kanban"
+      },
+      "defaults": {},
+      "expect": {
+        "columns": [
+          "owner"
+        ],
+        "filters": [],
+        "sort": [
+          {
+            "field": "title",
+            "direction": "asc"
+          }
+        ],
+        "page": 3,
+        "pageSize": 10,
+        "group": null,
+        "mode": "gallery",
+        "modeConfig": {}
+      }
+    },
+    {
+      "name": "the user's mode choice over the view's",
+      "url": {},
+      "view": {
+        "columns": [],
+        "filters": [],
+        "sort": [],
+        "mode": "kanban"
+      },
+      "defaults": {},
+      "choice": "calendar",
+      "expect": {
+        "filters": [],
+        "sort": [],
+        "page": 1,
+        "group": null,
+        "mode": "calendar",
+        "modeConfig": {}
+      }
+    },
+    {
+      "name": "an unknown view mode is the table",
+      "url": {},
+      "view": {
+        "columns": [],
+        "filters": [],
+        "sort": [],
+        "mode": "grid"
+      },
+      "defaults": {},
+      "expect": {
+        "filters": [],
+        "sort": [],
+        "page": 1,
+        "group": null,
+        "mode": "table",
+        "modeConfig": {}
+      }
+    },
+    {
+      "name": "an invalid URL filter stays invalid",
+      "url": {
+        "filter": "invalid"
+      },
+      "view": null,
+      "defaults": {},
+      "expect": {
+        "filters": "invalid",
+        "sort": [],
+        "page": 1,
+        "group": null,
+        "mode": "table",
+        "modeConfig": {}
+      }
+    }
+  ]
+}

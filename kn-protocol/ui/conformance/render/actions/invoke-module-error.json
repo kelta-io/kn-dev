@@ -1,0 +1,671 @@
+{
+  "description": "A module's outcome error stops the list with the module's own copy (key, fallback, values); a 404 is VIEW_ADAPTER_UNAVAILABLE.",
+  "catalog": [
+    {
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "button"
+      }
+    }
+  ],
+  "manifest": {
+    "adapters": {
+      "module": true
+    },
+    "messages": {
+      "module.billing.errors.quota": "Over quota"
+    }
+  },
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "420760f1ad10f6acb0337c4c6e5ecd3767230cb1bcd6762575dcfc05b0faca1d",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {},
+                  "sources": {},
+                  "actions": {
+                    "call": {
+                      "kind": "invoke",
+                      "adapter": "module",
+                      "operation": "billing.sync"
+                    },
+                    "other": {
+                      "kind": "invoke",
+                      "adapter": "module",
+                      "operation": "billing.gone"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "kind": "component",
+                      "id": "sync",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "syncText",
+                            "value": "Sync"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "call"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "component",
+                      "id": "gone",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "goneText",
+                            "value": "Gone"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "other"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "420760f1ad10f6acb0337c4c6e5ecd3767230cb1bcd6762575dcfc05b0faca1d"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "sync",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "syncText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Sync",
+                              "testId": "view-node-syncText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-sync"
+                      },
+                      {
+                        "id": "gone",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "goneText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Gone",
+                              "testId": "view-node-goneText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-gone"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "sync",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "sync",
+                "path": "/busy",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "POST",
+            "path": "/api/module-action-calls",
+            "query": [],
+            "headers": {},
+            "body": {
+              "data": {
+                "type": "module-action-calls",
+                "attributes": {
+                  "action": "billing.sync",
+                  "parameters": {},
+                  "idempotencyKey": "00000000-0000-4000-8000-000000000002"
+                }
+              }
+            },
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "outcome error",
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "module-action-calls",
+              "id": "c1",
+              "attributes": {
+                "outcome": "error",
+                "error": {
+                  "name": "quota"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "sync",
+                "path": "/busy",
+                "value": false
+              },
+              {
+                "op": "add",
+                "id": "sync",
+                "path": "/failure",
+                "value": {
+                  "code": "VIEW_ACTION_FAILED",
+                  "retryable": false,
+                  "message": {
+                    "key": "module.billing.errors.quota",
+                    "text": "Over quota",
+                    "fallback": "blocks.view.moduleError",
+                    "values": {
+                      "name": "quota"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "gone",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "gone",
+                "path": "/busy",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e6",
+            "method": "POST",
+            "path": "/api/module-action-calls",
+            "query": [],
+            "headers": {},
+            "body": {
+              "data": {
+                "type": "module-action-calls",
+                "attributes": {
+                  "action": "billing.gone",
+                  "parameters": {},
+                  "idempotencyKey": "00000000-0000-4000-8000-000000000003"
+                }
+              }
+            },
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e7",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "no such action",
+      "input": {
+        "kind": "answer",
+        "id": "e6",
+        "result": {
+          "status": 404,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "errors": [
+              {
+                "status": "404",
+                "code": "NOT_FOUND"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "gone",
+                "path": "/busy",
+                "value": false
+              },
+              {
+                "op": "add",
+                "id": "gone",
+                "path": "/failure",
+                "value": {
+                  "code": "VIEW_ADAPTER_UNAVAILABLE",
+                  "retryable": false
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "420760f1ad10f6acb0337c4c6e5ecd3767230cb1bcd6762575dcfc05b0faca1d"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "sync",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "syncText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Sync",
+                        "testId": "view-node-syncText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "failure": {
+                    "code": "VIEW_ACTION_FAILED",
+                    "retryable": false,
+                    "message": {
+                      "key": "module.billing.errors.quota",
+                      "text": "Over quota",
+                      "fallback": "blocks.view.moduleError",
+                      "values": {
+                        "name": "quota"
+                      }
+                    }
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-sync"
+                },
+                {
+                  "id": "gone",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "goneText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Gone",
+                        "testId": "view-node-goneText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "failure": {
+                    "code": "VIEW_ADAPTER_UNAVAILABLE",
+                    "retryable": false
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-gone"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

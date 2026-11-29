@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/core-effect.v1.schema.json",
+  "title": "UI core effect v1",
+  "description": "A request from the shared UI core to its host (kn-dev spec p2/46 R9): the core does no I/O and asks for it here. Each effect that has an answer carries an `id` unique in the `UiCore`; the host answers with `core-input.v1` `answer`. File bytes never enter the core: a `file` is an opaque host handle. No effect ever carries a token (R30, R43); the host's `http`, `upload` and socket add credentials.",
+  "oneOf": [
+    { "$ref": "#/$defs/http" },
+    { "$ref": "#/$defs/upload" },
+    { "$ref": "#/$defs/cancel" },
+    { "$ref": "#/$defs/timer" },
+    { "$ref": "#/$defs/navigate" },
+    { "$ref": "#/$defs/openExternal" },
+    { "$ref": "#/$defs/toast" },
+    { "$ref": "#/$defs/confirm" },
+    { "$ref": "#/$defs/focus" },
+    { "$ref": "#/$defs/inert" },
+    { "$ref": "#/$defs/files" },
+    { "$ref": "#/$defs/device" },
+    { "$ref": "#/$defs/realtimeSend" },
+    { "$ref": "#/$defs/themeApply" },
+    { "$ref": "#/$defs/signedOut" }
+  ],
+  "$defs": {
+    "effectId": { "$ref": "core-input.v1.schema.json#/$defs/effectId" },
+    "http": {
+      "type": "object",
+      "required": ["kind", "id", "method", "path", "query", "headers", "timeoutMs"],
+      "additionalProperties": false,
+      "description": "A request to the workspace. `path` starts `/api/` or `/modules/` and is relative to the workspace (`/{slug}`), which the host's client adds with the origin and the credentials: the core never names an origin, a scheme or a host. `query` pairs are sent in order with their names as written. The core arms its own `timer` at `timeoutMs` with each one (R13).",
+      "properties": {
+        "kind": { "const": "http" },
+        "id": { "$ref": "#/$defs/effectId" },
+        "method": { "enum": ["GET", "POST", "PATCH", "DELETE"] },
+        "path": { "type": "string", "pattern": "^/(api|modules)(/[^?#]*)?$" },
+        "query": {
+          "type": "array",
+          "items": { "type": "array", "prefixItems": [{ "type": "string" }, { "type": "string" }], "minItems": 2, "maxItems": 2 }
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The closed set. Absent `Accept` is JSON:API.",
+          "properties": {
+            "If-Match": { "type": "string" },
+            "Content-Type": { "type": "string" },
+            "Accept": { "type": "string" }
+          }
+        },
+        "body": {},
+        "timeoutMs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "upload": {
+      "type": "object",
+      "required": ["kind", "id", "url", "headers", "file", "timeoutMs"],
+      "additionalProperties": false,
+      "description": "A presigned upload (p2/45 R4): the one effect with a full URL, HTTPS on an origin of `edge.connect-origins` (R44).",
+      "properties": {
+        "kind": { "const": "upload" },
+        "id": { "$ref": "#/$defs/effectId" },
+        "url": { "type": "string", "pattern": "^https://" },
+        "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+        "file": { "type": "string", "pattern": "^f[1-9][0-9]{0,18}$" },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "cancel": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "additionalProperties": false,
+      "description": "The reason for a pending effect went away (R12). Its late answer is dropped.",
+      "properties": { "kind": { "const": "cancel" }, "id": { "$ref": "#/$defs/effectId" } }
+    },
+    "timer": {
+      "type": "object",
+      "required": ["kind", "id", "afterMs"],
+      "additionalProperties": false,
+      "description": "Answered `{fired: true}` after `afterMs`. Never cancelled: a fire the core no longer wants is dropped.",
+      "properties": { "kind": { "const": "timer" }, "id": { "$ref": "#/$defs/effectId" }, "afterMs": { "type": "integer", "minimum": 0 } }
+    },
+    "navigate": {
+      "type": "object",
+      "required": ["kind", "route", "params", "replace"],
+      "additionalProperties": false,
+      "description": "A route key the manifest lists, with string params (ops/ui-portability R22).",
+      "properties": {
+        "kind": { "const": "navigate" },
+        "route": { "type": "string" },
+        "params": { "type": "object", "additionalProperties": { "type": "string" } },
+        "replace": { "type": "boolean" }
+      }
+    },
+    "openExternal": {
+      "type": "object",
+      "required": ["kind", "url", "newTab", "replace"],
+      "additionalProperties": false,
+      "description": "A URL that passed the core's checks (R44); a refused URL emits nothing.",
+      "properties": {
+        "kind": { "const": "openExternal" },
+        "url": { "type": "string", "pattern": "^(https?:|mailto:|tel:)" },
+        "newTab": { "type": "boolean" },
+        "replace": { "type": "boolean" }
+      }
+    },
+    "toast": {
+      "type": "object",
+      "required": ["kind", "severity", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "toast" },
+        "severity": { "enum": ["info", "success", "warning", "error"] },
+        "text": { "type": "string" }
+      }
+    },
+    "confirm": {
+      "type": "object",
+      "required": ["kind", "id", "prompt"],
+      "additionalProperties": false,
+      "description": "A question an adapter puts to the user (p2/41 R19), answered `{confirmed}`. `title`, `confirm` and `cancel` are message keys; `name` is server data shown as text in its own element. Test ids `<testId>-dialog`, `-name`, `-confirm`, `-cancel`. One question at a time per host.",
+      "properties": {
+        "kind": { "const": "confirm" },
+        "id": { "$ref": "#/$defs/effectId" },
+        "prompt": {
+          "type": "object",
+          "required": ["testId", "title", "name", "confirm", "cancel"],
+          "additionalProperties": false,
+          "properties": {
+            "testId": { "type": "string" },
+            "title": { "type": "string" },
+            "name": { "type": "string" },
+            "confirm": { "type": "string" },
+            "cancel": { "type": "string" }
+          }
+        }
+      }
+    },
+    "focus": {
+      "type": "object",
+      "required": ["kind", "node"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "focus" },
+        "node": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "field": { "type": "string" }
+      }
+    },
+    "inert": {
+      "type": "object",
+      "required": ["kind", "session", "action"],
+      "additionalProperties": false,
+      "description": "A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15).",
+      "properties": {
+        "kind": { "const": "inert" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "action": { "enum": ["navigate", "submitForm", "invoke"] }
+      }
+    },
+    "files": {
+      "type": "object",
+      "required": ["kind"],
+      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple}` and `files.capture {id, kind}` are answered `{files}`; `files.save {name, type, data: {file} | {url}}` and `files.share {…}` are one-way.",
+      "properties": {
+        "kind": { "enum": ["files.pick", "files.capture", "files.save", "files.share"] },
+        "id": { "$ref": "#/$defs/effectId" }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "description": "`scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`.",
+      "properties": {
+        "kind": { "enum": ["scanner.scan", "location.locate", "ink.render"] },
+        "id": { "$ref": "#/$defs/effectId" }
+      }
+    },
+    "realtimeSend": {
+      "type": "object",
+      "required": ["kind", "frame"],
+      "additionalProperties": false,
+      "description": "A `realtime.v1` client frame for the host's socket: `view.subscribe`, `view.unsubscribe`, a collection hold (R40).",
+      "properties": { "kind": { "const": "realtime.send" }, "frame": { "type": "object", "required": ["type"] } }
+    },
+    "themeApply": {
+      "type": "object",
+      "required": ["kind", "resolved"],
+      "additionalProperties": false,
+      "properties": { "kind": { "const": "theme.apply" }, "resolved": { "type": "object" } }
+    },
+    "signedOut": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "description": "An answered `401`: every session ended, nothing retried (R43).",
+      "properties": { "kind": { "const": "signedOut" } }
+    }
+  }
+}

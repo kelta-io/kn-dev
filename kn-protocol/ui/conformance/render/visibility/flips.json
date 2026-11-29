@@ -1,0 +1,664 @@
+{
+  "description": "A node whose visible rule is not strictly true is absent; a state write flips it in and out; a failed visible rule is a hidden VIEW_VISIBILITY_FAILED node.",
+  "catalog": [
+    {
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "button"
+      }
+    },
+    {
+      "bundle": null,
+      "events": [],
+      "key": "kn.section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "region"
+      }
+    }
+  ],
+  "manifest": {},
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "e9b7afbc29353023e19108f5e6592afaf3f47dce1f4db551f43e694126d1de16",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {
+                    "open": {
+                      "schema": {
+                        "type": "boolean"
+                      },
+                      "default": false
+                    }
+                  },
+                  "sources": {
+                    "broken": {
+                      "kind": "query",
+                      "collection": "items",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20,
+                      "activation": "control"
+                    }
+                  },
+                  "actions": {
+                    "toggle": {
+                      "kind": "setState",
+                      "name": "open",
+                      "value": true
+                    },
+                    "untoggle": {
+                      "kind": "setState",
+                      "name": "open",
+                      "value": false
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "kind": "component",
+                      "id": "show",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "showText",
+                            "value": "Show"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "toggle"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "component",
+                      "id": "hide",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "hideText",
+                            "value": "Hide"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "untoggle"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "component",
+                      "id": "details",
+                      "type": "kn.section",
+                      "componentVersion": "1.1.0",
+                      "props": {
+                        "title": "Details"
+                      },
+                      "slots": {},
+                      "events": {},
+                      "visible": {
+                        "$state": "open"
+                      }
+                    },
+                    {
+                      "kind": "text",
+                      "id": "guarded",
+                      "value": "secret",
+                      "visible": {
+                        "$source": "broken",
+                        "path": [
+                          "meta",
+                          "page",
+                          "shown"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the guard's control read fails: the first tree shows",
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 500,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "errors": [
+              {
+                "status": "500",
+                "code": "INTERNAL"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "e9b7afbc29353023e19108f5e6592afaf3f47dce1f4db551f43e694126d1de16"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "show",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "showText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Show",
+                              "testId": "view-node-showText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-show"
+                      },
+                      {
+                        "id": "hide",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "hideText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Hide",
+                              "testId": "view-node-hideText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-hide"
+                      },
+                      {
+                        "id": "guarded",
+                        "kind": "text",
+                        "status": "error",
+                        "error": {
+                          "code": "VIEW_VISIBILITY_FAILED",
+                          "retryable": false
+                        },
+                        "text": "",
+                        "testId": "view-node-guarded"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": [
+                      "broken"
+                    ]
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "the section shows",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "show",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "insert",
+                "parent": "$root",
+                "slot": "children",
+                "index": 2,
+                "node": {
+                  "id": "details",
+                  "kind": "component",
+                  "key": "kn.section",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {
+                    "title": "Details"
+                  },
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "region",
+                    "label": "Details",
+                    "traits": []
+                  },
+                  "testId": "view-node-details"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "and hides again",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "hide",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "remove",
+                "id": "details"
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "e9b7afbc29353023e19108f5e6592afaf3f47dce1f4db551f43e694126d1de16"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "show",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "showText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Show",
+                        "testId": "view-node-showText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-show"
+                },
+                {
+                  "id": "hide",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "hideText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Hide",
+                        "testId": "view-node-hideText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-hide"
+                },
+                {
+                  "id": "guarded",
+                  "kind": "text",
+                  "status": "error",
+                  "error": {
+                    "code": "VIEW_VISIBILITY_FAILED",
+                    "retryable": false
+                  },
+                  "text": "",
+                  "testId": "view-node-guarded"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": [
+                "broken"
+              ]
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}
