@@ -18,9 +18,7 @@ const RENDER = 'ui/conformance/render'
 
 // Keys whose ready fixture needs the key's model or the block's own reads: they come with the
 // Rust core (spec p2/46 §7 PR 2), as `runners: ["core"]` fixtures. PR 2 empties this list.
-const READY_WITH_THE_CORE = new Set([
-  'kn.record-control', 'kn.record-form', 'kn.record-input',
-])
+const READY_WITH_THE_CORE = new Set([])
 
 function files(dir, prefix = '') {
   return readdirSync(join(root, dir))

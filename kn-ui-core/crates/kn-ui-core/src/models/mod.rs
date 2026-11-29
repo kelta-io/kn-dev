@@ -12,6 +12,8 @@ pub(crate) mod menu_tree;
 pub(crate) mod own_setting;
 pub(crate) mod property_list;
 pub(crate) mod record_detail;
+pub(crate) mod record_form;
+pub(crate) mod record_input;
 pub(crate) mod record_list;
 pub(crate) mod record_list_views;
 pub(crate) mod record_page;

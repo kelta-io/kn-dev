@@ -2139,8 +2139,18 @@ impl Controller {
                     self.inert(io, "submitForm");
                     return Some(StepOutcome::Done);
                 }
-                // No form block has bound a submit in this core yet (the form fixtures, §7).
-                failed("VIEW_ACTION_UNRESOLVED", false)
+                // The form block's own submit: `Done` once saved, `Stop` when a check or the save
+                // refused (`submitForm`, spec p2/29).
+                let node = str_of(action, "nodeId").unwrap_or_default().to_owned();
+                let mounted = self
+                    .node(&node)
+                    .and_then(|definition| str_of(definition, "type"))
+                    == Some(crate::models::record_form::KEY)
+                    && self.block_props(&node).is_some();
+                if !mounted {
+                    return failed("VIEW_ACTION_UNRESOLVED", false);
+                }
+                crate::models::record_form::submit(self, io, env, &node, Some(run))
             }
             Some("invoke") => {
                 if self.preview {
