@@ -32,7 +32,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 - **Rust.** `Rust lint` (fmt, clippy `-D warnings` on the affected packages, `cargo deny` on a
   manifest or lock change); `Rust build` (one `cargo nextest archive` of every package a shard
   tests); `Rust doc tests`; `Rust tests (<shard>)`, one per affected group of `affects.toml`
-  (`sdk`, `core` in 3 partitions, `identity`, `edge`, `notify`, `kn` in 2), each running its own
+  (`sdk`, `core` in 3 partitions, `identity`, `edge`, `notify`, `ui-core`, `kn` in 2), each running its own
   filter from the archive with the group's `postgres` / `nats` services. kn-core's shard 1 runs
   the `fast` nextest profile first. All on `kelta-large`, with `sccache` on the homelab's S3 store
   (`.github/actions/rust-setup`; release images never use it).
@@ -46,6 +46,15 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   the catalog's `surface`/`renderers` against each renderer's manifest, equal sets, and no
   `className`/`style`/`html` prop on a runtime descriptor; `affects.toml` runs it when a
   descriptor, the catalog, a renderer manifest or the script changes); `CLI binaries`; `Formula WASM`.
+- **UI core WASM** (spec p2/46 R2, R4, R55, R56), when `kn-ui-core-wasm` or `@kn/ui-core` is
+  affected, or a path `affects.toml` maps to the job (`kn-ui-core/**`, the render fixtures, the
+  view corpus, the date-range presets, the deps guard): `scripts/ui_core_deps.py` (the core's
+  `cargo tree` names no runtime, socket, TLS, randomness or uuid crate; it needs cargo, so it runs
+  here, its unit tests in Guards), `kn-ui-core/scripts/build-wasm.sh`, then
+  `kn-ui-core/scripts/ui-core-wasm-proof.mjs` (every render fixture on the built files, the size
+  budget: 3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue), and a byte comparison with the committed
+  `kn-sdk-web/packages/ui-core/wasm/` (`manifest.json` but its `sourceCommit`). The artifact
+  `ui-core-wasm-<sha>` holds the files to commit. A kn-ui-core change also runs `Apple`.
 - **Apple** (spec p8/02 R61): on GitHub's hosted `xcode-27` runner (the Xcode 27 image; `macos-26`
   has Xcode 26 only), in `kn-apple/`. It selects
   the Xcode in `.xcode-version`, runs `swift test`, checks the committed renderer manifest

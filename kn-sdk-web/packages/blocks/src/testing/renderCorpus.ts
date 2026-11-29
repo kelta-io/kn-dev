@@ -587,8 +587,10 @@ const SCRIPTS: Script[] = [
   },
   {
     name: 'actions/navigate',
-    description: 'navigate sends string params only; a param that is not a string is VIEW_ACTION_UNRESOLVED.',
+    description:
+      'navigate sends string params only; a param that is not a string is VIEW_ACTION_UNRESOLVED; it names only a route the manifest lists (R44).',
     keys: ['kn.button'],
+    manifest: { routes: [{ name: 'acme.records' }] },
     async run(f) {
       await view(
         f,

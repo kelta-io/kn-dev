@@ -63,6 +63,7 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
 | `kn-protocol/` | the contracts: OpenAPI, JSON Schema, AsyncAPI, WIT, module packages |
 | `kn-sdk-web/` | the `@kn/*` packages, released to the mirror `kelta-io/kn-sdk-web` |
 | `kn-shell/`, `kn-cli/` | the micro-frontend shell and the CLI |
+| `kn-ui-core/` | the shared UI core: metadata and data in, a render tree out, for the web (WASM) and native apps (uniffi) (spec p2/46) |
 | `kn-apple/` | the apple renderer: one SwiftUI app for iPhone, iPad and Mac (spec p8/02) |
 | `kn/` | the all-in-one binary that links every service ([`kn-binary.md`](.claude/docs/kn-binary.md)) |
 | `acceptance/`, `specs/`, `inventory/`, `reports/` | the black-box suites, the specs, the inventory, the gate evidence |
@@ -139,7 +140,8 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
     credential, the parent checks), kn-core's authz, vault, internal routes,
     module-host, webhook, wasm and OIDC federation paths (spec p5/06), kn-sdk-rust's signing, routing and egress crates and
     `kn-telemetry`'s tenant context, the
-    `kn-apple/` whole (spec p8/02: the token origins, the tokens, the WebView), the
+    `kn-apple/` whole (spec p8/02: the token origins, the tokens, the WebView), kn-ui-core's two
+    boundary crates and its `egress` module, and `@kn/ui-core`'s `src/host/` (spec p2/46 R60), the
     listed kn-shell, kn-cli and kn-sdk-web files and their dependency manifests, and kn-dev's own
     (`kn/src/serve.rs`, the test CAs and Keycloak's, …). `scripts/codeowners.py` generates `.github/CODEOWNERS`
     from it and always adds `/.github/` and `/monorepo/`. Never edit CODEOWNERS by hand; a new
