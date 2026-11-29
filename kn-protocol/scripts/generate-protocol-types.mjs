@@ -17,7 +17,7 @@
 // target uses its name; any other $ref inside the listed documents is inlined; a $ref to a file
 // that is not listed (except generated record projections) is typed `unknown`.
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
@@ -71,6 +71,11 @@ const TYPES = [
   ['UiThemeLogo', 'schemas/ui/ui-theme-logo.v1.schema.json', ''],
   ['RichTextDocument', 'schemas/ui/rich-text.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
+  // The UI core's boundary (kn-dev spec p2/46 R20): what @kn/ui-core's driver and renderers read.
+  ['RenderTree', 'schemas/ui/render-tree.v1.schema.json', ''],
+  ['RenderPatch', 'schemas/ui/render-patch.v1.schema.json', ''],
+  ['CoreInput', 'schemas/ui/core-input.v1.schema.json', ''],
+  ['CoreEffect', 'schemas/ui/core-effect.v1.schema.json', ''],
   ['CliManifest', 'schemas/cli/manifest.v1.schema.json', ''],
   ['CliConfig', 'schemas/cli/config.v1.schema.json', ''],
   ['UiManifest', 'schemas/ui/ui-manifest.v1.schema.json', ''],
@@ -138,6 +143,13 @@ const TYPES = [
     '/paths/~1{slug}~1claim-links/post/responses/201/content/application~1vnd.api+json/schema',
   ],
 ]
+
+// Each key's model (kn-dev spec p2/46 R25): `RenderModel<Key>` from `schemas/ui/render-models/`.
+for (const name of readdirSync(join(root, 'schemas/ui/render-models')).sort()) {
+  const key = name.replace(/\.v1\.schema\.json$/, '').replace(/^kn\./, '')
+  const pascal = key.replace(/(^|[-.])([a-z])/g, (_, __, letter) => letter.toUpperCase())
+  TYPES.push([`RenderModel${pascal}`, `schemas/ui/render-models/${name}`, ''])
+}
 
 const documents = new Map()
 function load(file) {
@@ -300,7 +312,13 @@ for (const { name, file, pointer } of emitted) {
   const source = pointer === '' ? file : `${file}#${pointer}`
   const doc = [schema.title, schema.description].filter((part) => typeof part === 'string').join('\n\n')
   output += `\n${comment(`${doc}${doc === '' ? '' : '\n\n'}Source: \`${source}\`.`, '')}`
-  output += `export type ${name} = ${convert({ ...schema, $ref: undefined }, file, '')};\n`
+  // A definition that is only a $ref to another named type is an alias of it.
+  const alias =
+    typeof schema.$ref === 'string' && Object.keys(schema).every((key) => ['$ref', 'description', 'title'].includes(key))
+      ? names.get(keyOf(...target(file, schema.$ref)))
+      : undefined
+  const body = alias !== undefined && alias !== name ? alias : convert({ ...schema, $ref: undefined }, file, '')
+  output += `export type ${name} = ${body};\n`
 }
 
 // `$id` → type name, sorted by `$id` (code point), for @kn/sdk's generator (spec p2/10 G3).

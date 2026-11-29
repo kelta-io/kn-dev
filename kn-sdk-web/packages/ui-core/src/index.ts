@@ -8,7 +8,16 @@ import type { CoreLocale } from './locale.ts';
 export { type CoreHandle, createDriver, type Driver, type DriverOptions } from './driver.ts';
 export { execute, externalAllowed, type Host, pathAllowed } from './host/index.ts';
 export { type CoreLocale, type FormatSpec, formatSpec, intlLocale, pluralOf } from './locale.ts';
-export type { AnswerResult, CoreEffect, CoreInput, CoreOutput, HttpEffect, RenderPatch } from './types.ts';
+export type {
+  AnswerResult,
+  CoreEffect,
+  CoreInput,
+  CoreOutput,
+  HttpEffect,
+  RenderPatch,
+  RenderTree,
+  RenderTreeNode,
+} from './types.ts';
 
 /**
  * One workspace's core over the catalog (an array of entries), the UI manifest and R10's context.
