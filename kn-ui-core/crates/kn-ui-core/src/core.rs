@@ -492,6 +492,25 @@ impl UiCore {
                     }
                 }
             }
+            PendingKind::Timer(TimerCont::Block {
+                controller,
+                node,
+                step,
+            }) => {
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.block_fired(&mut self.io, &env, &node, &step);
+                }
+            }
             PendingKind::Timer(TimerCont::Guard { http }) => {
                 if let Some(guarded) = self.io.pending.remove(&http) {
                     self.io.push_cancel(http);

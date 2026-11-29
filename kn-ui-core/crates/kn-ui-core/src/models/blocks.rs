@@ -52,7 +52,7 @@ pub(crate) fn start(
     match key {
         "kn.favorite-toggle" => favorites::start(controller, io, env, node, props),
         "kn.menu-tree" => menu_tree::start(controller, io, node, props),
-        "kn.tree" => tree_block::start(controller, io, node, props),
+        "kn.tree" => tree_block::start(controller, io, env, node, props),
         _ => {}
     }
 }
@@ -73,6 +73,20 @@ pub(crate) fn answered(
         "kn.tree" => tree_block::answered(controller, io, env, node, step, reply),
         "kn.upload-button" => upload_button::answered(controller, io, env, node, step, reply),
         _ => {}
+    }
+}
+
+/// A block's own timer fired.
+pub(crate) fn fired(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+) {
+    if key == "kn.tree" {
+        tree_block::fired(controller, io, env, node, step);
     }
 }
 

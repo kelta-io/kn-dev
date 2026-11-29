@@ -99,8 +99,19 @@ pub(crate) enum AdapterStep {
 
 #[derive(Debug, Clone)]
 pub(crate) enum TimerCont {
-    Ack { session: u64, generation: u64 },
-    Guard { http: u64 },
+    Ack {
+        session: u64,
+        generation: u64,
+    },
+    Guard {
+        http: u64,
+    },
+    /// A block's own delay (kn.tree's 800 ms before it stores its state).
+    Block {
+        controller: u64,
+        node: String,
+        step: String,
+    },
 }
 
 #[derive(Debug, Clone)]

@@ -27,6 +27,14 @@ const DEFAULT_HEIGHT: f64 = 480.0;
 const DEFAULT_PAGE: u64 = 50;
 /// The walk up from search hits stops after this many level steps.
 const MAX_SEARCH_STEPS: usize = 64;
+/// R25: the user's own setting, read and written through `/api/me/setting-values`.
+const TREE_STATE: &str = "ui.tree.state";
+const SETTING_VALUES: &str = "/api/me/setting-values";
+const PERSIST_DELAY_MS: u64 = 800;
+const PERSIST_STEP: &str = "persist";
+/// The setting's `maxProperties` and each tree's `expanded` `maxItems`.
+const MAX_TREES: usize = 200;
+const MAX_EXPANDED: usize = 500;
 
 /// A pending search shows a loading root.
 static EMPTY: std::sync::LazyLock<(TreeData, BTreeSet<String>)> = std::sync::LazyLock::new(|| {
@@ -362,6 +370,21 @@ enum Step {
         run: u64,
         level: usize,
     },
+    /// R25's store: the setting's row read (again after a `409`), then its write.
+    PrefsRead {
+        retry: bool,
+    },
+    PrefsWrite {
+        created: bool,
+    },
+    /// R22: a node's parent lookup written; the tree before it, to put back on a refusal.
+    Move {
+        target: String,
+        before: Box<TreeData>,
+        collection: String,
+        id: String,
+        lookups: Vec<(String, Option<String>)>,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -427,6 +450,13 @@ pub(crate) struct TreeState {
     runs: u64,
     /// The chosen node's path, keys and labels, from the tree it was chosen in.
     path: Vec<(String, String)>,
+    /// R25: the state last stored (or read at the start), and the one waiting to be.
+    persisted: Option<Value>,
+    to_write: Option<Value>,
+    /// R22: a refused move's `{code, text}`.
+    move_error: Option<Value>,
+    /// R22: the levels whose nodes the caller may move (`reparent`, edit permission, tie field).
+    movable: BTreeSet<String>,
 }
 
 fn props_str<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
@@ -1240,13 +1270,555 @@ fn search_answered(
     search_settled(controller, io, env, node, state);
 }
 
-pub(crate) fn start(
+/// The key this tree's state is kept under (R25): `persistKey`, else the hierarchy's name; an
+/// empty `persistKey` keeps nothing.
+fn store_key(props: &Map<String, Value>) -> Option<String> {
+    match props.get("persistKey").and_then(Value::as_str) {
+        Some("") => None,
+        Some(key) => Some(key.to_owned()),
+        None => props_str(props, "hierarchy").map(str::to_owned),
+    }
+}
+
+/// One tree's stored state, cleaned: string keys, a selected key or null, a whole scroll.
+fn preference_of(value: &Value) -> Option<Value> {
+    let record = value.as_object()?;
+    let expanded: Vec<Value> = record
+        .get("expanded")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|key| key.is_string())
+        .cloned()
+        .collect();
+    let selected = record
+        .get("selected")
+        .filter(|key| key.is_string())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let scroll = record
+        .get("scroll")
+        .and_then(Value::as_u64)
+        .filter(|scroll| *scroll <= 9_007_199_254_740_991)
+        .unwrap_or(0);
+    Some(object([
+        ("expanded", Value::Array(expanded)),
+        ("selected", selected),
+        ("scroll", Value::from(scroll)),
+    ]))
+}
+
+/// The setting's value with `key`'s state replaced: every other tree's kept; past `MAX_TREES`
+/// the first others by key go.
+fn with_preference(all: &Value, key: &str, preference: &Value) -> Value {
+    let mut out: Map<String, Value> = all
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| name.as_str() != key)
+        .filter_map(|(name, each)| Some((name.clone(), preference_of(each)?)))
+        .collect();
+    while out.len() >= MAX_TREES {
+        let Some(first) = out.keys().next().cloned() else {
+            break;
+        };
+        out.remove(&first);
+    }
+    out.insert(key.to_owned(), preference.clone());
+    Value::Object(out)
+}
+
+/// The state as stored: the expanded keys (at most `MAX_EXPANDED`), the selection, the scroll.
+fn preference(state: &TreeState) -> Value {
+    let skip = state.expanded.len().saturating_sub(MAX_EXPANDED);
+    let expanded: Vec<Value> = state
+        .expanded
+        .iter()
+        .skip(skip)
+        .map(|key| Value::from(key.clone()))
+        .collect();
+    object([
+        ("expanded", Value::Array(expanded)),
+        (
+            "selected",
+            state.selected.clone().map_or(Value::Null, Value::from),
+        ),
+        ("scroll", Value::from(state.scroll.round().max(0.0) as u64)),
+    ])
+}
+
+/// Starts the 800 ms wait before the state is stored, when it changed (R25). A search's state is
+/// never stored.
+fn persist_later(
     controller: &mut Controller,
     io: &mut Io,
     node: &str,
     props: &Map<String, Value>,
+    state: &mut TreeState,
+) {
+    if store_key(props).is_none()
+        || state.search.is_some()
+        || !matches!(state.hierarchy, Hierarchy::Ready { .. })
+    {
+        return;
+    }
+    let now = preference(state);
+    if state.persisted.as_ref() == Some(&now) {
+        return;
+    }
+    state.persisted = Some(now.clone());
+    state.to_write = Some(now);
+    controller.block_timer(io, node, PERSIST_STEP, PERSIST_DELAY_MS);
+}
+
+/// A tree's own timer: the wait before storing its state is over.
+pub(crate) fn fired(
+    controller: &mut Controller,
+    io: &mut Io,
+    _env: &Env<'_>,
+    node: &str,
+    step: &str,
+) {
+    if step != PERSIST_STEP {
+        return;
+    }
+    let Some(mut state) = controller.take_tree(node) else {
+        return;
+    };
+    if state.to_write.is_some() {
+        read_preferences(controller, io, node, &mut state, false);
+    }
+    controller.put_tree(io, node, state);
+}
+
+fn read_preferences(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    state: &mut TreeState,
+    retry: bool,
+) {
+    http(
+        controller,
+        io,
+        node,
+        state,
+        Step::PrefsRead { retry },
+        SETTING_VALUES.to_owned(),
+        vec![("filter[key]".to_owned(), TREE_STATE.to_owned())],
+    );
+}
+
+/// A write of the tree's (any method); false when egress refused it.
+fn send(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    state: &mut TreeState,
+    step: Step,
+    request: Request,
+) -> bool {
+    let token = state.step(step);
+    let sent = controller.block_http(io, node, &token, request);
+    if !sent {
+        state.steps.remove(&token);
+    }
+    sent
+}
+
+/// The setting's row answered: the state merged into it with a `PATCH`, else a new row; a failure
+/// keeps nothing (the next change tries again).
+fn preferences_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    props: &Map<String, Value>,
+    state: &mut TreeState,
+    retry: bool,
+    reply: &Reply,
+) {
+    let (Some(key), Some(preference), Some(document)) =
+        (store_key(props), state.to_write.clone(), reply.ok_body())
+    else {
+        return;
+    };
+    let row = document["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["attributes"]["key"] == TREE_STATE);
+    let (request, created) = match row {
+        Some(row) => {
+            let id = str_of(row, "id").unwrap_or_default().to_owned();
+            let value = with_preference(&row["attributes"]["value"], &key, &preference);
+            let body = object([(
+                "data",
+                object([
+                    ("type", Value::from("setting-values")),
+                    ("id", Value::from(id.clone())),
+                    ("attributes", object([("value", value)])),
+                ]),
+            )]);
+            let path = format!(
+                "{SETTING_VALUES}/{}",
+                crate::controller::encode_component(&id)
+            );
+            let mut request = Request::post(path, body, REQUEST_TIMEOUT_MS);
+            request.method = "PATCH";
+            (request, false)
+        }
+        None if retry => return,
+        None => {
+            let body = object([(
+                "data",
+                object([
+                    ("type", Value::from("setting-values")),
+                    (
+                        "attributes",
+                        object([
+                            ("key", Value::from(TREE_STATE)),
+                            ("value", with_preference(&Value::Null, &key, &preference)),
+                        ]),
+                    ),
+                ]),
+            )]);
+            (
+                Request::post(SETTING_VALUES, body, REQUEST_TIMEOUT_MS),
+                true,
+            )
+        }
+    };
+    state.to_write = None;
+    send(
+        controller,
+        io,
+        node,
+        state,
+        Step::PrefsWrite { created },
+        request,
+    );
+}
+
+/// The tie a move writes (R22, `moveField`): the node's recursive lookup to a node of its own
+/// level, or its parent lookup to a node of the parent level, clearing the recursive one (it
+/// becomes one of that node's roots). `(level, field, target level, cleared)`.
+fn move_field(
+    levels: &[Level],
+    key: &str,
+    target: &str,
+) -> Option<(usize, String, usize, Option<String>)> {
+    let at = levels
+        .iter()
+        .position(|level| Some(level.key.as_str()) == level_of_key(key))?;
+    let to = levels
+        .iter()
+        .position(|level| Some(level.key.as_str()) == level_of_key(target))?;
+    if key == target {
+        return None;
+    }
+    let level = &levels[at];
+    if to == at
+        && let Some(recursive) = &level.recursive
+    {
+        return Some((at, recursive.clone(), to, None));
+    }
+    match &level.parent {
+        Some((of, field)) if *of == levels[to].key => {
+            Some((at, field.clone(), to, level.recursive.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the caller may move a node of `level` (R22): `reparent`, the collection's edit
+/// permission and the tie field shown. Never while searching.
+fn movable(env: &Env<'_>, props: &Map<String, Value>, state: &TreeState, level: &Level) -> bool {
+    if !props
+        .get("reparent")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || state.search.is_some()
+    {
+        return false;
+    }
+    let Some(field) = level
+        .recursive
+        .as_ref()
+        .or(level.parent.as_ref().map(|(_, field)| field))
+    else {
+        return false;
+    };
+    let can_edit = env
+        .manifest
+        .get("principal")
+        .and_then(|principal| principal.get("permissions"))
+        .and_then(|permissions| permissions.get("objectPermissions"))
+        .and_then(|objects| objects.get(&level.collection))
+        .and_then(|permission| permission.get("canEdit"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    can_edit && field_visibility(env, &level.collection, field) == "VISIBLE"
+}
+
+/// The loaded lists a record change touches (R23, `affectedLists`): those that hold the record,
+/// plus its new parent's when the change carries the lookups; without them, every loaded list
+/// that can hold a node of that collection. Never the whole tree.
+pub(crate) fn affected_lists(
+    levels: &[Level],
+    data: &TreeData,
+    collection: &str,
+    id: &str,
+    lookups: Option<&[(String, Option<String>)]>,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let add = |parent: &str, out: &mut Vec<String>| {
+        if data.children.contains_key(parent) && !out.iter().any(|each| each == parent) {
+            out.push(parent.to_owned());
+        }
+    };
+    let of_collection: Vec<&Level> = levels
+        .iter()
+        .filter(|level| level.collection == collection)
+        .collect();
+    if of_collection.is_empty() {
+        return out;
+    }
+    let Some(lookups) = lookups else {
+        for parent in data.children.keys() {
+            if list_reads(levels, parent)
+                .iter()
+                .any(|read| levels[read.level].collection == collection)
+            {
+                add(parent, &mut out);
+            }
+        }
+        return out;
+    };
+    let keys: BTreeSet<String> = of_collection
+        .iter()
+        .map(|level| node_key(&level.key, id))
+        .collect();
+    for (parent, list) in &data.children {
+        if list.nodes.iter().any(|key| keys.contains(key)) {
+            add(parent, &mut out);
+        }
+    }
+    let lookup = |field: &str| {
+        lookups
+            .iter()
+            .find(|(name, _)| name == field)
+            .map(|(_, value)| value)
+    };
+    for level in of_collection {
+        let mut candidates = Vec::new();
+        if let Some((of, field)) = &level.parent
+            && level.recursive.is_none()
+            && let Some(Some(value)) = lookup(field)
+        {
+            candidates.push(node_key(of, value));
+        }
+        if let Some(recursive) = &level.recursive
+            && let Some(value) = lookup(recursive)
+        {
+            match (value, &level.parent) {
+                (Some(value), _) => candidates.push(node_key(&level.key, value)),
+                (None, None) => candidates.push(ROOT.to_owned()),
+                (None, Some((of, field))) => {
+                    if let Some(Some(tie)) = lookup(field) {
+                        candidates.push(node_key(of, tie));
+                    }
+                }
+            }
+        }
+        if levels.first().is_some_and(|first| first.key == level.key) && level.recursive.is_none() {
+            candidates.push(ROOT.to_owned());
+        }
+        for candidate in candidates {
+            add(&candidate, &mut out);
+        }
+    }
+    out
+}
+
+/// Moves `key` under `target` (R22): at once in the tree, then one `PATCH` of its lookup.
+#[allow(clippy::too_many_arguments)]
+fn start_move(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    state: &mut TreeState,
+    key: &str,
+    target: &str,
+) {
+    state.move_error = None;
+    let levels = state.levels().to_vec();
+    let Some((at, field, to, clear)) = move_field(&levels, key, target) else {
+        return;
+    };
+    // Never under itself or a loaded descendant; the server refuses the rest (R15).
+    if !movable(env, props, state, &levels[at])
+        || state.data.path_of(target).iter().any(|each| each == key)
+    {
+        return;
+    }
+    let before = Box::new(state.data.clone());
+    for list in state.data.children.values_mut() {
+        list.nodes.retain(|each| each != key);
+    }
+    if let Some(into) = state.data.children.get_mut(target) {
+        into.nodes.push(key.to_owned());
+    }
+    *state.data.counts.entry(target.to_owned()).or_insert(0) += 1;
+    let id = id_of_key(key).to_owned();
+    let target_id = id_of_key(target).to_owned();
+    let mut relationships = Map::new();
+    relationships.insert(
+        field.clone(),
+        object([(
+            "data",
+            object([
+                ("type", Value::from(levels[to].collection.clone())),
+                ("id", Value::from(target_id.clone())),
+            ]),
+        )]),
+    );
+    let mut lookups = vec![(field, Some(target_id))];
+    if let Some(clear) = clear {
+        relationships.insert(clear.clone(), object([("data", Value::Null)]));
+        lookups.push((clear, None));
+    }
+    let collection = levels[at].collection.clone();
+    let body = object([(
+        "data",
+        object([
+            ("type", Value::from(collection.clone())),
+            ("id", Value::from(id.clone())),
+            ("attributes", Value::Object(Map::new())),
+            ("relationships", Value::Object(relationships)),
+        ]),
+    )]);
+    let path = format!(
+        "/api/{collection}/{}",
+        crate::controller::encode_component(&id)
+    );
+    let mut request = Request::post(path, body, REQUEST_TIMEOUT_MS);
+    request.method = "PATCH";
+    let step = Step::Move {
+        target: target.to_owned(),
+        before: before.clone(),
+        collection,
+        id,
+        lookups,
+    };
+    if !send(controller, io, node, state, step, request) {
+        state.data = *before;
+    }
+}
+
+/// The first error object of a refused answer.
+fn first_error(reply: &Reply) -> Option<Value> {
+    match reply {
+        Reply::Answer {
+            body: Some(body), ..
+        } => body["errors"].as_array()?.first().cloned(),
+        _ => None,
+    }
+}
+
+/// A move's answer: a refusal puts the tree back and says why; success reads again the lists it
+/// touched and opens the target.
+#[allow(clippy::too_many_arguments)]
+fn move_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    state: &mut TreeState,
+    step: Step,
+    reply: &Reply,
+) {
+    let Step::Move {
+        target,
+        before,
+        collection,
+        id,
+        lookups,
+    } = step
+    else {
+        return;
+    };
+    if reply.ok_body().is_none() {
+        state.data = *before;
+        let error = first_error(reply);
+        let code = error
+            .as_ref()
+            .and_then(|error| str_of(error, "code"))
+            .map(str::to_owned);
+        let (key, detail) = if code.as_deref() == Some("HIERARCHY_CYCLE") {
+            ("blocks.tree.cycle", None)
+        } else {
+            (
+                "blocks.tree.moveError",
+                error
+                    .as_ref()
+                    .and_then(|error| str_of(error, "detail"))
+                    .map(str::to_owned),
+            )
+        };
+        let text = detail
+            .or_else(|| env.message(key, &Map::new()))
+            .unwrap_or_else(|| key.to_owned());
+        state.move_error = Some(object([
+            ("code", code.map_or(Value::Null, Value::from)),
+            ("text", Value::from(text)),
+        ]));
+        return;
+    }
+    let levels = state.levels().to_vec();
+    for parent in affected_lists(&levels, &before, &collection, &id, Some(&lookups)) {
+        load(
+            controller,
+            io,
+            env,
+            node,
+            props,
+            state,
+            &parent,
+            Mode::Reload,
+        );
+    }
+    if !before.children.contains_key(&target) {
+        let count = state.data.counts.entry(target.clone()).or_insert(1);
+        *count = (*count).max(1);
+    }
+    set_expanded(controller, io, env, node, props, state, &target, true);
+}
+
+pub(crate) fn start(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
 ) {
     let mut state = TreeState::default();
+    // R25: where the user left this tree, from the boot settings; later writes are its own.
+    if let Some(stored) =
+        store_key(props).and_then(|key| env.setting(TREE_STATE)?.get(&key).and_then(preference_of))
+    {
+        state.expanded = stored["expanded"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|key| key.as_str().map(str::to_owned))
+            .collect();
+        state.selected = str_of(&stored, "selected").map(str::to_owned);
+        state.scroll = stored["scroll"].as_f64().unwrap_or(0.0);
+        state.persisted = Some(preference(&state));
+    }
     if let Some(name) = props_str(props, "hierarchy") {
         let query = vec![("filter[name][eq]".to_owned(), name.to_owned())];
         if !http(
@@ -1281,6 +1853,7 @@ pub(crate) fn answered(
     if let Some(step) = state.steps.remove(token) {
         answer(controller, io, env, node, &props, &mut state, step, reply);
     }
+    persist_later(controller, io, node, &props, &mut state);
     controller.put_tree(io, node, state);
 }
 
@@ -1323,6 +1896,11 @@ fn answer(
                 .or_else(|| props_str(props, "hierarchy"))
                 .unwrap_or_default()
                 .to_owned();
+            state.movable = levels
+                .iter()
+                .filter(|level| movable(env, props, state, level))
+                .map(|level| level.key.clone())
+                .collect();
             state.hierarchy = Hierarchy::Ready { levels, label };
             load(controller, io, env, node, props, state, ROOT, Mode::First);
         }
@@ -1370,6 +1948,19 @@ fn answer(
                 load.parts[index] = Some(part);
             }
             parts_done(controller, io, env, node, props, state, &parent);
+        }
+        Step::PrefsRead { retry } => {
+            preferences_answered(controller, io, node, props, state, retry, reply);
+        }
+        Step::PrefsWrite { created } => {
+            if created && reply.error_status() == Some(409) {
+                // Another device stored the first value meanwhile: merge into it.
+                state.to_write = state.persisted.clone();
+                read_preferences(controller, io, node, state, true);
+            }
+        }
+        step @ Step::Move { .. } => {
+            move_answered(controller, io, env, node, props, state, step, reply);
         }
         step @ (Step::SearchHits { .. }
         | Step::SearchAncestors { .. }
@@ -1636,7 +2227,15 @@ pub(crate) fn event(
 ) -> bool {
     if !matches!(
         name,
-        "key" | "toggle" | "activate" | "scroll" | "search" | "preset" | "retrySearch"
+        "key"
+            | "toggle"
+            | "activate"
+            | "scroll"
+            | "search"
+            | "preset"
+            | "retrySearch"
+            | "move"
+            | "dismissMove"
     ) {
         return false;
     }
@@ -1669,6 +2268,13 @@ pub(crate) fn event(
             state.focus = 0;
             state.scroll = 0.0;
         }
+        "move" => {
+            if let (Some(key), Some(target)) = (str_of(payload, "key"), str_of(payload, "target")) {
+                let (key, target) = (key.to_owned(), target.to_owned());
+                start_move(controller, io, env, node, props, &mut state, &key, &target);
+            }
+        }
+        "dismissMove" => state.move_error = None,
         "scroll" => {
             if let Some(top) = payload
                 .get("top")
@@ -1735,6 +2341,7 @@ pub(crate) fn event(
             }
         }
     }
+    persist_later(controller, io, node, props, &mut state);
     controller.put_tree(io, node, state);
     true
 }
@@ -1780,6 +2387,19 @@ fn row_json(state: &TreeState, row: &TreeRow, index: usize, mode: &str) -> Value
             Value::Null
         };
         map.insert("check".into(), check);
+        // R22: whether the row may be dragged, and the levels a "Move to…" target is of.
+        let movable =
+            state.search.is_none() && each.is_some_and(|each| state.movable.contains(&each.level));
+        map.insert("movable".into(), Value::Bool(movable));
+        if movable {
+            let levels = state.levels();
+            let targets: Vec<Value> = levels
+                .iter()
+                .filter(|level| move_field(levels, &row.key, &format!("{}/_", level.key)).is_some())
+                .map(|level| Value::from(level.key.clone()))
+                .collect();
+            map.insert("moveLevels".into(), Value::Array(targets));
+        }
     }
     out
 }
@@ -1815,16 +2435,33 @@ pub(crate) fn model(controller: &Controller, node: &str, props: &Map<String, Val
         .take(last.saturating_sub(first))
         .map(|(index, row)| row_json(state, row, index, mode))
         .collect();
-    let path: Vec<Value> = state
-        .path
-        .iter()
-        .map(|(key, label)| {
-            object([
-                ("key", Value::from(key.clone())),
-                ("label", Value::from(label.clone())),
-            ])
-        })
-        .collect();
+    // A selection restored from the stored state has no path yet: the loaded tree's.
+    let restored: Vec<(String, String)> = match (&state.selected, state.path.is_empty()) {
+        (Some(key), true) => {
+            let mut keys = state.data.path_of(key);
+            keys.push(key.clone());
+            keys.into_iter()
+                .filter_map(|key| {
+                    let label = state.data.nodes.get(&key)?.label.clone();
+                    Some((key, label))
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let path: Vec<Value> = if state.path.is_empty() {
+        &restored
+    } else {
+        &state.path
+    }
+    .iter()
+    .map(|(key, label)| {
+        object([
+            ("key", Value::from(key.clone())),
+            ("label", Value::from(label.clone())),
+        ])
+    })
+    .collect();
     let partial = mode == "checkbox" && state.view().0.partial_of(&state.checked);
     let presets: Vec<Value> = props
         .get("presets")
@@ -1887,6 +2524,11 @@ pub(crate) fn model(controller: &Controller, node: &str, props: &Map<String, Val
             Value::Bool(props.get("search").and_then(Value::as_bool).unwrap_or(true)),
         ),
         ("presets", Value::Array(presets)),
+        (
+            "reparent",
+            Value::Bool(state.search.is_none() && !state.movable.is_empty()),
+        ),
+        ("moveError", state.move_error.clone().unwrap_or(Value::Null)),
         ("search", search),
     ])
 }
@@ -1990,5 +2632,87 @@ mod tests {
             Some(("task".to_owned(), vec!["open".to_owned()]))
         );
         assert_eq!(preset_of(props, "gone"), None);
+    }
+
+    #[test]
+    fn a_stored_state_keeps_the_other_trees_and_drops_bad_entries() {
+        let all = json!({
+            "a": {"expanded": ["x/1", 3], "selected": 7, "scroll": 1.5},
+            "b": "not a tree",
+            "work": {"expanded": [], "selected": null, "scroll": 0}
+        });
+        let mine = json!({"expanded": ["t/1"], "selected": "t/1", "scroll": 64});
+        assert_eq!(
+            with_preference(&all, "work", &mine),
+            json!({
+                "a": {"expanded": ["x/1"], "selected": null, "scroll": 0},
+                "work": mine
+            })
+        );
+        let many: Map<String, Value> = (0..MAX_TREES)
+            .map(|n| {
+                (
+                    format!("t{n:03}"),
+                    json!({"expanded": [], "selected": null, "scroll": 0}),
+                )
+            })
+            .collect();
+        let kept = with_preference(&Value::Object(many), "new", &mine);
+        let kept = kept.as_object().unwrap();
+        assert_eq!(kept.len(), MAX_TREES);
+        assert!(kept.contains_key("new") && !kept.contains_key("t000"));
+    }
+
+    #[test]
+    fn a_move_writes_one_lookup_and_touches_only_its_lists() {
+        let levels = levels();
+        assert_eq!(
+            move_field(&levels, "stage/s1", "stage/s2"),
+            Some((1, "parentStage".to_owned(), 1, None))
+        );
+        assert_eq!(
+            move_field(&levels, "stage/s1", "template/t2"),
+            Some((1, "template".to_owned(), 0, Some("parentStage".to_owned())))
+        );
+        assert_eq!(
+            move_field(&levels, "task/k1", "stage/s1"),
+            Some((2, "stage".to_owned(), 1, None))
+        );
+        assert_eq!(move_field(&levels, "task/k1", "template/t1"), None);
+        assert_eq!(move_field(&levels, "stage/s1", "stage/s1"), None);
+        let mut data = TreeData::default();
+        for (parent, nodes) in [
+            (ROOT, vec!["template/t1", "template/t2"]),
+            ("template/t1", vec!["stage/s1", "stage/s2"]),
+            ("stage/s1", vec!["task/k1"]),
+        ] {
+            data.children.insert(
+                parent.to_owned(),
+                crate::models::tree::ChildList {
+                    nodes: nodes.into_iter().map(str::to_owned).collect(),
+                    ..Default::default()
+                },
+            );
+        }
+        let moved = [
+            ("template".to_owned(), Some("t2".to_owned())),
+            ("parentStage".to_owned(), None),
+        ];
+        // t2's list was never read: only t1's, which held s2.
+        assert_eq!(
+            affected_lists(&levels, &data, "stages", "s2", Some(&moved)),
+            ["template/t1"]
+        );
+        let under = [("parentStage".to_owned(), Some("s1".to_owned()))];
+        assert_eq!(
+            affected_lists(&levels, &data, "stages", "s2", Some(&under)),
+            ["template/t1", "stage/s1"]
+        );
+        // A frame without lookups: every loaded list that can hold a stage.
+        assert_eq!(
+            affected_lists(&levels, &data, "stages", "s9", None),
+            ["stage/s1", "template/t1"]
+        );
+        assert!(affected_lists(&levels, &data, "other", "x", None).is_empty());
     }
 }

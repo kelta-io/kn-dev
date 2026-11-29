@@ -1306,6 +1306,41 @@ impl Controller {
         }
     }
 
+    /// A block's own timer of `step`; one of the same step still waiting is dropped first.
+    pub(crate) fn block_timer(&mut self, io: &mut Io, node: &str, step: &str, after_ms: u64) {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let cont = crate::io::TimerCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.timer(self.session, after_ms, cont);
+        calls.insert(step.to_owned(), id);
+    }
+
+    /// A block's timer fired: dropped when the block left or set it again since.
+    pub(crate) fn block_fired(&mut self, io: &mut Io, env: &Env<'_>, node: &str, step: &str) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::fired(self, io, env, node, &key, step);
+    }
+
     /// A block's `files.pick` (R9). A pick of the same step still open is withdrawn first.
     pub(crate) fn block_pick(
         &mut self,
