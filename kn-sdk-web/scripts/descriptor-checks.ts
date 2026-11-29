@@ -17,15 +17,25 @@ const schemas = `${root}packages/sdk/src/schemas/`;
 // ---------------------------------------------------------------------------------------------
 // K1: exported components
 
+const REACT_CONTEXT = Symbol.for('react.context');
+
 /**
  * A PascalCase export (not an ALL_CAPS constant) that is a function or a React exotic component
- * (memo, forwardRef, …).
+ * (memo, forwardRef, …). A context is no component: a host provides it.
  */
 export function isComponentExport(name: string, value: unknown): boolean {
   if (!/^[A-Z]/.test(name) || /^[A-Z0-9_]+$/.test(name)) {
     return false;
   }
-  return typeof value === 'function' || (typeof value === 'object' && value !== null && '$$typeof' in value);
+  if (typeof value === 'function') {
+    return true;
+  }
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    '$$typeof' in value &&
+    (value as { $$typeof: unknown }).$$typeof !== REACT_CONTEXT
+  );
 }
 
 export function componentExports(module: Readonly<Record<string, unknown>>): string[] {
@@ -63,6 +73,13 @@ export function componentValidator(): (descriptor: unknown) => string[] {
 
 /** Props a component may declare that are never descriptor props: DOM pass-through and the test id. */
 const PASS_THROUGH = new Set(['testId', 'className', 'style', 'id', 'ref']);
+
+/**
+ * The members of `ViewComponentProps` (`@kn/blocks/view-runtime`): a view node (kn-dev spec p2/46
+ * R24, R29). The core checks its resolved `props` against the descriptor's schema and its events
+ * are dispatched by name, so its TypeScript props have nothing to agree with.
+ */
+const VIEW_NODE = ['nodeId', 'props', 'model', 'slots', 'dispatch'] as const;
 
 export interface PropsAgreementOptions {
   /** The package's runtime entry, `packages/<name>/src/index.ts`. */
@@ -169,6 +186,12 @@ export function propsAgreement({ entry, descriptors, codeOnly }: PropsAgreementO
     const propsType = parameter === undefined ? undefined : checker.getTypeOfSymbol(parameter);
     const members = new Map((propsType?.getProperties() ?? []).map((member) => [member.name, member]));
     const typeOf = (member: ts.Symbol): ts.Type => checker.getTypeOfSymbol(member);
+    if (VIEW_NODE.every((member) => members.has(member))) {
+      for (const prop of Object.keys(codeOnly[key] ?? {})) {
+        problems.push(`${key}: code-only prop ${prop} is not a prop of ${name}, a view node`);
+      }
+      continue;
+    }
 
     const schemaProps = (descriptor.propsSchema.properties ?? {}) as Record<string, Record<string, unknown>>;
     const required = new Set(descriptor.propsSchema.required ?? []);
@@ -223,6 +246,16 @@ export function propsAgreement({ entry, descriptors, codeOnly }: PropsAgreementO
 
 // ---------------------------------------------------------------------------------------------
 // K6: stories read a11y from the descriptors
+
+/**
+ * The `meta.nodes` keys of a story module's default export: the components it draws as view
+ * nodes (`<Name>Node` with a literal `model`, kn-dev spec p2/46), whose test ids derive from the
+ * node's `view-node-<id>`.
+ */
+export function storyNodes(module: Readonly<Record<string, unknown>>): string[] {
+  const meta = (module.default as { meta?: { nodes?: unknown } } | undefined)?.meta;
+  return Array.isArray(meta?.nodes) ? meta.nodes.map(String) : [];
+}
 
 /** The `meta.components` keys of a story module's default export. */
 export function storyComponents(module: Readonly<Record<string, unknown>>): string[] | null {

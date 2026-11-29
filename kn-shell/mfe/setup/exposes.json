@@ -112,7 +112,8 @@
   "kn.audit-column": {
     "kind": "block",
     "entry": "src/blocks/index.ts",
-    "export": "auditColumnBlock"
+    "export": "auditColumnBlock",
+    "role": "cell"
   },
   "kn.audit-filter": {
     "kind": "block",
@@ -142,7 +143,8 @@
   "kn.quota-column": {
     "kind": "block",
     "entry": "src/blocks/index.ts",
-    "export": "quotaColumnBlock"
+    "export": "quotaColumnBlock",
+    "role": "cell"
   },
   "kn.quotas": {
     "kind": "block",

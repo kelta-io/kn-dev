@@ -1,0 +1,15 @@
+// The runtime context on its own (kn-dev spec p2/46 R36): the shell mounts it at boot, and a module
+// of its own keeps the view registry and every block it imports out of the shell's entry graph (B5).
+import type { CoreRuntime } from '@kn/ui-core';
+import { type ComponentType, createContext } from 'react';
+
+/** The runtime a host gives every view of its workspace (one `UiCore`, R36). */
+export const CoreRuntimeContext = createContext<CoreRuntime | null>(null);
+
+/**
+ * How a block draws one of its child nodes: the open view's `NodeView`, given by `CoreView`. A
+ * block that holds child nodes (`kn.record-detail`'s groups and tabs) reads it here rather than
+ * importing `CoreView`, so a record page outside a view never loads the view registry. Outside a
+ * view it is null, and such a block has no child nodes to draw.
+ */
+export const ChildNodeContext = createContext<ComponentType<{ readonly id: string }> | null>(null);

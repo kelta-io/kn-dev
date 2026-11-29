@@ -1,16 +1,23 @@
-/** `kn.chart`'s web renderer (kn-dev spec p2/43 R17–R22). */
-import { I18nProvider } from '@kn/ui';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+/** `kn.chart`'s web renderer through the shared core (kn-dev spec p2/43 R17–R22, p2/46 R25). */
+import { fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { component, renderCoreView, text } from '../testing/coreView.tsx';
+import { errorResponse, type FakeRequest, jsonResponse } from '../testing/fakeServer.ts';
 import { MESSAGES } from '../testing/render.tsx';
-import { StaticSources } from '../testing/sources.tsx';
-import { fakeStatePort, WithState } from '../testing/statePort.tsx';
-import { Chart, type ChartProps } from './Chart.tsx';
+import { createViewRegistry } from '../view-runtime/registry.tsx';
+import { ChartNode } from './Chart.tsx';
 
-afterEach(cleanup);
+function registry() {
+  const base = createViewRegistry();
+  const entry = base.get('kn.chart');
+  if (entry === undefined) throw new Error('kn.chart is not compiled');
+  return new Map([...base, ['kn.chart', { ...entry, Component: ChartNode as never }]]);
+}
 
 const groups = (rows: readonly (readonly [string | null, string, number])[]) => ({
   data: {
+    type: 'record-aggregates',
+    id: 'a',
     attributes: {
       groups: rows.map(([status, team, count]) => ({
         key: { status, team },
@@ -28,7 +35,7 @@ const RESULT = groups([
   [null, 'b', 1],
 ]);
 
-const BASE: ChartProps = {
+const BASE = {
   title: 'By status',
   source: 'counts',
   rows: ['data', 'attributes', 'groups'],
@@ -37,23 +44,36 @@ const BASE: ChartProps = {
   measures: [{ value: ['count'], label: 'Tickets' }],
 };
 
-function mount(props: Partial<ChartProps> = {}, source: unknown = RESULT) {
-  const port = fakeStatePort({ picked: { schema: { type: ['string', 'null'], maxLength: 40 }, default: null } });
-  render(
-    <I18nProvider messages={MESSAGES}>
-      <StaticSources sources={{ counts: source }}>
-        <WithState port={port}>
-          <Chart {...BASE} {...props} />
-        </WithState>
-      </StaticSources>
-    </I18nProvider>,
-  );
-  return port;
+type Answer = unknown | 'pending' | 'error';
+
+function answer(result: Answer) {
+  return (request: FakeRequest): Response | Promise<Response | undefined> | undefined => {
+    if (request.path !== '/api/tickets/_aggregate') return undefined;
+    if (result === 'pending') return new Promise<undefined>(() => {});
+    if (result === 'error') return errorResponse(500, 'INTERNAL_ERROR', 'Failed');
+    return jsonResponse(200, result);
+  };
+}
+
+async function mount(
+  props: Record<string, unknown> = {},
+  result: Answer = RESULT,
+  extra: Record<string, unknown> = {},
+) {
+  return renderCoreView({
+    definition: {
+      sources: { counts: { kind: 'aggregate', collection: 'tickets', groupBy: ['status', 'team'] } },
+      nodes: [component('chart', 'kn.chart', { ...BASE, ...props }, extra)],
+      ...(extra.definition as Record<string, unknown> | undefined),
+    },
+    server: { collections: [], fieldTypes: [], intercept: answer(result) },
+    registry: registry(),
+  });
 }
 
 describe('kn.chart (kn-dev spec p2/43)', () => {
-  it('draws one series group per measure, named from the data, with a table', () => {
-    mount();
+  it('draws one series group per measure, named from the data, with a table', async () => {
+    await mount();
     const chart = screen.getByTestId('kn-chart');
     expect(within(chart).getAllByTestId('kn-chart-series')).toHaveLength(1);
     expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/^By status: Bar chart of Tickets, 3 points/);
@@ -67,13 +87,20 @@ describe('kn.chart (kn-dev spec p2/43)', () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(table.className).not.toContain('sr-only');
-    // Every text is a text node: nothing loads a URL (R21).
+    // The marks carry the raw keys; every text is a text node: nothing loads a URL (R21).
+    expect(screen.getAllByTestId('kn-chart-mark').map((mark) => mark.getAttribute('data-x'))).toEqual([
+      'open',
+      'closed',
+      '',
+    ]);
     expect(chart.querySelectorAll('[href]')).toHaveLength(0);
   });
 
-  it('a line series is one path at any point count (R22)', () => {
+  it('a line series is one path at any point count (R22)', async () => {
     const many = {
       data: {
+        type: 'record-aggregates',
+        id: 'a',
         attributes: {
           groups: Array.from({ length: 300 }, (_, i) => ({
             key: { at: new Date(Date.UTC(2026, 0, 1) + i * 3_600_000).toISOString() },
@@ -82,75 +109,107 @@ describe('kn.chart (kn-dev spec p2/43)', () => {
         },
       },
     };
-    mount({ kind: 'line', x: ['key', 'at'], xLabel: undefined, xType: 'time' }, many);
+    await mount({ kind: 'line', x: ['key', 'at'], xLabel: undefined, xType: 'time' }, many);
     const series = screen.getAllByTestId('kn-chart-series');
     expect(series).toHaveLength(1);
     expect(series[0]?.tagName.toLowerCase()).toBe('path');
+    expect(series[0]?.getAttribute('d')?.startsWith('M')).toBe(true);
   });
 
-  it('legend toggles a series and keeps one', () => {
-    mount({ seriesBy: ['key', 'team'], x: ['key', 'status'] });
-    const items = screen.getAllByTestId('kn-chart-legend-item');
-    expect(items).toHaveLength(2);
+  it('legend toggles a series through the core and keeps one', async () => {
+    const harness = await mount({ seriesBy: ['key', 'team'] });
+    const items = () => screen.getAllByTestId('kn-chart-legend-item');
+    expect(items()).toHaveLength(2);
     expect(screen.getAllByTestId('kn-chart-series')).toHaveLength(2);
-    fireEvent.click(items[0] as HTMLElement);
-    expect(items[0]?.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(items()[0] as HTMLElement);
+    await harness.settle();
+    expect(items()[0]?.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getAllByTestId('kn-chart-series')).toHaveLength(1);
     // The last shown series cannot be hidden.
-    fireEvent.click(items[1] as HTMLElement);
-    expect(items[1]?.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(items()[1] as HTMLElement);
+    await harness.settle();
+    expect(items()[1]?.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getAllByTestId('kn-chart-series')).toHaveLength(1);
-    fireEvent.click(items[0] as HTMLElement);
+    fireEvent.click(items()[0] as HTMLElement);
+    await harness.settle();
     expect(screen.getAllByTestId('kn-chart-series')).toHaveLength(2);
   });
 
-  it('drill-through writes the raw key; the same value or the null group writes null (R20)', () => {
-    const onSelect = vi.fn();
-    const port = mount({ selectState: 'picked', onSelect });
-    const mark = (key: string) =>
-      screen.getAllByTestId('kn-chart-mark').find((node) => node.getAttribute('data-x') === key);
-    fireEvent.click(mark('closed') as Element);
-    expect(port.values().picked).toBe('closed');
-    fireEvent.click(mark('closed') as Element);
-    expect(port.values().picked).toBeNull();
-    fireEvent.click(mark('open') as Element);
-    fireEvent.click(mark('') as Element);
-    expect(port.values().picked).toBeNull();
-    expect(onSelect).toHaveBeenCalledTimes(4);
+  it('choosing a bar runs the node’s select event (R20)', async () => {
+    const harness = await renderCoreView({
+      definition: {
+        state: { picked: { schema: { type: ['string', 'null'], maxLength: 40 }, default: null } },
+        sources: { counts: { kind: 'aggregate', collection: 'tickets', groupBy: ['status', 'team'] } },
+        actions: { mark: { kind: 'setState', name: 'picked', value: 'chosen' } },
+        nodes: [
+          component('chart', 'kn.chart', BASE, { events: { select: ['mark'] } }),
+          text('shown', { $state: 'picked' }),
+        ],
+      },
+      server: { collections: [], fieldTypes: [], intercept: answer(RESULT) },
+      registry: registry(),
+    });
+    const mark = screen.getAllByTestId('kn-chart-mark').find((node) => node.getAttribute('data-x') === 'closed');
+    fireEvent.click(mark as Element);
+    await harness.settle();
+    expect(screen.getByTestId('view-node-shown').textContent).toBe('chosen');
   });
 
-  it('one tab stop: arrows move a cursor a polite region reads; Enter chooses', () => {
-    const port = mount({ selectState: 'picked' });
+  it('one tab stop: arrows move a cursor a polite region reads', async () => {
+    await mount();
     const drawing = screen.getByRole('img');
     expect(drawing.getAttribute('tabindex')).toBe('0');
     fireEvent.keyDown(drawing, { key: 'End' });
     const readout = screen.getByTestId('kn-chart-readout');
     expect(readout.getAttribute('aria-live')).toBe('polite');
-    expect(readout.textContent).toBe('(empty): Tickets 1');
+    expect(readout.textContent).toMatch(/^\(empty\): Tickets ⟦number:1/);
     fireEvent.keyDown(drawing, { key: 'Home' });
-    expect(readout.textContent).toBe('open: Tickets 3');
-    fireEvent.keyDown(drawing, { key: 'ArrowRight' });
-    fireEvent.keyDown(drawing, { key: 'Enter' });
-    expect(port.values().picked).toBe('closed');
+    expect(readout.textContent).toMatch(/^open: Tickets ⟦number:3/);
+    fireEvent.blur(drawing);
+    expect(readout.textContent).toBe('');
   });
 
-  it('pending, error and empty states (R17)', () => {
-    mount({}, 'pending');
+  it('pending, error and empty states (R17)', async () => {
+    const pending = await mount({}, 'pending');
     expect(screen.getByTestId('kn-chart-loading')).toBeTruthy();
-    cleanup();
-    mount({}, 'error');
+    pending.unmount();
+    const failed = await mount({}, 'error');
     expect(screen.getByTestId('kn-chart-error')).toBeTruthy();
-    cleanup();
-    mount({}, groups([]));
+    failed.unmount();
+    const empty = await mount({}, groups([]));
     expect(screen.getByTestId('kn-chart-empty').textContent).toBe(MESSAGES['blocks.chart.empty']);
-    cleanup();
+    empty.unmount();
     // Every value null is empty too.
-    mount({ measures: [{ value: ['missing'], label: 'Tickets' }] });
+    await mount({ measures: [{ value: ['missing'], label: 'Tickets' }] });
     expect(screen.getByTestId('kn-chart-empty')).toBeTruthy();
   });
 
-  it('shows the truncation caption past maxPoints (R15)', () => {
-    mount({ maxPoints: 2 });
+  it('a failed source retries through the core', async () => {
+    let calls = 0;
+    const harness = await renderCoreView({
+      definition: {
+        sources: { counts: { kind: 'aggregate', collection: 'tickets', groupBy: ['status', 'team'] } },
+        nodes: [component('chart', 'kn.chart', BASE)],
+      },
+      server: {
+        collections: [],
+        fieldTypes: [],
+        intercept: (request) => {
+          if (request.path !== '/api/tickets/_aggregate') return undefined;
+          calls += 1;
+          return calls === 1 ? errorResponse(500, 'INTERNAL_ERROR', 'Failed') : jsonResponse(200, RESULT);
+        },
+      },
+      registry: registry(),
+    });
+    fireEvent.click(within(screen.getByTestId('kn-chart-error')).getByRole('button'));
+    await harness.settle();
+    expect(calls).toBe(2);
+    expect(screen.getAllByTestId('kn-chart-series')).toHaveLength(1);
+  });
+
+  it('shows the truncation caption past maxPoints (R15)', async () => {
+    await mount({ maxPoints: 2 });
     expect(screen.getByTestId('kn-chart-truncated').textContent).toContain('2 of 3');
   });
 });

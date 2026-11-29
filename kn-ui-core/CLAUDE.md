@@ -14,7 +14,7 @@ what a page shows from data the server already authorized; it is not one.
 
 | Crate | Owns |
 |---|---|
-| `crates/kn-ui-core` | The core, sans-I/O (R2). `UiCore::new(catalog, manifest, context)`, `handle(input, now) -> Output {patches, effects}`, `tree(session)`. `core` (sessions: open, the watch and its ack, the render read, admission, close, `401` sign-out; the settle loop), `controller` (the port of today's `ViewController`: bindings, state, sources, holds, actions, adapters), `project` (the render tree), `diff` (render-patch.v1's diff), `io` (effect ids, the pending table, the job queue), `egress` (**security path**: the only builder of `http` effects, `navigate`, `openExternal`; R44's URL policy: workspace-relative `/api/` or `/modules/` paths, the closed header set, `http`/`https`/`mailto`/`tel` external URLs, module redirect hosts, upload origins, manifest routes), `admission` (R3: `core_views::validate` over the served catalog, published; a node-local code draws one node as an error, every other error refuses the view), `check` (what the runtime reads of a definition: refs, source order, the node walk, per-node contract checks, the effective limits), `daterange` (the `date-range` presets and zone arithmetic on jiff), `values` (the JSON Schema subset state writes check), `json` (JS-compatible value helpers), `models/` (each key's model, `render-models/<key>.v1`; `data_table::CellMemo` memoizes cell texts), `format` (R33's specs and the `Locale` trait; `FixtureLocale` for fixtures), `fields` (R46's client rules), `theme` (R50's look), `routes` (R36's route match), `rich_text` (R49's canonical documents and HTML import) |
+| `crates/kn-ui-core` | The core, sans-I/O (R2). `UiCore::new(catalog, manifest, context)` (a served manifest is flattened), `handle(input, now) -> Output {patches, effects}`, `tree(session)`. `core` (sessions: open, the watch and its ack, the render read, admission, close, `401` sign-out; the settle loop), `controller` (the port of today's `ViewController`: bindings, state, sources, holds, actions, adapters), `project` (the render tree), `diff` (render-patch.v1's diff), `io` (effect ids, the pending table, the job queue), `egress` (**security path**: the only builder of `http` effects, `navigate`, `openExternal`; R44's URL policy: workspace-relative `/api/` or `/modules/` paths, the closed header set, `http`/`https`/`mailto`/`tel` external URLs, module redirect hosts, upload origins, manifest routes), `admission` (R3: `core_views::validate` over the served catalog, published; a node-local code draws one node as an error, every other error refuses the view), `check` (what the runtime reads of a definition: refs, source order, the node walk, per-node contract checks, the effective limits), `daterange` (the `date-range` presets and zone arithmetic on jiff), `values` (the JSON Schema subset state writes check), `json` (JS-compatible value helpers), `models/` (each key's model, `render-models/<key>.v1`; `data_table::CellMemo` memoizes cell texts), `format` (R33's specs and the `Locale` trait; `FixtureLocale` for fixtures), `fields` (R46's client rules), `theme` (R50's look), `routes` (R36's route match), `rich_text` (R49's canonical documents and HTML import) |
 | `crates/kn-ui-core-wasm` | **Security path.** The web boundary (R4, R11): `UiCore` with `new(catalogJson, manifestJson, contextJson, locale?)`, `handle(inputJson, now?) -> outputJson`, `tree(session)`, `theme()`, `matchRoute(path)`, `importHtml(html)`. Synchronous; the only host import is the optional `locale {format, plural}` |
 | `crates/kn-ui-core-ffi` | **Security path.** The native boundary (R5): uniffi `=0.32.2` in proc-macro mode (no UDL), the object `UiCore` with the web's calls (`theme`, `match_route`, `import_html` too), the foreign trait `HostLocale` and `CoreError`. `driver.rs` is R15's loop: the foreign traits `Host` (`answer`, `send`, `now`) and `PatchSink`, `attach` then the async `run` (effects in flight at once, `cancel` drops the foreign future), and a `ViewSession` per open view. Built with `panic = "unwind"` (the workspace's release profile does not abort), so a panic is an error at the boundary |
 
@@ -27,6 +27,41 @@ counters (`e<n>`, `s<n>`, UUIDs `00000000-0000-4000-8000-<n>`); time comes in wi
 Every `http` effect is followed by its guard `timer`; a guard that fires first cancels the
 request and fails it as a timeout. What the web ran as microtasks is the `io::Job` queue, drained
 in the settle loop until quiet.
+
+## Sessions, targets and the manifest
+
+- **Targets** (R37, `core-input.v1` `open`): `{view, params, query?}` and `{route, params, query?}`
+  read `GET /api/ui-views/{name}/render`; an app view waits for its watch's ack first.
+  `{component: {key, props}, params}` is one top-level node `page` with literal props (a route
+  row the manifest already authorized). `{definition, name?, area?, params?, messages?}` is a
+  `view.v1` draft (the builder's preview), admitted against the served catalog with
+  `check::DEFAULT_LIMITS`; its `messages` lie over the catalog for that session only. Local
+  targets have no render read, no watch and no `view.unsubscribe`; `view.name` and `contentHash`
+  stay null.
+- **Open options**: `area` (`app` or `setup`; a target's own `area` wins), `preview` (a
+  `navigate`, `submitForm` or `invoke` becomes an `inert` effect) and `sizeClass`.
+- **The manifest.** `UiCore::new` and the `manifest` input take a `GET /api/ui/manifest`
+  document and flatten it (`core::runtime_manifest`: routes, settings, principal, theme,
+  messages); an already flat one stays as it is, keeping the installed `messages` unless it has
+  its own. The input `messages {messages}` replaces the installed catalog, every open session
+  re-resolves its `$message` copy, and a later manifest keeps it. `settings` holds the caller's
+  effective `client` settings, which the web host adds (the served manifest has none).
+- **Safe mode** (context `safeMode: true`, spec p2/41): a view reads
+  `/api/ui/safe/views/{name}` with no watch, and a `timer` of `ui.manifest.recheck-seconds`
+  (default 60, at most 300) reads it again with the tree in place. A `503`, a timeout or a network
+  failure keeps the tree and backs off (500 ms, doubling, unjittered) within a 10 s bound that
+  only a `200` clears.
+- **Watches** (spec p2/46 R40, p2/41 R28). An app view waits for its ack; `view.unavailable`
+  clears it and watches again after a backoff (500 ms, doubling to 10 s, reset by an ack). A setup
+  view reads beside its watch, re-reads every recheck tick with the tree in place, keeps its tree
+  on `view.unavailable` (it asks for a watch again, with a read in place, after the same backoff)
+  and re-reads in place on
+  `view.invalidated` `refresh` or `resync`; `access` and `view.denied` unmount. A root
+  `VIEW_UNAVAILABLE` (not a local target's) is `retryable`: `$retry` on `$root` opens the view again.
+- **Host-run effects.** `recordAction {session, node, key, record}` is `kn.record-detail`'s
+  `action {key}` of a record action its model lists: the host runs its own dialog with the
+  record as read; it has no answer (a write reaches the page through realtime). In a preview it
+  is `inert` instead.
 
 ## Fixtures and tests
 

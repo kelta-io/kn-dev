@@ -1,6 +1,7 @@
+import type { RenderModelTextInput } from '@kn/protocol';
 import { Field, Input, Textarea } from '@kn/ui';
 import { type ReactNode, useId } from 'react';
-import { useStateEntry } from './view-runtime/statePort.ts';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface TextInputProps {
   /** The view state entry the text is written to: a string entry the view declares. */
@@ -11,47 +12,43 @@ export interface TextInputProps {
   readonly multiline?: boolean;
   /** The text area's visible lines. */
   readonly rows?: number;
-  /** At most this many characters; the state entry's own `maxLength` caps it too. */
+  /** At most this many characters; the model's `maxLength` also counts the state entry's own limit. */
   readonly maxLength?: number;
   /** Marks the field required, in text; the action that reads it decides what empty means. */
   readonly required?: boolean;
   readonly placeholder?: string;
-  readonly testId?: string;
 }
 
 /**
- * A labelled text input or text area that writes one view state entry (kn-dev spec p6/06 C17):
- * each edit sets the entry, and the entry is what it shows, so a `setState` clears it.
+ * `kn.text-input` (kn-dev spec p6/06 C17, p2/46 R25): a labelled text input or text area that
+ * shows its state entry's value from the core's model and sends each edit as `change {value}`.
+ * The core writes the entry, so a `setState` clears it; the block keeps no value of its own.
  */
-export function TextInput({
-  state,
-  label,
-  multiline = false,
-  rows = 4,
-  maxLength,
-  required = false,
-  placeholder,
-  testId = 'text-input',
-}: TextInputProps): ReactNode {
+export function TextInputNode({ testId, props, model, dispatch }: ViewComponentProps<RenderModelTextInput>): ReactNode {
   const id = useId();
-  const entry = useStateEntry(state);
-  const limits = [maxLength, entry.maxLength].filter((limit) => limit !== undefined);
-  const limit = limits.length === 0 ? undefined : Math.min(...limits);
+  const { label, multiline = false, rows = 4, required = false, placeholder } = props as unknown as TextInputProps;
+  const fieldId = `${testId}-field`;
+  // The core's limit: the smaller of the prop and the state entry schema's.
+  const maxLength = model?.maxLength;
   const common = {
-    value: entry.value ?? '',
-    ...(limit === undefined ? {} : { maxLength: limit }),
+    value: model?.value ?? '',
+    ...(maxLength === undefined ? {} : { maxLength }),
     ...(placeholder === undefined ? {} : { placeholder }),
-    testId: `${testId}-control`,
+    testId: `${fieldId}-control`,
   };
+  const change = (value: string) => dispatch('change', { value });
   return (
-    <Field id={id} label={label} required={required} testId={testId}>
+    <Field id={id} label={label} required={required} testId={fieldId}>
       {(aria) =>
         multiline ? (
-          <Textarea {...aria} {...common} rows={rows} onChange={(event) => entry.write(event.target.value)} />
+          <Textarea {...aria} {...common} rows={rows} onChange={(event) => change(event.target.value)} />
         ) : (
-          <Input {...aria} {...common} type="text" onChange={(event) => entry.write(event.target.value)} />
+          <Input {...aria} {...common} type="text" onChange={(event) => change(event.target.value)} />
         )
       }
     </Field>
   );
 }
+
+/** The descriptor's `codeExport` name (`@kn/blocks` `TextInput`): the view path is the only one. */
+export { TextInputNode as TextInput };

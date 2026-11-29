@@ -84,11 +84,11 @@ describe('kn.theme-editor', { timeout: 15_000 }, () => {
         <ThemeEditor
           testId="n"
           nodeId="n"
-          storageKey="n"
+          slotIds={{}}
+          dispatch={() => undefined}
           slots={{}}
           on={{}}
           pending={false}
-          form={{}}
           props={{ mode: 'new', recordRoute: 'core.collections.detail' }}
         />
       ),

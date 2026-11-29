@@ -1,18 +1,7 @@
-import {
-  fieldValue,
-  filterParam,
-  type JsonApiListDocument,
-  type QueryPair,
-  type RecordResource,
-  recordPath,
-} from '@kn/sdk';
-import { useApi, useRecord } from '@kn/sdk/react';
-import { Combobox, type ComboboxOption, Field, useT } from '@kn/ui';
-import { type ReactNode, useCallback, useId } from 'react';
-import { useStateEntry } from './view-runtime/statePort.ts';
-
-/** How many rows one search asks for. */
-const RECORD_INPUT_OPTIONS = 10;
+import type { RenderModelRecordInput } from '@kn/protocol';
+import { Combobox, type ComboboxOption, Field } from '@kn/ui';
+import { type ReactNode, useCallback, useEffect, useId, useRef } from 'react';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RecordInputProps {
   /** The view state entry the chosen record's id is written to: a string entry the view declares. */
@@ -27,72 +16,66 @@ export interface RecordInputProps {
   readonly filters?: Readonly<Record<string, string>>;
   /** Marks the field required, in text; the action that reads it decides what empty means. */
   readonly required?: boolean;
-  readonly testId?: string;
 }
 
-/** A row's text: its display fields' values that are text or numbers, in order. */
-function rowLabel(record: Pick<RecordResource, 'attributes' | 'relationships'>, fields: readonly string[]): string {
-  return fields
-    .map((name) => fieldValue(record, name))
-    .filter((value) => (typeof value === 'string' && value !== '') || typeof value === 'number')
-    .join(' ');
+interface Waiting {
+  readonly resolve: (options: readonly ComboboxOption[]) => void;
 }
 
 /**
- * A labelled record lookup that writes the chosen record's id to one view state entry (kn-dev spec
- * p6/06 C17). Typing searches the collection through the records API as the signed-in user: the
- * first display field by `icontains`, and every fixed filter by `eq`. Clearing it clears the entry.
+ * `kn.record-input` (kn-dev spec p6/06 C17, p2/46 R25): a labelled record lookup. The core reads:
+ * typing sends `search {text}` and the model's `options` answer it; choosing sends
+ * `change {value}` (clearing sends `null`); `selectedLabel` is the chosen record's label. The
+ * combobox's own `search` promise is resolved by the next model whose search has settled.
  */
-export function RecordInput({
-  state,
-  label,
-  collection,
-  displayFields,
-  filters,
-  required = false,
-  testId = 'record-input',
-}: RecordInputProps): ReactNode {
-  const t = useT();
+export function RecordInputNode({
+  testId,
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelRecordInput>): ReactNode {
   const id = useId();
-  const client = useApi();
-  const entry = useStateEntry(state);
-  const value = entry.value === '' ? null : entry.value;
-  const selected = useRecord(collection, value ?? '', { enabled: value !== null });
-  const selectedLabel =
-    value === null || selected.data === undefined ? value : rowLabel(selected.data.record, displayFields) || value;
+  const { label, required = false } = props as unknown as RecordInputProps;
+  const fieldId = `${testId}-field`;
+  const waiting = useRef<Waiting | null>(null);
+
   const search = useCallback(
-    async (query: string, signal: AbortSignal): Promise<readonly ComboboxOption[]> => {
-      const pairs: QueryPair[] = [];
-      const text = query.trim();
-      const first = displayFields[0];
-      if (text !== '' && first !== undefined) {
-        pairs.push(filterParam(first, 'icontains', text));
-      }
-      for (const [name, wanted] of Object.entries(filters ?? {})) {
-        pairs.push(filterParam(name, 'eq', wanted));
-      }
-      pairs.push(['page[size]', String(RECORD_INPUT_OPTIONS)]);
-      const response = await client.get<JsonApiListDocument>(recordPath(collection), { query: pairs, signal });
-      return response.data.data.map((record) => ({
-        value: record.id,
-        label: rowLabel(record, displayFields) || record.id,
-      }));
-    },
-    [client, collection, displayFields, filters],
+    (query: string, signal: AbortSignal): Promise<readonly ComboboxOption[]> =>
+      new Promise((resolve) => {
+        const entry: Waiting = { resolve };
+        waiting.current = entry;
+        signal.addEventListener('abort', () => {
+          if (waiting.current === entry) waiting.current = null;
+          resolve([]);
+        });
+        dispatch('search', { text: query });
+      }),
+    [dispatch],
   );
+
+  useEffect(() => {
+    const entry = waiting.current;
+    if (entry === null || model === undefined || model.status === 'loading' || model.status === 'idle') return;
+    waiting.current = null;
+    entry.resolve(model.status === 'ready' ? model.options : []);
+  }, [model]);
+
   return (
-    <Field id={id} label={label} required={required} testId={testId}>
+    <Field id={id} label={label} required={required} testId={fieldId}>
       {(aria) => (
         <Combobox
           {...aria}
-          testId={`${testId}-control`}
-          value={value}
-          selectedLabel={selectedLabel}
-          onChange={(next) => entry.write(next)}
+          testId={`${fieldId}-control`}
+          value={model?.value ?? null}
+          selectedLabel={model?.selectedLabel ?? null}
+          onChange={(next) => dispatch('change', { value: next })}
           search={search}
-          placeholder={t('blocks.recordInput.search')}
+          {...(model === undefined ? {} : { placeholder: model.placeholder })}
         />
       )}
     </Field>
   );
 }
+
+/** The descriptor's `codeExport` name (`@kn/blocks` `RecordInput`): the view path is the only one. */
+export { RecordInputNode as RecordInput };

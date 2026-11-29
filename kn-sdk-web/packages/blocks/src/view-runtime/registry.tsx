@@ -23,70 +23,68 @@ import {
   TableRow,
 } from '@kn/ui';
 import { type ComponentType, lazy, type ReactNode, Suspense } from 'react';
-import { ActionButton, type ActionButtonProps } from '../ActionButton.tsx';
-import { ChoiceInput, type ChoiceInputProps } from '../ChoiceInput.tsx';
-import { Chart, type ChartProps } from '../chart/Chart.tsx';
-import type { RouteNames } from '../context.tsx';
-import { DataTable, type DataTableProps } from '../data-table/DataTable.tsx';
-import { DateRangeInput, type DateRangeInputProps } from '../date-range/DateRangeInput.tsx';
-import { FavoriteToggle } from '../FavoriteToggle.tsx';
-import { HtmlDocument, type HtmlDocumentProps } from '../html-document/HtmlDocument.tsx';
-import { IntervalTree, type IntervalTreeProps } from '../interval-tree/IntervalTree.tsx';
-import { MenuTree } from '../MenuTree.tsx';
-import { ModuleRouteButton, type ModuleRouteButtonProps } from '../module-route-button/ModuleRouteButton.tsx';
-import { PropertyList, type PropertyListProps } from '../property-list/PropertyList.tsx';
-import { RecordControl, type RecordControlProps } from '../RecordControl.tsx';
-import { RecordDetail } from '../RecordDetail.tsx';
-import { RecordField, type RecordFieldProps } from '../RecordField.tsx';
-import { type FieldControlOptions, RecordForm, type RecordFormControls } from '../RecordForm.tsx';
-import { RecordHeader, type RecordHeaderProps } from '../RecordHeader.tsx';
-import { RecordInput, type RecordInputProps } from '../RecordInput.tsx';
-import { RecordList, type RecordListProps } from '../RecordList.tsx';
-import { RecordSection, type RecordSectionProps } from '../RecordSection.tsx';
-import { RelatedList, type RelatedListProps } from '../RelatedList.tsx';
-import type { SectionChild } from '../section-content.ts';
-import { Stat, type StatProps } from '../stat/Stat.tsx';
-import { TextInput, type TextInputProps } from '../TextInput.tsx';
-import type { TreeProps } from '../Tree.tsx';
-import { UploadButton, type UploadButtonProps } from '../upload-button/UploadButton.tsx';
+import { ActionButtonNode } from '../ActionButton.tsx';
+import { ChoiceInputNode } from '../ChoiceInput.tsx';
+import { ChartNode } from '../chart/Chart.tsx';
+import { DataTableNode } from '../data-table/DataTable.tsx';
+import { DateRangeInputNode } from '../date-range/DateRangeInput.tsx';
+import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
+import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
+import { IntervalTreeNode } from '../interval-tree/IntervalTree.tsx';
+import { MenuTreeNode } from '../MenuTree.tsx';
+import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
+import { PropertyListNode } from '../property-list/PropertyList.tsx';
+import { RecordControlNode } from '../RecordControl.tsx';
+import { RecordDetailNode } from '../RecordDetail.tsx';
+import { RecordFieldNode } from '../RecordField.tsx';
+import { RecordFormNode } from '../RecordForm.tsx';
+import { RecordHeaderNode } from '../RecordHeader.tsx';
+import { RecordInputNode } from '../RecordInput.tsx';
+import { RecordListNode } from '../RecordList.tsx';
+import { RecordSectionNode } from '../RecordSection.tsx';
+import { RelatedListNode } from '../RelatedList.tsx';
+import { StatNode } from '../stat/Stat.tsx';
+import { TextInputNode } from '../TextInput.tsx';
+
+import { UploadButtonNode } from '../upload-button/UploadButton.tsx';
 import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
 
 // `kn.tree` loads with the first view that places it: it stays out of the first page's graph.
-const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).Tree }));
+const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).TreeNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
 /** What a table part expects of its children. */
 export type TableContext = 'table' | 'rows' | 'cells' | null;
 
-export interface ViewComponentProps {
+/**
+ * What a block gets from the shared core's render tree (kn-dev spec p2/46 R24–R30): everything
+ * it shows is decided there. A block draws `props` and `model` and reports what the user did
+ * through `dispatch`; it reads nothing and decides nothing itself.
+ */
+export interface ViewComponentProps<Model = Readonly<Record<string, unknown>>> {
   /** The node's `view-node-<id>`; a table part carries it itself, since no wrapper fits a table. */
   readonly testId: string;
   /** The node's id. */
   readonly nodeId: string;
-  /** Tenant, view and node id, for what a browser keeps per node. */
-  readonly storageKey: string;
-  /**
-   * `<view>/<node>`: the node's key in a user preference (`ui.layout.collapsed`, kn-dev spec
-   * ops/ui-portability R20). Given to the blocks that keep one (`kn.record-section`).
-   */
-  readonly prefKey?: string | undefined;
-  /**
-   * The children of the slots a block decides from, as data (R18): `kn.record-section`'s
-   * `children` and `kn.record-detail`'s `rail`. Only those blocks get it.
-   */
-  readonly contents?: Readonly<Record<string, readonly SectionChild[]>> | undefined;
-  /** Resolved and checked against the component's schema. */
+  /** Resolved and checked against the component's schema (R24). */
   readonly props: Readonly<Record<string, unknown>>;
-  /** The rendered children of each slot the node fills. */
+  /** The key's derived data, `render-models/<key>.v1` (R25); absent for a key with none. */
+  readonly model?: Model | undefined;
+  /** The drawn children of each slot the node fills. */
   readonly slots: Readonly<Record<string, ReactNode>>;
-  /** Handlers of the events the node wires. */
+  /** The child ids of each slot, for a block that places its children itself. */
+  readonly slotIds: Readonly<Record<string, readonly string[]>>;
+  /** Handlers of the events the node wires, without a payload. */
   readonly on: Readonly<Record<string, () => void>>;
+  /** Sends one event of this node to the core (R29): a widget's interaction, with its payload. */
+  readonly dispatch: (name: string, payload?: unknown) => void;
   /** An action of this node is running: a second activation does nothing. */
   readonly pending: boolean;
-  readonly form: RecordFormControls;
+  /** The core's accessibility of the node (R28). */
+  readonly a11y?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export interface ViewRegistryEntry extends ViewComponentContract {
@@ -94,12 +92,6 @@ export interface ViewRegistryEntry extends ViewComponentContract {
   readonly bundle: 'setup' | null;
   readonly role?: TableRole;
   readonly children?: TableContext;
-  /**
-   * Props passed as written, bindings unresolved: the block reads them through the source port,
-   * so a failure there stays inside the block (kn-dev spec p2/43 R26: a comparison that fails
-   * hides only the delta).
-   */
-  readonly deferred?: readonly string[];
   readonly Component: ComponentType<ViewComponentProps>;
 }
 
@@ -108,10 +100,7 @@ export type ViewRegistry = ReadonlyMap<string, ViewRegistryEntry>;
 const as = <T,>(value: unknown): T => value as T;
 
 const IMPLEMENTATIONS: Readonly<
-  Record<
-    string,
-    Pick<ViewRegistryEntry, 'Component'> & Partial<Pick<ViewRegistryEntry, 'role' | 'children' | 'deferred'>>
-  >
+  Record<string, Pick<ViewRegistryEntry, 'Component'> & Partial<Pick<ViewRegistryEntry, 'role' | 'children'>>>
 > = {
   'kn.page': { Component: ({ slots }) => <Page>{slots.children}</Page> },
   'kn.page-header': {
@@ -192,98 +181,36 @@ const IMPLEMENTATIONS: Readonly<
       </Button>
     ),
   },
-  'kn.favorite-toggle': {
-    Component: ({ props, on }) => (
-      <FavoriteToggle
-        route={as<string | undefined>(props.route)}
-        params={as<Readonly<Record<string, string>> | undefined>(props.params)}
-        onChange={on.change}
-      />
-    ),
-  },
-  'kn.menu-tree': { Component: ({ props, on }) => <MenuTree id={as<string>(props.id)} onSaved={on.saved} /> },
-  'kn.record-list': { Component: ({ props }) => <RecordList {...as<RecordListProps>(props)} /> },
-  'kn.record-detail': {
-    Component: ({ props, slots, contents }) => (
-      <RecordDetail
-        collection={as<string>(props.collection)}
-        id={as<string>(props.id)}
-        routes={as<RouteNames | undefined>(props.routes)}
-        actions={as<readonly string[] | undefined>(props.actions)}
-        header={slots.header}
-        body={slots.body}
-        relatedGroups={slots.relatedGroups}
-        tabs={slots.tabs}
-        rail={slots.rail}
-        railContents={contents?.rail}
-      />
-    ),
-  },
-  'kn.record-form': {
-    Component: ({ props, slots, form }) => (
-      <RecordForm
-        collection={as<string>(props.collection)}
-        id={as<string | undefined>(props.id)}
-        routes={as<RouteNames | undefined>(props.routes)}
-        fieldControls={as<FieldControlOptions | undefined>(props.fieldControls)}
-        controls={form}
-        sections={slots.sections}
-      />
-    ),
-  },
-  'kn.record-section': {
-    Component: ({ props, slots, nodeId, prefKey, contents }) => (
-      <RecordSection {...as<RecordSectionProps>(props)} name={nodeId} prefKey={prefKey} contents={contents?.children}>
-        {slots.children}
-      </RecordSection>
-    ),
-  },
-  'kn.record-field': { Component: ({ props }) => <RecordField {...as<RecordFieldProps>(props)} /> },
-  'kn.record-control': { Component: ({ props }) => <RecordControl {...as<RecordControlProps>(props)} /> },
-  'kn.record-header': { Component: ({ props }) => <RecordHeader {...as<RecordHeaderProps>(props)} /> },
-  'kn.related-list': { Component: ({ props }) => <RelatedList {...as<RelatedListProps>(props)} /> },
-  'kn.action-button': { Component: ({ props }) => <ActionButton {...as<ActionButtonProps>(props)} /> },
-  'kn.module-route-button': {
-    Component: ({ props }) => <ModuleRouteButton {...as<ModuleRouteButtonProps>(props)} />,
-  },
-  // The generic parts of kn-dev spec p4/16 (G2, G6–G9): a source a prop names is read through `ViewSourceContext`.
-  'kn.data-table': {
-    Component: ({ props, testId }) => <DataTable {...as<DataTableProps>(props)} testId={`${testId}-table`} />,
-  },
-  'kn.interval-tree': {
-    Component: ({ props, testId }) => <IntervalTree {...as<IntervalTreeProps>(props)} testId={`${testId}-tree`} />,
-  },
-  'kn.upload-button': {
-    Component: ({ props, testId }) => <UploadButton {...as<UploadButtonProps>(props)} testId={`${testId}-upload`} />,
-  },
-  'kn.html-document': {
-    Component: ({ props, testId }) => <HtmlDocument {...as<HtmlDocumentProps>(props)} testId={`${testId}-document`} />,
-  },
-  'kn.property-list': {
-    Component: ({ props, testId }) => <PropertyList {...as<PropertyListProps>(props)} testId={`${testId}-list`} />,
-  },
-  // The view inputs (kn-dev spec p6/06 C17) read and write their entry through `ViewStateContext`.
-  'kn.text-input': {
-    Component: ({ props, testId }) => <TextInput {...as<TextInputProps>(props)} testId={`${testId}-field`} />,
-  },
-  'kn.choice-input': {
-    Component: ({ props, testId }) => <ChoiceInput {...as<ChoiceInputProps>(props)} testId={`${testId}-field`} />,
-  },
-  'kn.record-input': {
-    Component: ({ props, testId }) => <RecordInput {...as<RecordInputProps>(props)} testId={`${testId}-field`} />,
-  },
+  'kn.favorite-toggle': { Component: FavoriteToggleNode as never },
+  'kn.menu-tree': { Component: MenuTreeNode as never },
+  'kn.record-list': { Component: RecordListNode as never },
+  'kn.record-detail': { Component: RecordDetailNode as never },
+  'kn.record-form': { Component: RecordFormNode as never },
+  'kn.record-section': { Component: RecordSectionNode as never },
+  'kn.record-field': { Component: RecordFieldNode as never },
+  'kn.record-control': { Component: RecordControlNode as never },
+  'kn.record-header': { Component: RecordHeaderNode as never },
+  'kn.related-list': { Component: RelatedListNode as never },
+  'kn.action-button': { Component: ActionButtonNode as never },
+  'kn.module-route-button': { Component: ModuleRouteButtonNode as never },
+  // The generic parts of kn-dev spec p4/16 (G2, G6–G9): the core reads the source a prop names.
+  'kn.data-table': { Component: DataTableNode as never },
+  'kn.interval-tree': { Component: IntervalTreeNode as never },
+  'kn.upload-button': { Component: UploadButtonNode as never },
+  'kn.html-document': { Component: HtmlDocumentNode as never },
+  'kn.property-list': { Component: PropertyListNode as never },
+  // The view inputs (kn-dev spec p6/06 C17): the core holds the entry, the block draws its model.
+  'kn.text-input': { Component: TextInputNode as never },
+  'kn.choice-input': { Component: ChoiceInputNode as never },
+  'kn.record-input': { Component: RecordInputNode as never },
   // Charts, KPI tiles and date ranges (kn-dev spec p2/43): the test ids are the spec's, under the node's.
-  'kn.chart': {
-    Component: ({ props, on }) => (
-      <Chart {...as<ChartProps>(props)} {...(on.select === undefined ? {} : { onSelect: on.select })} />
-    ),
-  },
-  'kn.stat': { Component: ({ props }) => <Stat {...as<StatProps>(props)} />, deferred: ['compare'] },
-  'kn.date-range-input': { Component: ({ props }) => <DateRangeInput {...as<DateRangeInputProps>(props)} /> },
+  'kn.chart': { Component: ChartNode as never },
+  'kn.stat': { Component: StatNode as never },
+  'kn.date-range-input': { Component: DateRangeInputNode as never },
   'kn.tree': {
-    Component: ({ props, testId }) => (
-      <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${testId}-tree-loading`} />}>
-        <LazyTree {...as<TreeProps>(props)} testId={`${testId}-tree`} />
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-tree-loading`} />}>
+        <LazyTree {...(node as ViewComponentProps<never>)} />
       </Suspense>
     ),
   },

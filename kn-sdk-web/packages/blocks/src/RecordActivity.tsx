@@ -153,13 +153,26 @@ function Entry({ entry, author }: { readonly entry: ActivityEntry; readonly auth
 export function RecordActivity(): ReactNode {
   const context = useContext(RecordContext);
   return context === null || context.schema.systemCollection ? null : (
-    <Timeline
-      key={context.record.id}
+    <RecordActivityPanel
       collection={context.collection}
       record={context.record}
       tracked={context.schema.trackHistory === true}
     />
   );
+}
+
+/** The timeline of one record, given it (a view's `kn.record-detail` gives the core's model's). */
+export function RecordActivityPanel({
+  collection,
+  record,
+  tracked,
+}: {
+  readonly collection: string;
+  readonly record: JsonApiResource;
+  /** The collection's `trackHistory`. */
+  readonly tracked: boolean;
+}): ReactNode {
+  return <Timeline key={record.id} collection={collection} record={record} tracked={tracked} />;
 }
 
 function Timeline({

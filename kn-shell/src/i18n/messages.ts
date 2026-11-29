@@ -184,8 +184,14 @@ export function createMessageCatalog(base: Messages = MESSAGES): {
   readonly messages: Messages;
   add(messages: Messages): void;
   replace(messages: Messages): void;
+  /** Called after every `add` or `replace` (the shared core's copy follows the catalog). */
+  subscribe(listener: () => void): () => void;
 } {
   const messages: Record<string, Messages[string]> = { ...base };
+  const listeners = new Set<() => void>();
+  const changed = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
   return {
     messages,
     add: (more) => {
@@ -194,11 +200,17 @@ export function createMessageCatalog(base: Messages = MESSAGES): {
           messages[key] = message;
         }
       }
+      changed();
     },
     replace: (more) => {
       for (const [key, message] of Object.entries(more)) {
         messages[key] = message;
       }
+      changed();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }

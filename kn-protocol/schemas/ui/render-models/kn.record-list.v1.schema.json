@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json",
   "title": "kn.record-list render model v1",
-  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`: the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top.",
+  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`: the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.",
   "type": "object",
   "required": [
     "status",
@@ -261,6 +261,17 @@
               "type": "string"
             }
           }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "favorite": {
+      "description": "When ready, the list's own page for the header's favorite toggle (`kn.favorite-toggle` with this `route` and `params`): `routes.list` with the `collection`; null when the manifest does not list it.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/link"
         },
         {
           "type": "null"

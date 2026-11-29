@@ -1,0 +1,145 @@
+/**
+ * One workspace's core on the web (kn-dev spec p2/46 R16, R36): the driver over the WASM, one
+ * `TreeStore` per open session. A renderer opens a session, reads its store and sends events; it
+ * never sees an effect. Sessions are the core's (`s<n>`), learnt from the open's own patch.
+ */
+import { type CoreHandle, createDriver, type Driver } from './driver.ts';
+import type { Host } from './host/index.ts';
+import { TreeStore } from './store.ts';
+import type { CoreInput, RenderPatch, RenderTree } from './types.ts';
+
+export type OpenTarget =
+  | {
+      readonly view: string;
+      readonly params?: Readonly<Record<string, string>>;
+      readonly query?: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly route: string;
+      readonly params?: Readonly<Record<string, string>>;
+      readonly query?: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly component: { readonly key: string; readonly props: Readonly<Record<string, unknown>> };
+      readonly params?: Readonly<Record<string, string>>;
+    }
+  | {
+      /** An unsaved draft (the builder's preview, kn-dev spec p2/35 R15): a `view.v1` definition. */
+      readonly definition: Readonly<Record<string, unknown>>;
+      readonly name?: string;
+      readonly area?: 'app' | 'setup';
+      readonly params?: Readonly<Record<string, string>>;
+      /** The author's unsaved copy, over the manifest's messages for this session only. */
+      readonly messages?: Readonly<Record<string, string | Readonly<Record<string, string>>>>;
+    };
+
+export interface OpenOptions {
+  readonly sizeClass?: 'compact' | 'regular' | 'wide';
+  readonly area?: 'app' | 'setup';
+  readonly preview?: boolean;
+}
+
+export interface CoreRuntimeOptions {
+  readonly core: CoreHandle & { tree?(session: string): string | undefined };
+  readonly host: Host;
+  readonly now?: () => string;
+}
+
+export class CoreRuntime {
+  private readonly driver: Driver;
+  private readonly stores = new Map<string, TreeStore>();
+  private readonly inertListeners = new Map<string, (action: string) => void>();
+  private readonly core: CoreRuntimeOptions['core'];
+
+  constructor(options: CoreRuntimeOptions) {
+    this.core = options.core;
+    this.driver = createDriver({
+      core: options.core,
+      host: options.host,
+      onPatch: (patch) => this.patch(patch),
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
+  }
+
+  /** Opens a session and answers its id and store; the store already holds the first tree. */
+  open(target: OpenTarget, options: OpenOptions = {}): { readonly session: string; readonly store: TreeStore } {
+    const input = { kind: 'open', target, ...options } as unknown as CoreInput;
+    const known = new Set(this.stores.keys());
+    const output = this.driver.send(input);
+    const first = (output.patches as RenderPatch[]).find((patch) => !known.has(patch.session));
+    const session = first?.session;
+    if (session === undefined) throw new Error('ui core: the open drew no tree');
+    const store = this.stores.get(session) as TreeStore;
+    return { session, store };
+  }
+
+  store(session: string): TreeStore | undefined {
+    return this.stores.get(session);
+  }
+
+  /** A renderer's event on `node`, at the store's generation (R29, R34). */
+  event(session: string, node: string, name: string, payload?: unknown): void {
+    const store = this.stores.get(session);
+    if (store === undefined) return;
+    this.driver.send({
+      kind: 'event',
+      session,
+      generation: store.generation,
+      node,
+      name,
+      ...(payload === undefined ? {} : { payload }),
+    } as unknown as CoreInput);
+  }
+
+  /** Hears a preview session's actions that did not run (p2/35 R15); the returned function stops it. */
+  onInert(session: string, listener: (action: string) => void): () => void {
+    this.inertListeners.set(session, listener);
+    return () => {
+      if (this.inertListeners.get(session) === listener) this.inertListeners.delete(session);
+    };
+  }
+
+  /** The host's `inert` effect, handed to the session's listener. */
+  inert(session: string, action: string): void {
+    this.inertListeners.get(session)?.(action);
+  }
+
+  close(session: string): void {
+    this.inertListeners.delete(session);
+    if (!this.stores.has(session)) return;
+    this.driver.send({ kind: 'close', session } as unknown as CoreInput);
+    this.stores.delete(session);
+  }
+
+  resize(session: string, sizeClass: 'compact' | 'regular' | 'wide'): void {
+    if (this.stores.has(session)) this.driver.send({ kind: 'resize', session, sizeClass } as unknown as CoreInput);
+  }
+
+  /** Any other input: `context`, `manifest`, `realtime`. */
+  send(input: CoreInput): void {
+    this.driver.send(input);
+  }
+
+  dispose(): void {
+    this.driver.dispose();
+    this.stores.clear();
+  }
+
+  private patch(patch: RenderPatch): void {
+    let store = this.stores.get(patch.session);
+    if (store === undefined) {
+      store = new TreeStore(patch.session);
+      this.stores.set(patch.session, store);
+      // A session's first patch replaces `$root`; a late host takes the whole tree.
+      const whole = this.core.tree?.(patch.session);
+      if (
+        whole !== undefined &&
+        !(patch.ops as unknown as { id?: string; op: string }[]).some((op) => op.id === '$root' && op.op === 'replace')
+      ) {
+        store.reset(JSON.parse(whole) as RenderTree);
+        return;
+      }
+    }
+    store.apply(patch);
+  }
+}

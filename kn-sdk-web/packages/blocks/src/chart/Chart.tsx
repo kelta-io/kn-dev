@@ -1,66 +1,18 @@
 /**
- * `kn.chart`, the web renderer (kn-dev spec p2/43 R13–R22): one source's result through the pure
- * series model (`model.ts`) and layout (`layout.ts`), drawn as inline SVG with no chart library
- * (C8). Every text is a text node of a formatted value (R21); no data reaches an attribute that
- * loads a URL.
+ * `kn.chart`, the web renderer (kn-dev spec p2/43 R13–R22, p2/46 R25): the core's model (the
+ * series, the x values with their texts, the summary, the tick choices, the hidden series) drawn
+ * as inline SVG with no chart library (C8) through the pure geometry of `layout.ts`. Every text is
+ * a text node of a formatted value (R21); no data reaches an attribute that loads a URL. The
+ * legend sends `toggleSeries {id}`, a chosen bar or point `select {key}`.
  */
 
+import type { RenderModelChart } from '@kn/protocol';
 import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import type { RowPath } from '../data-table/format.ts';
-import { CALENDAR_UNITS, type CalendarUnit } from '../date-range/model.ts';
-import { formatValue, type ValueFormat } from '../format/value.ts';
-import { useViewSource } from '../view-runtime/sourcePort.ts';
-import { useStateEntry, ViewStateContext } from '../view-runtime/statePort.ts';
-import { chartLayout } from './layout.ts';
-import {
-  type ChartKind,
-  type ChartMeasure,
-  type ChartModel,
-  chartIsEmpty,
-  chartSeries,
-  chartSummary,
-  type NullMode,
-  type XType,
-  type XValue,
-} from './model.ts';
+import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import { type ChartKind, chartGeometry, type ReadyChart } from './layout.ts';
 
 export type ChartHeight = 'sm' | 'md' | 'lg';
-
-export interface ChartProps {
-  /** The figure's caption and accessible name. */
-  readonly title: string;
-  /** A declared view source. */
-  readonly source: string;
-  readonly rows: RowPath;
-  readonly x: RowPath;
-  readonly xLabel?: RowPath | undefined;
-  readonly xType?: XType | undefined;
-  readonly measures: readonly ChartMeasure[];
-  readonly seriesBy?: RowPath | undefined;
-  readonly seriesLabel?: RowPath | undefined;
-  readonly points?: RowPath | undefined;
-  readonly kind?: ChartKind | undefined;
-  readonly stacked?: boolean | undefined;
-  readonly nulls?: NullMode | undefined;
-  readonly maxSeries?: number | undefined;
-  readonly maxPoints?: number | undefined;
-  readonly height?: ChartHeight | undefined;
-  /** A string state entry: choosing a bar or point writes its raw x key (R20). */
-  readonly selectState?: string | undefined;
-  /** Fired when a bar or point is chosen. */
-  readonly onSelect?: (() => void) | undefined;
-  readonly testId?: string | undefined;
-}
 
 /** The drawing's height in pixels, per `height` (R22). */
 export const CHART_HEIGHTS: Readonly<Record<ChartHeight, number>> = { sm: 160, md: 240, lg: 360 };
@@ -104,22 +56,6 @@ const DASHES = [undefined, '6 3', '2 3', '8 3 2 3', '1 2', '10 4', '4 4', '6 2 2
 
 const slot = (index: number) => index % STROKE.length;
 
-function hostLocale(): string {
-  return new Intl.DateTimeFormat().resolvedOptions().locale;
-}
-
-function bucketOf(result: unknown): CalendarUnit | undefined {
-  const data = typeof result === 'object' && result !== null ? (result as { data?: unknown }).data : undefined;
-  const attributes =
-    typeof data === 'object' && data !== null
-      ? (data as { attributes?: { timeBucket?: unknown } }).attributes
-      : undefined;
-  const unit = attributes?.timeBucket;
-  return typeof unit === 'string' && (CALENDAR_UNITS as readonly string[]).includes(unit)
-    ? (unit as CalendarUnit)
-    : undefined;
-}
-
 /** The container's width, through the web host's `ResizeObserver` (R22). */
 function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -141,120 +77,76 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   return [ref, width];
 }
 
-/** A bar, line or area chart of a view source (kn-dev spec p2/43). */
-export function Chart(props: ChartProps): ReactNode {
-  const { source, height = 'md', testId = 'kn-chart' } = props;
+type XValue = ReadyChart['xValues'][number];
+
+const HEIGHTS: readonly string[] = ['sm', 'md', 'lg'];
+const KINDS: readonly string[] = ['bar', 'line', 'area'];
+
+/** `kn.chart` in a view: a bar, line or area chart of a view source (kn-dev spec p2/43). */
+export function ChartNode({ props, model, dispatch }: ViewComponentProps<RenderModelChart>): ReactNode {
   const t = useT();
-  const port = useViewSource();
-  const status = port?.status(source) ?? { kind: 'missing' as const };
-  if (status.kind === 'pending') {
+  const testId = 'kn-chart';
+  const title = typeof props.title === 'string' ? props.title : '';
+  const height = (HEIGHTS.includes(props.height as string) ? props.height : 'md') as ChartHeight;
+  if (model === undefined || model.data === 'pending' || model.data === undefined) {
     return (
       <figure data-testid={testId} aria-busy="true" className="flex flex-col gap-2">
-        <figcaption className="font-medium text-sm">{props.title}</figcaption>
+        <figcaption className="font-medium text-sm">{title}</figcaption>
         <Skeleton testId={`${testId}-loading`} className={`${HEIGHT_CLASS[height]} w-full`} />
       </figure>
     );
   }
-  if (status.kind === 'error') {
+  if (model.data === 'error') {
     return (
       <ErrorMessage
         testId={`${testId}-error`}
         title={t('blocks.chart.failed')}
-        onRetry={() => port?.retry(source)}
+        onRetry={() => dispatch('$retry')}
         retryLabel={t('blocks.view.retry')}
       />
     );
   }
-  const result = status.kind === 'value' ? status.value : null;
-  return <ChartFigure {...props} result={result} />;
+  return (
+    <ChartFigure
+      model={model as ReadyChart}
+      title={title}
+      height={height}
+      kind={(KINDS.includes(props.kind as string) ? props.kind : 'bar') as ChartKind}
+      stacked={props.stacked === true}
+      dispatch={dispatch}
+      testId={testId}
+    />
+  );
 }
 
-function ChartFigure({
-  title,
-  result,
-  rows,
-  x,
-  xLabel,
-  xType = 'category',
-  measures,
-  seriesBy,
-  seriesLabel,
-  points,
-  kind = 'bar',
-  stacked = false,
-  nulls = 'gap',
-  maxSeries,
-  maxPoints,
-  height = 'md',
-  selectState,
-  onSelect,
-  testId = 'kn-chart',
-}: ChartProps & { readonly result: unknown }): ReactNode {
+interface FigureProps {
+  readonly model: ReadyChart;
+  readonly title: string;
+  readonly height: ChartHeight;
+  readonly kind: ChartKind;
+  readonly stacked: boolean;
+  readonly dispatch: (name: string, payload?: unknown) => void;
+  readonly testId: string;
+}
+
+function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: FigureProps): ReactNode {
   const t = useT();
-  const statePort = useContext(ViewStateContext);
-  const selection = useStateEntry(selectState ?? '');
   const [ref, width] = useWidth();
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [cursor, setCursor] = useState<number | null>(null);
   const [tableShown, setTableShown] = useState(false);
-  const timeZone = statePort?.clock().timeZone ?? 'UTC';
-  const locale = hostLocale();
-  const model: ChartModel = useMemo(
-    () =>
-      chartSeries(result, {
-        rows,
-        x,
-        xLabel,
-        xType,
-        measures,
-        seriesBy,
-        seriesLabel,
-        points,
-        kind,
-        stacked,
-        nulls,
-        maxSeries,
-        maxPoints,
-      }),
-    [
-      result,
-      rows,
-      x,
-      xLabel,
-      xType,
-      measures,
-      seriesBy,
-      seriesLabel,
-      points,
-      kind,
-      stacked,
-      nulls,
-      maxSeries,
-      maxPoints,
-    ],
-  );
   const pixels = CHART_HEIGHTS[height];
-  const bucket = bucketOf(result);
   const layout = useMemo(
-    () => chartLayout(model, { width, height: pixels }, { kind, stacked, timeZone, locale, bucket, hidden }),
-    [model, width, pixels, kind, stacked, timeZone, locale, bucket, hidden],
+    () => chartGeometry(model, { width, height: pixels }, { kind, stacked }),
+    [model, width, pixels, kind, stacked],
   );
-  const context = { locale, timeZone };
+  const hidden = new Set(model.hidden);
   const empty = t('blocks.chart.emptyKey');
   const seriesName = (index: number) => model.series[index]?.label ?? empty;
-  const xText = (value: XValue | undefined): string => {
-    if (value === undefined) return '';
-    if (value.label !== null) return value.label;
-    if (value.empty) return empty;
-    return value.time === null ? String(value.key) : formatValue(value.time, { kind: 'datetime' }, context);
-  };
-  const valueText = (seriesIndex: number, xIndex: number): string => {
-    const series = model.series[seriesIndex];
-    return formatValue(series?.raw[xIndex] ?? null, series?.format, context);
-  };
-  const summary = chartSummary(model, kind);
+  const xText = (value: XValue | undefined): string => (value === undefined ? '' : (value.text ?? empty));
+  const valueText = (seriesIndex: number, xIndex: number): string => model.series[seriesIndex]?.texts[xIndex] ?? '';
+  const summaryX = (value: unknown): string => xText(value === null ? undefined : (value as XValue | undefined));
 
-  if (chartIsEmpty(model)) {
+  if (model.empty) {
     return (
       <figure data-testid={testId} className="flex flex-col gap-2">
         <figcaption className="font-medium text-sm">{title}</figcaption>
@@ -270,21 +162,17 @@ function ChartFigure({
 
   const name = t('blocks.chart.summary', {
     title,
-    kind: t(`blocks.chart.kind.${summary.kind}`),
-    series: summary.series.map((label) => label ?? empty).join(', '),
-    count: summary.pointCount,
-    first: xText(summary.first ?? undefined),
-    last: xText(summary.last ?? undefined),
+    kind: t(`blocks.chart.kind.${model.summary.kind}`),
+    series: model.summary.series.map((label) => (typeof label === 'string' ? label : empty)).join(', '),
+    count: model.summary.pointCount,
+    first: summaryX(model.summary.first),
+    last: summaryX(model.summary.last),
   });
 
   function choose(xIndex: number): void {
     const value = model.xValues[xIndex];
     if (value === undefined) return;
-    if (selectState !== undefined) {
-      const key = value.key === null ? null : String(value.key);
-      selection.write(key === null || key === selection.value ? null : key);
-    }
-    onSelect?.();
+    dispatch('select', { key: value.key ?? null });
   }
 
   function onKeyDown(event: KeyboardEvent<SVGSVGElement>): void {
@@ -306,19 +194,6 @@ function ChartFigure({
     }
   }
 
-  function toggle(id: string): void {
-    setHidden((current) => {
-      const next = new Set(current);
-      if (next.has(id)) {
-        next.delete(id);
-      } else if (model.series.length - next.size > 1) {
-        // At least one series stays shown (R19).
-        next.add(id);
-      }
-      return next;
-    });
-  }
-
   const shown = model.series.map((series, index) => ({ series, index })).filter(({ series }) => !hidden.has(series.id));
   const cursorText =
     cursor === null
@@ -338,7 +213,7 @@ function ChartFigure({
                 type="button"
                 data-testid={`${testId}-legend-item`}
                 aria-pressed={!hidden.has(series.id)}
-                onClick={() => toggle(series.id)}
+                onClick={() => dispatch('toggleSeries', { id: series.id })}
                 className="flex items-center gap-1 aria-[pressed=false]:opacity-50"
               >
                 <svg width="16" height="8" aria-hidden="true" className="shrink-0">
@@ -417,7 +292,7 @@ function ChartFigure({
                   <rect
                     key={bar.xIndex}
                     data-testid={`${testId}-mark`}
-                    data-x={bar.xKey === null ? '' : String(bar.xKey)}
+                    data-x={keyText(model.xValues[bar.xIndex])}
                     x={bar.x}
                     y={bar.y}
                     width={bar.width}
@@ -531,7 +406,7 @@ function ChartFigure({
 }
 
 function keyText(value: XValue | undefined): string {
-  return value === undefined || value.key === null ? '' : String(value.key);
+  return value === undefined || value.key === null || value.key === undefined ? '' : String(value.key);
 }
 
-export type { ChartKind, ChartMeasure, NullMode, ValueFormat, XType };
+export type { ChartKind };

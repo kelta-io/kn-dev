@@ -1,8 +1,10 @@
+import type { RenderModelModuleRouteButton } from '@kn/protocol';
 import { useApi } from '@kn/sdk/react';
 import { Button, useMessages, useT } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog.tsx';
 import { useBlocks } from '../context.tsx';
+import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { errorMessageKey, findModuleRoute, firstError, type ModuleRouteRef, redirectTarget } from './redirect.ts';
 
 const JSON_API = 'application/vnd.api+json';
@@ -118,19 +120,53 @@ export function ModuleRouteButton({
   }
 
   return (
+    <RouteButton
+      testId={testId}
+      label={label}
+      busy={busy}
+      error={error}
+      dialog={
+        confirm === undefined ? null : (
+          <ConfirmDialog
+            open={asking}
+            onOpenChange={setAsking}
+            title={label}
+            description={t(confirm)}
+            confirmLabel={label}
+            onConfirm={call}
+          />
+        )
+      }
+      onClick={() => {
+        if (confirm === undefined) {
+          void call();
+        } else {
+          setAsking(true);
+        }
+      }}
+    />
+  );
+}
+
+/** The button, its error and its question: what both entries draw. */
+function RouteButton({
+  testId,
+  label,
+  busy,
+  error,
+  dialog,
+  onClick,
+}: {
+  readonly testId: string;
+  readonly label: string;
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly dialog: ReactNode;
+  readonly onClick: () => void;
+}): ReactNode {
+  return (
     <div className="flex flex-col items-start gap-2">
-      <Button
-        testId={testId}
-        disabled={busy}
-        aria-busy={busy}
-        onClick={() => {
-          if (confirm === undefined) {
-            void call();
-          } else {
-            setAsking(true);
-          }
-        }}
-      >
+      <Button testId={testId} disabled={busy} aria-busy={busy} onClick={onClick}>
         {label}
       </Button>
       {error === null ? null : (
@@ -138,16 +174,48 @@ export function ModuleRouteButton({
           {error}
         </p>
       )}
-      {confirm === undefined ? null : (
-        <ConfirmDialog
-          open={asking}
-          onOpenChange={setAsking}
-          title={label}
-          description={t(confirm)}
-          confirmLabel={label}
-          onConfirm={call}
-        />
-      )}
+      {dialog}
     </div>
+  );
+}
+
+/**
+ * `kn.module-route-button` in a view (kn-dev spec p4/12 C20, p2/46 R25, R44): the core finds the
+ * route, makes the call, checks a redirect's host and opens it (`openExternal`); this draws
+ * `render-models/kn.module-route-button.v1` and sends `click`, then `confirm` or `cancel` when the
+ * model asks.
+ */
+export function ModuleRouteButtonNode({
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelModuleRouteButton>): ReactNode {
+  if (model === undefined || !model.shown) {
+    return null;
+  }
+  const label = typeof props.label === 'string' ? props.label : '';
+  const asking = model.confirm;
+  return (
+    <RouteButton
+      testId="module-route-button"
+      label={label}
+      busy={model.busy}
+      error={model.error}
+      dialog={
+        typeof props.confirm === 'string' ? (
+          <ConfirmDialog
+            open={asking !== null}
+            onOpenChange={(open) => {
+              if (!open) dispatch('cancel');
+            }}
+            title={asking?.title ?? label}
+            description={asking?.description ?? ''}
+            confirmLabel={asking?.confirmLabel ?? label}
+            onConfirm={async () => dispatch('confirm')}
+          />
+        ) : null
+      }
+      onClick={() => dispatch('click')}
+    />
   );
 }

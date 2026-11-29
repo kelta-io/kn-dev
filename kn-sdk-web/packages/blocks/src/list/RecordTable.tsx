@@ -26,7 +26,7 @@ import type { SortLevel } from './state.ts';
 
 /** The first column stays in place when the table scrolls sideways (spec p2/28 C9). */
 export const STICKY_CELL = 'sticky left-0 z-[1] bg-surface';
-const STICKY_HEADER = 'sticky left-0 z-20 bg-muted';
+export const STICKY_HEADER = 'sticky left-0 z-20 bg-muted';
 
 export interface TableGroup {
   /** The group's value as text; null groups under "—". */
@@ -236,7 +236,7 @@ export function RecordTable({
   );
 }
 
-interface SortableHeaderProps {
+export interface SortableHeaderProps {
   readonly field: string;
   readonly label: string;
   readonly className?: string | undefined;
@@ -251,7 +251,15 @@ interface SortableHeaderProps {
  * A sortable header: a button that sorts; Shift-click or Shift+Enter adds a level. ARIA:
  * `aria-sort` on the first level's header cell.
  */
-function SortableHeader({ field, label, className, direction, first, badge, onSort }: SortableHeaderProps): ReactNode {
+export function SortableHeader({
+  field,
+  label,
+  className,
+  direction,
+  first,
+  badge,
+  onSort,
+}: SortableHeaderProps): ReactNode {
   const icon = direction === 'asc' ? 'arrow-up' : direction === 'desc' ? 'arrow-down' : 'arrow-up-down';
   const ariaSort = first && direction !== undefined ? (direction === 'asc' ? 'ascending' : 'descending') : 'none';
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void {

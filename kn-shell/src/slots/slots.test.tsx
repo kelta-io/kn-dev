@@ -50,8 +50,29 @@ function render(name: string, nodes: readonly unknown[]): Response {
   });
 }
 
+// The core draws a field of a known type only.
+const FIELD_TYPES = () =>
+  list(
+    [
+      {
+        type: 'field-types',
+        id: 'STRING',
+        attributes: {
+          key: 'STRING',
+          displayName: 'Text',
+          renderer: 'text',
+          formatter: null,
+          storageType: 'string',
+          companions: [],
+          active: true,
+        },
+      },
+    ],
+    '/api/field-types',
+  );
+
 const API: Readonly<Record<string, ApiHandler>> = {
-  'GET /api/field-types': () => list([], '/api/field-types'),
+  'GET /api/field-types': () => FIELD_TYPES(),
   'GET /api/collection-definitions/events': () =>
     jsonApi(200, {
       data: {
@@ -317,7 +338,7 @@ describe('a record route', () => {
 
   it('renders the assigned detail.page view with the route names from the host', async () => {
     const { wrap, ack } = realtime();
-    const fieldTypes = vi.fn(() => list([], '/api/field-types'));
+    const fieldTypes = vi.fn(FIELD_TYPES);
     renderShell(RECORD, {
       wrap,
       api: {
@@ -341,8 +362,9 @@ describe('a record route', () => {
     await waitFor(() => expect(fieldTypes).toHaveBeenCalledTimes(1));
     await ack();
     expect(await screen.findByRole('heading', { name: 'Arranged' })).toBeInTheDocument();
-    expect(fieldTypes).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: /edit what/i })).toBeInTheDocument();
+    // The page's own read, then the core's: a view's blocks read through the core (spec p2/46).
+    expect(fieldTypes).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('button', { name: /edit what/i })).toBeInTheDocument();
     expect(screen.getByTestId('edit-button')).toHaveAttribute('href', expect.stringContaining('/app/o/events/e1/edit'));
     expect(screen.queryByTestId('field-values')).not.toBeInTheDocument();
   });
@@ -374,8 +396,14 @@ describe('a record route', () => {
   it('gives a view route that asks its slots: the page slot replaces the view (R19)', async () => {
     const { sockets, create } = fakeSockets();
     const acked = new Set<string>();
+    const opened = new Set<unknown>();
+    // The view's close can empty the socket, so the slot's view may watch on a fresh one: open each.
     const ackAll = (): void => {
       for (const socket of sockets) {
+        if (!opened.has(socket)) {
+          opened.add(socket);
+          act(() => socket.serverOpen());
+        }
         const frames = socket.sent as { type: string; subscriptionId: string }[];
         for (const frame of frames.filter((item) => item.type === 'view.subscribe')) {
           if (!acked.has(frame.subscriptionId)) {
@@ -410,7 +438,6 @@ describe('a record route', () => {
       slotAssignments: [VIEW_ROUTE_PAGE],
     });
     await waitFor(() => expect(sockets).toHaveLength(1));
-    act(() => sockets[0]?.serverOpen());
     await waitFor(() => {
       ackAll();
       expect(document.querySelector('main')?.textContent ?? '').toContain('Arranged');

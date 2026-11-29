@@ -16,16 +16,16 @@ use crate::display::{References, field_display, message, reference_of};
 use crate::egress::Request;
 use crate::fields::{
     Converted, FieldTypes, companion_values, companions_of, display_value, field_label,
-    field_value, from_control_value, is_audit_field, is_editable, name_of, object_permission,
-    readable_fields, renderer_of, storage_of, to_control_value,
+    field_value, fields_of, from_control_value, is_audit_field, is_editable, name_of,
+    object_permission, readable_fields, renderer_of, storage_of, to_control_value,
 };
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
 use crate::models::record_list::{
     deleting_model, error_of, link, read_reference_targets, route_name,
 };
-use crate::models::record_page;
 use crate::models::record_write::{self, SaveError};
+use crate::models::{record_form, record_page};
 
 pub(crate) const KEY: &str = "kn.record-detail";
 const RECORD_STEP: &str = "record";
@@ -34,6 +34,77 @@ const DELETE_STEP: &str = "delete";
 const MAX_INCLUDE: usize = 10;
 const DETAILS_TAB: &str = "details";
 const HISTORY_TAB: &str = "history";
+
+/// The detail's props with the record page's `routes` and `actions` where the view names none
+/// (the shell's `RecordPageProvider`): the manifest's `kn.record-detail` route row of this
+/// collection, by its literal `collection` param, else the first of the session's area whose
+/// `collection` is bound to the route.
+pub(crate) fn with_page_fallbacks(
+    env: &Env<'_>,
+    area: &str,
+    props: &Map<String, Value>,
+) -> Map<String, Value> {
+    let lacks = |name: &str| !props.get(name).is_some_and(|value| !value.is_null());
+    if !lacks("routes") && !lacks("actions") {
+        return props.clone();
+    }
+    let Some(collection) = collection_of(props) else {
+        return props.clone();
+    };
+    let rows: Vec<&Value> = env
+        .manifest
+        .get("routes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| {
+            row["target"]["kind"] == "component"
+                && row["target"]["ref"] == KEY
+                && row["enabled"] != Value::Bool(false)
+        })
+        .collect();
+    let row = rows
+        .iter()
+        .find(|row| row["target"]["params"]["collection"] == collection)
+        .or_else(|| {
+            rows.iter().find(|row| {
+                row["target"]["params"]["collection"]
+                    .get("$route")
+                    .is_some()
+                    && str_of(row, "area").is_none_or(|own| own == area)
+            })
+        });
+    let Some(params) = row.map(|row| &row["target"]["params"]) else {
+        return props.clone();
+    };
+    let mut out = props.clone();
+    for name in ["routes", "actions"] {
+        if lacks(name) && !params[name].is_null() {
+            out.insert(name.to_owned(), params[name].clone());
+        }
+    }
+    out
+}
+
+/// The route's record actions (`props.actions`), each with its `recordActions.<key>` label.
+fn record_actions(env: &Env<'_>, props: &Map<String, Value>) -> Vec<Value> {
+    props
+        .get("actions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|key| {
+            object([
+                ("key", Value::from(key)),
+                (
+                    "label",
+                    Value::from(message(env, &format!("recordActions.{key}"), &[])),
+                ),
+            ])
+        })
+        .collect()
+}
 
 pub(crate) fn collection_of(props: &Map<String, Value>) -> Option<&str> {
     props
@@ -92,6 +163,24 @@ pub(crate) fn resume(
     node: &str,
     props: &Map<String, Value>,
 ) {
+    if phase(controller, node) == "ready" {
+        // An inline edit's search that waited for its target's definition goes now.
+        let fields = schema_types(controller, props)
+            .map(|(schema, _)| fields_of(&schema).to_vec())
+            .unwrap_or_default();
+        for (field, text, target) in record_form::waiting_searches(controller, node, &fields) {
+            record_form::reference_search(
+                controller,
+                io,
+                node,
+                &target,
+                &field,
+                &text,
+                &Value::Null,
+            );
+        }
+        return;
+    }
     if phase(controller, node) != "loading" {
         return;
     }
@@ -253,6 +342,9 @@ pub(crate) fn answered(
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
         DELETE_STEP => delete_answered(controller, io, env, node, &props, reply),
+        _ if record_form::is_search_step(step) => {
+            record_form::search_answered(controller, io, node, step, reply);
+        }
         _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
     }
 }
@@ -384,6 +476,24 @@ pub(crate) fn field_model(
                 )),
             ),
         ]);
+        // A picklist's choices and a reference's search, as a form's control has them.
+        match renderer_of(shown, &types) {
+            "picklist" | "multi_picklist" => {
+                let values = record["attributes"]
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                out["editing"]["options"] =
+                    record_form::picklist_options(shown, &editing["value"], &values);
+                out["editing"]["free"] =
+                    Value::Bool(shown["picklist"]["restricted"] == Value::Bool(false));
+            }
+            "reference" => {
+                out["editing"]["reference"] =
+                    record_form::reference_model(controller, env, detail, shown, &editing["value"]);
+            }
+            _ => {}
+        }
     }
     out
 }
@@ -468,6 +578,8 @@ pub(crate) fn field_event(
                 .unwrap_or(Value::Null);
             let companions = companion_values(shown, companions_of(shown, &types), &record);
             let control = to_control_value(renderer, &original, &companions, env.time_zone);
+            // A new edit starts with no search of an earlier one.
+            controller.set_local(io, detail, &format!("search:{field_name}"), Value::Null);
             controller.set_local(
                 io,
                 detail,
@@ -484,6 +596,27 @@ pub(crate) fn field_event(
                 editing["value"] = payload.get("value").cloned().unwrap_or(Value::Null);
                 editing["error"] = Value::Null;
                 controller.set_local(io, detail, "editing", editing);
+            }
+        }
+        "search" => {
+            // The open edit's reference search (`search {field, text}`).
+            if editing.is_some() && renderer == "reference" {
+                let target = str_of(&shown["reference"], "target")
+                    .unwrap_or_default()
+                    .to_owned();
+                let text = payload
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                record_form::reference_search(
+                    controller,
+                    io,
+                    detail,
+                    &target,
+                    &field_name,
+                    text,
+                    &Value::Null,
+                );
             }
         }
         "cancelField" => {
@@ -654,6 +787,15 @@ fn delete_answered(
         controller.set_local(io, node, "deleting", next);
         return;
     }
+    // A read-only collection closes the dialog with a toast (today's `ConfirmDialog`).
+    if error["status"] == 403 && str_of(&error, "code") == Some("READ_ONLY_COLLECTION") {
+        controller.set_local(io, node, "deleting", Value::Null);
+        let text = str_of(&error, "detail")
+            .map(str::to_owned)
+            .unwrap_or_else(|| message(env, "blocks.error.title", &[]));
+        toast(io, "error", text);
+        return;
+    }
     let mut failed = deleting;
     failed["error"] = error;
     controller.set_local(io, node, "deleting", failed);
@@ -673,7 +815,7 @@ pub(crate) fn event(
     };
     let collection = collection_of(props).unwrap_or_default().to_owned();
     match name {
-        "editField" | "fieldChange" | "cancelField" | "commitField" => {
+        "editField" | "fieldChange" | "cancelField" | "commitField" | "search" => {
             let target = payload
                 .get("field")
                 .and_then(Value::as_str)
@@ -776,6 +918,22 @@ pub(crate) fn event(
             controller.set_local(io, node, "deleting", Value::Null);
             true
         }
+        "action" => {
+            // A route's record action (R25): the host runs it with the record as read; only a
+            // key the model lists is taken.
+            let key = payload
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let listed = props
+                .get("actions")
+                .and_then(Value::as_array)
+                .is_some_and(|actions| actions.iter().any(|action| action == key));
+            if let (true, Some(record)) = (listed, record_of(controller, node)) {
+                controller.record_action(io, node, key, record);
+            }
+            true
+        }
         _ => record_page::related_event(controller, io, env, node, name, payload),
     }
 }
@@ -800,6 +958,7 @@ fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) ->
     let mut tabs = Vec::new();
     for child in slot_nodes(controller, node, "tabs").unwrap_or_default() {
         if str_of(&child, "type") != Some(record_page::SECTION_KEY)
+            || record_page::is_group(&child)
             || !matches!(
                 controller.visibility(&child, env),
                 Resolved::Value(Value::Bool(true))
@@ -922,22 +1081,30 @@ pub(crate) fn model(
             ("tone", Value::from("danger")),
         ]));
     }
-    for key in props
-        .get("actions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
-        menu.push(object([
-            ("key", Value::from(key)),
-            (
-                "label",
-                Value::from(message(env, &format!("recordActions.{key}"), &[])),
-            ),
-        ]));
-    }
+    let actions = record_actions(env, props);
+    menu.extend(actions.iter().cloned());
     model["menu"] = Value::Array(menu);
+    model["actions"] = Value::Array(actions);
+    // What a host's record action dialog and the activity panel and history read (R25).
+    model["record"] = record.clone();
+    // The read's ETag: a host block in a slot that writes the record sends it as `If-Match`.
+    model["etag"] = controller
+        .local(node, "etag")
+        .filter(|etag| etag.is_string())
+        .cloned()
+        .unwrap_or(Value::Null);
+    model["collection"] = Value::from(collection);
+    model["systemCollection"] = Value::Bool(schema["systemCollection"] == Value::Bool(true));
+    model["trackHistory"] = Value::Bool(schema["trackHistory"] == Value::Bool(true));
+    // The header's favorite: the record's own page.
+    model["favorite"] = link(
+        env,
+        route_name(props, "detail"),
+        Map::from_iter([
+            ("collection".to_owned(), Value::from(collection)),
+            ("id".to_owned(), Value::from(id)),
+        ]),
+    );
     model["menuLabel"] = text("blocks.detail.moreActions");
     if !has_body(controller, node) {
         let fields: Vec<Value> = page_fields(&schema, env)
@@ -966,6 +1133,23 @@ pub(crate) fn model(
         });
         model["tabsLabel"] = text("blocks.detail.tabs");
         model["groups"] = Value::Array(groups);
+    }
+    // The `tabs` slot's groups (sections of sections), drawn below the fields as collapsible
+    // groups of their own tabs, not as tabs.
+    let related_groups: Vec<Value> = slot_nodes(controller, node, "tabs")
+        .unwrap_or_default()
+        .iter()
+        .filter(|child| {
+            record_page::is_group(child)
+                && matches!(
+                    controller.visibility(child, env),
+                    Resolved::Value(Value::Bool(true))
+                )
+        })
+        .filter_map(|child| str_of(child, "id").map(Value::from))
+        .collect();
+    if !related_groups.is_empty() {
+        model["relatedGroups"] = Value::Array(related_groups);
     }
     let rail = slot_nodes(controller, node, "rail").unwrap_or_default();
     model["rail"] = Value::Bool(!rail.is_empty() && record_page::any_shows(controller, env, &rail));

@@ -345,7 +345,21 @@ fn pref_key(controller: &Controller, node: &str) -> String {
     format!("{}/{node}", controller.view)
 }
 
-fn in_tabs(controller: &Controller, node: &str) -> bool {
+/// A section whose children are all sections: in the detail's `tabs` slot it is a group of
+/// tabs (its children), not one tab.
+pub(crate) fn is_group(node: &Value) -> bool {
+    let children = node["slots"]["children"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    str_of(node, "type") == Some(SECTION_KEY)
+        && !children.is_empty()
+        && children
+            .iter()
+            .all(|child| str_of(child, "type") == Some(SECTION_KEY))
+}
+
+/// Directly in the detail's `tabs` slot.
+fn in_detail_tabs(controller: &Controller, node: &str) -> bool {
     controller.parent_of(node).is_some_and(|(parent, slot)| {
         slot == "tabs"
             && controller
@@ -353,6 +367,47 @@ fn in_tabs(controller: &Controller, node: &str) -> bool {
                 .and_then(|node| str_of(node, "type"))
                 == Some(DETAIL_KEY)
     })
+}
+
+/// The group (a section in the detail's `tabs` slot) this section is a tab of.
+fn group_of(controller: &Controller, node: &str) -> Option<String> {
+    let (parent, slot) = controller.parent_of(node)?;
+    (slot == "children"
+        && in_detail_tabs(controller, parent)
+        && controller.node(parent).is_some_and(is_group))
+    .then(|| parent.to_owned())
+}
+
+/// A tab: a section in the detail's `tabs` slot that is not a group, or a group's section.
+fn in_tabs(controller: &Controller, node: &str) -> bool {
+    let grouped = controller.node(node).is_some_and(is_group);
+    (in_detail_tabs(controller, node) && !grouped) || group_of(controller, node).is_some()
+}
+
+/// A group's tabs: its shown sections, by node id.
+fn group_tabs(controller: &Controller, env: &Env<'_>, node: &str) -> Vec<Value> {
+    controller
+        .node(node)
+        .and_then(|definition| definition["slots"]["children"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|child| {
+            matches!(
+                controller.visibility(child, env),
+                crate::controller::Resolved::Value(Value::Bool(true))
+            )
+        })
+        .map(|child| {
+            let id = str_of(child, "id").unwrap_or_default();
+            object([
+                ("name", Value::from(id)),
+                (
+                    "label",
+                    Value::from(child["props"]["title"].as_str().unwrap_or(id)),
+                ),
+            ])
+        })
+        .collect()
 }
 
 pub(crate) fn section_model(
@@ -389,6 +444,18 @@ pub(crate) fn section_model(
     if in_tabs(controller, node) {
         model["tab"] = Value::from(node);
         return model;
+    }
+    // A group in the detail's tabs: a collapsible section of its own tabs (today's vertical group).
+    if in_detail_tabs(controller, node) {
+        let tabs = group_tabs(controller, env, node);
+        let names: Vec<&str> = tabs.iter().filter_map(|tab| str_of(tab, "name")).collect();
+        let wanted = controller.local(node, "tab").and_then(Value::as_str);
+        let shown = wanted
+            .filter(|wanted| names.contains(wanted))
+            .or_else(|| names.first().copied())
+            .map_or(Value::Null, Value::from);
+        model["groupTab"] = shown;
+        model["groupTabs"] = Value::Array(tabs);
     }
     model["collapsed"] = Value::Bool(collapsed);
     if let Some(title) = title {
@@ -427,7 +494,15 @@ pub(crate) fn section_event(
     node: &str,
     props: &Map<String, Value>,
     name: &str,
+    payload: &Value,
 ) -> bool {
+    if name == "groupTab" {
+        if in_detail_tabs(controller, node) && !in_tabs(controller, node) {
+            let tab = payload.get("name").cloned().unwrap_or(Value::Null);
+            controller.set_local(io, node, "tab", tab);
+        }
+        return true;
+    }
     if name != "toggle" || in_tabs(controller, node) || props.get("title").is_none() {
         return name == "toggle";
     }

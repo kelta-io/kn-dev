@@ -184,6 +184,21 @@ pub(crate) struct Limits {
     pub(crate) max_actions_per_event: u64,
 }
 
+/// The seeded defaults of the `ui.views.*` limits (kn-core's settings): the limits of a session
+/// with no render read, a component target's (spec p2/46 R37).
+pub(crate) const DEFAULT_LIMITS: Limits = Limits {
+    max_bytes: 262_144,
+    max_nodes: 500,
+    max_depth: 32,
+    max_sources: 12,
+    max_actions: 64,
+    max_source_concurrency: 4,
+    max_source_page_size: 200,
+    max_binding_segments: 16,
+    source_timeout_ms: 5000,
+    max_actions_per_event: 8,
+};
+
 /// The schema ceilings of `view-render.v1`: each effective limit is at least 1 and at most this.
 const LIMIT_CEILINGS: [(&str, u64); 10] = [
     ("maxBytes", 16_777_216),

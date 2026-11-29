@@ -8,6 +8,15 @@ export interface RecordConflictDialogProps {
   /** Close the prompt and keep the edits. */
   readonly onKeepEditing: () => void;
   readonly busy?: boolean | undefined;
+  /** The prompt's words as the shared core resolved them (a view node); default the message keys. */
+  readonly copy?:
+    | {
+        readonly title: string;
+        readonly description: string;
+        readonly keepEditing: string;
+        readonly reload: string;
+      }
+    | undefined;
 }
 
 /**
@@ -20,6 +29,7 @@ export function RecordConflictDialog({
   onReload,
   onKeepEditing,
   busy = false,
+  copy,
 }: RecordConflictDialogProps): ReactNode {
   const t = useT();
   return (
@@ -30,16 +40,16 @@ export function RecordConflictDialog({
           onKeepEditing();
         }
       }}
-      title={t('blocks.conflict.title')}
-      description={t('blocks.conflict.description')}
+      title={copy?.title ?? t('blocks.conflict.title')}
+      description={copy?.description ?? t('blocks.conflict.description')}
       testId="record-conflict-dialog"
       footer={
         <>
           <Button variant="secondary" onClick={onKeepEditing}>
-            {t('blocks.conflict.keep')}
+            {copy?.keepEditing ?? t('blocks.conflict.keep')}
           </Button>
           <Button onClick={onReload} disabled={busy} aria-busy={busy || undefined}>
-            {t('blocks.conflict.reload')}
+            {copy?.reload ?? t('blocks.conflict.reload')}
           </Button>
         </>
       }

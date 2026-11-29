@@ -128,7 +128,7 @@
                 "path": "/error",
                 "value": {
                   "code": "VIEW_UNAVAILABLE",
-                  "retryable": false
+                  "retryable": true
                 }
               },
               {

@@ -1,3 +1,4 @@
+import type { RenderModelRecordDetailRelatedList } from '@kn/protocol';
 import { type CollectionQuery, type CollectionSchema, classifyError, fieldValue, type JsonApiResource } from '@kn/sdk';
 import { useCollectionDefinition, useRecords } from '@kn/sdk/react';
 import {
@@ -27,7 +28,8 @@ import {
 } from './fields.ts';
 import { includeRefused, referenceOf, useReferenceLabels } from './hooks.ts';
 import { Pagination } from './list/Pagination.tsx';
-import { RecordContext, type RecordContextValue } from './record-page.tsx';
+import { ModelError, ModelValue, RecordContext, type RecordContextValue } from './record-page.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RelatedListProps {
   /** The child collection. */
@@ -250,6 +252,110 @@ function Rows({
           {t('blocks.related.all', { collection: label })}
         </RouteLink>
       ) : null}
+    </Section>
+  );
+}
+
+/** `kn.related-list` in a view (spec p2/34 R8): the core's page of the nearest detail's children. */
+export function RelatedListNode({
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelRecordDetailRelatedList>): ReactNode {
+  return (
+    <RelatedListView
+      model={model}
+      onPage={(number) => dispatch('page', { number })}
+      onRetry={() => dispatch('retry')}
+    />
+  );
+}
+
+/**
+ * One related list from the core's model, shared by `kn.related-list` and the detail's default
+ * lists: the same DOM as `RelatedList` (`related-list`, `related-row-<i>`, `related-more`).
+ * `hidden` draws nothing.
+ */
+export function RelatedListView({
+  model,
+  onPage,
+  onRetry,
+  testId = 'related-list',
+}: {
+  readonly model: RenderModelRecordDetailRelatedList | undefined;
+  readonly onPage: (number: number) => void;
+  readonly onRetry: () => void;
+  readonly testId?: string | undefined;
+}): ReactNode {
+  if (model === undefined || model.status === 'loading') {
+    return <Loading testId={testId} />;
+  }
+  if (model.status === 'hidden') {
+    return null;
+  }
+  if (model.status === 'error') {
+    return (
+      <div data-testid={testId}>
+        <ModelError error={model.error} what="collection" onRetry={onRetry} />
+      </div>
+    );
+  }
+  if (model.status !== 'ready') {
+    return null;
+  }
+  const { pagination, more } = model;
+  return (
+    <Section testId={testId} title={model.title}>
+      {model.rows.length === 0 ? (
+        <p className="m-0 text-muted-fg text-sm">{model.emptyText}</p>
+      ) : (
+        <Table>
+          <TableHead>
+            <TableRow>
+              {model.columns.map((column) => (
+                <TableHeaderCell key={column.field}>{column.label}</TableHeaderCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {model.rows.map((row, index) => (
+              <TableRow key={row.key} testId={`related-row-${index}`}>
+                {row.cells.map((cell, position) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a row's cells follow its columns
+                  <TableCell key={position}>
+                    {position === 0 && row.link !== null ? (
+                      <RouteLink route={row.link.route} params={row.link.params} className="text-primary underline">
+                        <ModelValue value={cell} linked={false} />
+                      </RouteLink>
+                    ) : (
+                      <ModelValue value={cell} />
+                    )}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {pagination !== undefined && pagination.page !== null && pagination.pages !== null ? (
+        <Pagination
+          page={pagination.page}
+          pages={pagination.pages}
+          count={pagination.total ?? 0}
+          clampedSize={pagination.clampedSize}
+          onPage={onPage}
+          list={model.title}
+        />
+      ) : null}
+      {more === undefined ? null : (
+        <RouteLink
+          route={more.link.route}
+          params={more.link.params}
+          data-testid="related-more"
+          className="text-primary text-sm underline"
+        >
+          {more.label}
+        </RouteLink>
+      )}
     </Section>
   );
 }

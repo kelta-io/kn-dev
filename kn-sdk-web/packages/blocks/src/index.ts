@@ -3,9 +3,8 @@ export { type ApprovalState, approvalState, type PendingApproval } from './appro
 export { ChoiceInput, type ChoiceInputProps, type ChoiceOption } from './ChoiceInput.tsx';
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog.tsx';
 // kn-dev spec p2/43: charts, KPI tiles and date ranges, and their pure models.
-export { CHART_HEIGHTS, Chart, type ChartHeight, type ChartProps } from './chart/Chart.tsx';
-export { type ChartLayout, chartLayout } from './chart/layout.ts';
-export { type ChartModel, chartIsEmpty, chartSeries, chartSummary } from './chart/model.ts';
+export { CHART_HEIGHTS, type ChartHeight, ChartNode as Chart } from './chart/Chart.tsx';
+export { type ChartGeometry, chartGeometry } from './chart/layout.ts';
 export {
   type BlocksContextValue,
   type BlocksFallbacks,
@@ -25,11 +24,11 @@ export {
   useHeldCollection,
 } from './context.tsx';
 export {
-  DataTable,
   type DataTableAction,
   type DataTableColumn,
   type DataTableModuleRoute,
   type DataTableNavigate,
+  DataTableNode as DataTable,
   type DataTableProps,
 } from './data-table/DataTable.tsx';
 export { type CellFormat, formatBytes, formatCell, formatDuration } from './data-table/format.ts';
@@ -73,7 +72,7 @@ export { type FormatContext, formatValue, MISSING, type ValueFormat } from './fo
 export { FormulaEditor, type FormulaEditorProps } from './formula/FormulaEditor.tsx';
 export { htmlText } from './html.ts';
 export { HtmlDocument, type HtmlDocumentProps } from './html-document/HtmlDocument.tsx';
-export { IntervalTree, type IntervalTreeProps } from './interval-tree/IntervalTree.tsx';
+export { IntervalTreeNode as IntervalTree, type IntervalTreeProps } from './interval-tree/IntervalTree.tsx';
 export {
   type FormField,
   type FormSchema,
@@ -94,7 +93,7 @@ export {
   updateListView,
   type ViewKind,
 } from './list/views.ts';
-export { MenuTree, type MenuTreeProps } from './MenuTree.tsx';
+export { MenuTreeNode as MenuTree } from './MenuTree.tsx';
 export { blocksMessages } from './messages.ts';
 export { ModuleRouteButton, type ModuleRouteButtonProps } from './module-route-button/ModuleRouteButton.tsx';
 export type { ModuleRouteRef } from './module-route-button/redirect.ts';
@@ -140,15 +139,7 @@ export {
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
-export {
-  type SectionChild,
-  type SectionContext,
-  type SectionFields,
-  type SectionFormFields,
-  sectionContent,
-} from './section-content.ts';
-export { type StatDelta, statDelta } from './stat/delta.ts';
-export { Stat, type StatProps } from './stat/Stat.tsx';
+export { StatNode as Stat } from './stat/Stat.tsx';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
 export {
@@ -161,6 +152,9 @@ export {
 } from './Tree.tsx';
 export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
 export type { TreeLevel } from './tree/levels.ts';
-export { UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';
+export { UploadPickContext } from './upload-button/pick.ts';
+export { UploadButtonNode as UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';
 export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';
+export { focusControl } from './web/focus.ts';
+export { clientHttp } from './web/host.ts';

@@ -1,5 +1,5 @@
 {
-  "description": "A setup route reads its render at once, beside its watch, with no ack.",
+  "description": "A setup route reads its render at once, beside its watch, with no ack, and arms its re-check tick of ui.manifest.recheck-seconds (default 60 s) once it is drawn (R37).",
   "catalog": [
     {
       "bundle": null,
@@ -234,7 +234,13 @@
             ]
           }
         ],
-        "effects": [],
+        "effects": [
+          {
+            "afterMs": 60000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
         "tree": {
           "contractVersion": 1,
           "session": "s1",

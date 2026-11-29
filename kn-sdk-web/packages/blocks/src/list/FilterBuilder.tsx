@@ -112,41 +112,104 @@ export function FilterBuilder({
     return operators.includes('eq') ? 'eq' : (operators[0] ?? '');
   }
 
+  const panelFields: FilterFieldOption[] = fields.map((field) => ({
+    value: field.name,
+    label: fieldLabel(field),
+    operators: operatorsOf(field).map((op) => ({ value: op, label: t(`blocks.filterBuilder.op.${op}`) })),
+    boolean: rendererOf(field) === 'checkbox',
+    options: (field.picklist?.values ?? [])
+      .filter((option) => option.active !== false)
+      .map((option) => ({ value: option.value, label: option.label ?? option.value })),
+  }));
+  const set = (key: number, change: (row: Row) => Row): void =>
+    update(rows.map((item) => (item.key === key ? change(item) : item)));
+
+  return (
+    <FilterBuilderPanel
+      testId={testId}
+      label={t('blocks.filterBuilder.label')}
+      fields={panelFields}
+      rows={rows}
+      onAdd={() => {
+        next.current += 1;
+        update([...rows, { key: next.current, field: '', op: '', text: '' }]);
+      }}
+      onRemove={(key) => update(rows.filter((item) => item.key !== key))}
+      onField={(key, name) => {
+        const field = fields.find((candidate) => candidate.name === name);
+        set(key, (item) => ({ ...item, field: name, op: defaultOperator(field) }));
+      }}
+      onOperator={(key, op) => set(key, (item) => ({ ...item, op }))}
+      onText={(key, text) => set(key, (item) => ({ ...item, text }))}
+    />
+  );
+}
+
+/** A field the builder offers, with its operators' labels (`FilterBuilder`'s, or a record list model's). */
+export interface FilterFieldOption {
+  readonly value: string;
+  readonly label: string;
+  readonly operators: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  /** A checkbox: the value is Yes or No. */
+  readonly boolean: boolean;
+  /** A picklist's active values, suggested for the value. */
+  readonly options: ReadonlyArray<{ readonly value: unknown; readonly label: unknown }>;
+}
+
+/** One row being written. */
+export interface FilterRowState {
+  readonly key: number;
+  readonly field: string;
+  readonly op: string;
+  readonly text: string;
+}
+
+export interface FilterBuilderPanelProps {
+  readonly label: string;
+  readonly fields: readonly FilterFieldOption[];
+  readonly rows: readonly FilterRowState[];
+  readonly onAdd: () => void;
+  readonly onRemove: (key: number) => void;
+  readonly onField: (key: number, field: string) => void;
+  readonly onOperator: (key: number, op: string) => void;
+  readonly onText: (key: number, text: string) => void;
+  readonly testId?: string | undefined;
+}
+
+/** The builder's rows, drawn from its fields and rows; it decides nothing. */
+export function FilterBuilderPanel({
+  label,
+  fields,
+  rows,
+  onAdd,
+  onRemove,
+  onField,
+  onOperator,
+  onText,
+  testId = 'filter-builder',
+}: FilterBuilderPanelProps): ReactNode {
+  const t = useT();
   return (
     <fieldset data-testid={testId} className="flex min-w-0 flex-col gap-2 border-0 p-0">
-      <legend className="sr-only">{t('blocks.filterBuilder.label')}</legend>
-      {rows.map((row, index) => (
-        <FilterRow
-          key={row.key}
-          index={index}
-          row={row}
-          fields={fields}
-          booleanValue={(() => {
-            const field = fields.find((candidate) => candidate.name === row.field);
-            return row.op === 'isnull' || (field !== undefined && rendererOf(field) === 'checkbox');
-          })()}
-          onField={(name) => {
-            const field = fields.find((candidate) => candidate.name === name);
-            update(
-              rows.map((item) => (item.key === row.key ? { ...item, field: name, op: defaultOperator(field) } : item)),
-            );
-          }}
-          onOperator={(op) => update(rows.map((item) => (item.key === row.key ? { ...item, op } : item)))}
-          onText={(text) => update(rows.map((item) => (item.key === row.key ? { ...item, text } : item)))}
-          onRemove={() => update(rows.filter((item) => item.key !== row.key))}
-        />
-      ))}
+      <legend className="sr-only">{label}</legend>
+      {rows.map((row, index) => {
+        const field = fields.find((candidate) => candidate.value === row.field);
+        return (
+          <FilterRow
+            key={row.key}
+            index={index}
+            row={row}
+            fields={fields}
+            booleanValue={row.op === 'isnull' || field?.boolean === true}
+            onField={(name) => onField(row.key, name)}
+            onOperator={(op) => onOperator(row.key, op)}
+            onText={(text) => onText(row.key, text)}
+            onRemove={() => onRemove(row.key)}
+          />
+        );
+      })}
       <div>
-        <Button
-          variant="secondary"
-          size="sm"
-          testId="filter-add"
-          disabled={fields.length === 0}
-          onClick={() => {
-            next.current += 1;
-            update([...rows, { key: next.current, field: '', op: '', text: '' }]);
-          }}
-        >
+        <Button variant="secondary" size="sm" testId="filter-add" disabled={fields.length === 0} onClick={onAdd}>
           <Icon name="plus" />
           {t('blocks.filterBuilder.add')}
         </Button>
@@ -157,8 +220,8 @@ export function FilterBuilder({
 
 interface FilterRowProps {
   readonly index: number;
-  readonly row: Row;
-  readonly fields: readonly CollectionSchemaField[];
+  readonly row: FilterRowState;
+  readonly fields: readonly FilterFieldOption[];
   readonly booleanValue: boolean;
   readonly onField: (name: string) => void;
   readonly onOperator: (op: string) => void;
@@ -178,8 +241,8 @@ function FilterRow({
 }: FilterRowProps): ReactNode {
   const t = useT();
   const id = useId();
-  const field = fields.find((candidate) => candidate.name === row.field);
-  const options = field?.picklist?.values?.filter((option) => option.active !== false) ?? [];
+  const field = fields.find((candidate) => candidate.value === row.field);
+  const options = field?.options ?? [];
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of one condition's three controls
     <div data-testid={`filter-row-${index}`} role="group" className="flex flex-wrap items-end gap-2">
@@ -188,8 +251,8 @@ function FilterRow({
         <NativeSelect id={`${id}-field`} value={row.field} onChange={(event) => onField(event.target.value)}>
           <option value="">{t('blocks.filterBuilder.chooseField')}</option>
           {fields.map((candidate) => (
-            <option key={candidate.name} value={candidate.name}>
-              {fieldLabel(candidate)}
+            <option key={candidate.value} value={candidate.value}>
+              {candidate.label}
             </option>
           ))}
         </NativeSelect>
@@ -203,9 +266,9 @@ function FilterRow({
           onChange={(event) => onOperator(event.target.value)}
         >
           {field === undefined ? <option value="" /> : null}
-          {(field === undefined ? [] : operatorsOf(field)).map((op) => (
-            <option key={op} value={op}>
-              {t(`blocks.filterBuilder.op.${op}`)}
+          {(field?.operators ?? []).map((op) => (
+            <option key={op.value} value={op.value}>
+              {op.label}
             </option>
           ))}
         </NativeSelect>
@@ -230,8 +293,8 @@ function FilterRow({
             {options.length === 0 ? null : (
               <datalist id={`${id}-options`}>
                 {options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label ?? option.value}
+                  <option key={String(option.value)} value={String(option.value)}>
+                    {String(option.label ?? option.value)}
                   </option>
                 ))}
               </datalist>

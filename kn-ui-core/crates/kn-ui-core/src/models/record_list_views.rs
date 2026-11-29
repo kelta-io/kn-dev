@@ -3024,7 +3024,16 @@ fn body_model(
                                     .position(|level| level["field"] == name_of(field));
                                 object([
                                     ("field", Value::from(name_of(field))),
-                                    ("label", Value::from(field_label(field))),
+                                    (
+                                        "label",
+                                        Value::from(crate::models::record_list::column_label(
+                                            env,
+                                            collection,
+                                            name_of(field),
+                                            field,
+                                            None,
+                                        )),
+                                    ),
                                     ("sortable", Value::Bool(is_sortable(Some(field)))),
                                     (
                                         "sort",

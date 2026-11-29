@@ -322,25 +322,6 @@ fn resolve_props(context: &Context<'_, '_>, entry: &Value, node: &Value) -> Outc
     }
 }
 
-fn is_tab_group(node: &Value) -> bool {
-    if str_of(node, "kind") != Some("component")
-        || str_of(node, "type") != Some("kn.record-section")
-    {
-        return false;
-    }
-    let children = node
-        .get("slots")
-        .and_then(|slots| slots.get("children"))
-        .and_then(Value::as_array);
-    children.is_some_and(|children| {
-        !children.is_empty()
-            && children.iter().all(|child| {
-                str_of(child, "kind") == Some("component")
-                    && str_of(child, "type") == Some("kn.record-section")
-            })
-    })
-}
-
 fn label_of(entry: &Value, props: &Map<String, Value>) -> Option<String> {
     let from = entry
         .get("a11y")
@@ -461,13 +442,19 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
     }
     let key = str_of(node, "type").unwrap_or_default();
     let mut model = Map::new();
+    // A record detail without its own routes or actions takes its record page's (R25).
+    let block_props = if key == crate::models::record_detail::KEY {
+        crate::models::record_detail::with_page_fallbacks(context.env, controller.area, &props)
+    } else {
+        props.clone()
+    };
     if crate::models::blocks::has_reads(key) {
         context
             .blocks
-            .insert(id.clone(), (key.to_owned(), props.clone()));
+            .insert(id.clone(), (key.to_owned(), block_props.clone()));
     }
     if context.models {
-        draw_model(node, &id, key, &props, context, &mut model);
+        draw_model(node, &id, key, &block_props, context, &mut model);
     }
     let busy = members(node.get("events")).any(|(event, _)| controller.is_pending(&id, event));
     let label = label_of(entry, &props);
@@ -526,6 +513,20 @@ fn draw_model(
                 .cloned()
                 .unwrap_or(Value::Null),
         );
+        // A text input takes at most the smaller of its prop and its entry schema's `maxLength`.
+        if key == "kn.text-input" {
+            let entry = controller
+                .definition
+                .get("state")
+                .and_then(|entries| entries.get(state))
+                .and_then(|entry| entry.get("schema"))
+                .and_then(|schema| schema.get("maxLength"))
+                .and_then(Value::as_u64);
+            let own = props.get("maxLength").and_then(Value::as_u64);
+            if let Some(limit) = own.into_iter().chain(entry).min() {
+                model.insert("maxLength".to_owned(), Value::from(limit));
+            }
+        }
     }
     if crate::models::blocks::has_reads(key)
         && let Value::Object(block) =
@@ -640,20 +641,6 @@ fn draw_model(
         && let Value::Object(list) = property_list_model(props.get("value"))
     {
         model.extend(list);
-    }
-    if key == "kn.record-detail" {
-        let groups: Vec<Value> = node
-            .get("slots")
-            .and_then(|slots| slots.get("tabs"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|group| is_tab_group(group))
-            .map(|group| group.get("id").cloned().unwrap_or(Value::Null))
-            .collect();
-        if !groups.is_empty() {
-            model.insert("groups".to_owned(), Value::Array(groups));
-        }
     }
 }
 

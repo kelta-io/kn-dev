@@ -1,15 +1,21 @@
 /** The view selector of a record list (spec p2/28 → View selector): shared views, then "My views". */
 import { Button, Icon, Popover, useT } from '@kn/ui';
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
-import type { ListView } from './views.ts';
 
-export interface ViewSelectorProps {
-  readonly shared: readonly ListView[];
-  readonly personal: readonly ListView[];
+/** What the selector shows of a view: a saved `ListView`, or a model's view summary. */
+export interface ViewChoice {
+  readonly id: string;
+  readonly displayName: string;
+  readonly isDefault: boolean;
+}
+
+export interface ViewSelectorProps<View extends ViewChoice = ViewChoice> {
+  readonly shared: readonly View[];
+  readonly personal: readonly View[];
   /** The view the list shows; null for none. */
-  readonly current: ListView | null;
+  readonly current: View | null;
   /** A view, or null for the list without one. */
-  readonly onSelect: (view: ListView | null) => void;
+  readonly onSelect: (view: View | null) => void;
 }
 
 /**
@@ -17,11 +23,16 @@ export interface ViewSelectorProps {
  * picks one, Escape closes. ARIA: `role="listbox"`, `role="option"` with `aria-selected`, a group
  * per kind.
  */
-export function ViewSelector({ shared, personal, current, onSelect }: ViewSelectorProps): ReactNode {
+export function ViewSelector<View extends ViewChoice>({
+  shared,
+  personal,
+  current,
+  onSelect,
+}: ViewSelectorProps<View>): ReactNode {
   const t = useT();
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLDivElement | null>(null);
-  function pick(view: ListView | null): void {
+  function pick(view: View | null): void {
     setOpen(false);
     onSelect(view);
   }
@@ -34,7 +45,7 @@ export function ViewSelector({ shared, personal, current, onSelect }: ViewSelect
       options[next]?.focus();
     }
   }
-  const option = (view: ListView | null, label: string): ReactNode => {
+  const option = (view: View | null, label: string): ReactNode => {
     const selected = (current?.id ?? null) === (view?.id ?? null);
     return (
       <div

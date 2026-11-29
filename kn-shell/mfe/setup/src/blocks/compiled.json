@@ -1,5 +1,8 @@
 [
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "core.auth-methods.mfa-rule",
     "props": {
@@ -20,6 +23,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.admin-changes",
     "props": {
@@ -64,6 +70,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.audit-column",
     "props": {
@@ -93,11 +102,15 @@
     "renderers": [
       "web"
     ],
+    "role": "cell",
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.audit-filter",
     "props": {
@@ -131,6 +144,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "link"
+    },
     "events": [],
     "key": "kn.brand",
     "props": {
@@ -146,6 +162,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.builder-canvas",
     "props": {
@@ -161,6 +180,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.builder-diagnostics",
     "props": {
@@ -176,6 +198,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.builder-inspector",
     "props": {
@@ -191,6 +216,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.builder-palette",
     "props": {
@@ -206,6 +234,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.collection-basics",
     "props": {
@@ -221,6 +252,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.collection-cards",
     "props": {
@@ -243,6 +277,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.collection-header",
     "props": {
@@ -269,6 +306,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.collection-review",
     "props": {
@@ -284,6 +324,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "combobox"
+    },
     "events": [],
     "key": "kn.command-palette",
     "props": {
@@ -309,6 +352,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.component-spec",
     "props": {
@@ -344,6 +390,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.config-audit",
     "props": {
@@ -380,6 +429,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.config-dictionary",
     "props": {
@@ -399,6 +451,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.config-editor",
     "props": {
@@ -461,6 +516,9 @@
     "version": "1.2.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.config-git",
     "props": {
@@ -480,6 +538,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.credential-editor",
     "props": {
@@ -517,6 +578,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.dependants-list",
     "props": {
@@ -551,6 +615,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "region"
+    },
     "events": [],
     "key": "kn.document-template-editor",
     "props": {
@@ -577,6 +644,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.email-test-send",
     "props": {
@@ -597,6 +667,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.field-list-editor",
     "props": {
@@ -629,6 +702,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "region"
+    },
     "events": [],
     "key": "kn.flow-designer",
     "props": {
@@ -675,6 +751,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "region"
+    },
     "events": [],
     "key": "kn.flow-run",
     "props": {
@@ -710,6 +789,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.grant-matrix",
     "props": {
@@ -747,6 +829,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.job-runs",
     "props": {
@@ -789,6 +874,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.module-contents",
     "props": {
@@ -839,6 +927,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.module-header",
     "props": {
@@ -877,6 +968,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "dialog"
+    },
     "events": [],
     "key": "kn.module-plan",
     "props": {
@@ -925,6 +1019,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.module-resources",
     "props": {
@@ -957,6 +1054,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.module-settings",
     "props": {
@@ -980,6 +1080,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.module-versions",
     "props": {
@@ -1021,6 +1124,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "region"
+    },
     "events": [],
     "key": "kn.outlet",
     "props": {
@@ -1036,6 +1142,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.packages",
     "props": {
@@ -1056,6 +1165,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.platform-credentials",
     "props": {
@@ -1071,6 +1183,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.profile-header",
     "props": {
@@ -1094,6 +1209,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.quota-action",
     "props": {
@@ -1120,6 +1238,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.quota-column",
     "props": {
@@ -1149,6 +1270,7 @@
     "renderers": [
       "web"
     ],
+    "role": "cell",
     "slots": [
       {
         "multiple": true,
@@ -1159,6 +1281,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.quotas",
     "props": {
@@ -1183,6 +1308,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.record-page-start",
     "props": {
@@ -1218,6 +1346,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.route-form",
     "props": {
@@ -1244,6 +1375,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.sandboxes",
     "props": {
@@ -1259,6 +1393,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.search-settings",
     "props": {
@@ -1274,6 +1411,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.settings",
     "props": {
@@ -1345,6 +1485,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "navigation"
+    },
     "events": [],
     "key": "kn.setup-breadcrumb",
     "props": {
@@ -1372,6 +1515,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.setup-directory",
     "props": {
@@ -1387,6 +1533,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "region"
+    },
     "events": [],
     "key": "kn.setup-frame",
     "props": {
@@ -1421,6 +1570,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "navigation"
+    },
     "events": [],
     "key": "kn.setup-menu",
     "props": {
@@ -1457,6 +1609,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.setup-stats",
     "props": {
@@ -1506,6 +1661,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "tabs"
+    },
     "events": [],
     "key": "kn.setup-tabs",
     "props": {
@@ -1567,6 +1725,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.shell-slot",
     "props": {
@@ -1591,6 +1752,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.tenants",
     "props": {
@@ -1606,6 +1770,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.theme-editor",
     "props": {
@@ -1636,6 +1803,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "menu"
+    },
     "events": [],
     "key": "kn.user-menu",
     "props": {
@@ -1651,6 +1821,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "events": [],
     "key": "kn.user-tokens",
     "props": {
@@ -1686,6 +1859,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.view-builder",
     "props": {
@@ -1720,6 +1896,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.view-new",
     "props": {
@@ -1742,6 +1921,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.wizard",
     "props": {
@@ -1781,6 +1963,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "events": [],
     "key": "kn.wizard-step",
     "props": {

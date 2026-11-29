@@ -1284,6 +1284,18 @@
                 "op": "replace",
                 "path": "/model/data",
                 "value": "error"
+              },
+              {
+                "id": "other",
+                "op": "add",
+                "path": "/model/error",
+                "value": {
+                  "code": "INTERNAL_ERROR",
+                  "detail": null,
+                  "requestId": null,
+                  "retryable": false,
+                  "status": 404
+                }
               }
             ],
             "session": "s1"
@@ -1417,7 +1429,14 @@
                   "key": "kn.menu-tree",
                   "kind": "component",
                   "model": {
-                    "data": "error"
+                    "data": "error",
+                    "error": {
+                      "code": "INTERNAL_ERROR",
+                      "detail": null,
+                      "requestId": null,
+                      "retryable": false,
+                      "status": 404
+                    }
                   },
                   "props": {
                     "id": "m9"
@@ -1548,6 +1567,11 @@
                 "op": "replace",
                 "path": "/model/data",
                 "value": "pending"
+              },
+              {
+                "id": "other",
+                "op": "remove",
+                "path": "/model/error"
               }
             ],
             "session": "s1"

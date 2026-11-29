@@ -18,6 +18,162 @@ export interface Host {
   confirm(prompt: unknown, signal: AbortSignal): Promise<boolean>;
   realtimeSend(frame: unknown): void;
   signedOut(): void;
+  /**
+   * Opens the device's file chooser (the user's gesture asked for it); resolves the files chosen,
+   * none on a cancel. A host without one answers every `files.pick` with no files.
+   */
+  pickFiles?(accept: string | undefined, multiple: boolean, signal: AbortSignal): Promise<readonly File[]>;
+  /**
+   * `GET`s a module route's file (`effect.path`, workspace-relative under `/modules/`) through the
+   * host's client, no more than `maxBytes`, and saves it on the device; resolves the answer as a
+   * request's. A host without one answers `network`.
+   */
+  saveFile?(effect: FilesSaveEffect, signal: AbortSignal): Promise<AnswerResult>;
+  /** Sends a presigned upload. Absent: `sendUpload`, the policy's own `fetch`. */
+  upload?(
+    url: string,
+    headers: Readonly<Record<string, string>>,
+    body: Blob,
+    signal: AbortSignal,
+  ): Promise<AnswerResult>;
+  /** Moves focus to `node`'s control, or to its field `field`. */
+  focus?(node: string, field: string | undefined): void;
+  /** Draws the workspace's look whole (R50). */
+  applyTheme?(resolved: unknown): void;
+  /** A preview session's action that did not run (p2/35 R15). */
+  inert?(session: string, action: string): void;
+  /**
+   * A record action the host runs itself (`kn.record-detail`'s `action {key}`, R25): its own dialog
+   * for the record as read. The web's detail opens its actions in the block, so the web omits it.
+   */
+  recordAction?(session: string, node: string, key: string, record: Readonly<Record<string, unknown>>): void;
+}
+
+/** A `files.save` effect (p4/16 G9). */
+export interface FilesSaveEffect {
+  readonly kind: 'files.save';
+  readonly id: string;
+  readonly path: string;
+  readonly name: string;
+  readonly maxBytes: number;
+  readonly timeoutMs: number;
+}
+
+/**
+ * The files a pick answered, by their opaque handles `f<n>` (R9): the bytes stay in the host,
+ * and an `upload` names its file by handle. One table per driver.
+ */
+export class FileTable {
+  private next = 1;
+  private readonly files = new Map<string, File>();
+
+  put(file: File): string {
+    const handle = `f${this.next++}`;
+    this.files.set(handle, file);
+    return handle;
+  }
+
+  get(handle: string): File | undefined {
+    return this.files.get(handle);
+  }
+
+  clear(): void {
+    this.files.clear();
+  }
+}
+
+/** The headers an upload may carry (p2/45 R4), lower case. */
+const UPLOAD_HEADERS = new Set(['content-type', 'x-amz-checksum-sha256', 'if-none-match']);
+
+/**
+ * Whether the host sends a presigned upload: an `https` URL with a host and no user info, and
+ * only the link's headers. The core has already checked its origin against
+ * `edge.connect-origins` (R44).
+ */
+export function uploadAllowed(url: string, headers: Readonly<Record<string, string>>): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname === '' || parsed.username !== '' || parsed.password !== '') {
+    return false;
+  }
+  return Object.keys(headers).every((name) => UPLOAD_HEADERS.has(name.toLowerCase()));
+}
+
+/** The answer headers the core reads (core-input.v1). */
+function answerHeaders(response: Response): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const name of ['ETag', 'Location', 'Content-Type'] as const) {
+    const value = response.headers.get(name);
+    if (value !== null) headers[name] = value;
+  }
+  return headers;
+}
+
+/**
+ * Sends a presigned upload: a `PUT` with no credential, no redirect and no referrer, so nothing of
+ * the workspace's reaches the store. Its `401` is the store's, never a sign-out.
+ */
+export async function sendUpload(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  body: Blob,
+  signal: AbortSignal,
+): Promise<AnswerResult> {
+  const response = await fetch(url, {
+    method: 'PUT',
+    headers,
+    body,
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    mode: 'cors',
+    cache: 'no-store',
+    signal,
+  });
+  const result: { status: number; headers: Record<string, string>; body?: unknown } = {
+    status: response.status,
+    headers: answerHeaders(response),
+  };
+  const text = await response.text();
+  if (text !== '' && (response.headers.get('Content-Type') ?? '').includes('json')) {
+    try {
+      result.body = JSON.parse(text);
+    } catch {
+      // A store's error document that is not JSON: the status says enough.
+    }
+  }
+  return result as AnswerResult;
+}
+
+async function sha256(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function pick(
+  host: Host,
+  files: FileTable,
+  effect: { accept?: string; multiple?: boolean; digest?: string },
+  signal: AbortSignal,
+): Promise<AnswerResult> {
+  const chosen =
+    host.pickFiles === undefined ? [] : await host.pickFiles(effect.accept, effect.multiple === true, signal);
+  const answered = [];
+  for (const file of effect.multiple === true ? chosen : chosen.slice(0, 1)) {
+    const entry: { file: string; name: string; type: string; size: number; sha256?: string } = {
+      file: files.put(file),
+      name: file.name,
+      type: file.type,
+      size: file.size,
+    };
+    if (effect.digest === 'sha256') entry.sha256 = await sha256(file);
+    answered.push(entry);
+  }
+  return { files: answered } as AnswerResult;
 }
 
 const SAFE_PATH = /^\/(?:api|modules)\/[^?#\\\s]*$/;
@@ -61,16 +217,65 @@ export interface Pending {
 
 /**
  * Carries out one effect that is not the driver's own (`timer` and `cancel` are). Answers a
- * `Pending` for an effect that answers, `null` otherwise; an effect it does not know is dropped.
+ * `Pending` for an effect that answers, `null` otherwise; an effect it does not know is dropped
+ * (`files.capture`, `files.share` and the device ports are never offered on the web, so the core
+ * never asks for them).
  */
-export function execute(host: Host, effect: CoreEffect, signal: AbortSignal): Pending | null {
+export function execute(
+  host: Host,
+  effect: CoreEffect,
+  signal: AbortSignal,
+  files: FileTable = new FileTable(),
+): Pending | null {
+  const failed = (): AnswerResult => ({ failure: signal.aborted ? 'cancelled' : 'network' });
   switch (effect.kind) {
     case 'http': {
       const http = effect as HttpEffect;
       const answer = pathAllowed(http.path)
-        ? host.http(http, signal).catch((): AnswerResult => ({ failure: signal.aborted ? 'cancelled' : 'network' }))
+        ? host.http(http, signal).catch(failed)
         : Promise.resolve<AnswerResult>({ failure: 'network' });
       return { id: http.id, answer };
+    }
+    case 'upload': {
+      const upload = effect as { id: string; url: string; headers: Record<string, string>; file: string };
+      const file = files.get(upload.file);
+      const send = host.upload ?? sendUpload;
+      const answer =
+        file !== undefined && uploadAllowed(upload.url, upload.headers)
+          ? send(upload.url, upload.headers, file, signal).catch(failed)
+          : Promise.resolve<AnswerResult>({ failure: 'network' });
+      return { id: upload.id, answer };
+    }
+    case 'files.pick': {
+      const request = effect as { id: string; accept?: string; multiple?: boolean; digest?: string };
+      const answer = pick(host, files, request, signal).catch((): AnswerResult => ({ files: [] }) as AnswerResult);
+      return { id: request.id, answer };
+    }
+    case 'files.save': {
+      const save = effect as unknown as FilesSaveEffect;
+      const answer =
+        host.saveFile !== undefined && save.path.startsWith('/modules/') && pathAllowed(save.path)
+          ? host.saveFile(save, signal).catch(failed)
+          : Promise.resolve<AnswerResult>({ failure: 'network' });
+      return { id: save.id, answer };
+    }
+    case 'focus': {
+      const focus = effect as { node: string; field?: string };
+      host.focus?.(focus.node, focus.field);
+      return null;
+    }
+    case 'theme.apply':
+      host.applyTheme?.((effect as { resolved: unknown }).resolved);
+      return null;
+    case 'inert': {
+      const inert = effect as { session: string; action: string };
+      host.inert?.(inert.session, inert.action);
+      return null;
+    }
+    case 'recordAction': {
+      const run = effect as { session: string; node: string; key: string; record: Readonly<Record<string, unknown>> };
+      host.recordAction?.(run.session, run.node, run.key, run.record);
+      return null;
     }
     case 'confirm': {
       const confirm = effect as { readonly id: string; readonly prompt: unknown };

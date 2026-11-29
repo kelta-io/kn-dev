@@ -42,7 +42,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.favorite-toggle ready (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's ui-menus row itself (the list, then the row with its ETag); with no row the first toggle creates it, the next one PATCHes with If-Match. After a write the row is read again and the node's change runs; a toggle before the read or while a write runs is dropped. A node with no route shows nothing and reads nothing.",
+  "description": "kn.favorite-toggle ready (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's ui-menus row itself (the list, then the row with its ETag); with no row the first toggle creates it, the next one PATCHes with If-Match. After a write the row is read again and the node's change runs; a toggle before the read or while a write runs is dropped. A node with no route shows nothing and reads nothing. A `409` reads the row again and applies the toggle once more to it; a second `409` sets `failed`.",
   "manifest": {},
   "runners": [
     "core"
@@ -1107,6 +1107,294 @@
         }
       },
       "note": "the PATCH fails: failed, still active"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "items": []
+                },
+                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+                "type": "ui-menus"
+              }
+            },
+            "headers": {
+              "If-Match": "\"v2\""
+            },
+            "id": "e14",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/failed",
+                "value": false
+              },
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/pending",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "star",
+        "session": "s1"
+      },
+      "note": "toggle again: the PATCH goes"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e16",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/ui-menus",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "pending"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e14",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "STALE_WRITE",
+                "status": "409"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 409
+        }
+      },
+      "note": "a 409 (another tab won): the row is read again, still pending"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e18",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e19",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e16",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {},
+                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+                "type": "ui-menus"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the list names the row"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "items": [
+                    {
+                      "key": "favorite-2",
+                      "route": "home"
+                    }
+                  ]
+                },
+                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+                "type": "ui-menus"
+              }
+            },
+            "headers": {
+              "If-Match": "\"v3\""
+            },
+            "id": "e20",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e21",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e18",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Favorites",
+                "items": [
+                  {
+                    "key": "favorite-1",
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  },
+                  {
+                    "key": "favorite-2",
+                    "route": "home"
+                  }
+                ],
+                "name": "favorites"
+              },
+              "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+              "type": "ui-menus"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "\"v3\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the row as the other tab left it: the toggle is applied to it once more, with its new ETag"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/failed",
+                "value": true
+              },
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/pending",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e20",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "STALE_WRITE",
+                "status": "409"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 409
+        }
+      },
+      "note": "a second 409: failed, no third try"
     }
   ]
 }

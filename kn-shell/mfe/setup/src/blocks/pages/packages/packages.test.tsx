@@ -429,7 +429,8 @@ describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
   it('access still unmounts the page at once, and it comes back empty', async () => {
     const { watches, banner } = await appliedWithError();
 
-    act(() => watches.close('access'));
+    // The frame reaches the core in the next microtask (never inside its own call): no timer runs first.
+    await act(async () => watches.close('access'));
 
     expect(banner).not.toBeInTheDocument();
     expect(await screen.findByTestId('packages-page')).toBeInTheDocument();

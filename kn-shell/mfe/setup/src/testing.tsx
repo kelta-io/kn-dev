@@ -1,10 +1,10 @@
 // The setup bundle's test harness: the shell's harness (`src/testing/`, the one shell path a
 // bundle's tests may import) with the bundle's keys loaded from source, as the loader would load
 // them from the build. Never imported by bundle code.
-import type { ViewComponentProps } from '@kn/blocks/view-runtime';
+import { memoryDrafts, type ViewComponentProps, ViewDraftContext } from '@kn/blocks/view-runtime';
 import { useMessages } from '@kn/shell-api/setup';
 import { configure } from '@testing-library/react';
-import type { ComponentType, ReactNode } from 'react';
+import { type ComponentType, type ReactNode, useState } from 'react';
 import { beforeAll } from 'vitest';
 import {
   type BundleKeys,
@@ -70,7 +70,8 @@ export function renderSetup(path: string, options: Parameters<typeof renderShell
 /** What a test may set of a block's `ViewComponentProps`; the rest gets the runtime's defaults. */
 export interface BlockOptions {
   readonly slots?: Readonly<Record<string, ReactNode>>;
-  readonly form?: ViewComponentProps['form'];
+  /** The draft the host keeps for the node (`kn.wizard`). */
+  readonly draft?: Readonly<Record<string, unknown>>;
   readonly on?: ViewComponentProps['on'];
 }
 
@@ -85,17 +86,24 @@ function BlockHost({
 }): ReactNode {
   // The loader adds a block's messages to the catalog when it loads the block.
   useMessages(SETUP_MESSAGES);
+  const [drafts] = useState(() => {
+    const port = memoryDrafts();
+    if (options.draft !== undefined) port.write('n1', options.draft);
+    return port;
+  });
   return (
-    <Component
-      testId="view-node-n1"
-      nodeId="n1"
-      storageKey="test/n1"
-      props={props}
-      slots={options.slots ?? {}}
-      on={options.on ?? {}}
-      pending={false}
-      form={options.form ?? {}}
-    />
+    <ViewDraftContext.Provider value={drafts}>
+      <Component
+        testId="view-node-n1"
+        nodeId="n1"
+        slotIds={{}}
+        dispatch={() => undefined}
+        props={props}
+        slots={options.slots ?? {}}
+        on={options.on ?? {}}
+        pending={false}
+      />
+    </ViewDraftContext.Provider>
   );
 }
 

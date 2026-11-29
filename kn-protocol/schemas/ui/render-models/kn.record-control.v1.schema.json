@@ -126,6 +126,21 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4
+        },
+        "writeOnly": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/writeOnly"
+        },
+        "keepsBlank": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/keepsBlank"
+        },
+        "placeholder": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/placeholder"
+        },
+        "decimal": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/decimal"
+        },
+        "hierarchical": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/hierarchical"
         }
       }
     }

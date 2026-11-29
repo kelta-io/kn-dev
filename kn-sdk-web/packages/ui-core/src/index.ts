@@ -6,8 +6,19 @@ import type { CoreHandle } from './driver.ts';
 import type { CoreLocale } from './locale.ts';
 
 export { type CoreHandle, createDriver, type Driver, type DriverOptions } from './driver.ts';
-export { execute, externalAllowed, type Host, pathAllowed } from './host/index.ts';
+export {
+  execute,
+  externalAllowed,
+  type FilesSaveEffect,
+  FileTable,
+  type Host,
+  pathAllowed,
+  sendUpload,
+  uploadAllowed,
+} from './host/index.ts';
 export { type CoreLocale, type FormatSpec, formatSpec, intlLocale, pluralOf } from './locale.ts';
+export { CoreRuntime, type CoreRuntimeOptions, type OpenOptions, type OpenTarget } from './runtime.ts';
+export { type NodeRecord, TreeStore } from './store.ts';
 export type {
   AnswerResult,
   CoreEffect,

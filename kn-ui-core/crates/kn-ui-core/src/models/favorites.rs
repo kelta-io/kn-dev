@@ -102,6 +102,10 @@ pub(crate) fn answered(
 ) {
     let failed = |controller: &mut Controller, io: &mut Io| {
         controller.set_local(io, node, "status", Value::from("error"));
+        if controller.local(node, "again") == Some(&Value::Bool(true)) {
+            controller.set_local(io, node, "again", Value::Null);
+            controller.set_local(io, node, "failed", Value::Bool(true));
+        }
     };
     match step {
         "list" => {
@@ -114,7 +118,7 @@ pub(crate) fn answered(
             let Some(id) = list.first().and_then(|first| str_of(first, "id")) else {
                 controller.set_local(io, node, "row", Value::Null);
                 controller.set_local(io, node, "status", Value::from("ready"));
-                return;
+                return write_again(controller, io, node);
             };
             let one = Request::get(format!("{PATH}/{id}"), Vec::new(), REQUEST_TIMEOUT_MS);
             if !controller.block_http(io, node, "one", one) {
@@ -143,9 +147,26 @@ pub(crate) fn answered(
             let row = object([("id", Value::from(id)), ("etag", etag), ("items", items)]);
             controller.set_local(io, node, "row", row);
             controller.set_local(io, node, "status", Value::from("ready"));
+            write_again(controller, io, node);
         }
         "write" => {
             if reply.ok_body().is_none() {
+                // A `409` (another tab won): read the row and apply the toggle once more.
+                let stale = matches!(reply, Reply::Answer { status: 409, .. });
+                if stale && controller.local(node, "retried") != Some(&Value::Bool(true)) {
+                    controller.set_local(io, node, "retried", Value::Bool(true));
+                    controller.set_local(io, node, "again", Value::Bool(true));
+                    controller.set_local(io, node, "status", Value::from("pending"));
+                    if !controller.block_http(
+                        io,
+                        node,
+                        "list",
+                        Request::get(PATH, Vec::new(), REQUEST_TIMEOUT_MS),
+                    ) {
+                        failed(controller, io);
+                    }
+                    return;
+                }
                 controller.set_local(io, node, "failed", Value::Bool(true));
                 return;
             }
@@ -170,6 +191,16 @@ pub(crate) fn answered(
         }
         _ => {}
     }
+}
+
+/// After a stale write's re-read: the toggle applied to the row as it is now.
+fn write_again(controller: &mut Controller, io: &mut Io, node: &str) {
+    if controller.local(node, "again") != Some(&Value::Bool(true)) {
+        return;
+    }
+    controller.set_local(io, node, "again", Value::Null);
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    write(controller, io, node, &props);
 }
 
 fn active(controller: &Controller, node: &str, props: &Map<String, Value>) -> bool {
@@ -203,7 +234,13 @@ pub(crate) fn model(
         ("shown", Value::Bool(link(props).is_some())),
         ("status", status),
         ("active", Value::Bool(active(controller, node, props))),
-        ("pending", Value::Bool(controller.block_busy(node, "write"))),
+        (
+            "pending",
+            Value::Bool(
+                controller.block_busy(node, "write")
+                    || controller.local(node, "again") == Some(&Value::Bool(true)),
+            ),
+        ),
         (
             "failed",
             Value::Bool(controller.local(node, "failed") == Some(&Value::Bool(true))),
@@ -223,15 +260,26 @@ pub(crate) fn event(
     if name != "toggle" {
         return false;
     }
-    let Some((route, params)) = link(props) else {
+    if link(props).is_none() {
         return true;
-    };
+    }
     if controller.local(node, "status").and_then(Value::as_str) != Some("ready")
         || controller.block_busy(node, "write")
     {
         return true;
     }
     controller.set_local(io, node, "failed", Value::Bool(false));
+    controller.set_local(io, node, "retried", Value::Bool(false));
+    write(controller, io, node, props);
+    true
+}
+
+/// The write of the toggle against the row as read: a `POST` of a new row, else a `PATCH` with
+/// `If-Match`.
+fn write(controller: &mut Controller, io: &mut Io, node: &str, props: &Map<String, Value>) {
+    let Some((route, params)) = link(props) else {
+        return;
+    };
     let row = controller
         .local(node, "row")
         .cloned()
@@ -277,7 +325,6 @@ pub(crate) fn event(
     if !controller.block_http(io, node, "write", request) {
         controller.set_local(io, node, "failed", Value::Bool(true));
     }
-    true
 }
 
 #[cfg(test)]

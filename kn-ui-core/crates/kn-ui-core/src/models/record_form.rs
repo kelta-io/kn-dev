@@ -264,7 +264,8 @@ fn reset_values(
                     .or_else(|| field.get("default"))
                     .cloned()
                     .unwrap_or(Value::Null),
-                Map::new(),
+                // Every companion part starts empty, so each has its control (`field-<name>-<suffix>`).
+                companion_values(&field, companions_of(&field, &types), &Value::Null),
             ),
         };
         values.insert(
@@ -330,36 +331,74 @@ pub(crate) fn answered(
             }
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
-        _ if step.starts_with(SEARCH_STEP) => {
-            let field = &step[SEARCH_STEP.len()..];
-            let mut search = controller
-                .local(node, step)
-                .cloned()
-                .unwrap_or_else(|| object([]));
-            match reply.ok_body() {
-                Some(document) => {
-                    let target = props_target(controller, &props, field);
-                    let schema = target.as_deref().and_then(|t| controller.schema_of(t));
-                    let options: Vec<Value> = document["data"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|record| {
-                            object([
-                                ("value", record["id"].clone()),
-                                ("label", Value::from(display_value(record, schema))),
-                            ])
-                        })
-                        .collect();
-                    search["options"] = Value::Array(options);
-                    search["status"] = Value::from("ready");
-                }
-                None => search["status"] = Value::from("error"),
-            }
-            controller.set_local(io, node, step, search);
-        }
+        _ if step.starts_with(SEARCH_STEP) => search_answered(controller, io, node, step, reply),
         _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
     }
+}
+
+/// A reference search's answer: its options, each the target record's display value.
+pub(crate) fn search_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) {
+    let mut search = controller
+        .local(node, step)
+        .cloned()
+        .unwrap_or_else(|| object([]));
+    match reply.ok_body() {
+        Some(document) => {
+            let target = str_of(&search, "target").map(str::to_owned);
+            let schema = target.as_deref().and_then(|t| controller.schema_of(t));
+            let options: Vec<Value> = document["data"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|record| {
+                    object([
+                        ("value", record["id"].clone()),
+                        ("label", Value::from(display_value(record, schema))),
+                    ])
+                })
+                .collect();
+            search["options"] = Value::Array(options);
+            search["status"] = Value::from("ready");
+        }
+        None => search["status"] = Value::from("error"),
+    }
+    controller.set_local(io, node, step, search);
+}
+
+/// Whether `step` is a reference search's.
+pub(crate) fn is_search_step(step: &str) -> bool {
+    step.starts_with(SEARCH_STEP)
+}
+
+/// The searches that waited for their target's definition, as `(field, text, target)`.
+pub(crate) fn waiting_searches(
+    controller: &Controller,
+    node: &str,
+    fields: &[Value],
+) -> Vec<(String, String, String)> {
+    fields
+        .iter()
+        .filter_map(|field| {
+            let step = format!("{SEARCH_STEP}{}", name_of(field));
+            let search = controller.local(node, &step)?;
+            (str_of(search, "status") == Some("loading") && !controller.block_busy(node, &step))
+                .then(|| {
+                    (
+                        name_of(field).to_owned(),
+                        str_of(search, "text").unwrap_or_default().to_owned(),
+                        str_of(&field["reference"], "target")
+                            .unwrap_or_default()
+                            .to_owned(),
+                    )
+                })
+        })
+        .collect()
 }
 
 fn props_target(
@@ -978,6 +1017,26 @@ fn search(
     let Some(target) = props_target(controller, props, field) else {
         return;
     };
+    let filters = props
+        .get("fieldControls")
+        .map_or(&Value::Null, |controls| &controls[field]["filter"])
+        .clone();
+    reference_search(controller, io, node, &target, field, text, &filters);
+}
+
+/// A reference field's search on `node` (the form's, or a detail's inline edit): `filters` are
+/// `{field: value}` equalities added to the query. The step's local keeps `status`, `text`,
+/// `target` and the `options`.
+pub(crate) fn reference_search(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    target: &str,
+    field: &str,
+    text: &str,
+    filters: &Value,
+) {
+    let target = target.to_owned();
     let step = format!("{SEARCH_STEP}{field}");
     let target_schema = match controller.collection_schema(io, node, &target) {
         Catalog::Ready(schema) => schema,
@@ -990,6 +1049,7 @@ fn search(
                 object([
                     ("status", Value::from("loading")),
                     ("text", Value::from(text)),
+                    ("target", Value::from(target.as_str())),
                 ]),
             );
             return;
@@ -1020,13 +1080,7 @@ fn search(
             }
         }
     }
-    for (name, wanted) in props
-        .get("fieldControls")
-        .map_or(&Value::Null, |controls| &controls[field]["filter"])
-        .as_object()
-        .into_iter()
-        .flatten()
-    {
+    for (name, wanted) in filters.as_object().into_iter().flatten() {
         if let Some(wanted) = wanted.as_str() {
             query.push((format!("filter[{name}][eq]"), wanted.to_owned()));
         }
@@ -1039,6 +1093,7 @@ fn search(
         .unwrap_or_else(|| object([]));
     kept["status"] = Value::from("loading");
     kept["text"] = Value::from(text);
+    kept["target"] = Value::from(target.as_str());
     controller.set_local(io, node, &step, kept);
     let path = format!("/api/{}", encode_component(&target));
     if !controller.block_http(
@@ -1134,7 +1189,11 @@ pub(crate) fn control_event(
 
 /// A picklist's options as `PicklistControl` offers them: active ones the dependency permits,
 /// plus the selected ones.
-fn picklist_options(field: &Value, value: &Value, record_values: &Map<String, Value>) -> Value {
+pub(crate) fn picklist_options(
+    field: &Value,
+    value: &Value,
+    record_values: &Map<String, Value>,
+) -> Value {
     let source = &field["picklist"];
     let selected: Vec<&str> = match value {
         Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
@@ -1196,6 +1255,23 @@ fn picklist_options(field: &Value, value: &Value, record_values: &Map<String, Va
     Value::Array(offered)
 }
 
+/// The renderers whose value is text, so a `writeOnly` field of one takes a masked input.
+const MASKABLE: [&str; 11] = [
+    "text", "textarea", "json", "email", "phone", "url", "integer", "number", "percent", "date",
+    "datetime",
+];
+
+/// The failed read's error with `what` failed: the collection's definition or the record.
+fn failed(controller: &Controller, node: &str, what: &str) -> Value {
+    let mut error = controller
+        .local(node, "recordError")
+        .filter(|error| error.is_object())
+        .cloned()
+        .unwrap_or_else(|| object([]));
+    error["what"] = Value::from(what);
+    error
+}
+
 /// One editable field's control (`FieldControl`'s data).
 fn control_model(
     controller: &Controller,
@@ -1231,68 +1307,102 @@ fn control_model(
             Value::Bool(controller.block_busy(form, SAVE_STEP)),
         ),
     ]);
+    // A write-only text is masked (spec p2/21 R12); on an edit a blank one keeps its value, so it
+    // is not required.
+    if field["writeOnly"] == Value::Bool(true) && MASKABLE.contains(&renderer) {
+        model["writeOnly"] = Value::Bool(true);
+        if record_of(controller, form).is_some() {
+            model["keepsBlank"] = Value::Bool(true);
+            model["required"] = Value::Bool(false);
+            model["placeholder"] = Value::from(message(env, "blocks.form.keepBlank", &[]));
+        }
+    }
+    // A decimal-stored number or amount is exact text, never a binary number input.
+    if storage_of(field, types) == Some("decimal")
+        && matches!(renderer, "number" | "percent" | "integer" | "currency")
+    {
+        model["decimal"] = Value::Bool(true);
+    }
     match renderer {
         "picklist" | "multi_picklist" => {
             model["options"] = picklist_options(field, &value, &values);
             model["free"] = Value::Bool(field["picklist"]["restricted"] == Value::Bool(false));
         }
         "reference" => {
-            let target = str_of(&field["reference"], "target").unwrap_or_default();
-            let search = controller.local(form, &format!("{SEARCH_STEP}{name}"));
-            let selected = value.as_str().map(|id| {
-                let record = record_of(controller, form);
-                let references = references_of(controller, form);
-                let label = record
-                    .as_ref()
-                    .filter(|record| field_value(record, name).and_then(Value::as_str) == Some(id))
-                    .and_then(|record| {
-                        crate::display::reference_of(&references, field, record)
-                            .map(|reference| reference.label.clone())
-                    })
-                    .or_else(|| {
-                        search
-                            .and_then(|search| search["options"].as_array())
-                            .into_iter()
-                            .flatten()
-                            .find(|option| option["value"] == id)
-                            .and_then(|option| str_of(option, "label").map(str::to_owned))
-                    })
-                    .unwrap_or_else(|| id.to_owned());
-                Value::from(label)
-            });
-            let placeholder = controller
-                .schema_of(target)
-                .map_or_else(|| target.to_owned(), collection_label);
-            model["reference"] = object([
-                ("collection", Value::from(target)),
-                ("selectedLabel", selected.unwrap_or(Value::Null)),
-                (
-                    "placeholder",
-                    Value::from(message(
-                        env,
-                        "blocks.reference.search",
-                        &[("collection", Value::from(placeholder))],
-                    )),
-                ),
-                (
-                    "status",
-                    search
-                        .and_then(|search| search.get("status"))
-                        .cloned()
-                        .unwrap_or(Value::from("idle")),
-                ),
-                (
-                    "options",
-                    search
-                        .and_then(|search| search.get("options"))
-                        .cloned()
-                        .unwrap_or_else(|| Value::Array(Vec::new())),
-                ),
-            ]);
+            // A hierarchical self lookup takes a tree picker (spec p2/42 R24).
+            if field["hierarchical"] == Value::Bool(true) {
+                model["hierarchical"] = Value::Bool(true);
+            }
+            model["reference"] = reference_model(controller, env, form, field, &value);
         }
         _ => {}
     }
     model
+}
+
+/// A reference control's search state on `node` (a form, or a detail's inline edit): the chosen
+/// id's label (the record's reference when it is the stored one, else a search option, else the
+/// id), the search's `status` and `options`.
+pub(crate) fn reference_model(
+    controller: &Controller,
+    env: &Env<'_>,
+    form: &str,
+    field: &Value,
+    value: &Value,
+) -> Value {
+    let name = name_of(field);
+    let target = str_of(&field["reference"], "target").unwrap_or_default();
+    let search = controller.local(form, &format!("{SEARCH_STEP}{name}"));
+    let selected = value.as_str().map(|id| {
+        let record = record_of(controller, form);
+        let references = references_of(controller, form);
+        let label = record
+            .as_ref()
+            .filter(|record| field_value(record, name).and_then(Value::as_str) == Some(id))
+            .and_then(|record| {
+                crate::display::reference_of(&references, field, record)
+                    .map(|reference| reference.label.clone())
+            })
+            .or_else(|| {
+                search
+                    .and_then(|search| search["options"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .find(|option| option["value"] == id)
+                    .and_then(|option| str_of(option, "label").map(str::to_owned))
+            })
+            .unwrap_or_else(|| id.to_owned());
+        Value::from(label)
+    });
+    let placeholder = controller
+        .schema_of(target)
+        .map_or_else(|| target.to_owned(), collection_label);
+    object([
+        ("collection", Value::from(target)),
+        ("selectedLabel", selected.unwrap_or(Value::Null)),
+        (
+            "placeholder",
+            Value::from(message(
+                env,
+                "blocks.reference.search",
+                &[("collection", Value::from(placeholder))],
+            )),
+        ),
+        (
+            "status",
+            search
+                .and_then(|search| search.get("status"))
+                .cloned()
+                .unwrap_or(Value::from("idle")),
+        ),
+        (
+            "options",
+            search
+                .and_then(|search| search.get("options"))
+                .cloned()
+                .unwrap_or_else(|| Value::Array(Vec::new())),
+        ),
+    ])
 }
 
 pub(crate) fn model(
@@ -1310,10 +1420,7 @@ pub(crate) fn model(
         }
         "misconfigured" | "error" => {
             model["status"] = Value::from("error");
-            model["error"] = controller
-                .local(node, "recordError")
-                .cloned()
-                .unwrap_or_else(|| object([]));
+            model["error"] = failed(controller, node, "collection");
             return model;
         }
         _ => {}
@@ -1328,10 +1435,7 @@ pub(crate) fn model(
         Some("ready") => {}
         Some("error") => {
             model["status"] = Value::from("error");
-            model["error"] = controller
-                .local(node, "recordError")
-                .cloned()
-                .unwrap_or_else(|| object([]));
+            model["error"] = failed(controller, node, "record");
             return model;
         }
         _ => {

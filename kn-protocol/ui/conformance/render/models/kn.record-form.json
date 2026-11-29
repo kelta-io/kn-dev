@@ -93,7 +93,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.record-form creating a record (kn-dev spec p1/11 → Record form, p2/26 → Client evaluation, p2/46 R46): the block reads the definition and the field types, then shows a control per editable field with its starting value (fieldControls.<field>.value, else the default). Submit runs the client checks first: a required field left empty shows its error and focuses it (the focus effect). Then the client rules on core-formula in the schema's formulaTimeZone: an ERROR rule shows at its field, focuses it and sends nothing; a WARNING shows as a toast. A reference control searches its target by its display field once the target's definition is read. The POST sends every non-null value, references as relationships; on 201 the server's warnings the client did not show are toasts, and the form navigates to the detail route.",
+  "description": "kn.record-form creating a record (kn-dev spec p1/11 → Record form, p2/26 → Client evaluation, p2/46 R46): the block reads the definition and the field types, then shows a control per editable field with its starting value (fieldControls.<field>.value, else the default). Submit runs the client checks first: a required field left empty shows its error and focuses it (the focus effect). Then the client rules on core-formula in the schema's formulaTimeZone: an ERROR rule shows at its field, focuses it and sends nothing; a WARNING shows as a toast. A reference control searches its target by its display field once the target's definition is read. The POST sends every non-null value, references as relationships; on 201 the server's warnings the client did not show are toasts, and the form navigates to the detail route. A currency control on a create holds every companion part (empty); a decimal-stored number or amount is `decimal`; a write-only text is `writeOnly` (no `keepsBlank` on a create); a hierarchical lookup is `hierarchical`.",
   "manifest": {
     "messages": {
       "blocks.check.required": "{field} is required.",
@@ -586,6 +586,30 @@
             "data": [
               {
                 "attributes": {
+                  "companions": [
+                    {
+                      "suffix": "currency_code"
+                    }
+                  ],
+                  "key": "currency",
+                  "renderer": "currency",
+                  "storageType": "decimal"
+                },
+                "id": "currency",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "decimal",
+                  "renderer": "number",
+                  "storageType": "decimal"
+                },
+                "id": "decimal",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
                   "companions": [],
                   "key": "datetime",
                   "renderer": "datetime",
@@ -742,6 +766,60 @@
                     "renderer": "text",
                     "required": false,
                     "value": ""
+                  },
+                  {
+                    "decimal": true,
+                    "disabled": false,
+                    "error": null,
+                    "field": "fee",
+                    "help": null,
+                    "label": "fee",
+                    "renderer": "currency",
+                    "required": false,
+                    "value": {
+                      "$amount": "",
+                      "currency_code": ""
+                    }
+                  },
+                  {
+                    "decimal": true,
+                    "disabled": false,
+                    "error": null,
+                    "field": "rate",
+                    "help": null,
+                    "label": "rate",
+                    "renderer": "number",
+                    "required": false,
+                    "value": ""
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "secret",
+                    "help": null,
+                    "label": "secret",
+                    "renderer": "text",
+                    "required": false,
+                    "value": "",
+                    "writeOnly": true
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "parent",
+                    "help": null,
+                    "hierarchical": true,
+                    "label": "parent",
+                    "reference": {
+                      "collection": "items",
+                      "options": [],
+                      "placeholder": "Search Items",
+                      "selectedLabel": null,
+                      "status": "idle"
+                    },
+                    "renderer": "reference",
+                    "required": false,
+                    "value": null
                   }
                 ]
               },
@@ -879,6 +957,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -966,6 +1098,27 @@
                     "name": "createdAt",
                     "systemMaintained": true,
                     "type": "datetime"
+                  },
+                  {
+                    "name": "fee",
+                    "type": "currency"
+                  },
+                  {
+                    "name": "rate",
+                    "type": "decimal"
+                  },
+                  {
+                    "name": "secret",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  {
+                    "hierarchical": true,
+                    "name": "parent",
+                    "reference": {
+                      "target": "items"
+                    },
+                    "type": "reference"
                   }
                 ],
                 "formulaTimeZone": "UTC",
@@ -1151,6 +1304,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -1334,6 +1541,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -1501,6 +1762,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -1688,6 +2003,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -1871,6 +2240,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -2053,6 +2476,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -2244,6 +2721,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -2445,6 +2976,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -2636,6 +3221,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -2763,6 +3402,30 @@
               {
                 "id": "form",
                 "op": "replace",
+                "path": "/model/fields/5/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/6/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/7/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/8/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
                 "path": "/model/saving",
                 "value": true
               }
@@ -2876,6 +3539,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": true,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": true,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": true,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": true,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",
@@ -2971,6 +3688,30 @@
                 "id": "form",
                 "op": "replace",
                 "path": "/model/fields/4/disabled",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/5/disabled",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/6/disabled",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/7/disabled",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/8/disabled",
                 "value": false
               },
               {
@@ -3089,6 +3830,60 @@
                         "renderer": "text",
                         "required": false,
                         "value": ""
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "fee",
+                        "help": null,
+                        "label": "fee",
+                        "renderer": "currency",
+                        "required": false,
+                        "value": {
+                          "$amount": "",
+                          "currency_code": ""
+                        }
+                      },
+                      {
+                        "decimal": true,
+                        "disabled": false,
+                        "error": null,
+                        "field": "rate",
+                        "help": null,
+                        "label": "rate",
+                        "renderer": "number",
+                        "required": false,
+                        "value": ""
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "secret",
+                        "help": null,
+                        "label": "secret",
+                        "renderer": "text",
+                        "required": false,
+                        "value": "",
+                        "writeOnly": true
+                      },
+                      {
+                        "disabled": false,
+                        "error": null,
+                        "field": "parent",
+                        "help": null,
+                        "hierarchical": true,
+                        "label": "parent",
+                        "reference": {
+                          "collection": "items",
+                          "options": [],
+                          "placeholder": "Search Items",
+                          "selectedLabel": null,
+                          "status": "idle"
+                        },
+                        "renderer": "reference",
+                        "required": false,
+                        "value": null
                       }
                     ],
                     "saveLabel": "Save",

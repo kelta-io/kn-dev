@@ -62,6 +62,11 @@ const DESCRIPTOR_KEYS = new Set([
 
 /** The contracts of the setup bundle's blocks: what the runtime checks, without author-only text. */
 export const BLOCK_CONTRACTS_FILE = join(root, 'mfe/setup/src/blocks/compiled.json');
+/**
+ * The same setup contracts for the shell's shared core (kn-dev spec p2/46 PR 3): the core admits a
+ * setup view against them, and `src/**` never imports `mfe/**` (B7). Loaded in its own chunk.
+ */
+export const SETUP_CORE_CONTRACTS_FILE = join(root, 'src/views/setup-compiled.json');
 /** The contracts of the shell's own view blocks (`src/views/shellBlocks.tsx`, kn-dev spec p6/09 C18). */
 export const SHELL_BLOCK_CONTRACTS_FILE = join(root, 'src/views/compiled.json');
 
@@ -105,14 +110,24 @@ export function blockContract(entry) {
 
 /** A platform block's contract with where it runs and who draws it (kn-dev spec ops/ui-portability R12). */
 function placedContract(entry) {
-  return { ...blockContract(entry), surface: entry.surface ?? null, renderers: entry.renderers ?? null };
+  return {
+    ...blockContract(entry),
+    surface: entry.surface ?? null,
+    renderers: entry.renderers ?? null,
+    // The shared core builds each node's accessibility from it (kn-dev spec p2/46 R28).
+    a11y: { pattern: entry.a11y?.pattern ?? 'none' },
+  };
 }
 
 /** The contract of every block of the setup bundle, by key: an entry a view can place. */
-export function blockContracts(catalog) {
+export function blockContracts(catalog, exposes = readJson(join(root, 'mfe/setup/exposes.json'))) {
+  // A block's table role (`exposes.json`), so a host can place it before its code loads.
   return catalog.records
     .filter((entry) => entry.bundle === 'setup' && entry.placements.includes('view'))
-    .map(placedContract);
+    .map((entry) => {
+      const role = exposes[entry.key]?.role;
+      return role === undefined ? placedContract(entry) : { ...placedContract(entry), role };
+    });
 }
 
 /** The contract of every shell view block, by key: a `src/descriptors` entry a view can place. */
@@ -420,6 +435,9 @@ export function checkCatalog({ list = sources(), written = readFileSync(CATALOG_
   if (readFileSync(BLOCK_CONTRACTS_FILE, 'utf8') !== canonicalPretty(blockContracts(catalog))) {
     problems.push('S2: mfe/setup/src/blocks/compiled.json is stale: run pnpm run catalog');
   }
+  if (readFileSync(SETUP_CORE_CONTRACTS_FILE, 'utf8') !== canonicalPretty(blockContracts(catalog))) {
+    problems.push('S2: src/views/setup-compiled.json is stale: run pnpm run catalog');
+  }
   if (readFileSync(SHELL_BLOCK_CONTRACTS_FILE, 'utf8') !== canonicalPretty(shellBlockContracts())) {
     problems.push('S2: src/views/compiled.json is stale: run pnpm run catalog');
   }
@@ -439,6 +457,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const catalog = merge(sources());
     writeFileSync(CATALOG_FILE, canonicalPretty(catalog));
     writeFileSync(BLOCK_CONTRACTS_FILE, canonicalPretty(blockContracts(catalog)));
+    writeFileSync(SETUP_CORE_CONTRACTS_FILE, canonicalPretty(blockContracts(catalog)));
     writeFileSync(SHELL_BLOCK_CONTRACTS_FILE, canonicalPretty(shellBlockContracts()));
     writeFileSync(RENDERER_WEB_FILE, canonicalPretty(webManifest()));
     console.log(`catalog: wrote ${catalog.records.length} entries to catalog/components.json`);

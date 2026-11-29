@@ -54,6 +54,12 @@ export interface ShellValue {
   readonly home: string | null;
   /** The module routes the caller may call (the manifest's `moduleRoutes`, kn-dev spec p4/12 C34). */
   readonly moduleRoutes: readonly ModuleRouteRef[];
+  /** The `GET /api/ui/manifest` document as read: the shared core installs it (kn-dev spec p2/46 R36). */
+  readonly manifestDocument?: unknown;
+  /** The app's message catalog as it stands (the shared core resolves `$message` from it, kn-dev spec p2/46 R36). */
+  readonly messages?: Readonly<Record<string, unknown>>;
+  /** Tells `listener` after the catalog changes; returns the unsubscribe. */
+  readonly messagesChanged?: (listener: () => void) => () => void;
   /** Loads the current page in safe mode (boot posts the entry first). */
   readonly enterSafeMode: () => void;
   /** Leaves safe mode for this tab and loads the current page normally. */

@@ -1,23 +1,9 @@
-import { fileNameOf } from '@kn/sdk';
-import { useApi } from '@kn/sdk/react';
-import { Badge, Button, ErrorMessage, Skeleton, useMessages, useT } from '@kn/ui';
-import { type ReactNode, useRef, useState } from 'react';
+import type { RenderModelDataTable } from '@kn/protocol';
+import { Badge, Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
+import type { ReactNode } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog.tsx';
-import { useBlocks } from '../context.tsx';
-import { JSON_API, parseAnswer, routeFor, routePath } from '../module-route-button/call.ts';
-import { errorMessageKey, firstError, redirectTarget } from '../module-route-button/redirect.ts';
-import { useViewSource } from '../view-runtime/sourcePort.ts';
-import { useStateEntry } from '../view-runtime/statePort.ts';
-import { type CellFormat, formatCell, type RowPath, statusTone, valueAt } from './format.ts';
-
-/** An answer of a row action's call is small: an error document or a redirect. */
-const MAX_ANSWER_BYTES = 65_536;
-
-/** The largest file a save reads into memory before it hands it to the host's `Files`. */
-export const MAX_SAVE_BYTES = 268_435_456;
-
-/** A save's file name when the answer names none: from `fileName`'s path into the row. */
-const DEFAULT_FILE_NAME: RowPath = ['attributes', 'name'];
+import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import type { CellFormat, RowPath } from './format.ts';
 
 export interface DataTableColumn {
   readonly label: string;
@@ -72,42 +58,27 @@ export interface DataTableProps {
   readonly label?: string | undefined;
   /** A message key shown with no rows. */
   readonly empty?: string | undefined;
-  readonly testId?: string | undefined;
 }
 
-const DEFAULT_KEY: RowPath = ['id'];
-
-function keyText(value: unknown): string | null {
-  if (typeof value === 'string' && value !== '') {
-    return value;
-  }
-  return typeof value === 'number' && Number.isFinite(value) ? String(value) : null;
-}
+type Ready = Extract<RenderModelDataTable, { data: 'ready' }>;
 
 /**
- * A table of any source's rows (kn-dev spec p4/16 G2): `query` or `module-route`. Columns are
- * data (a label, a path into the row, a format); cells are plain text. "Load more" follows the
- * source's `links.next` and appends. A row action navigates with params from the row, or calls a
- * module route as the user with the rules of `kn.module-route-button`: confirm when asked, reread
- * the page's sources after a `2xx`, go to a declared redirect, or show the module's message. A
- * `save` action `GET`s a file through the same call and hands its bytes to the host's `Files`
- * (kn-dev spec ops/ui-portability R33); a non-`2xx`, a cut-off or a failed transfer saves nothing.
+ * `kn.data-table` in a view (kn-dev spec p4/16 G2, G9, p2/46 R25, R33): a table of any source's
+ * rows. The core reads the source, pages it, formats each cell, decides which row actions each
+ * row can take and runs them (a navigation, a module route call with its confirmation, reread,
+ * redirect check and module message, or a `files.save`); this draws
+ * `render-models/kn.data-table.v1` and sends `selectRow {key}`, `loadMore`,
+ * `rowAction {key, action}`, `confirmAction` and `cancelAction`. Cells are plain text.
  */
-export function DataTable({
-  source,
-  columns,
-  rowKey = DEFAULT_KEY,
-  select,
-  rowActions = [],
-  label,
-  empty,
-  testId = 'data-table',
-}: DataTableProps): ReactNode {
+export function DataTableNode({
+  testId: nodeTestId,
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelDataTable>): ReactNode {
   const t = useT();
-  const port = useViewSource();
-  const selection = useStateEntry(select ?? '');
-  const status = port?.status(source) ?? { kind: 'missing' as const };
-  if (status.kind === 'pending') {
+  const testId = `${nodeTestId}-table`;
+  if (model === undefined || model.data === undefined || model.data === 'pending') {
     return (
       <div data-testid={testId} aria-busy="true" className="flex flex-col gap-2">
         <Skeleton testId={`${testId}-loading`} className="h-8 w-full" />
@@ -115,23 +86,23 @@ export function DataTable({
       </div>
     );
   }
-  if (status.kind === 'error') {
+  if (model.data === 'error') {
     return (
       <ErrorMessage
         testId={`${testId}-error`}
         title={t('blocks.dataTable.failed')}
-        onRetry={() => port?.retry(source)}
+        onRetry={() => dispatch('$retry')}
         retryLabel={t('blocks.view.retry')}
       />
     );
   }
-  const data =
-    status.kind === 'value' && typeof status.value === 'object' && status.value !== null
-      ? (status.value as { data?: unknown }).data
-      : undefined;
-  const rows = Array.isArray(data) ? data : [];
-  const paging = port?.paging(source) ?? { more: false, loading: false, failed: false };
-  const width = columns.length + (rowActions.length > 0 ? 1 : 0);
+  const ready = model as Ready;
+  const columns = Array.isArray(props.columns) ? (props.columns as readonly DataTableColumn[]) : [];
+  const label = typeof props.label === 'string' ? props.label : undefined;
+  const empty = typeof props.empty === 'string' ? props.empty : 'blocks.dataTable.empty';
+  const hasActions = ready.actions.length > 0;
+  const width = columns.length + (hasActions ? 1 : 0);
+  const { paging, confirm } = ready;
   return (
     <div data-testid={testId} className="flex flex-col gap-2 overflow-x-auto">
       <table aria-label={label} className="w-full border-collapse text-sm">
@@ -147,7 +118,7 @@ export function DataTable({
                 {column.label}
               </th>
             ))}
-            {rowActions.length > 0 ? (
+            {hasActions ? (
               <th scope="col" className="border-border border-b px-3 py-2">
                 <span className="sr-only">{t('blocks.dataTable.actions')}</span>
               </th>
@@ -155,53 +126,70 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 ? (
+          {ready.rows.length === 0 ? (
             <tr>
               <td colSpan={width} data-testid={`${testId}-empty`} className="px-3 py-6 text-center text-muted-fg">
-                {t(empty ?? 'blocks.dataTable.empty')}
+                {t(empty)}
               </td>
             </tr>
           ) : (
-            rows.map((row: unknown, index) => {
-              const key = keyText(valueAt(row, rowKey));
-              const chosen = select !== undefined && key !== null && selection.value === key;
+            ready.rows.map((row, index) => {
+              const { key } = row;
               return (
                 <tr
                   key={key ?? `#${index}`}
                   data-testid={`${testId}-row`}
-                  aria-selected={select === undefined ? undefined : chosen}
-                  className={chosen ? 'bg-primary/10' : undefined}
+                  aria-selected={ready.selectable ? row.selected : undefined}
+                  className={row.selected ? 'bg-primary/10' : undefined}
                 >
-                  {columns.map((column, at) => {
-                    const text = formatCell(valueAt(row, column.path), column.format ?? 'text');
-                    return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: columns are a fixed list of the definition
-                      <td key={at} className="border-border border-b px-3 py-2">
-                        {at === 0 && select !== undefined && key !== null ? (
-                          <button
-                            type="button"
-                            data-testid={`${testId}-select`}
-                            aria-pressed={chosen}
-                            className="text-left text-primary underline-offset-2 hover:underline"
-                            onClick={() => selection.write(key)}
-                          >
-                            {text === '' ? key : text}
-                          </button>
-                        ) : column.format === 'status' && text !== '' ? (
-                          <Badge tone={statusTone(text)}>{text}</Badge>
-                        ) : (
-                          text
-                        )}
-                      </td>
-                    );
-                  })}
-                  {rowActions.length > 0 ? (
+                  {row.cells.map((cell, at) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: cells follow the fixed columns of the definition
+                    <td key={at} className="border-border border-b px-3 py-2">
+                      {at === 0 && ready.selectable && key !== null ? (
+                        <button
+                          type="button"
+                          data-testid={`${testId}-select`}
+                          aria-pressed={row.selected}
+                          className="text-left text-primary underline-offset-2 hover:underline"
+                          onClick={() => dispatch('selectRow', { key })}
+                        >
+                          {cell.text === '' ? key : cell.text}
+                        </button>
+                      ) : cell.tone !== null && cell.text !== '' ? (
+                        <Badge tone={cell.tone}>{cell.text}</Badge>
+                      ) : (
+                        cell.text
+                      )}
+                    </td>
+                  ))}
+                  {hasActions ? (
                     <td className="border-border border-b px-3 py-2">
                       <div className="flex flex-wrap justify-end gap-2">
-                        {rowActions.map((action, at) => (
-                          // biome-ignore lint/suspicious/noArrayIndexKey: actions are a fixed list of the definition
-                          <RowAction key={at} action={action} row={row} testId={`${testId}-action`} />
-                        ))}
+                        {key === null
+                          ? null
+                          : row.actions.map((action) => (
+                              <span key={action.action} className="inline-flex flex-col items-end gap-1">
+                                <Button
+                                  testId={`${testId}-action`}
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={action.busy}
+                                  aria-busy={action.busy}
+                                  onClick={() => dispatch('rowAction', { key, action: action.action })}
+                                >
+                                  {action.label}
+                                </Button>
+                                {action.error === null ? null : (
+                                  <span
+                                    role="alert"
+                                    data-testid={`${testId}-action-error`}
+                                    className="text-danger text-xs"
+                                  >
+                                    {action.error}
+                                  </span>
+                                )}
+                              </span>
+                            ))}
                       </div>
                     </td>
                   ) : null}
@@ -219,7 +207,7 @@ export function DataTable({
             size="sm"
             disabled={paging.loading}
             aria-busy={paging.loading}
-            onClick={() => port?.loadMore(source)}
+            onClick={() => dispatch('loadMore')}
           >
             {t('blocks.dataTable.loadMore')}
           </Button>
@@ -230,216 +218,16 @@ export function DataTable({
           ) : null}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** A row value as a file name: text with no path separator or control character, else null. */
-export function safeFileName(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it drops.
-  const name = value.replace(/[\u0000-\u001f\u007f/\\]/g, '').trim();
-  return name === '' || name === '.' || name === '..' ? null : name;
-}
-
-function RowAction({
-  action,
-  row,
-  testId,
-}: {
-  readonly action: DataTableAction;
-  readonly row: unknown;
-  readonly testId: string;
-}): ReactNode {
-  return action.kind === 'navigate' ? (
-    <NavigateAction action={action} row={row} testId={testId} />
-  ) : (
-    <ModuleRouteAction action={action} row={row} testId={testId} />
-  );
-}
-
-function NavigateAction({
-  action,
-  row,
-  testId,
-}: {
-  readonly action: DataTableNavigate;
-  readonly row: unknown;
-  readonly testId: string;
-}): ReactNode {
-  const { navigation } = useBlocks();
-  const params: Record<string, string> = {};
-  for (const [name, path] of Object.entries(action.params ?? {})) {
-    const value = keyText(valueAt(row, path));
-    if (value === null) {
-      // A param the row lacks: no link that would land on the wrong record.
-      return null;
-    }
-    params[name] = value;
-  }
-  return (
-    <Button testId={testId} variant="ghost" size="sm" onClick={() => navigation.navigate(action.route, params)}>
-      {action.label}
-    </Button>
-  );
-}
-
-function ModuleRouteAction({
-  action,
-  row,
-  testId,
-}: {
-  readonly action: DataTableModuleRoute;
-  readonly row: unknown;
-  readonly testId: string;
-}): ReactNode {
-  const t = useT();
-  const messages = useMessages();
-  const client = useApi();
-  const port = useViewSource();
-  const { moduleRoutes, navigation, files } = useBlocks();
-  const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const inFlight = useRef(false);
-  const save = action.save === true;
-  const method = action.method ?? (save ? 'GET' : 'POST');
-  // A save is a `GET`, and a `GET` is only a save.
-  const route = save !== (method === 'GET') ? null : routeFor(moduleRoutes, action.module, action.route, method);
-  const path =
-    route === null
-      ? null
-      : routePath(
-          client.slug,
-          route,
-          (action.params ?? []).map((param) => valueAt(row, param)),
-        );
-  // Not listed for this user, or the row lacks a param: no control.
-  if (route === null || path === null) {
-    return null;
-  }
-  const found = route;
-  const target = path;
-
-  async function call(): Promise<void> {
-    if (inFlight.current) {
-      return;
-    }
-    inFlight.current = true;
-    setBusy(true);
-    setError(null);
-    if (save) {
-      setError(await saveFile());
-      inFlight.current = false;
-      setBusy(false);
-      return;
-    }
-    try {
-      const body = method === 'POST' && action.type !== undefined ? { data: { type: action.type } } : undefined;
-      const answer = await client.moduleRoute({
-        method,
-        path: target,
-        headers: {
-          accept: JSON_API,
-          'idempotency-key': crypto.randomUUID(),
-          ...(body === undefined ? {} : { 'content-type': JSON_API }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        maxBodyBytes: MAX_ANSWER_BYTES,
-      });
-      const document = parseAnswer(answer.body);
-      if (answer.status >= 200 && answer.status <= 299) {
-        if (found.answer?.kind === 'redirect') {
-          const attributes = (document as { data?: { attributes?: { url?: unknown } } } | null)?.data?.attributes;
-          const url = redirectTarget(attributes?.url, found);
-          if (url !== null) {
-            navigation.openExternal({ url, newTab: false });
-            inFlight.current = false;
-            setBusy(false);
-            return;
-          }
-        } else {
-          port?.reread();
-          inFlight.current = false;
-          setBusy(false);
-          return;
-        }
-      } else {
-        const { code, detail } = firstError(document);
-        const key = code === null ? null : errorMessageKey(found.module, code);
-        const shown = key !== null && Object.hasOwn(messages, key) ? t(key) : detail;
-        if (shown !== null) {
-          setError(shown);
-          inFlight.current = false;
-          setBusy(false);
-          return;
-        }
-      }
-    } catch {
-      // A refused, timed-out or failed call: the generic message below.
-    }
-    setError(t('blocks.moduleRoute.failed'));
-    inFlight.current = false;
-    setBusy(false);
-  }
-
-  /** One `GET` of the file, saved through the host; the message to show, or null after a save. */
-  async function saveFile(): Promise<string | null> {
-    try {
-      const answer = await client.moduleRoute({ method: 'GET', path: target, maxBodyBytes: MAX_SAVE_BYTES });
-      if (answer.status < 200 || answer.status > 299) {
-        const { code, detail } = firstError(parseAnswer(answer.body));
-        const key = code === null ? null : errorMessageKey(found.module, code);
-        return (key !== null && Object.hasOwn(messages, key) ? t(key) : detail) ?? t('blocks.moduleRoute.failed');
-      }
-      const name =
-        fileNameOf(answer.headers.get('Content-Disposition')) ??
-        safeFileName(valueAt(row, action.fileName ?? DEFAULT_FILE_NAME)) ??
-        t('blocks.dataTable.fileName');
-      const type = answer.headers.get('Content-Type')?.split(';')[0]?.trim() ?? '';
-      await files.save({ name, type, data: new Uint8Array(answer.body) });
-      return null;
-    } catch {
-      // A refused, cut-off, timed-out or failed transfer saves nothing.
-      return t('blocks.moduleRoute.failed');
-    }
-  }
-
-  return (
-    <span className="inline-flex flex-col items-end gap-1">
-      <Button
-        testId={testId}
-        variant="ghost"
-        size="sm"
-        disabled={busy}
-        aria-busy={busy}
-        onClick={() => {
-          if (action.confirm === undefined) {
-            void call();
-          } else {
-            setAsking(true);
-          }
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(open) => {
+          if (!open) dispatch('cancelAction');
         }}
-      >
-        {action.label}
-      </Button>
-      {error === null ? null : (
-        <span role="alert" data-testid={`${testId}-error`} className="text-danger text-xs">
-          {error}
-        </span>
-      )}
-      {action.confirm === undefined ? null : (
-        <ConfirmDialog
-          open={asking}
-          onOpenChange={setAsking}
-          title={action.label}
-          description={t(action.confirm)}
-          confirmLabel={action.label}
-          onConfirm={call}
-        />
-      )}
-    </span>
+        title={confirm?.title ?? ''}
+        description={confirm?.description ?? ''}
+        confirmLabel={confirm?.confirmLabel ?? ''}
+        onConfirm={async () => dispatch('confirmAction')}
+      />
+    </div>
   );
 }

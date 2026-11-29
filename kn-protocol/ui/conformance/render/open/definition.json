@@ -1,0 +1,307 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "heading"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.page-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "titleTestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": false,
+          "name": "description"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A definition target (kn-dev spec p2/46 R37; the builder's preview, p2/35 R15): an unsaved draft admitted here as a render's definition is, against the served catalog with the default limits, with no render read and no watch; `area` is the target's. Its `messages` lie over the manifest's for this session only: a key it lacks is the manifest's. `view` stays null; the close sends nothing.",
+  "manifest": {
+    "messages": {
+      "acme.other": "Kept copy",
+      "acme.title": "Saved copy"
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Draft copy",
+                          "role": "heading",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "draft",
+                        "key": "kn.page-header",
+                        "kind": "component",
+                        "props": {
+                          "title": "Draft copy"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-draft",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Kept copy",
+                          "role": "heading",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "kept",
+                        "key": "kn.page-header",
+                        "kind": "component",
+                        "props": {
+                          "title": "Kept copy"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-kept",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Items",
+                          "role": "heading",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "route",
+                        "key": "kn.page-header",
+                        "kind": "component",
+                        "props": {
+                          "title": "Items"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-route",
+                        "version": "1.1.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Draft copy",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "draft",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "Draft copy"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-draft",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Kept copy",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "kept",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "Kept copy"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-kept",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Items",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "route",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "Items"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-route",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "preview": true,
+        "target": {
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "draft",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "acme.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "kept",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "acme.other"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "route",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$route": "title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "messages": {
+            "acme.title": "Draft copy"
+          },
+          "name": "acme.page",
+          "params": {
+            "title": "Items"
+          }
+        }
+      },
+      "note": "open a draft in preview: its first tree at once, the draft's copy over the manifest's"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "kind": "close",
+        "session": "s1"
+      },
+      "note": "close: nothing to unsubscribe"
+    }
+  ]
+}

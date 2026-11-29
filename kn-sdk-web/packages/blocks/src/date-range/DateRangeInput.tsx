@@ -1,17 +1,15 @@
 /**
- * `kn.date-range-input`, the web renderer (kn-dev spec p2/43 R27–R32): presets and a custom range
- * that write the named view state entries in one commit. The first range is written by the view
- * runtime's `stateInit: date-range` before any source starts (R31); this control writes the next
- * ones. Refresh resolves the current choice again with the clock's new `now` and rereads every
- * source bound to the entries, even when no value changed. There is no timer.
+ * `kn.date-range-input`, the web renderer (kn-dev spec p2/43 R27–R32, p2/46 R25): presets and a
+ * custom range drawn from the core's model. The core resolves a preset, checks a hand-set range,
+ * writes every named entry in one commit and rereads on refresh; this block sends `choose
+ * {preset}`, `applyCustom {from, to}` (the editor's texts) and `refresh`. Whether the editor is
+ * open and what is typed in it are the block's own; the rest is the model's. There is no timer.
  */
+import type { RenderModelDateRangeInput } from '@kn/protocol';
 import { Button, useT } from '@kn/ui';
-import { type ReactNode, useContext, useId, useState } from 'react';
-import { useViewSource } from '../view-runtime/sourcePort.ts';
-import { ViewStateContext } from '../view-runtime/statePort.ts';
-import { dateRangeEntries, dateRangeTargets, rangeEntries, startPreset, type ViewClock } from './init.ts';
-import { type CustomRange, customRangeValid, type Granularity, type Preset, presetByKey } from './model.ts';
-import { instantOf, instantText, localTime } from './zone.ts';
+import { type ReactNode, useEffect, useId, useState } from 'react';
+import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import type { Granularity } from './model.ts';
 
 export interface DateRangeInputProps {
   readonly fromState: string;
@@ -29,135 +27,71 @@ export interface DateRangeInputProps {
   readonly inlinePresets?: number | undefined;
   /** The group's accessible name; default `blocks.dateRange.label`. */
   readonly label?: string | undefined;
-  readonly testId?: string | undefined;
 }
 
-const DEFAULT_KEYS = ['24h', '7d', '30d', '90d'] as const;
 const CUSTOM = 'custom';
+const TEST_ID = 'kn-date-range';
 
-/** The clock outside a view: the device's now and zone, weeks from Monday. */
-function deviceClock(): ViewClock {
-  return {
-    now: new Date().toISOString(),
-    timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC',
-    weekStart: 1,
-  };
-}
-
-/** A bound as the input shows it: `YYYY-MM-DD` or the local `YYYY-MM-DDTHH:mm` in the zone. */
-function inputText(bound: string | null | undefined, granularity: Granularity, timeZone: string): string {
-  if (typeof bound !== 'string' || bound === '') return '';
-  if (granularity === 'date') return bound.slice(0, 10);
-  const instant = Date.parse(bound);
-  if (Number.isNaN(instant)) return '';
-  const wall = localTime(instant, timeZone);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${wall.year}-${pad(wall.month)}-${pad(wall.day)}T${pad(wall.hour)}:${pad(wall.minute)}`;
-}
-
-/** The input's text as a bound: the date itself, or the instant of the local time in the zone. */
-function boundOf(text: string, granularity: Granularity, timeZone: string): string | null {
-  if (granularity === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(text);
-  if (match === null) return null;
-  const [, y, m, d, h, min] = match.map(Number) as [number, number, number, number, number, number];
-  return instantText(instantOf(timeZone, y, m, d, h, min));
-}
+type Preset = RenderModelDateRangeInput['presets'][number];
 
 /** Presets and a custom range over named view state entries (kn-dev spec p2/43). */
-export function DateRangeInput(props: DateRangeInputProps): ReactNode {
-  const {
-    presets = DEFAULT_KEYS,
-    custom = true,
-    granularity = 'datetime',
-    inlinePresets = 5,
-    label,
-    testId = 'kn-date-range',
-  } = props;
+export function DateRangeInputNode({
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelDateRangeInput>): ReactNode {
   const t = useT();
-  const port = useContext(ViewStateContext);
-  const sources = useViewSource();
-  const targets = dateRangeTargets(props as unknown as Readonly<Record<string, unknown>>);
-  const offered = presets.map((key) => presetByKey(key)).filter((preset): preset is Preset => preset !== undefined);
-  const presetValue = props.presetState === undefined ? undefined : port?.value(props.presetState);
-  const [chosen, setChosen] = useState<string>(() =>
-    typeof presetValue === 'string' ? presetValue : ((targets === null ? undefined : startPreset(targets))?.key ?? ''),
-  );
-  const selected = typeof presetValue === 'string' ? presetValue : chosen;
+  const { label } = props as unknown as DateRangeInputProps;
   const [editing, setEditing] = useState(false);
-  const clock = port?.clock() ?? deviceClock();
+  // The model's problem is shown after this editor's own apply, as the block did before.
+  const [applied, setApplied] = useState(false);
   const [fromText, setFromText] = useState('');
   const [toText, setToText] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
   const fromId = useId();
   const toId = useId();
   const menuId = useId();
+  const problem = applied ? (model?.problem ?? null) : null;
+  const succeeded = applied && model !== undefined && model.problem === null && model.selected === CUSTOM;
 
-  if (targets === null) {
+  // A refused range keeps the editor open; an accepted one closes it.
+  useEffect(() => {
+    if (succeeded) {
+      setEditing(false);
+      setApplied(false);
+    }
+  }, [succeeded]);
+
+  if (model === undefined) {
     return null;
   }
-  // A preset's label is the view's data copy (`core.ui-messages`), read like a `$message`.
-  const presetText = (preset: Preset): string => {
-    const text = sources?.resolve({ $message: preset.label });
-    return text?.kind === 'value' && typeof text.value === 'string'
-      ? text.value
-      : t('blocks.dateRange.presetKey', { key: preset.key });
-  };
-  const names = dateRangeEntries(props as unknown as Readonly<Record<string, unknown>>);
+  const presetText = (preset: Preset): string => preset.text ?? t('blocks.dateRange.presetKey', { key: preset.key });
+  const selected = model.selected;
 
-  function write(choice: Preset | CustomRange, key: string): boolean {
-    const now = port?.clock() ?? deviceClock();
-    const entries = targets === null ? null : rangeEntries(targets, choice, now);
-    if (entries === null) return false;
-    if (port !== null && !port.writeAll(entries)) return false;
-    setChosen(key);
-    return true;
-  }
-
-  function choosePreset(preset: Preset): void {
-    setProblem(null);
-    write(preset, preset.key);
+  function choosePreset(key: string): void {
+    setApplied(false);
+    dispatch('choose', { preset: key });
   }
 
   function openCustom(): void {
-    const from = port?.value(targets?.fromState ?? '');
-    const to = port?.value(targets?.toState ?? '');
-    setFromText(inputText(typeof from === 'string' ? from : null, granularity, clock.timeZone));
-    setToText(inputText(typeof to === 'string' ? to : null, granularity, clock.timeZone));
-    setProblem(null);
+    setFromText(model?.from ?? '');
+    setToText(model?.to ?? '');
+    setApplied(false);
     setEditing((current) => !current);
   }
 
   function apply(): void {
-    const from = boundOf(fromText, granularity, clock.timeZone);
-    const to = boundOf(toText, granularity, clock.timeZone);
-    // A range whose from is not before its to writes nothing (R32).
-    if (from === null || to === null || !customRangeValid(from, to, clock.timeZone)) {
-      setProblem('blocks.dateRange.order');
-      return;
-    }
-    if (write({ custom: { from, to } }, CUSTOM)) {
-      setProblem(null);
-      setEditing(false);
-    }
+    setApplied(true);
+    dispatch('applyCustom', { from: fromText, to: toText });
   }
 
-  function refresh(): void {
-    const preset = presetByKey(selected);
-    if (preset !== undefined) {
-      write(preset, preset.key);
-    }
-    port?.refresh(names);
-  }
-
-  const inline = offered.slice(0, Math.max(0, inlinePresets));
-  const more = offered.slice(inline.length);
+  const inline = model.presets.slice(0, model.inline);
+  const more = model.presets.slice(inline.length);
   const inMenu = more.some((preset) => preset.key === selected);
-  const inputType = granularity === 'date' ? 'date' : 'datetime-local';
+  const inputType = model.granularity === 'date' ? 'date' : 'datetime-local';
 
   return (
     <fieldset
-      data-testid={testId}
+      data-testid={TEST_ID}
       aria-label={label ?? t('blocks.dateRange.label')}
       className="flex flex-col gap-2 border-0 p-0"
     >
@@ -168,8 +102,8 @@ export function DateRangeInput(props: DateRangeInputProps): ReactNode {
               key={preset.key}
               type="button"
               data-testid={`kn-date-range-preset-${preset.key}`}
-              aria-pressed={selected === preset.key}
-              onClick={() => choosePreset(preset)}
+              aria-pressed={preset.selected}
+              onClick={() => choosePreset(preset.key)}
               className="px-2 py-1 text-sm aria-pressed:bg-primary aria-pressed:text-primary-fg"
             >
               {presetText(preset)}
@@ -183,11 +117,10 @@ export function DateRangeInput(props: DateRangeInputProps): ReactNode {
             </label>
             <select
               id={menuId}
-              data-testid={`${testId}-more`}
-              value={inMenu ? selected : ''}
+              data-testid={`${TEST_ID}-more`}
+              value={inMenu && selected !== null ? selected : ''}
               onChange={(event) => {
-                const preset = presetByKey(event.target.value);
-                if (preset !== undefined) choosePreset(preset);
+                if (more.some((preset) => preset.key === event.target.value)) choosePreset(event.target.value);
               }}
               className="rounded-md border border-input-border bg-bg px-2 py-1 text-sm"
             >
@@ -200,7 +133,7 @@ export function DateRangeInput(props: DateRangeInputProps): ReactNode {
             </select>
           </>
         )}
-        {custom ? (
+        {model.custom ? (
           <Button
             testId="kn-date-range-custom"
             variant="secondary"
@@ -212,19 +145,19 @@ export function DateRangeInput(props: DateRangeInputProps): ReactNode {
             {t('blocks.dateRange.custom')}
           </Button>
         ) : null}
-        <Button testId="kn-date-range-refresh" variant="ghost" size="sm" onClick={refresh}>
+        <Button testId="kn-date-range-refresh" variant="ghost" size="sm" onClick={() => dispatch('refresh')}>
           {t('blocks.dateRange.refresh')}
         </Button>
       </div>
       {editing ? (
-        <div data-testid={`${testId}-custom-range`} className="flex flex-wrap items-end gap-2">
+        <div data-testid={`${TEST_ID}-custom-range`} className="flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1">
             <label htmlFor={fromId} className="text-muted-fg text-xs">
               {t('blocks.dateRange.from')}
             </label>
             <input
               id={fromId}
-              data-testid={`${testId}-from`}
+              data-testid={`${TEST_ID}-from`}
               type={inputType}
               value={fromText}
               onChange={(event) => setFromText(event.target.value)}
@@ -237,18 +170,18 @@ export function DateRangeInput(props: DateRangeInputProps): ReactNode {
             </label>
             <input
               id={toId}
-              data-testid={`${testId}-to`}
+              data-testid={`${TEST_ID}-to`}
               type={inputType}
               value={toText}
               onChange={(event) => setToText(event.target.value)}
               className="rounded-md border border-input-border bg-bg px-2 py-1 text-sm"
             />
           </div>
-          <Button testId={`${testId}-apply`} size="sm" onClick={apply}>
+          <Button testId={`${TEST_ID}-apply`} size="sm" onClick={apply}>
             {t('blocks.dateRange.apply')}
           </Button>
           {problem === null ? null : (
-            <span role="alert" data-testid={`${testId}-problem`} className="text-danger text-sm">
+            <span role="alert" data-testid={`${TEST_ID}-problem`} className="text-danger text-sm">
               {t(problem)}
             </span>
           )}
@@ -257,3 +190,6 @@ export function DateRangeInput(props: DateRangeInputProps): ReactNode {
     </fieldset>
   );
 }
+
+/** The descriptor's `codeExport` name (`@kn/blocks` `DateRangeInput`): the view path is the only one. */
+export { DateRangeInputNode as DateRangeInput };

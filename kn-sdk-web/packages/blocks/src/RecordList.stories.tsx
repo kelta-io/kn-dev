@@ -1,6 +1,7 @@
+import type { RenderModelRecordList } from '@kn/protocol';
 import type { Story, StoryDefault } from '@ladle/react';
 import { useState } from 'react';
-import { RecordList } from './RecordList.tsx';
+import { RecordList, RecordListNode } from './RecordList.tsx';
 import { COMPUTED, COMPUTED_RECORD } from './testing/computed.ts';
 import { createFakeServer, errorResponse } from './testing/fakeServer.ts';
 import { DEAL_RECORDS, DEALS, FIELD_TYPES, id, listView, PEOPLE } from './testing/fixtures.ts';
@@ -162,3 +163,116 @@ export const Calendar: Story = () => <ViewsStory query={{ view: '', mode: 'calen
 export const Gallery: Story = () => <ViewsStory query={{ view: '', mode: 'gallery' }} />;
 
 export const ViewUnavailable: Story = () => <ViewsStory query={{ view: id(999) }} />;
+
+// The view path: `RecordListNode` drawn from a fixed core model, so these stories read nothing.
+const node = { testId: 'view-node-list', nodeId: 'list', props: {}, slots: {}, slotIds: {}, on: {}, pending: false };
+const dispatch = () => {};
+const link = (route: string, recordId: string) => ({ route, params: { collection: 'deals', id: recordId } });
+
+const READY: RenderModelRecordList = {
+  status: 'ready',
+  title: 'Deals',
+  create: { label: 'New', link: { route: ROUTES.new, params: { collection: 'deals' } } },
+  search: { label: 'Search Deals', placeholder: 'Search', text: '' },
+  filters: [],
+  filtersLabel: 'Filters',
+  list: { status: 'ready', fetching: false, error: null },
+  columns: [
+    { field: 'title', label: 'Title', sortable: true, sort: 'asc' },
+    { field: 'amount', label: 'Amount', sortable: true, sort: null },
+    { field: 'stage', label: 'Stage', sortable: true, sort: null },
+  ],
+  rows: [
+    {
+      key: 'd1',
+      link: link(ROUTES.detail, 'd1'),
+      cells: [{ text: 'Alpha' }, { text: '1,200' }, { text: 'Open' }],
+      edit: { label: 'Edit Alpha', link: link(ROUTES.edit, 'd1') },
+      delete: { label: 'Delete Alpha' },
+    },
+    {
+      key: 'd2',
+      link: link(ROUTES.detail, 'd2'),
+      cells: [{ text: 'Beta' }, { text: '—', empty: true }, { text: 'Won' }],
+      edit: { label: 'Edit Beta', link: link(ROUTES.edit, 'd2') },
+      delete: { label: 'Delete Beta' },
+    },
+  ],
+  actionsLabel: 'Actions',
+  pagination: { page: 1, pages: 1, total: 2, clampedSize: null },
+};
+
+export const NodeReady: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <RecordListNode {...node} dispatch={dispatch} model={READY} />
+  </FakeBlocks>
+);
+
+export const NodeLoading: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <RecordListNode {...node} dispatch={dispatch} model={{ status: 'loading', title: '', loadingText: 'Loading' }} />
+  </FakeBlocks>
+);
+
+export const NodeEmpty: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <RecordListNode {...node} dispatch={dispatch} model={{ ...READY, rows: [], emptyText: 'No records yet' }} />
+  </FakeBlocks>
+);
+
+export const NodeError: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <RecordListNode
+      {...node}
+      dispatch={dispatch}
+      model={{ ...READY, list: { status: 'error', fetching: false, error: { status: 500, requestId: 'req-1' } } }}
+    />
+  </FakeBlocks>
+);
+
+export const NodeBoard: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <RecordListNode
+      {...node}
+      dispatch={dispatch}
+      model={{
+        status: 'ready',
+        title: 'Deals',
+        create: null,
+        search: null,
+        views: {
+          status: 'ready',
+          shared: [],
+          personal: [],
+          current: null,
+          actions: [],
+          save: 'Save as',
+          publish: null,
+          error: null,
+          toolbarLabel: 'Views',
+        },
+        mode: {
+          value: 'kanban',
+          options: [
+            { value: 'table', label: 'Table' },
+            { value: 'kanban', label: 'Board' },
+          ],
+        },
+        body: {
+          kind: 'kanban',
+          fetching: false,
+          canMove: true,
+          lanes: [
+            {
+              key: 'open',
+              label: 'Open',
+              count: 1,
+              cards: [{ key: 'd1', title: 'Alpha', link: link(ROUTES.detail, 'd1'), fields: [] }],
+            },
+            { key: 'won', label: 'Won', count: 0, cards: [] },
+          ],
+        },
+      }}
+    />
+  </FakeBlocks>
+);

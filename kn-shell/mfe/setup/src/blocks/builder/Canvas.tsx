@@ -2,7 +2,7 @@
 // does, with their slots as drop zones; a data or setup block shows its name, so editing runs no
 // read. Each node subscribes to its own selection and diagnostics, and is memoized by identity, so
 // a selection repaints two nodes however large the view is (R23).
-import { createViewRegistry, type ViewComponentProps, type ViewRegistryEntry } from '@kn/blocks/view-runtime';
+import { createViewRegistry, type ViewRegistryEntry } from '@kn/blocks/view-runtime';
 import { Badge, cn, useT } from '@kn/ui';
 import { Component, type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback } from 'react';
 import { useBuilder, useBuilderStore, useLiveDesign } from './context.tsx';
@@ -25,9 +25,6 @@ import { type BuilderStore, copyText, type Descriptor } from './store.ts';
 import { UpgradeButton } from './Upgrade.tsx';
 
 const REGISTRY = createViewRegistry();
-
-/** A form block's controls: the canvas never submits. */
-const NO_FORM = {} as ViewComponentProps['form'];
 
 const isBinding = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && Object.keys(value).some((key) => key.startsWith('$'));
@@ -166,12 +163,12 @@ function NodeBody({ node, descriptor }: { readonly node: ComponentNode; readonly
       <entry.Component
         testId={`builder-preview-${node.id}`}
         nodeId={node.id}
-        storageKey={`builder:${node.id}`}
+        slotIds={{}}
+        dispatch={() => undefined}
         props={props}
         slots={slots}
         on={{}}
         pending
-        form={NO_FORM}
       />
     </Boundary>
   );

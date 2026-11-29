@@ -12,7 +12,8 @@
     "./sources.css": "./src/sources.css",
     "./view-runtime": "./src/view-runtime/index.ts",
     "./descriptors": "./src/descriptors/index.ts",
-    "./catalog.json": "./catalog.json"
+    "./catalog.json": "./catalog.json",
+    "./view-runtime/compiled.json": "./src/view-runtime/compiled.json"
   },
   "files": [
     "src",
@@ -33,6 +34,7 @@
     "@kn/formula": "^0.12.0",
     "@kn/sdk": "^0.12.0",
     "@kn/ui": "^0.12.0",
+    "@kn/ui-core": "^0.1.0",
     "@tanstack/react-query": "^5.104.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
@@ -40,6 +42,7 @@
   "devDependencies": {
     "@kn/formula": "workspace:*",
     "@kn/sdk": "workspace:*",
-    "@kn/ui": "workspace:*"
+    "@kn/ui": "workspace:*",
+    "@kn/ui-core": "workspace:*"
   }
 }

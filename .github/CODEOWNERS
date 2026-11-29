@@ -217,6 +217,8 @@
 /kn-shell/mfe/*/package.json @cklinker
 # spec rule 10: kn-shell security path (rule 10)
 /kn-shell/src/pages/viewBlocks.ts @cklinker
+# spec p2/46: the shell's host of the shared UI core: which requests, external URLs and file saves the core's effects reach (R60)
+/kn-shell/src/views/CoreRuntimeProvider.tsx @cklinker
 # spec rule 10: kn-shell security path (rule 10)
 /kn-shell/src/router/recordActions.tsx @cklinker
 # spec p5/19: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p5/19): sign-in and tokens, the credential store, self-update, the HTTP client and the one command that sends a session's toke

@@ -14,7 +14,7 @@ import { CollectionReview } from './CollectionReview.tsx';
 import { checkBasics, defineBody, defineErrors, deriveName, displayFieldOf, EMPTY_BASICS } from './steps.ts';
 import { Wizard, WizardStep } from './Wizard.tsx';
 
-const NODE = { storageKey: 'test/n', on: {}, pending: false, form: {}, slots: {} };
+const NODE = { slotIds: {}, dispatch: () => undefined, on: {}, pending: false, slots: {} };
 const node = (id: string) => ({ ...NODE, testId: `view-node-${id}`, nodeId: id });
 
 /** The seeded `core.collections.new` view: the wizard and its four steps, as the runtime renders it. */

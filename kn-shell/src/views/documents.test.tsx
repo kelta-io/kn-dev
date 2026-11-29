@@ -52,12 +52,12 @@ function renderBlock(
     <DocumentsBlock
       testId="view-node-docs"
       nodeId="docs"
-      storageKey="t:v:docs"
+      slotIds={{}}
+      dispatch={() => undefined}
       props={{ collection: 'invoices', record: RECORD }}
       slots={{}}
       on={{}}
       pending={false}
-      form={{}}
     />,
     {
       system: options.system ?? { GENERATE_DOCUMENTS: true, DELETE_DOCUMENTS: true },

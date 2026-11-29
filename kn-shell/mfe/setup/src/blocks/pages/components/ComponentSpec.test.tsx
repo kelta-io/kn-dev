@@ -92,7 +92,15 @@ function api(overrides: Record<string, ApiHandler> = {}): Record<string, ApiHand
   };
 }
 
-const NODE = { testId: 'view-node-n', nodeId: 'n', storageKey: 'test/n', slots: {}, on: {}, pending: false, form: {} };
+const NODE = {
+  testId: 'view-node-n',
+  nodeId: 'n',
+  slotIds: {},
+  dispatch: () => undefined,
+  slots: {},
+  on: {},
+  pending: false,
+};
 
 /** The seeded `core.components.detail` view's blocks: each section, then what uses the component. */
 const renderShell = (path: string, options: Parameters<typeof renderPart>[1]) => {

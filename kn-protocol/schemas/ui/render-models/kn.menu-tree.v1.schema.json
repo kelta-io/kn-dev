@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.menu-tree.v1.schema.json",
   "title": "kn.menu-tree render model v1",
-  "description": "The `model` of a `kn.menu-tree` node (kn-dev spec p2/22 → Editor, p2/46 R25): the core reads the `ui-menus` row (with its ETag), the routes and the collections, and keeps the draft. `data` is the row read's status (`error`: the renderer offers `$retry`). When ready, `rows` are the items in display order, each with its `key`, `level` (1, or 2 in a group: the tree pattern), `kind`, `label`, `route` and its `params` (the route's `:parameters`, each with its value), `source`, `action`, which moves it can make, and the `errors` a refused save put at it; `summary` holds the rest. `dirty` when the draft differs from the row; `saving` while a save runs. `routes` and `collections` offer the pickers (`name`, `title`); `kinds`, `sources` and `actions` the choices. The renderer sends `add {kind}`, `setKind`, `setLabel`, `setRoute`, `setParam {name, value}`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent` and `remove`, each with the item's `{key}`, and `save`. Its words are the `blocks.menu.*` messages.",
+  "description": "The `model` of a `kn.menu-tree` node (kn-dev spec p2/22 → Editor, p2/46 R25): the core reads the `ui-menus` row (with its ETag), the routes and the collections, and keeps the draft. `data` is the row read's status (`error`, with the read's `error`: the renderer offers `$retry`). When ready, `rows` are the items in display order, each with its `key`, `level` (1, or 2 in a group: the tree pattern), `kind`, `label`, `route` and its `params` (the route's `:parameters`, each with its value), `source`, `action`, which moves it can make, and the `errors` a refused save put at it; `summary` holds the rest. `dirty` when the draft differs from the row; `saving` while a save runs. `routes` and `collections` offer the pickers (`name`, `title`); `kinds`, `sources` and `actions` the choices. The renderer sends `add {kind}`, `setKind`, `setLabel`, `setRoute`, `setParam {name, value}`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent` and `remove`, each with the item's `{key}`, and `save`. Its words are the `blocks.menu.*` messages.",
   "type": "object",
   "required": ["data"],
   "additionalProperties": false,
@@ -17,6 +17,13 @@
   },
   "properties": {
     "data": { "enum": ["pending", "error", "ready"] },
+    "error": {
+      "description": "With `data: error`: the failed row read, as other models' errors are (`status`, `code`, `detail`, `requestId`, or `kind` without an answer); `retryable` when no answer came or it was a `408`, `429` or `5xx`.",
+      "allOf": [
+        { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error" },
+        { "type": "object", "required": ["retryable"], "properties": { "retryable": { "type": "boolean" } } }
+      ]
+    },
     "rows": {
       "type": "array",
       "items": {

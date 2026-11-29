@@ -102,7 +102,7 @@ function compiledSchema(schema: unknown): unknown {
 }
 
 /**
- * The view runtime's table: for each `view` component the key, version, bundle, surface, renderers, state initializer, slots, events and
+ * The view runtime's table: for each `view` component the key, version, bundle, surface, renderers, state initializer, slots, events, a11y pattern and
  * the validation keywords of its props. Generated, so the runtime never ships a descriptor (K7).
  */
 export function compiledViewJson(catalogs: readonly CatalogPackage[] = CATALOGS): string {
@@ -121,6 +121,8 @@ export function compiledViewJson(catalogs: readonly CatalogPackage[] = CATALOGS)
       props: compiledSchema(descriptor.propsSchema),
       slots: descriptor.slots.map((slot) => ({ name: slot.name, multiple: slot.multiple })),
       events: descriptor.events.map((event) => event.name),
+      // The shared core builds each node's accessibility from it (kn-dev spec p2/46 R28).
+      a11y: { pattern: descriptor.a11y?.pattern ?? 'none' },
     }));
   return canonicalPretty(entries);
 }

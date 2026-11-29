@@ -1,3 +1,4 @@
+import type { RenderModelRecordDetail } from '@kn/protocol';
 import {
   type CollectionSchema,
   type CollectionSchemaField,
@@ -10,9 +11,11 @@ import {
 } from '@kn/sdk';
 import { useCollectionDefinition, useDeleteRecord, useRecord, useUpdateRecord } from '@kn/sdk/react';
 import {
+  AlertDialog,
   Badge,
   Button,
   cn,
+  ErrorMessage,
   Icon,
   Menu,
   type MenuItem,
@@ -56,10 +59,11 @@ import {
 } from './fields.ts';
 import { includeRefused, type ReferenceLabels, referenceOf, useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
-import { RecordHistory } from './RecordHistory.tsx';
-import { useSectionContext } from './RecordSection.tsx';
-import { RelatedList } from './RelatedList.tsx';
+import { InlineFieldView } from './RecordField.tsx';
+import { RecordHistory, RecordHistoryPanel } from './RecordHistory.tsx';
+import { RelatedList, RelatedListView } from './RelatedList.tsx';
 import {
+  ModelError,
   RecordContext,
   type RecordContextValue,
   RecordPageChildren,
@@ -70,7 +74,8 @@ import {
   useRecordPage,
 } from './record-page.tsx';
 import { RecordVersion, type RecordVersionSelection } from './record-version.ts';
-import { type SectionChild, sectionContent } from './section-content.ts';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
+import { ChildNodeContext } from './view-runtime/runtime.ts';
 
 export interface RecordDetailProps {
   readonly collection: string;
@@ -85,17 +90,10 @@ export interface RecordDetailProps {
   readonly header?: ReactNode;
   /** Replaces the field list and the related lists. */
   readonly body?: ReactNode;
-  /** Vertical groups of related tabs below the record fields. */
-  readonly relatedGroups?: ReactNode;
   /** Each `kn.record-section` in it is a tab after the body's. */
   readonly tabs?: ReactNode;
   /** A column beside the body, shown only when something in it shows. */
   readonly rail?: ReactNode;
-  /**
-   * The rail's children as data, from the view runtime (kn-dev spec ops/ui-portability R18): the
-   * rail takes space only when one of them shows. Without it a given `rail` is taken to show.
-   */
-  readonly railContents?: readonly SectionChild[] | undefined;
 }
 
 /**
@@ -118,10 +116,8 @@ export function RecordDetail({
   actions,
   header,
   body,
-  relatedGroups,
   tabs,
   rail,
-  railContents,
 }: RecordDetailProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
@@ -153,10 +149,8 @@ export function RecordDetail({
       actions={actions ?? page.actions ?? NO_ACTIONS}
       header={header}
       body={body}
-      relatedGroups={relatedGroups}
       tabs={tabs}
       rail={rail}
-      railContents={railContents}
       schema={schema.data}
       record={record.data.record}
       includePaths={include}
@@ -201,6 +195,7 @@ export function useDetailRecord(collection: string, id: string | undefined) {
 }
 
 const ActivityPanel = lazy(async () => ({ default: (await import('./RecordActivity.tsx')).RecordActivity }));
+const ActivityPanelOf = lazy(async () => ({ default: (await import('./RecordActivity.tsx')).RecordActivityPanel }));
 
 const NO_ROUTES: Partial<RouteNames> = {};
 const NO_ACTIONS: readonly string[] = [];
@@ -214,8 +209,7 @@ function versionParam(raw: string | null | undefined): number | null {
   return Number.isInteger(version) && version > 0 ? version : null;
 }
 
-interface BodyProps
-  extends Pick<RecordDetailProps, 'header' | 'body' | 'relatedGroups' | 'tabs' | 'rail' | 'railContents'> {
+interface BodyProps extends Pick<RecordDetailProps, 'header' | 'body' | 'tabs' | 'rail'> {
   readonly collection: string;
   readonly routes: Partial<RouteNames>;
   readonly actions: readonly string[];
@@ -233,10 +227,8 @@ function RecordDetailBody({
   actions,
   header,
   body,
-  relatedGroups,
   tabs,
   rail,
-  railContents,
   schema,
   record,
   included,
@@ -346,7 +338,7 @@ function RecordDetailBody({
       )}
     </>
   );
-  const fieldsAndLists = body ?? (
+  const main = body ?? (
     <>
       <dl
         data-testid="field-values"
@@ -370,14 +362,6 @@ function RecordDetailBody({
         />
       ))}
     </>
-  );
-  const main = relatedGroups ? (
-    <div className="flex min-w-0 flex-col gap-3">
-      {fieldsAndLists}
-      {relatedGroups}
-    </div>
-  ) : (
-    fieldsAndLists
   );
   const slotRail = page.rail;
   const tracked = schema.trackHistory === true;
@@ -424,8 +408,7 @@ function RecordDetailBody({
                   {slotRail}
                 </>
               }
-              own={rail === undefined ? [] : (railContents ?? [{ kind: 'block' }])}
-              assigned={slotRail !== undefined && slotRail !== null}
+              shown={rail !== undefined || (slotRail !== undefined && slotRail !== null)}
             >
               {content}
               {!schema.systemCollection && (
@@ -559,24 +542,19 @@ function RecordTabs({
 }
 
 /**
- * The body beside its rail, which takes space only once something in it shows (spec p2/34 R21):
- * decided from data (kn-dev spec ops/ui-portability R18). A slot assignment's item is a block, so
- * it shows; the view's own rail shows when one of its children does.
+ * The body beside its rail, which takes space only once something is in it (spec p2/34 R21): a
+ * given `rail` or a slot assignment's item, each a block that shows.
  */
 function WithRail({
   rail,
-  own,
-  assigned,
+  shown,
   children,
 }: {
   readonly rail: ReactNode;
-  readonly own: readonly SectionChild[];
-  readonly assigned: boolean;
+  readonly shown: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   const t = useT();
-  const context = useSectionContext();
-  const shown = assigned || sectionContent({ children: own }, context);
   return (
     <div className={cn('grid gap-4', shown && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>
@@ -754,3 +732,371 @@ function InlineField({ collection, field, record, etag, references, reload }: In
     </div>
   );
 }
+
+// ---- kn.record-detail in a view: drawn from the shared core's model ----
+
+/**
+ * `kn.record-detail` in a view (kn-dev spec p2/46 R25, R27, R46): the core reads the record and
+ * decides its title, approval badge, Edit, More actions, fields with their inline edit, related
+ * lists, tabs (`groups`) and whether the rail shows; this draws them with `RecordDetail`'s DOM and
+ * test ids. The slot assignments of the host route (spec p2/34 R19–R21) are the host's content,
+ * read from `RecordPageProvider` as the standalone block reads them: `slotActions` join More
+ * actions, `tabs` follow the view's own tabs, `rail` joins the rail, `tab` and `onTabChange`
+ * keep the open tab in the page's URL.
+ */
+export function RecordDetailNode({
+  model,
+  slots,
+  slotIds,
+  dispatch,
+}: ViewComponentProps<RenderModelRecordDetail>): ReactNode {
+  const t = useT();
+  const page = useRecordPage();
+  // The view's child nodes (groups and tabs), drawn by the open view's `NodeView`.
+  const NodeView = useContext(ChildNodeContext);
+  const { navigation, permissions, recordActions } = useBlocks();
+  const [localTab, setLocalTab] = useState<string | undefined>(undefined);
+  const [showActivity, setShowActivity] = useState(false);
+  const [openAction, setOpenAction] = useState<RecordAction | null>(null);
+  const [version, setVersion] = useState(() => versionParam(navigation.query?.('version')));
+  const { onTabChange } = page;
+  const selection = useMemo<RecordVersionSelection>(
+    () => ({
+      version,
+      open: (number) => {
+        setVersion(number);
+        setLocalTab(HISTORY_TAB);
+        onTabChange?.(HISTORY_TAB);
+      },
+      back: () => setVersion(null),
+    }),
+    [version, onTabChange],
+  );
+  if (model === undefined || model.status === 'loading') {
+    return (
+      <Page testId="record-detail" className="kn-record-detail" aria-busy="true">
+        <VisuallyHidden>{model?.loadingText ?? t('blocks.detail.loading')}</VisuallyHidden>
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-48 w-full" />
+      </Page>
+    );
+  }
+  if (model.status === 'error') {
+    return (
+      <Page testId="record-detail" className="kn-record-detail">
+        <ModelError error={model.error} what="record" onRetry={() => dispatch('$retry')} />
+      </Page>
+    );
+  }
+  const filled = (slot: string): boolean => (slotIds[slot]?.length ?? 0) > 0;
+  const approval = model.approval;
+  const collection = model.collection ?? '';
+  const record = model.record as JsonApiResource | undefined;
+  // The route's record actions are the web host's own dialogs (`recordActions`), opened here with
+  // the record as read; the core's `action {key}` is for a native host's `recordAction` effect.
+  const actionKeys = new Set((model.actions ?? []).map(({ key }) => key));
+  const menu: MenuItem[] = [
+    ...(model.menu ?? [])
+      .filter(({ key }) => !actionKeys.has(key))
+      .map(
+        (item): MenuItem => ({
+          key: item.key,
+          label: item.label,
+          ...(item.key === 'delete' ? { icon: 'trash', testId: 'delete-button' } : {}),
+          ...(item.tone === undefined ? {} : { tone: item.tone }),
+          onSelect: () => dispatch(item.key),
+        }),
+      ),
+    ...(model.actions ?? []).flatMap(({ key }): MenuItem[] => {
+      const action = recordActions[key];
+      if (
+        action === undefined ||
+        record === undefined ||
+        action.visible?.({ collection, record, permissions }) === false
+      ) {
+        return [];
+      }
+      return [{ key, label: t(action.labelKey), onSelect: () => setOpenAction(action) }];
+    }),
+    ...(page.slotActions ?? []).map(
+      ({ key, label, icon, route, params }): MenuItem => ({
+        key,
+        label,
+        ...(icon === undefined ? {} : { icon }),
+        ...(route === undefined ? { disabled: true } : {}),
+        onSelect: () => {
+          if (route !== undefined) {
+            navigation.navigate(route, params);
+          }
+        },
+      }),
+    ),
+  ];
+  const headerActions = (
+    <>
+      {approval === undefined ? null : (
+        <Badge tone="warning" testId="record-approval-badge" className="kn-approval-badge gap-1">
+          {approval.locked ? <Icon name="lock" className="size-3" /> : null}
+          {approval.label}
+          {approval.lockedLabel === null ? null : <VisuallyHidden>{approval.lockedLabel}</VisuallyHidden>}
+        </Badge>
+      )}
+      {model.favorite === undefined || model.favorite === null ? null : (
+        <FavoriteToggle route={model.favorite.route} params={model.favorite.params} />
+      )}
+      {model.edit === undefined || model.edit === null ? null : (
+        <Button asChild variant="secondary" testId="edit-button">
+          <RouteLink route={model.edit.link.route} params={model.edit.link.params}>
+            <Icon name="pencil" />
+            {model.edit.label}
+          </RouteLink>
+        </Button>
+      )}
+      {menu.length === 0 ? null : (
+        <Menu
+          items={menu}
+          trigger={
+            <Button variant="secondary" size="icon" aria-label={model.menuLabel ?? t('blocks.detail.moreActions')}>
+              <Icon name="ellipsis" />
+            </Button>
+          }
+        />
+      )}
+    </>
+  );
+  // The `tabs` slot's groups draw below the fields as collapsible groups of tabs (the core's
+  // `relatedGroups`); its other sections are tabs.
+  const groupIds = new Set(model.relatedGroups ?? []);
+  const tabIds = slotIds.tabs ?? [];
+  const groupNodes = tabIds.filter((nodeId) => groupIds.has(nodeId));
+  const tabNodes = tabIds.filter((nodeId) => !groupIds.has(nodeId));
+  const fieldsAndLists = filled('body') ? (
+    slots.body
+  ) : (
+    <>
+      <dl
+        data-testid="field-values"
+        className="kn-record-values m-0 grid gap-x-4 gap-y-1 min-[480px]:grid-cols-[minmax(10rem,12rem)_1fr]"
+      >
+        {(model.fields ?? []).map((field) => (
+          <div key={field.field} className="contents">
+            <dt className="font-medium text-muted-fg text-xs min-[480px]:pt-1">{field.label}</dt>
+            <dd className="m-0 min-w-0 text-fg">
+              <InlineFieldView field={field} dispatch={dispatch} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {(model.relatedLists ?? []).map((related, index) => {
+        const list = related.list ?? index;
+        return (
+          <RelatedListView
+            key={list}
+            model={related}
+            onPage={(number) => dispatch('relatedPage', { list, number })}
+            onRetry={() => dispatch('retryRelated', { list })}
+          />
+        );
+      })}
+    </>
+  );
+  const main =
+    groupNodes.length === 0 ? (
+      fieldsAndLists
+    ) : (
+      <div className="flex min-w-0 flex-col gap-3">
+        {fieldsAndLists}
+        {NodeView === null ? null : groupNodes.map((nodeId) => <NodeView key={nodeId} id={nodeId} />)}
+      </div>
+    );
+  // The core's tabs (Details, the view's sections, History), with the route's slot tabs before History.
+  const groups = model.groups ?? [];
+  const slotTabs = page.tabs ?? NO_TABS;
+  const own = new Set(groups.map(({ name }) => name));
+  const tabs =
+    groups.length === 0 && slotTabs.length === 0
+      ? []
+      : [
+          ...(groups.length === 0 ? [{ name: DETAILS_TAB, label: t('blocks.detail.details') }] : []),
+          ...groups.filter(({ name }) => name !== HISTORY_TAB),
+          ...slotTabs.map(({ name, label }) => ({ name, label })),
+          ...groups.filter(({ name }) => name === HISTORY_TAB),
+        ];
+  const wanted = page.tab ?? localTab ?? model.tab ?? DETAILS_TAB;
+  const content =
+    tabs.length === 0 ? (
+      main
+    ) : (
+      <Tabs
+        testId="record-tabs"
+        label={model.tabsLabel ?? t('blocks.detail.tabs')}
+        value={tabs.some(({ name }) => name === wanted) ? wanted : DETAILS_TAB}
+        onValueChange={(name) => {
+          setLocalTab(name);
+          if (own.has(name)) {
+            dispatch('tab', { name });
+          }
+          page.onTabChange?.(name);
+        }}
+        tabs={tabs.map(({ name, label }) => ({ value: name, label }))}
+      >
+        <TabsPanel value={DETAILS_TAB}>
+          <div className="flex flex-col gap-4">{main}</div>
+        </TabsPanel>
+        {groupNodes.length === 0 || NodeView === null
+          ? slots.tabs
+          : tabNodes.map((nodeId) => <NodeView key={nodeId} id={nodeId} />)}
+        {slotTabs.map(({ name, content: tab }) => (
+          <TabsPanel key={name} value={name}>
+            {tab}
+          </TabsPanel>
+        ))}
+        {own.has(HISTORY_TAB) && record !== undefined ? (
+          <TabsPanel value={HISTORY_TAB}>
+            <RecordHistoryPanel collection={collection} id={record.id} />
+          </TabsPanel>
+        ) : null}
+      </Tabs>
+    );
+  const slotRail = page.rail;
+  const railShown = model.rail === true || (slotRail !== undefined && slotRail !== null);
+  const deleting = model.deleting;
+  return (
+    <Page testId="record-detail" className="kn-record-detail">
+      <ModelRecordContext
+        collection={collection}
+        record={record}
+        locked={approval?.locked === true}
+        etag={model.etag ?? null}
+        reload={() => dispatch('reloadRecord')}
+      >
+        <RecordPageChildren>
+          <RecordVersion.Provider value={selection}>
+            {filled('header') ? (
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">{slots.header}</div>
+                <div className="flex flex-wrap items-center gap-2">{headerActions}</div>
+              </div>
+            ) : (
+              <PageHeader title={model.title ?? ''} actions={headerActions} />
+            )}
+            <div className={cn('grid gap-4', railShown && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
+              <div className="flex min-w-0 flex-col gap-4">
+                {content}
+                {model.systemCollection === false && record !== undefined ? (
+                  <details
+                    className="mt-4 rounded-lg border border-border p-4"
+                    onToggle={(event) => setShowActivity(event.currentTarget.open)}
+                  >
+                    <summary className="cursor-pointer font-medium">{t('blocks.activity.title')}</summary>
+                    {showActivity && (
+                      <Suspense fallback={null}>
+                        <ActivityPanelOf
+                          collection={collection}
+                          record={record}
+                          tracked={model.trackHistory === true}
+                        />
+                      </Suspense>
+                    )}
+                  </details>
+                ) : null}
+              </div>
+              <aside
+                data-testid="record-rail"
+                aria-label={model.railLabel ?? t('blocks.detail.rail')}
+                hidden={!railShown}
+              >
+                <div className="flex flex-col gap-3">
+                  {slots.rail}
+                  {slotRail}
+                </div>
+              </aside>
+            </div>
+          </RecordVersion.Provider>
+        </RecordPageChildren>
+      </ModelRecordContext>
+      <RecordConflictDialog
+        open={model.conflict !== undefined}
+        onKeepEditing={() => dispatch('keepEditing')}
+        onReload={() => dispatch('reloadRecord')}
+      />
+      <AlertDialog
+        open={deleting !== undefined}
+        onOpenChange={(open) => {
+          if (!open) dispatch('cancelDelete');
+        }}
+        title={deleting?.title ?? ''}
+        description={deleting?.description ?? ''}
+        confirmLabel={deleting?.confirmLabel ?? t('blocks.delete.confirm')}
+        confirmTestId="confirm-dialog-confirm"
+        busy={deleting?.busy === true}
+        onConfirm={() => dispatch('confirmDelete')}
+      >
+        {deleting?.error ? (
+          <ErrorMessage
+            title={deleting.error.title}
+            detail={deleting.error.detail}
+            requestId={deleting.error.requestId}
+          />
+        ) : null}
+      </AlertDialog>
+      {openAction === null || record === undefined ? null : (
+        <openAction.Dialog collection={collection} record={record} close={() => setOpenAction(null)} />
+      )}
+    </Page>
+  );
+}
+
+/**
+ * `RecordContext` under a view's `kn.record-detail`, from the core's `record` and `collection`,
+ * for the host content in its slots (the route's slot tabs and rail, shell slot views, code
+ * blocks) that reads it as under the standalone detail. The collection's definition and the
+ * reference labels are the host's own reads, as the standalone block's; `etag` is the core's, and
+ * `reload` reads the record again through the core.
+ */
+function ModelRecordContext({
+  collection,
+  record,
+  locked,
+  etag,
+  reload,
+  children,
+}: {
+  readonly etag: string | null;
+  readonly collection: string;
+  readonly record: JsonApiResource | undefined;
+  readonly locked: boolean;
+  readonly reload: () => void;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { permissions } = useBlocks();
+  const page = useRecordPage();
+  const schema = useCollectionDefinition(collection);
+  const fields = useMemo(
+    () => (schema.data === undefined ? NO_FIELDS : readableFields(schema.data, permissions)),
+    [schema.data, permissions],
+  );
+  const records = useMemo(() => (record === undefined ? [] : [record]), [record]);
+  const references = useReferenceLabels(fields, records);
+  const routes = page.routes ?? NO_ROUTES;
+  const value = useMemo<RecordContextValue | null>(
+    () =>
+      schema.data === undefined || record === undefined
+        ? null
+        : {
+            collection,
+            schema: schema.data,
+            record,
+            etag,
+            reload: async () => reload(),
+            canEdit: !schema.data.readOnly && objectPermission(permissions, collection).canEdit && !locked,
+            fields,
+            references,
+            routes,
+          },
+    [collection, schema.data, record, etag, reload, permissions, locked, fields, references, routes],
+  );
+  return <RecordContext.Provider value={value}>{children}</RecordContext.Provider>;
+}
+
+const NO_FIELDS: readonly CollectionSchemaField[] = [];

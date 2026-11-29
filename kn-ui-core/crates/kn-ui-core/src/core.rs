@@ -3,24 +3,32 @@
 //! call.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
 use crate::admission::{ServedCatalog, refusals};
-use crate::check::{Limits, limits_of, source_refs};
+use crate::check::{DEFAULT_LIMITS, Limits, limits_of, source_refs};
 use crate::controller::{Controller, Env};
 use crate::daterange::view_time_zone;
 use crate::diff::diff_node;
 use crate::egress::Request;
 use crate::format::{FixtureLocale, Locale};
 use crate::io::{
-    ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, TimerCont,
+    ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, READMIT_BACKOFF_MS, READMIT_BOUND_MS,
+    REQUEST_TIMEOUT_MS, Reply, TimerCont,
 };
-use crate::json::{as_f64, empty_object, members, object, str_of};
+use crate::json::{as_f64, empty_object, members, object, str_of, text_of};
 use crate::project::{STATE_INPUTS, project, project_holds};
 use crate::theme;
 
 const ROOT: &str = "$root";
+/// The one node of a component target (R37).
+const PAGE: &str = "page";
+/// `ui.manifest.recheck-seconds`: its default and the ceiling a view's re-admission keeps
+/// (kn-shell `realtime/viewGate.ts`).
+const RECHECK_DEFAULT_SECONDS: f64 = 60.0;
+const RECHECK_CEILING_SECONDS: f64 = 300.0;
 
 /// What one `handle` call answers: at most one patch per session, then the effects in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +63,16 @@ struct Admitted {
     content_hash: String,
 }
 
+/// A safe-mode view's re-admission timers, by effect id (R37): at most one of `tick` and
+/// `reread` runs; `bound` runs while the admission is uncertain, and only a `200` clears it.
+#[derive(Default)]
+struct Readmit {
+    tick: Option<u64>,
+    reread: Option<u64>,
+    bound: Option<u64>,
+    delay: u64,
+}
+
 struct Session {
     number: u64,
     view: String,
@@ -73,6 +91,16 @@ struct Session {
     tree: Option<Value>,
     /// The session's size class (R39, p2/44 R2): `compact`, `regular` or `wide`.
     size_class: String,
+    /// A local target (R37), a component or a definition: admitted here, with no render read and
+    /// no watch.
+    local: bool,
+    /// Safe mode (R10, kn-dev spec p2/41): the package's render path, no watch, a re-admission
+    /// every `ui.manifest.recheck-seconds`.
+    safe: bool,
+    readmit: Readmit,
+    /// The wait before the next watch after a `view.unavailable` (R40): 500 ms, doubling up to
+    /// 10 s, back to 500 ms at an ack, so a server that keeps refusing is not asked in a loop.
+    rewatch_delay: u64,
 }
 
 impl Session {
@@ -116,7 +144,13 @@ const CORE_OWNER: u64 = 0;
 fn runtime_manifest(document: &Value, installed: &Value) -> Value {
     let data = &document["data"];
     if str_of(data, "type") != Some("ui-manifests") {
-        return document.clone();
+        // A flat manifest is installed as it is, and keeps the installed copy unless it has its
+        // own, as a served one does.
+        let mut manifest = document.clone();
+        if let (Some(map), Some(messages)) = (manifest.as_object_mut(), installed.get("messages")) {
+            map.entry("messages").or_insert_with(|| messages.clone());
+        }
+        return manifest;
     }
     let included: Vec<&Value> = document["included"]
         .as_array()
@@ -166,8 +200,11 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
-    fn env(&self) -> Env<'_> {
+    /// The values a session's controller reads; `messages` is its own copy over the manifest's
+    /// (a definition target's draft messages, R37).
+    fn env_for<'b>(&'b self, messages: Option<&'b Map<String, Value>>) -> Env<'b> {
         Env {
+            messages,
             catalog: self.catalog,
             manifest: self.manifest,
             now: self.now,
@@ -214,6 +251,9 @@ impl UiCore {
             .filter_map(|entry| Some((str_of(entry, "key")?.to_owned(), entry.clone())))
             .collect();
         let served = ServedCatalog::new(&catalog);
+        // A `GET /api/ui/manifest` document is flattened as a `manifest` input's is; a flat one
+        // stays as it is.
+        let manifest = runtime_manifest(&manifest, &Value::Null);
         let mut core = Self {
             catalog,
             served,
@@ -391,6 +431,21 @@ impl UiCore {
                     self.install_manifest(document);
                 }
             }
+            Some("messages") => {
+                // The host's message catalog (`GET /api/ui/messages`, R36): it replaces the
+                // installed one, which a later manifest keeps.
+                if let Some(messages) = input.get("messages").filter(|m| m.is_object()) {
+                    if !self.manifest.is_object() {
+                        self.manifest = empty_object();
+                    }
+                    if let Some(map) = self.manifest.as_object_mut() {
+                        map.insert("messages".to_owned(), messages.clone());
+                    }
+                    for index in 0..self.sessions.len() {
+                        self.touch(index);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -443,9 +498,17 @@ impl UiCore {
         let target = input.get("target").unwrap_or(&Value::Null);
         self.next_session += 1;
         let view = str_of(target, "view");
+        let component = target.get("component").filter(|c| c.is_object()).cloned();
+        let definition = target.get("definition").filter(|d| d.is_object()).cloned();
+        let local = component.is_some() || definition.is_some();
+        // A definition target's area is its own, else the open's (default `app`).
+        let area = str_of(target, "area").or_else(|| str_of(input, "area"));
         let session = Session {
             number: self.next_session,
-            view: view.unwrap_or_default().to_owned(),
+            view: view
+                .or_else(|| str_of(target, "name").filter(|_| definition.is_some()))
+                .unwrap_or_default()
+                .to_owned(),
             params: target
                 .get("params")
                 .and_then(Value::as_object)
@@ -456,10 +519,10 @@ impl UiCore {
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default(),
-            setup: str_of(input, "area") == Some("setup"),
+            setup: area == Some("setup"),
             preview: input.get("preview") == Some(&Value::Bool(true)),
             generation: 1,
-            phase: if view.is_some() {
+            phase: if view.is_some() || local {
                 Phase::Watching
             } else {
                 Phase::NotFound
@@ -472,15 +535,97 @@ impl UiCore {
             holds: BTreeMap::new(),
             tree: None,
             size_class: str_of(input, "sizeClass").unwrap_or("regular").to_owned(),
+            local,
+            safe: self.context.get("safeMode") == Some(&Value::Bool(true)),
+            readmit: Readmit {
+                delay: READMIT_BACKOFF_MS,
+                ..Readmit::default()
+            },
+            rewatch_delay: READMIT_BACKOFF_MS,
         };
         self.sessions.push(session);
-        if view.is_some() {
-            self.admit(self.sessions.len() - 1);
+        let index = self.sessions.len() - 1;
+        if let Some(definition) = definition {
+            let messages = target
+                .get("messages")
+                .and_then(Value::as_object)
+                .map(|messages| Arc::new(messages.clone()));
+            self.open_definition(index, definition, messages);
+        } else if let Some(component) = component {
+            self.open_component(index, &component);
+        } else if view.is_some() {
+            self.admit(index);
         }
+    }
+
+    /// A component target (R37): a definition of one top-level node `page` with the target's
+    /// literal props and empty state, sources and actions. The route row was authorized by the
+    /// manifest, so nothing is read and nothing watched.
+    fn open_component(&mut self, index: usize, component: &Value) {
+        let key = str_of(component, "key").unwrap_or_default();
+        let props = component
+            .get("props")
+            .filter(|props| props.is_object())
+            .cloned()
+            .unwrap_or_else(empty_object);
+        // A route row names a key only: the node takes the served version (a key the catalog
+        // lacks draws its unknown-key status whatever it says).
+        let version = self
+            .catalog
+            .get(key)
+            .and_then(|entry| entry.get("version"))
+            .filter(|version| version.is_string())
+            .cloned()
+            .unwrap_or_else(|| Value::from("1.0.0"));
+        let node = object([
+            ("id", Value::from(PAGE)),
+            ("componentVersion", version),
+            ("kind", Value::from("component")),
+            ("type", Value::from(key)),
+            ("props", props),
+            ("slots", empty_object()),
+            ("events", empty_object()),
+        ]);
+        let definition = object([
+            ("schemaVersion", Value::from(1)),
+            ("nodes", Value::Array(vec![node])),
+            ("state", empty_object()),
+            ("sources", empty_object()),
+            ("actions", empty_object()),
+        ]);
+        self.open_definition(index, definition, None);
+    }
+
+    /// A local definition (R37: a component target's, or a draft the builder previews, p2/35
+    /// R15): admitted as a render's definition is, against the served catalog with the default
+    /// limits; a refusal is the root's `VIEW_UNAVAILABLE`. `messages` lie over the manifest's for
+    /// this session only (an author's unsaved copy).
+    fn open_definition(
+        &mut self,
+        index: usize,
+        definition: Value,
+        messages: Option<Arc<Map<String, Value>>>,
+    ) {
+        let area = if self.sessions[index].setup {
+            "setup"
+        } else {
+            "app"
+        };
+        if !refusals(&definition, area, &self.served, &DEFAULT_LIMITS).is_empty() {
+            self.sessions[index].phase = Phase::Error;
+            return;
+        }
+        self.mount(index, definition, DEFAULT_LIMITS, None, messages);
     }
 
     /// A fresh watch; an app view reads its render after the ack, a setup one at once.
     fn admit(&mut self, index: usize) {
+        if self.sessions[index].safe {
+            // Safe mode's views are package content: no watch, so no ack (kn-dev spec p2/41).
+            self.sessions[index].phase = Phase::Watching;
+            self.read_render(index);
+            return;
+        }
         let uuid = self.io.uuid();
         let session = &mut self.sessions[index];
         session.subscription = Some(uuid.clone());
@@ -508,12 +653,16 @@ impl UiCore {
 
     fn read_render(&mut self, index: usize) {
         let session = &mut self.sessions[index];
-        session.phase = Phase::Reading;
-        let request = Request::get(
-            format!("/api/ui-views/{}/render", session.view),
-            Vec::new(),
-            REQUEST_TIMEOUT_MS,
-        );
+        // A re-admission keeps the drawn tree.
+        if session.controller.is_none() {
+            session.phase = Phase::Reading;
+        }
+        let path = if session.safe {
+            format!("/api/ui/safe/views/{}", session.view)
+        } else {
+            format!("/api/ui-views/{}/render", session.view)
+        };
+        let request = Request::get(path, Vec::new(), REQUEST_TIMEOUT_MS);
         let (number, generation) = (session.number, session.generation);
         let cont = HttpCont::Render {
             session: number,
@@ -615,8 +764,9 @@ impl UiCore {
                     locale: &*self.locale,
                     cells: &self.cells,
                 };
-                let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    let messages = controller.messages.clone();
+                    let env = shared.env_for(messages.as_deref());
                     controller.block_picked(&mut self.io, &env, &node, &step, &files);
                 }
             }
@@ -643,6 +793,27 @@ impl UiCore {
                     }
                 }
             }
+            PendingKind::Timer(TimerCont::Readmit { session }) => self.readmit_fired(id, session),
+            PendingKind::Timer(TimerCont::Rewatch {
+                session,
+                generation,
+            }) => {
+                if let Some(index) = self.index_of(session) {
+                    let session = &self.sessions[index];
+                    if session.generation != generation {
+                        // A later generation has its own watch.
+                    } else if session.phase == Phase::Watching {
+                        self.admit(index);
+                    } else if session.setup
+                        && session.phase == Phase::Open
+                        && session.subscription.is_none()
+                    {
+                        // A drawn setup view asks for its watch again and re-reads in place.
+                        self.admit(index);
+                        self.sessions[index].phase = Phase::Open;
+                    }
+                }
+            }
             PendingKind::Timer(TimerCont::Block {
                 controller,
                 node,
@@ -658,8 +829,9 @@ impl UiCore {
                     locale: &*self.locale,
                     cells: &self.cells,
                 };
-                let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    let messages = controller.messages.clone();
+                    let env = shared.env_for(messages.as_deref());
                     controller.block_fired(&mut self.io, &env, &node, &step);
                 }
             }
@@ -719,8 +891,9 @@ impl UiCore {
                     locale: &*self.locale,
                     cells: &self.cells,
                 };
-                let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    let messages = controller.messages.clone();
+                    let env = shared.env_for(messages.as_deref());
                     controller.block_answered(&mut self.io, &env, &node, &step, reply);
                 }
             }
@@ -735,8 +908,9 @@ impl UiCore {
                     locale: &*self.locale,
                     cells: &self.cells,
                 };
-                let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    let messages = controller.messages.clone();
+                    let env = shared.env_for(messages.as_deref());
                     controller.catalog_answered(&mut self.io, &env, &key, reply);
                 }
             }
@@ -750,8 +924,15 @@ impl UiCore {
         if self.sessions[index].generation != generation {
             return;
         }
+        // A safe-mode or setup view's tick: the drawn tree stays while the answer decides (R37).
+        let recheck = (self.sessions[index].safe || self.sessions[index].setup)
+            && self.sessions[index].controller.is_some();
         let Some(body) = reply.ok_body() else {
             if matches!(reply, Reply::Failed(Failure::Cancelled)) {
+                return;
+            }
+            if recheck {
+                self.readmit_failed(index, reply);
                 return;
             }
             let phase = if reply.error_status() == Some(404) {
@@ -763,9 +944,60 @@ impl UiCore {
             return;
         };
         let Some(view) = admitted_view(body, &self.sessions[index].view, &self.served) else {
-            self.fail(index, Phase::Error);
+            if recheck {
+                self.close_as(index, Phase::Error);
+            } else {
+                self.fail(index, Phase::Error);
+            }
             return;
         };
+        if recheck {
+            // A `200`: the admission is certain again; an equal hash changes nothing.
+            let session = &mut self.sessions[index];
+            session.readmit.bound = None;
+            session.readmit.delay = READMIT_BACKOFF_MS;
+            let same = session
+                .admitted
+                .as_ref()
+                .is_some_and(|admitted| admitted.content_hash == view.content_hash);
+            if !same {
+                self.halt(index, false);
+                self.sessions[index].generation += 1;
+                self.mount(
+                    index,
+                    view.definition,
+                    view.limits,
+                    Some(view.content_hash),
+                    None,
+                );
+            }
+            self.schedule_tick(index);
+            return;
+        }
+        let rechecked = self.sessions[index].safe || self.sessions[index].setup;
+        self.mount(
+            index,
+            view.definition,
+            view.limits,
+            Some(view.content_hash),
+            None,
+        );
+        if rechecked {
+            self.schedule_tick(index);
+        }
+    }
+
+    /// Starts the session's controller over an admitted definition; `content_hash` is the render
+    /// read's (a component target has none, so its `view` stays null).
+    fn mount(
+        &mut self,
+        index: usize,
+        definition: Value,
+        limits: Limits,
+        content_hash: Option<String>,
+        messages: Option<Arc<Map<String, Value>>>,
+    ) {
+        let number = self.sessions[index].number;
         let shared = Shared {
             catalog: &self.catalog,
             manifest: &self.manifest,
@@ -776,18 +1008,18 @@ impl UiCore {
             locale: &*self.locale,
             cells: &self.cells,
         };
-        let env = shared.env();
+        let env = shared.env_for(messages.as_deref());
         let session = &mut self.sessions[index];
         session.phase = Phase::Open;
-        session.admitted = Some(Admitted {
+        session.admitted = content_hash.map(|content_hash| Admitted {
             name: session.view.clone(),
-            content_hash: view.content_hash,
+            content_hash,
         });
         let mut controller = Controller::new(
             &mut self.io,
             number,
-            view.definition,
-            view.limits,
+            definition,
+            limits,
             session.params.clone(),
             session.preview,
             &env,
@@ -795,8 +1027,110 @@ impl UiCore {
         controller.area = if session.setup { "setup" } else { "app" };
         controller.query = session.query.clone();
         controller.view = session.view.clone();
+        controller.messages = messages;
         controller.start(&mut self.io);
         session.controller = Some(controller);
+    }
+
+    /// The tick of `ui.manifest.recheck-seconds`, a manifest setting, at most its ceiling (kn-shell
+    /// `viewGate.ts`'s `recheckMs`).
+    fn recheck_ms(&self) -> u64 {
+        let seconds = self
+            .manifest
+            .get("settings")
+            .and_then(|settings| settings.get("ui.manifest.recheck-seconds"))
+            .and_then(Value::as_f64)
+            .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+            .unwrap_or(RECHECK_DEFAULT_SECONDS);
+        (seconds.min(RECHECK_CEILING_SECONDS) * 1000.0) as u64
+    }
+
+    fn schedule_tick(&mut self, index: usize) {
+        let after = self.recheck_ms();
+        let number = self.sessions[index].number;
+        let cont = TimerCont::Readmit { session: number };
+        self.sessions[index].readmit.tick = Some(self.io.timer(number, after, cont));
+    }
+
+    /// A re-admission that did not answer `200`: a `404` is not-found, a `503`, timeout or
+    /// network failure reads again after a backoff within the bound, anything else is the error.
+    fn readmit_failed(&mut self, index: usize, reply: &Reply) {
+        let status = reply.error_status();
+        if status == Some(404) {
+            self.close_as(index, Phase::NotFound);
+            return;
+        }
+        if !matches!(reply, Reply::Failed(_)) && status != Some(503) {
+            self.close_as(index, Phase::Error);
+            return;
+        }
+        let number = self.sessions[index].number;
+        if self.sessions[index].readmit.bound.is_none() {
+            let cont = TimerCont::Readmit { session: number };
+            self.sessions[index].readmit.bound =
+                Some(self.io.timer(number, READMIT_BOUND_MS, cont));
+        }
+        let delay = self.sessions[index].readmit.delay;
+        self.sessions[index].readmit.delay = (delay * 2).min(READMIT_BOUND_MS);
+        let cont = TimerCont::Readmit { session: number };
+        self.sessions[index].readmit.reread = Some(self.io.timer(number, delay, cont));
+    }
+
+    /// One of a safe-mode view's timers fired: the bound closes it as the error; a tick or a
+    /// backoff reads the render again.
+    fn readmit_fired(&mut self, id: u64, number: u64) {
+        let Some(index) = self.index_of(number) else {
+            return;
+        };
+        let session = &mut self.sessions[index];
+        if session.phase != Phase::Open {
+            return;
+        }
+        let readmit = &mut session.readmit;
+        if readmit.bound == Some(id) {
+            self.close_as(index, Phase::Error);
+            return;
+        }
+        if readmit.tick == Some(id) {
+            readmit.tick = None;
+        } else if readmit.reread == Some(id) {
+            readmit.reread = None;
+        } else {
+            return;
+        }
+        // A setup view whose watch was refused asks for one again at its tick, and stays drawn:
+        // the re-read beside the new watch decides, as at any tick.
+        if session.setup && !session.safe && session.subscription.is_none() {
+            self.admit(index);
+            self.sessions[index].phase = Phase::Open;
+            return;
+        }
+        self.read_render(index);
+    }
+
+    /// Opens a closed view again: a new generation, fresh backoffs, and a new admission.
+    fn reopen(&mut self, index: usize) {
+        self.halt(index, true);
+        let session = &mut self.sessions[index];
+        session.readmit = Readmit {
+            delay: READMIT_BACKOFF_MS,
+            ..Readmit::default()
+        };
+        session.rewatch_delay = READMIT_BACKOFF_MS;
+        session.generation += 1;
+        self.admit(index);
+    }
+
+    /// Unmounts a drawn view: its reads and controller end, a new generation draws `phase`.
+    fn close_as(&mut self, index: usize, phase: Phase) {
+        self.halt(index, false);
+        let session = &mut self.sessions[index];
+        session.readmit = Readmit {
+            delay: READMIT_BACKOFF_MS,
+            ..Readmit::default()
+        };
+        session.generation += 1;
+        session.phase = phase;
     }
 
     /// R43: an answered `401` ends every session; nothing is retried.
@@ -828,9 +1162,10 @@ impl UiCore {
                 locale: &*self.locale,
                 cells: &self.cells,
             };
-            let env = shared.env();
             for session in &mut self.sessions {
                 if let Some(controller) = session.controller.as_mut() {
+                    let messages = controller.messages.clone();
+                    let env = shared.env_for(messages.as_deref());
                     controller.collection_changed(&mut self.io, &env, collection, record);
                 }
             }
@@ -847,11 +1182,16 @@ impl UiCore {
             if !host && !ours {
                 continue;
             }
+            if session.local || session.safe {
+                // No watch: the host's socket events change nothing (R37).
+                continue;
+            }
             if kind == "view.subscribed" {
                 if session.acked {
                     continue;
                 }
                 session.acked = true;
+                session.rewatch_delay = READMIT_BACKOFF_MS;
                 if !session.setup && matches!(session.phase, Phase::Watching | Phase::Error) {
                     self.read_render(index);
                 }
@@ -864,7 +1204,55 @@ impl UiCore {
                 session.phase = Phase::NotFound;
                 continue;
             }
-            if host || matches!(kind, "view.invalidated" | "view.unavailable" | "resync") {
+            if !host && kind == "view.unavailable" && session.setup {
+                // A setup view paints on its read alone (kn-dev spec p2/41 R28): it keeps its tree
+                // and asks for a watch again, with a read in place, after the session's backoff
+                // (500 ms, doubling to 10 s, reset by an ack), never at once.
+                session.subscription = None;
+                let delay = session.rewatch_delay;
+                session.rewatch_delay = (delay * 2).min(READMIT_BOUND_MS);
+                let cont = TimerCont::Rewatch {
+                    session: session.number,
+                    generation: session.generation,
+                };
+                let number = session.number;
+                self.io.timer(number, delay, cont);
+                continue;
+            }
+            if !host && kind == "view.unavailable" {
+                // The server cannot watch the view now: clear it, and watch again after the
+                // session's backoff, never at once (R40).
+                self.halt(index, true);
+                let session = &mut self.sessions[index];
+                session.generation += 1;
+                session.phase = Phase::Watching;
+                let delay = session.rewatch_delay;
+                session.rewatch_delay = (delay * 2).min(READMIT_BOUND_MS);
+                let cont = TimerCont::Rewatch {
+                    session: session.number,
+                    generation: session.generation,
+                };
+                let number = session.number;
+                self.io.timer(number, delay, cont);
+                continue;
+            }
+            let in_place = matches!(str_of(frame, "reason"), Some("refresh" | "resync"));
+            if !host
+                && kind == "view.invalidated"
+                && in_place
+                && session.setup
+                && session.phase == Phase::Open
+                && session.controller.is_some()
+            {
+                // A setup view re-reads in place on `refresh` or `resync` (kn-dev spec p2/41 R28):
+                // a new watch and a read with the tree drawn, as at a tick; a failed read keeps it
+                // within the bound (D10). `access` and every other reason unmount.
+                session.subscription = None;
+                self.admit(index);
+                self.sessions[index].phase = Phase::Open;
+                continue;
+            }
+            if host || matches!(kind, "view.invalidated" | "resync") {
                 self.halt(index, !host);
                 self.sessions[index].generation += 1;
                 self.admit(index);
@@ -877,6 +1265,19 @@ impl UiCore {
         let Some(index) = self.sessions.iter().position(|s| s.id() == target) else {
             return;
         };
+        // A view that could not be drawn (`VIEW_UNAVAILABLE`) is opened again by its Retry, under a
+        // fresh watch (kn-dev spec p2/41 → Socket down or watch unavailable).
+        let session = &self.sessions[index];
+        if str_of(input, "node") == Some(ROOT)
+            && str_of(input, "name") == Some("$retry")
+            && input["payload"].get("source").is_none()
+            && session.phase == Phase::Error
+            && !session.local
+            && str_of(input, "generation") == Some(session.generation.to_string().as_str())
+        {
+            self.reopen(index);
+            return;
+        }
         let shared = Shared {
             catalog: &self.catalog,
             manifest: &self.manifest,
@@ -887,7 +1288,6 @@ impl UiCore {
             locale: &*self.locale,
             cells: &self.cells,
         };
-        let env = shared.env();
         let io = &mut self.io;
         let session = &mut self.sessions[index];
         if str_of(input, "generation") != Some(session.generation.to_string().as_str()) {
@@ -896,6 +1296,8 @@ impl UiCore {
         let Some(controller) = session.controller.as_mut() else {
             return;
         };
+        let messages = controller.messages.clone();
+        let env = shared.env_for(messages.as_deref());
         let id = str_of(input, "node").unwrap_or_default();
         let name = str_of(input, "name").unwrap_or_default();
         let payload = input.get("payload").cloned().unwrap_or_else(empty_object);
@@ -973,7 +1375,13 @@ impl UiCore {
                 shaped["props"].get("state").and_then(Value::as_str),
                 payload.get("value"),
             ) {
-                controller.write_state(io, state, value.clone());
+                // "No choice" on an entry that refuses null is the empty string (today's web).
+                if !controller.write_state(io, state, value.clone())
+                    && key == "kn.choice-input"
+                    && value.is_null()
+                {
+                    controller.write_state(io, state, Value::from(""));
+                }
             }
             return;
         }
@@ -993,7 +1401,20 @@ impl UiCore {
         }
         if crate::models::blocks::has_reads(key)
             && let Some(props) = shaped["props"].as_object()
-            && crate::models::blocks::event(controller, io, &env, id, key, props, name, &payload)
+            && crate::models::blocks::event(
+                controller,
+                io,
+                &env,
+                id,
+                key,
+                &if key == crate::models::record_detail::KEY {
+                    crate::models::record_detail::with_page_fallbacks(&env, controller.area, props)
+                } else {
+                    props.clone()
+                },
+                name,
+                &payload,
+            )
         {
             return;
         }
@@ -1010,6 +1431,43 @@ impl UiCore {
                 chosen,
             ) {
                 controller.write_state(io, state, chosen.clone());
+            }
+            return;
+        }
+        if name == "select" && key == "kn.chart" {
+            // A drill-through (p2/43 R20): the chosen x value's raw key goes to `selectState`, or
+            // null for the empty key or the key already chosen; then the wired actions run. Only
+            // a key the model lists is taken.
+            let Some(chosen) = shaped["model"]["xValues"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|x| payload.get("key").unwrap_or(&Value::Null) == &x["key"])
+            else {
+                return;
+            };
+            if let Some(state) = shaped["props"].get("selectState").and_then(Value::as_str) {
+                let key = match &chosen["key"] {
+                    Value::Null => None,
+                    Value::String(text) => Some(text.clone()),
+                    other => Some(text_of(Some(other))),
+                };
+                let value = match key {
+                    Some(key)
+                        if controller.state_value(state) != Some(&Value::from(key.as_str())) =>
+                    {
+                        Value::from(key)
+                    }
+                    _ => Value::Null,
+                };
+                controller.write_state(io, state, value);
+            }
+            if definition
+                .get("events")
+                .and_then(|events| events.get(name))
+                .is_some()
+            {
+                controller.dispatch(io, &env, id, name);
             }
             return;
         }
@@ -1046,13 +1504,14 @@ impl UiCore {
             locale: &*self.locale,
             cells: &self.cells,
         };
-        let env = shared.env();
         let io = &mut self.io;
         for _ in 0..200 {
             while let Some(job) = io.jobs.pop_front() {
                 match job {
                     Job::Reconcile { controller } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                            let messages = controller.messages.clone();
+                            let env = shared.env_for(messages.as_deref());
                             controller.reconcile(io, &env);
                         }
                     }
@@ -1062,6 +1521,8 @@ impl UiCore {
                         outcome,
                     } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                            let messages = controller.messages.clone();
+                            let env = shared.env_for(messages.as_deref());
                             controller.resume(io, &env, run, outcome);
                         }
                     }
@@ -1086,6 +1547,8 @@ impl UiCore {
                 let Some(controller) = session.controller.as_mut() else {
                     continue;
                 };
+                let messages = controller.messages.clone();
+                let env = shared.env_for(messages.as_deref());
                 let projection = project_holds(controller, &env, shared.renderer(), session.setup);
                 let stale: Vec<String> = session
                     .holds
@@ -1156,14 +1619,18 @@ fn tree_of(session: &Session, shared: &Shared<'_>) -> Value {
                     "error".to_owned(),
                     object([
                         ("code", Value::from(code)),
-                        ("retryable", Value::Bool(false)),
+                        // A read that failed may answer next time; a local target's refusal is its own.
+                        (
+                            "retryable",
+                            Value::Bool(session.phase == Phase::Error && !session.local),
+                        ),
                     ]),
                 );
             }
             root
         }
         (_, Some(controller)) if session.shown => {
-            let env = shared.env();
+            let env = shared.env_for(controller.messages.as_deref());
             let projection = project(controller, &env, shared.renderer(), session.setup);
             let errors = controller
                 .failed_controls()
@@ -1295,5 +1762,29 @@ mod manifest_tests {
         );
         assert_eq!(core.match_route("/acme/other"), json!({"notFound": true}));
         assert_eq!(core.theme()["tokens"], serde_json::Value::Null);
+    }
+
+    /// The constructor takes the served document too (R36): its attributes are read, so a
+    /// safe-mode view's tick is the manifest's `ui.manifest.recheck-seconds`.
+    #[test]
+    fn the_constructor_flattens_a_served_manifest() {
+        let context = json!({"now": "2026-03-31T12:00:00Z", "timeZone": "UTC", "locale": "x-fixture", "renderer": "web", "slug": "acme", "safeMode": true});
+        let document = json!({"jsonapi": {"version": "1.1"}, "data": {"type": "ui-manifests", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+            "attributes": {"version": "2", "settings": {"ui.manifest.recheck-seconds": 45}}}});
+        let mut core = UiCore::new(&json!([]), document, context);
+        assert_eq!(core.recheck_ms(), 45_000);
+        let out = core.handle(
+            &json!({"kind": "open", "target": {"view": "acme.page"}}),
+            None,
+        );
+        assert_eq!(out.effects[0]["path"], "/api/ui/safe/views/acme.page");
+        let flat = UiCore::new(
+            &json!([]),
+            json!({"settings": {"ui.manifest.recheck-seconds": 20}}),
+            json!({}),
+        );
+        assert_eq!(flat.recheck_ms(), 20_000);
+        core.handle(&json!({"kind": "messages", "messages": {"a": "A"}}), None);
+        assert_eq!(core.manifest["messages"], json!({"a": "A"}));
     }
 }

@@ -113,12 +113,12 @@ describe('kn.module-contents (kn-dev spec p4/09 C12)', () => {
               key={section}
               testId={`view-node-${section}`}
               nodeId={section}
-              storageKey={`test/${section}`}
+              slotIds={{}}
+              dispatch={() => undefined}
               props={{ section, install: INSTALL_ID }}
               slots={{}}
               on={{}}
               pending={false}
-              form={{}}
             />
           ))}
         </>
