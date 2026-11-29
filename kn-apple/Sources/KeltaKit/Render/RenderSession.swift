@@ -16,6 +16,11 @@ public struct RendererCopy: Sendable {
         if let text = server[key]?.string { return text }
         return Bundle.module.localizedString(forKey: key, value: key, table: "Renderer")
     }
+
+    /// A message with its `{name}` arguments put in (the web's plain placeholders).
+    public func format(_ key: String, _ arguments: [String: String]) -> String {
+        arguments.reduce(text(key)) { out, argument in out.replacingOccurrences(of: "{\(argument.key)}", with: argument.value) }
+    }
 }
 
 /// One open view, as its node views see it.

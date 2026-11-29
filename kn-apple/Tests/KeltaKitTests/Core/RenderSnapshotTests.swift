@@ -66,8 +66,10 @@ import Testing
                         #expect(found?.traits.contains(.button) == true, "\(name): \(node.testId) is not a button\n\(snapshot)")
                         if let label = node.a11y["label"]?.string { #expect(found?.label == label, "\(name): \(node.testId)") }
                     } else if found == nil {
-                        // A container with nothing to read (an empty slot) has no element of its own.
-                        let empty = node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil
+                        // A container with nothing to read (an empty slot) has no element of its
+                        // own, and a node the core hides (`shown: false`) draws nothing.
+                        let empty = (node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil)
+                            || node.model?["shown"]?.bool == false
                         #expect(empty, "\(name): \(node.key ?? "") \(node.testId) is not in the snapshot\n\(snapshot)")
                     }
                 } else {
