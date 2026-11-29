@@ -7,6 +7,7 @@ pub(crate) mod data_table;
 pub(crate) mod date_range;
 pub(crate) mod favorites;
 pub(crate) mod html_document;
+pub(crate) mod interval_tree;
 pub(crate) mod property_list;
 pub(crate) mod stat;
 pub(crate) mod tree;

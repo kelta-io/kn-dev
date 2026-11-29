@@ -755,7 +755,7 @@ impl UiCore {
         {
             return;
         }
-        if name == "selectRow" && key == "kn.data-table" {
+        if name == "selectRow" && matches!(key, "kn.data-table" | "kn.interval-tree") {
             // Only a key of a row the core projected is written (R29: row events name it by key).
             let chosen = shaped["model"]["rows"]
                 .as_array()
