@@ -154,7 +154,12 @@ struct NodeButton: View {
             switch variant {
             case "secondary": button.buttonStyle(.bordered)
             case "ghost": button.buttonStyle(.borderless)
-            case "link": button.buttonStyle(.link)
+            case "link":
+                #if os(macOS)
+                button.buttonStyle(.link)
+                #else
+                button.buttonStyle(.borderless)
+                #endif
             case "danger": button.buttonStyle(.borderedProminent).tint(.red)
             default: button.buttonStyle(.borderedProminent)
             }

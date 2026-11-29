@@ -2,7 +2,9 @@
 # The UI core for Apple (kn-dev spec p8/02 R4, R5): `KnUiCore.xcframework` and its Swift bindings,
 # built from this checkout, so one commit is one version. Usage, from anywhere:
 #
-#   kn-apple/scripts/build-core.sh            # every slice: iOS, the iOS simulator and macOS
+#   kn-apple/scripts/build-core.sh            # every slice: iOS, the iOS simulator and macOS (both
+#                                             # simulator and Mac slices are arm64 + x86_64, as a
+#                                             # generic destination builds both)
 #   kn-apple/scripts/build-core.sh --host     # this Mac's slice only, for a quick `swift test`
 #
 # Outputs (never committed, kn-apple/.gitignore): kn-apple/KnUiCore.xcframework and
@@ -34,7 +36,7 @@ if [[ $host_only == 1 ]]; then
     *) echo "build-core: unknown host $(uname -m)" >&2; exit 1 ;;
   esac
 else
-  targets=(aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin x86_64-apple-darwin)
+  targets=(aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin)
 fi
 rustup target add "${targets[@]}" >/dev/null
 
@@ -64,10 +66,11 @@ lib() { echo "target/$1/release/libkn_ui_core_ffi.a"; }
 if [[ $host_only == 1 ]]; then
   slices+=(-library "$(lib "${targets[0]}")" -headers "$work/headers")
 else
-  mkdir -p "$work/macos"
+  mkdir -p "$work/macos" "$work/sim"
   lipo -create "$(lib aarch64-apple-darwin)" "$(lib x86_64-apple-darwin)" -output "$work/macos/libkn_ui_core_ffi.a"
   slices+=(-library "$(lib aarch64-apple-ios)" -headers "$work/headers")
-  slices+=(-library "$(lib aarch64-apple-ios-sim)" -headers "$work/headers")
+  lipo -create "$(lib aarch64-apple-ios-sim)" "$(lib x86_64-apple-ios)" -output "$work/sim/libkn_ui_core_ffi.a"
+  slices+=(-library "$work/sim/libkn_ui_core_ffi.a" -headers "$work/headers")
   slices+=(-library "$work/macos/libkn_ui_core_ffi.a" -headers "$work/headers")
 fi
 
