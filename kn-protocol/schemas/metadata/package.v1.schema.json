@@ -18338,6 +18338,1108 @@
         },
         {
           "audit": true,
+          "category": "session",
+          "description": "A DPoP-bound refresh family's live token was presented with another key's proof: the token left its device, and its grant was revoked (kn-dev spec p8/03 R8). The target is the grant; no key, thumbprint or proof is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "grantsRevoked": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "clientId",
+              "grantsRevoked"
+            ],
+            "type": "object"
+          },
+          "displayName": "DPoP key mismatch",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "grantsRevoked": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "clientId",
+                  "grantsRevoked"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "containment",
+          "name": "token.dpop-mismatch",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.token.dpop-mismatch",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A device session (a first-party refresh family) was ended from the device-session list, by its user or by an admin with MANAGE_USERS (kn-dev spec p8/03 R22). The target is the grant; `user` is its owner.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "user",
+                  "admin"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Device session revoked",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "reason": {
+                    "enum": [
+                      "user",
+                      "admin"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "device-session.revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.device-session.revoked",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "Every grant and browser session of a user was ended, by the user (their current session kept unless asked) or by an admin with MANAGE_USERS (kn-dev spec p8/03 R23). The target is the user.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "byAdmin": {
+                "type": "boolean"
+              },
+              "grantsRevoked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sessionsEnded": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "grantsRevoked",
+              "sessionsEnded",
+              "byAdmin"
+            ],
+            "type": "object"
+          },
+          "displayName": "Signed out everywhere",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "byAdmin": {
+                    "type": "boolean"
+                  },
+                  "grantsRevoked": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sessionsEnded": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "grantsRevoked",
+                  "sessionsEnded",
+                  "byAdmin"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "user.signed-out-everywhere",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.user.signed-out-everywhere",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A user approved a device's sign-in request (RFC 8628, kn-dev spec p8/03 R17). The target is the client; no device or user code is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Device authorization approved",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "device-authorization.approved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.device-authorization.approved",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A user denied a device's sign-in request (RFC 8628, kn-dev spec p8/03 R17). The target is the client; no device or user code is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Device authorization denied",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "device-authorization.denied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.device-authorization.denied",
+          "triggerable": true
+        },
+        {
+          "audit": true,
           "category": "credential",
           "description": "A user's password was set or changed.",
           "detailsSchema": {
