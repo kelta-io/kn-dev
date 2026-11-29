@@ -58,6 +58,8 @@ impl Reply {
 /// What resumes when a request answers.
 #[derive(Debug, Clone)]
 pub(crate) enum HttpCont {
+    /// The UI manifest's re-read after `manifest.changed` (R40): no session's.
+    Manifest,
     /// The view's render read.
     Render { session: u64, generation: u64 },
     /// A source read.

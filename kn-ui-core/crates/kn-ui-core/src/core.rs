@@ -98,6 +98,58 @@ pub struct UiCore {
     locale: Box<dyn Locale + Send + Sync>,
     /// The look last resolved (R50), which `theme.apply` sends again when it changes.
     theme: Value,
+    /// A manifest re-read is out (R40); `manifest_again`: a `manifest.changed` came during it.
+    manifest_reading: bool,
+    manifest_again: bool,
+}
+
+/// The effect owner of the core's own requests (no session is numbered 0).
+const CORE_OWNER: u64 = 0;
+
+/// The runtime manifest from a `GET /api/ui/manifest` document (`ui-manifest.v1`): its
+/// attributes, and each relationship as the attributes of the `included` rows it names (a to-one
+/// as one row or null, a to-many as a list). The message catalog is not in it, so `messages`
+/// stays the installed one's. Any other document is installed as it is (the fixtures' flattened
+/// manifests).
+fn runtime_manifest(document: &Value, installed: &Value) -> Value {
+    let data = &document["data"];
+    if str_of(data, "type") != Some("ui-manifests") {
+        return document.clone();
+    }
+    let included: Vec<&Value> = document["included"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    let row = |identifier: &Value| -> Value {
+        included
+            .iter()
+            .find(|row| {
+                row["type"] == identifier["type"]
+                    && row["id"] == identifier["id"]
+                    && row["id"].is_string()
+            })
+            .map_or(Value::Null, |row| row["attributes"].clone())
+    };
+    let mut manifest = data["attributes"].as_object().cloned().unwrap_or_default();
+    for (name, relationship) in members(data.get("relationships")) {
+        let value = match &relationship["data"] {
+            Value::Array(identifiers) => Value::Array(
+                identifiers
+                    .iter()
+                    .map(row)
+                    .filter(|row| !row.is_null())
+                    .collect(),
+            ),
+            Value::Object(_) => row(&relationship["data"]),
+            _ => Value::Null,
+        };
+        manifest.insert(name.clone(), value);
+    }
+    if let Some(messages) = installed.get("messages") {
+        manifest.insert("messages".to_owned(), messages.clone());
+    }
+    Value::Object(manifest)
 }
 
 struct Shared<'a> {
@@ -171,6 +223,8 @@ impl UiCore {
             next_session: 0,
             locale,
             theme: Value::Null,
+            manifest_reading: false,
+            manifest_again: false,
         };
         core.set_context(context);
         core.theme = theme::resolve(&core.manifest, core.context.get("appearance"));
@@ -322,13 +376,47 @@ impl UiCore {
             }
             Some("manifest") => {
                 if let Some(document) = input.get("document").filter(|d| d.is_object()) {
-                    self.manifest = document.clone();
-                    for index in 0..self.sessions.len() {
-                        self.touch(index);
-                    }
+                    self.install_manifest(document);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn install_manifest(&mut self, document: &Value) {
+        self.manifest = runtime_manifest(document, &self.manifest);
+        for index in 0..self.sessions.len() {
+            self.touch(index);
+        }
+    }
+
+    /// `manifest.changed` (R40): one re-read at a time; a change during it reads once more.
+    fn read_manifest(&mut self) {
+        if self.manifest_reading {
+            self.manifest_again = true;
+            return;
+        }
+        let request = Request::get(
+            "/api/ui/manifest".to_owned(),
+            Vec::new(),
+            REQUEST_TIMEOUT_MS,
+        );
+        self.manifest_reading = self
+            .io
+            .http(CORE_OWNER, request, HttpCont::Manifest)
+            .is_some();
+    }
+
+    fn manifest_answered(&mut self, reply: &Reply) {
+        self.manifest_reading = false;
+        // A failed read keeps the installed manifest: it is presentation, and every API still
+        // authorizes each call (the shell's watcher, kn-shell `router/manifest.ts`).
+        if let Some(document) = reply.ok_body().filter(|body| body["data"].is_object()) {
+            let document = document.clone();
+            self.install_manifest(&document);
+        }
+        if std::mem::take(&mut self.manifest_again) {
+            self.read_manifest();
         }
     }
 
@@ -574,6 +662,7 @@ impl UiCore {
 
     fn http_answered(&mut self, cont: HttpCont, reply: &Reply) {
         match cont {
+            HttpCont::Manifest => self.manifest_answered(reply),
             HttpCont::Render {
                 session,
                 generation,
@@ -704,6 +793,10 @@ impl UiCore {
 
     fn realtime(&mut self, frame: &Value) {
         let kind = str_of(frame, "type").unwrap_or_default();
+        if kind == "manifest.changed" {
+            self.read_manifest();
+            return;
+        }
         if kind == "record.changed" || kind == "resync" {
             // R40: a held collection changed; each block holding it reads again what it shows.
             let collection = str_of(frame, "collection").filter(|_| kind == "record.changed");
@@ -1158,4 +1251,29 @@ fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option
         definition,
         limits,
     })
+}
+
+#[cfg(test)]
+mod manifest_tests {
+    use serde_json::json;
+
+    use super::UiCore;
+
+    #[test]
+    fn a_served_manifest_is_flattened_and_its_routes_match() {
+        let context = json!({"now": "2026-03-31T12:00:00Z", "timeZone": "UTC", "locale": "x-fixture", "renderer": "web", "slug": "acme"});
+        let mut core = UiCore::new(&json!([]), json!({"messages": {"a": "A"}}), context);
+        let id = "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0101";
+        let document = json!({"jsonapi": {"version": "1.1"}, "data": {"type": "ui-manifests", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+            "attributes": {"version": "2", "home": "core.app"},
+            "relationships": {"routes": {"data": [{"type": "ui-routes", "id": id}, {"type": "ui-routes", "id": "missing"}]}, "theme": {"data": null}}},
+            "included": [{"type": "ui-routes", "id": id, "attributes": {"name": "core.app.items", "path": "/items/:id"}}]});
+        core.handle(&json!({"kind": "manifest", "document": document}), None);
+        assert_eq!(
+            core.match_route("/acme/items/r1"),
+            json!({"route": "core.app.items", "params": {"id": "r1"}})
+        );
+        assert_eq!(core.match_route("/acme/other"), json!({"notFound": true}));
+        assert_eq!(core.theme()["tokens"], serde_json::Value::Null);
+    }
 }
