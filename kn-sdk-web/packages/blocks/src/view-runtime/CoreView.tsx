@@ -7,7 +7,7 @@
  */
 
 import { Button, Dialog, ErrorMessage, Skeleton, useT } from '@kn/ui';
-import type { CoreRuntime, NodeRecord, OpenOptions, OpenTarget, TreeStore } from '@kn/ui-core';
+import type { NodeRecord, OpenOptions, OpenTarget, TreeStore } from '@kn/ui-core';
 import {
   Component,
   createContext,
@@ -22,6 +22,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { createViewRegistry, type TableContext, type TableRole, type ViewRegistry } from './registry.tsx';
+import { ChildNodeContext, CoreRuntimeContext } from './runtime.ts';
 import { ViewError, ViewLoading, ViewNotFound } from './states.tsx';
 
 // Built on first use: blocks such as `kn.record-detail` import `NodeView` from here, and the
@@ -47,9 +48,6 @@ interface Session {
 
 const SessionContext = createContext<Session | null>(null);
 const Table = createContext<TableContext>(null);
-
-/** The runtime a host gives every view of its workspace (one `UiCore`, R36). */
-export const CoreRuntimeContext = createContext<CoreRuntime | null>(null);
 
 function useSession(): Session {
   const value = useContext(SessionContext);
@@ -415,7 +413,9 @@ export function CoreView({
   if (session === null) return <ViewLoading />;
   return (
     <SessionContext.Provider value={session}>
-      <RootView notFound={notFound} refused={refused} failed={failed} />
+      <ChildNodeContext.Provider value={NodeView}>
+        <RootView notFound={notFound} refused={refused} failed={failed} />
+      </ChildNodeContext.Provider>
     </SessionContext.Provider>
   );
 }

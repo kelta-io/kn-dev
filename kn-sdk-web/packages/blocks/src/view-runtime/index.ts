@@ -1,4 +1,4 @@
-export { CoreRuntimeContext, CoreView, type CoreViewProps, NodeView, type RootFailure, useNode } from './CoreView.tsx';
+export { CoreView, type CoreViewProps, NodeView, type RootFailure, useNode } from './CoreView.tsx';
 export {
   catalogProblems,
   compatible,
@@ -21,6 +21,7 @@ export {
   type ViewRegistry,
   type ViewRegistryEntry,
 } from './registry.tsx';
+export { CoreRuntimeContext } from './runtime.ts';
 export { ViewError, ViewLoading, ViewNotFound } from './states.tsx';
 export {
   applyViewUpgrade,

@@ -74,8 +74,8 @@ import {
   useRecordPage,
 } from './record-page.tsx';
 import { RecordVersion, type RecordVersionSelection } from './record-version.ts';
-import { NodeView } from './view-runtime/CoreView.tsx';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
+import { ChildNodeContext } from './view-runtime/runtime.ts';
 
 export interface RecordDetailProps {
   readonly collection: string;
@@ -752,6 +752,8 @@ export function RecordDetailNode({
 }: ViewComponentProps<RenderModelRecordDetail>): ReactNode {
   const t = useT();
   const page = useRecordPage();
+  // The view's child nodes (groups and tabs), drawn by the open view's `NodeView`.
+  const NodeView = useContext(ChildNodeContext);
   const { navigation, permissions, recordActions } = useBlocks();
   const [localTab, setLocalTab] = useState<string | undefined>(undefined);
   const [showActivity, setShowActivity] = useState(false);
@@ -904,9 +906,7 @@ export function RecordDetailNode({
     ) : (
       <div className="flex min-w-0 flex-col gap-3">
         {fieldsAndLists}
-        {groupNodes.map((nodeId) => (
-          <NodeView key={nodeId} id={nodeId} />
-        ))}
+        {NodeView === null ? null : groupNodes.map((nodeId) => <NodeView key={nodeId} id={nodeId} />)}
       </div>
     );
   // The core's tabs (Details, the view's sections, History), with the route's slot tabs before History.
@@ -943,7 +943,9 @@ export function RecordDetailNode({
         <TabsPanel value={DETAILS_TAB}>
           <div className="flex flex-col gap-4">{main}</div>
         </TabsPanel>
-        {groupNodes.length === 0 ? slots.tabs : tabNodes.map((nodeId) => <NodeView key={nodeId} id={nodeId} />)}
+        {groupNodes.length === 0 || NodeView === null
+          ? slots.tabs
+          : tabNodes.map((nodeId) => <NodeView key={nodeId} id={nodeId} />)}
         {slotTabs.map(({ name, content: tab }) => (
           <TabsPanel key={name} value={name}>
             {tab}

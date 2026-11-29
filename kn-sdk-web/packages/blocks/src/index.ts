@@ -152,11 +152,8 @@ export {
 } from './Tree.tsx';
 export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
 export type { TreeLevel } from './tree/levels.ts';
-export {
-  UploadButtonNode as UploadButton,
-  type UploadButtonProps,
-  UploadPickContext,
-} from './upload-button/UploadButton.tsx';
+export { UploadPickContext } from './upload-button/pick.ts';
+export { UploadButtonNode as UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';
 export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';
 export { focusControl } from './web/focus.ts';

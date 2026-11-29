@@ -7,7 +7,8 @@ import { bodyOf, moduleAnswer, moduleHttp } from '../module-route-button/coreMod
 import { component, renderCoreView } from '../testing/coreView.tsx';
 import type { ModuleCall } from '../testing/moduleCalls.ts';
 import { createViewRegistry } from '../view-runtime/registry.tsx';
-import { UploadButtonNode, UploadPickContext } from './UploadButton.tsx';
+import { UploadPickContext } from './pick.ts';
+import { UploadButtonNode } from './UploadButton.tsx';
 
 const HELLO_SHA = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824';
 

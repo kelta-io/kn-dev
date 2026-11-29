@@ -1,7 +1,8 @@
 import type { RenderModelUploadButton } from '@kn/protocol';
 import { Button, useT } from '@kn/ui';
-import { createContext, type ReactNode, useContext, useRef } from 'react';
+import { type ReactNode, useContext, useRef } from 'react';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import { UploadPickContext } from './pick.ts';
 
 export interface UploadButtonProps {
   readonly module: string;
@@ -17,13 +18,6 @@ export interface UploadButtonProps {
   /** The file chooser's `accept` list. */
   readonly accept?: string | undefined;
 }
-
-/**
- * Where the block's own file chooser hands the files the user chose, so the host's `pickFiles`
- * answers the core's `files.pick` with them. Absent, a click only sends `pick` and the host opens
- * its own chooser.
- */
-export const UploadPickContext = createContext<((files: readonly File[]) => void) | null>(null);
 
 /**
  * `kn.upload-button` in a view (kn-dev spec p4/16 G7, p2/46 R25): the core runs the upload (the

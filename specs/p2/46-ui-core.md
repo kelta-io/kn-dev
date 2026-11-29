@@ -564,6 +564,12 @@ after each):
      - *The builder's preview* opens a `{definition}` target with `preview: true`.
        `@kn/shell-api`'s `ViewBlocksProps` is now `{area, base?, children}`.
    - **What the switch's tests found** (2026-11-29):
+     - The shell's end-user graph (kn-shell B5) stays out of the view registry: `CoreRuntimeContext`
+       and `UploadPickContext` are modules of their own (`view-runtime/runtime.ts`,
+       `upload-button/pick.ts`), and `kn.record-detail` draws its child nodes through
+       `ChildNodeContext`, the `NodeView` that `CoreView` provides, not by importing `CoreView`.
+       With the core's runtime in the entry the graph measures 1,028,321 bytes (main: 986,409),
+       inside the 1,048,326 budget, which stays.
      - The shell passes its effective `client` settings to the core as the manifest's
        `settings` member (`coreManifest` in `CoreRuntimeProvider.tsx`), at load and with every
        manifest or settings change: the served manifest carries none, and the core reads
