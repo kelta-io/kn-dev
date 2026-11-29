@@ -27,7 +27,7 @@
 | W2 | No module code UI: every runtime page is catalog components | built (spec p4/16, PRs #864, #875) |
 | W3 | `kn-ui-core`: the shared Rust UI core (view metadata plus data in, a platform-neutral render tree out) | **no spec yet** (`p2/xx-ui-core`); a hard dependency (§9) |
 | W4 | The runtime controls (trees, charts, layout and input controls) with their apple notes | specs p2/42–p2/45 |
-| W7 | Native sign-in | **no spec yet** (`p8/xx-native-auth`, security); a hard dependency (§9) |
+| W7 | Native sign-in | spec [p8/03](03-native-auth.md) (security, ⚪ Draft); a hard dependency (§9) |
 
 **Craig's decisions (2026-11-28), not reopened here:**
 - One multiplatform **SwiftUI** app for **iPhone, iPad and Mac**. The Mac target is native
@@ -60,7 +60,7 @@ shared conformance fixtures through the Swift binding, and XCUITest smoke flows 
 runner. No gate suite moves. The slice adds a fixture writer to `acceptance/ui-runtime` (R60) and
 cases to `acceptance/api` (device registry, R52) and `acceptance/edge` (association file, R51).
 
-**Not in scope:** sign-in itself (`p8/xx-native-auth`), the core (`p2/xx-ui-core`), Android
+**Not in scope:** sign-in itself (`p8/03-native-auth`), the core (`p2/xx-ui-core`), Android
 (`p8/xx-renderer-android`), Windows and Linux (`p8/xx-renderer-desktop`), and the setup area.
 
 ### Terms
@@ -205,7 +205,7 @@ them through uniffi **foreign traits** (callback interfaces) that KeltaKit imple
 | W1 | ops/ui-portability R1 gains the renderer id **`watch`**: the enum of `component.v1`'s `renderers` and of `renderer-manifest.v1` becomes `web`, `apple`, `android`, `desktop`, `watch`. A `runtime` descriptor still contains `web` (R2 there). `watch` is never allowed in `ui.portability.required-renderers` (its check refuses it), so no app view is ever refused for a key the watch lacks. | §5 Q1 |
 | W2 | Only wrist-fit keys claim `watch`: `kn.stat`, `kn.alert` (p2/44), `kn.record-summary` (new: a record's display field and up to three fields, p2/44's card rules), `kn.action-button`, the `core.approvals.approve` and `.reject` record actions, and `kn.stack`. The set grows by claim, never by default. | §5 Q1 |
 | W3 | **Watch views are their own views.** A `ui-views` row of area `app` may set `formFactor: watch` (new attribute, default `standard`). kn-core's R8 check runs on such a row against `["watch"]` instead of the required renderers: every node key must claim `watch` (`422 VIEW_RENDERER_MISSING`, the detail naming `watch`). The UI manifest lists the caller's watch views (`watchViews`: name and title) for the watch's home. | ops/ui-portability R8 |
-| W4 | The watch target is a watchOS 26 app in the same Xcode project, reusing `KeltaKit`'s ports and the core for `arm64_32-apple-watchos` and `aarch64-apple-watchos`. These are tier-3 Rust targets, built with `-Zbuild-std` on a pinned nightly, only for the framework's watch slices. Its home lists the watch views, the approvals waiting for the user, and the notifications. It signs in through the paired iPhone (native auth's job: a token handed over Watch Connectivity, §9), never by typing a URL on the wrist. | §5 Q1 |
+| W4 | The watch target is a watchOS 26 app in the same Xcode project, reusing `KeltaKit`'s ports and the core for `arm64_32-apple-watchos` and `aarch64-apple-watchos`. These are tier-3 Rust targets, built with `-Zbuild-std` on a pinned nightly, only for the framework's watch slices. Its home lists the watch views, the approvals waiting for the user, and the notifications. It signs in through the paired iPhone (spec p8/03 §2.H: the watch gets its own grant through the device grant, approved in the phone app; no token crosses Watch Connectivity), never by typing a URL on the wrist. | §5 Q1 |
 | W5 | `renderer-watch.json` is written from the watch registry and checked like R15. R14's equal-sets check applies to `watch` as to every renderer. | ops/ui-portability R14 |
 | W6 | Push to the watch is the iPhone's push mirrored by watchOS, with the approve and reject notification actions (`UNNotificationCategory`) sent as the record actions. | R52 |
 
@@ -226,7 +226,7 @@ them through uniffi **foreign traits** (callback interfaces) that KeltaKit imple
 | What | Why | Where it goes |
 |---|---|---|
 | The setup area, designers, the view builder, the theme editor | Craig 2026-11-28: admins use the web | web (`shell.setup-hub`) |
-| Sign-in: system browser, PKCE, keychain refresh token, a native client profile, the watch hand-over | A kn-identity security slice | `p8/xx-native-auth` (§9) |
+| Sign-in: system browser, PKCE, keychain refresh token, a native client profile, the watch hand-over | A kn-identity security slice | `p8/03-native-auth` (§9) |
 | The core itself (render tree, patches, sessions) | Its own workstream | `p2/xx-ui-core` (W3, §9) |
 | An offline replica and queued writes | No usage (C3); needs device-data security rules | §5 Q3, a later slice if a tenant needs it |
 | Widgets (WidgetKit), Live Activities, App Intents and Shortcuts, Spotlight indexing, Handoff | New jobs no user has today; each needs data on the device or in the OS index | a later slice, by demand |
@@ -416,7 +416,7 @@ PR 1 once the core exists.
 - a build for the four Apple targets of R4 (and the watch's two under W4) with no system
   dependency beyond libc. In particular, no `ring` or `openssl`: the core does no I/O (C2).
 
-**`p8/xx-native-auth` (W7, security, kn-identity).** This slice designs none of it. It needs:
+**[`p8/03-native-auth`](03-native-auth.md) (W7, security, kn-identity).** This slice designs none of it; p8/03 covers each bullet below (its §2 → Map to p8/02 §9). It needs:
 - **a native public client profile** in kn-identity: authorization code with PKCE (S256), a
   claimed `https` redirect (universal link) or the app's scheme on the issuer host, refresh tokens
   in the token response body (like `kelta-cli`, p5/19 C11), and rotation;

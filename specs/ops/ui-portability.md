@@ -153,7 +153,7 @@ It moves no gate suite. It adds cases to `acceptance/ui-runtime`, `acceptance/ap
 |---|---|---|
 | H1, H2: module JS bundles and isolated iframes | Being retired | spec `p4/xx-retire-module-code-ui` (W2, another session) |
 | H3: page rules inside React blocks; `resolveValue`/`resolveProps` | Moves to the shared Rust core | `p2/xx-ui-core` (W3). This slice's guards (R16) and pure functions (R18, R19, R21) are the first steps. |
-| H8: browser-only sign-in (cookie refresh, Web Locks) | Native auth is a kn-identity security slice | `p8/xx-native-auth` (W7) |
+| H8: browser-only sign-in (cookie refresh, Web Locks) | Native auth is a kn-identity security slice | [`p8/03-native-auth`](../p8/03-native-auth.md) (W7) |
 | Responsive size classes, new controls, tree | Own workstreams | W4, W5 (`specs/p2/*tree*`, another session) |
 | Theme editor UI for the scale | Designer work | W6. This slice ships the contract, the check and the web application. |
 | A rich-text conversion endpoint | Not needed: every host links `kn-rich-text` (server) or gets it through `kn-ui-core` (W3) | — |
