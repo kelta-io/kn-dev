@@ -1,5 +1,7 @@
-// The first screen (R57): the workspace URL. The chrome of a signed-in workspace (R38) needs the
-// manifest's menus, which the core reads; it joins with kn-ui-core.
+// The first screen (R57): the workspace URL, then sign-in (kn-dev spec p8/03 R27). The chrome of a
+// signed-in workspace (R38) needs the manifest's menus, which the core reads; it joins with
+// kn-ui-core. Until then the signed-in screen holds the user menu's two native actions,
+// `shell.switch-workspace` and `shell.sign-out`, and the offline banner.
 import KeltaKit
 import SwiftUI
 
@@ -12,8 +14,10 @@ struct RootView: View {
                 switch model.phase {
                 case .choosing, .checking:
                     WorkspaceScreen()
-                case let .signInUnavailable(workspace):
-                    SignInUnavailableScreen(workspace: workspace)
+                case let .signIn(workspace), let .signingIn(workspace):
+                    SignInScreen(workspace: workspace)
+                case let .signedIn(workspace):
+                    SignedInScreen(workspace: workspace)
                 }
             }
             .toolbar {
@@ -94,12 +98,14 @@ struct WorkspaceScreen: View {
         case .unreachable: "shell.workspace.unavailable"
         case .notAWorkspace: "shell.native.workspace.notAWorkspace"
         case .insecureIssuer: "shell.native.workspace.insecureIssuer"
+        case let .signIn(key): LocalizedStringKey(key)
         }
     }
 }
 
-struct SignInUnavailableScreen: View {
+struct SignInScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.webAuthenticationSession) private var session
     let workspace: WorkspaceURL
 
     var body: some View {
@@ -107,15 +113,79 @@ struct SignInUnavailableScreen: View {
             Text(verbatim: workspace.description)
                 .themeText(.base, role: .mono)
                 .accessibilityIdentifier("workspace-chosen")
-            Text("shell.native.signIn.unavailable")
-                .themeText(.base)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("sign-in-unavailable")
+            if case let .signIn(key) = model.problem {
+                Text(LocalizedStringKey(key))
+                    .foregroundStyle(ThemeColor(.danger))
+                    .themeText(.sm)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("sign-in-error")
+            }
+            if case .signingIn = model.phase {
+                ProgressView().accessibilityIdentifier("sign-in-progress")
+            } else {
+                Button("shell.native.signIn.button") { start(switchUser: false) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("sign-in")
+                Button("shell.native.signIn.switchUser") { start(switchUser: true) }
+                    .accessibilityIdentifier("sign-in-switch-user")
+            }
             Button("shell.native.workspace.change") { model.back() }
                 .accessibilityIdentifier("workspace-change")
+            #if DEBUG
+            DebugFixturePanel()
+            #endif
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func start(switchUser: Bool) {
+        let browser = SystemBrowser(session: session)
+        Task { await model.signIn(browser: browser, switchUser: switchUser) }
+    }
+}
+
+/// A signed-in workspace, before the chrome (p8/02 PR 1b): the workspace, the offline banner and
+/// the user menu's native actions.
+struct SignedInScreen: View {
+    @Environment(AppModel.self) private var model
+    let workspace: WorkspaceURL
+
+    var body: some View {
+        VStack(spacing: 16) {
+            if model.offline {
+                Label("shell.native.offline", systemImage: "wifi.slash")
+                    .themeText(.sm)
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .background(ThemeColor(.warning).opacity(0.2))
+                    .accessibilityIdentifier("offline-banner")
+            }
+            Text(verbatim: workspace.description)
+                .themeText(.base, role: .mono)
+                .accessibilityIdentifier("signed-in-workspace")
+            Text("shell.workspace.signedIn")
+                .themeText(.base)
+                .accessibilityIdentifier("signed-in")
+            #if DEBUG
+            DebugFixturePanel()
+            #endif
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Menu {
+                    Button("shell.menu.switchWorkspace") { model.switchWorkspace() }
+                        .accessibilityIdentifier("menu-switch-workspace")
+                    Button("auth.signOut", role: .destructive) { Task { await model.signOut() } }
+                        .accessibilityIdentifier("menu-sign-out")
+                } label: {
+                    Label("shell.native.userMenu", systemImage: "person.crop.circle")
+                }
+                .accessibilityIdentifier("user-menu")
+            }
+        }
     }
 }
 

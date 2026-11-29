@@ -1,7 +1,7 @@
 // The app (kn-dev spec p8/02 R2, R6): one SwiftUI `App` for iPhone, iPad and Mac. Wiring is
-// explicit here: the device state, the feedback centre and the app model are built in `init`,
-// with no reflection or dynamic lookup. The core session factory and the component registry's
-// views join this wiring with kn-ui-core (W3); sign-in joins with native auth (W7).
+// explicit here: the device state, the feedback centre, sign-in (p8/03) and the app model are
+// built in `init`, with no reflection or dynamic lookup. The core session factory and the
+// component registry's views join this wiring with kn-ui-core (W3).
 import KeltaKit
 import SwiftUI
 
@@ -9,12 +9,38 @@ import SwiftUI
 struct KeltaApp: App {
     @State private var model: AppModel
     @State private var toasts: ToastCenter
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let defaults = UserDefaults.standard
         let state = DeviceState(defaults: defaults)
-        _model = State(initialValue: AppModel(device: state, app: .current()))
+        let app = AppIdentity.current()
+        _model = State(initialValue: AppModel(device: state, app: app, auth: Self.auth(app: app, device: state)))
         _toasts = State(initialValue: ToastCenter())
+    }
+
+    /// Sign-in's wiring (p8/03 R30, R31, R41): the keychain and the system browser, or the
+    /// fixture issuer in a Debug build launched with `KN_UI_TEST_AUTH=fixture`.
+    private static func auth(app: AppIdentity, device: DeviceState) -> AuthEnvironment {
+        let bundleId = Bundle.main.bundleIdentifier ?? "test.kn-apple.unsigned"
+        let scheme = SignInContext.appScheme(bundleId: bundleId) ?? "test.kn-apple.unsigned"
+        #if DEBUG
+        if let fixture = DebugFixture.fromEnvironment(appScheme: scheme, bundleId: bundleId, app: app, device: device) {
+            return fixture
+        }
+        #endif
+        #if os(iOS)
+        let background: any BackgroundTasks = UIKitBackgroundTasks()
+        #else
+        let background: any BackgroundTasks = NoBackgroundTasks()
+        #endif
+        return AuthEnvironment(
+            store: KeychainSessionStore(bundleId: bundleId),
+            transport: URLSessionIssuerTransport(app: app),
+            keys: .system,
+            appScheme: scheme,
+            background: background
+        )
     }
 
     var body: some Scene {
@@ -24,6 +50,10 @@ struct KeltaApp: App {
                 .environment(toasts)
                 .environment(\.keltaTheme, model.theme)
                 .preferredColorScheme(model.themeMode.colorScheme)
+                .task { await model.start() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.foreground() } }
         }
         .commands {
             // View → the theme mode (R39), the same choice as `shell.theme-mode`.

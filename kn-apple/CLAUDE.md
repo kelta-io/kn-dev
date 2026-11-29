@@ -13,14 +13,15 @@ bearer token (R20), the app will hold the session's tokens (R21), and it will ho
 ## What is built, and what waits
 
 The renderer draws a **render tree** that the shared Rust UI core (`kn-ui-core`, plan W3) hands it.
-The core has no spec or crate yet, and native sign-in (`p8/xx-native-auth`, W7) has none either.
-So this directory holds only what stands without them:
+The core (spec p2/46) is not wired in yet. Native sign-in (spec p8/03) is built.
+So this directory holds:
 
 - the host ports as Swift protocols, with the HTTP port implemented;
 - the theme on SwiftUI and the size class;
 - the workspace URL and the shell-config probe;
 - an empty component registry and the generated manifest;
 - the accessibility snapshot;
+- native sign-in: `Auth/`, the sign-in screen, `shell.sign-out` and `shell.switch-workspace`;
 - the app's first screen.
 
 **Never add a Swift copy of the core's logic** (R8): no binding, `visible` rule, formula, tree
@@ -32,20 +33,22 @@ the render tree, with its render fixture (R16).
 
 | Path | Owns |
 |---|---|
-| `Package.swift` | The Swift package **KeltaKit**: the library `KeltaKit`, the tool `kn-apple-manifest`, the tests `KeltaKitTests`. iOS and macOS 26, Swift 6 language mode. `KeltaCore` (uniffi bindings over `KnUiCore.xcframework`, R4) joins with the core. |
-| `Sources/KeltaKit/Ports/` | The host ports (§2.D). `HttpPort.swift` (R20) is `WorkspaceHttp`: one ephemeral `URLSession` per workspace, its own origin only (`Origin`), the core's timeout enforced, bearer from `AuthPort`, JSON:API `Accept` unless the core names one, `Accept-Language`, a `User-Agent` of app, version and OS, no cookie or URL cache; `upload` is one `PUT` to a presigned link on `https` in the allowed origins, with only its listed headers. `AuthPort.swift` (R21) is the protocol native sign-in implements. `HostPorts.swift` covers Navigate, External, Confirm, Clock, Files and Theme (`RouteRef`, `PickedFile.describe` reads the size before the bytes). `DeviceState.swift` (R22, R47) holds the closed `DeviceKey`s only: the last workspace and the theme mode. |
+| `Package.swift` | The Swift package **KeltaKit**: the library `KeltaKit`, the tool `kn-apple-manifest`, the test doubles `KeltaKitTesting` (all `#if DEBUG`, p8/03 R41), the tests `KeltaKitTests`. iOS and macOS 26, Swift 6 language mode. `KeltaCore` (uniffi bindings over `KnUiCore.xcframework`, R4) joins with the core. |
+| `Sources/KeltaKit/Ports/` | The host ports (§2.D). `HttpPort.swift` (R20) is `WorkspaceHttp`: one ephemeral `URLSession` per workspace, its own origin only (`Origin`), the core's timeout enforced, bearer from `AuthPort`, JSON:API `Accept` unless the core names one, `Accept-Language`, a `User-Agent` of app, version and OS, no cookie or URL cache; `upload` is one `PUT` to a presigned link on `https` in the allowed origins, with only its listed headers. `AuthPort.swift` (R21) is the protocol native sign-in implements: `accessToken`, `rejected(token:)`, `unauthorized`; on a `401` `WorkspaceHttp` asks `rejected` and resends once, and a second `401` calls `unauthorized`. `HostPorts.swift` covers Navigate, External, Confirm, Clock, Files and Theme (`RouteRef`, `PickedFile.describe` reads the size before the bytes). `DeviceState.swift` (R22, R47) holds the closed `DeviceKey`s only: the last workspace, the theme mode and the install marker (p8/03: a reinstall wipes the keychain's records). |
+| `Sources/KeltaKit/Auth/` | Native sign-in (spec p8/03 §2.D): `JOSE` (base64url, PKCE, JWK thumbprint, compact JWS, ID-token claims), `DPoPSigner` (Secure Enclave key; software keys in Debug only), `Issuer` (discovery, `URLSessionIssuerTransport` with its 10 s deadline), `SessionStore` (`KeychainSessionStore`: the record and the `revoke-pending` items), `SignIn` (authorize URL, callback check, code redemption), `WorkspaceAuth` (the `AuthPort` actor: single-flight refresh, offline, sign-out) and `AuthSessions` (one per workspace). The one other place `JSONDecoder` and `JSONSerialization` may appear; no logging (R39). |
+| `Sources/KeltaKitTesting/` | `FixtureIssuer` (an in-process issuer behind a `URLProtocol`: discovery, token, revoke, DPoP proof checks), `StubAuth`, `InMemoryKeychain`, `FixtureBrowser`. Every file is `#if DEBUG`. |
 | `Sources/KeltaKit/Theme/` | `ui-theme-tokens.v1` on SwiftUI (R30, R32, R33): `AppleTheme` (both modes complete, as the core will hand it), `ColorToken`, `RGB` (lower-case `#rrggbb` only), `TokenMap`, `ThemeScale`, `ChartPalette`; `ThemeColor` is a `ShapeStyle` resolved against the environment's colour scheme, so a mode switch needs no new theme, with the system's colours before any theme; `ThemeTypography` and `.themeText(_:)` map size steps to text styles that grow with Dynamic Type. |
 | `Sources/KeltaKit/Layout/SizeClass.swift` | `ContainerSizeClass(width:)`: compact under 600, medium to 839, expanded from 840 (R37); `.onContainerSizeClassChange` measures a column with `onGeometryChange`. Never `horizontalSizeClass`. |
 | `Sources/KeltaKit/Workspace/WorkspaceURL.swift` | `@kn/sdk`'s `parseBaseUrl` rule (R57); `http` on loopback only in Debug builds (R20). |
-| `Sources/KeltaKit/Wire/` | The host's own wire formats, read before any session: `ShellConfig` and `WorkspaceProbe` (R57: the issuer must be `https`). The only place `JSONDecoder` may appear (R63). |
-| `Sources/KeltaKit/Registry/ComponentRegistry.swift` | `ComponentRegistry.entries` (empty until the core, R14), `MenuActionTable.implemented` (`shell.theme-mode`, R17), `RendererManifest` and its canonical JSON. |
+| `Sources/KeltaKit/Wire/` | The host's own wire formats, read before any session: `ShellConfig` and `WorkspaceProbe` (R57: the issuer must be `https`). The only place `JSONDecoder` may appear (R63), with `Auth/`. |
+| `Sources/KeltaKit/Registry/ComponentRegistry.swift` | `ComponentRegistry.entries` (empty until the core, R14), `MenuActionTable.implemented` (`shell.theme-mode`, `shell.sign-out`, `shell.switch-workspace`, R17), `RendererManifest` and its canonical JSON. |
 | `Sources/KeltaKit/Feedback/Toast.swift` | `ToastCenter` (R29): announced at the severity's priority, 4 s or 8 s for an error. |
 | `Sources/KeltaKit/Accessibility/` | `AccessibilityNode` (identifier, label, value, traits, children) and, on macOS, `AccessibilitySnapshot.of(view)`, the in-process reader (R60). |
 | `Sources/kn-apple-manifest/` | `swift run kn-apple-manifest [--check] [path]` writes or checks `catalog/renderer-apple.json`. |
 | `catalog/renderer-apple.json` | `renderer-manifest.v1` for `apple`; `scripts/ui_portability.py` holds claims to it (R14, R16). |
 | `Kelta.xcodeproj` | The app `Kelta` (iOS, iPadOS and macOS in one target) and `KeltaUITests`, both on folder-synchronized groups (`App/`, `UITests/`): adding a file does not edit the project file. Shared scheme `Kelta`. |
-| `App/` | `KeltaApp` (explicit wiring, R6), `AppModel`, `RootView` (the workspace screen, R57; the theme mode menu and the View-menu picker), `Localizable.xcstrings` (the app's own strings, keyed like the web's `shell.*`, R36; the app-only ones `shell.native.*`). |
-| `UITests/` | XCUITest: `LaunchTests`, `SnapshotTests`, and `XCUISnapshot.swift`, the XCUITest reader of `AccessibilityNode` (iOS builds a SwiftUI view's elements only for an assistive client or UI automation, so the in-process reader is macOS only). |
+| `App/` | `KeltaApp` (explicit wiring, R6, with sign-in's), `AppModel` (choosing, signing in, signed in, offline), `RootView` (the workspace screen, R57; the sign-in screen and the user menu; the theme mode menu and the View-menu picker), `SystemBrowser` (the `WebAuthenticator` over `WebAuthenticationSession`), `DebugFixture` (Debug only: the fixture mode and its secret scan), `Localizable.xcstrings` (the app's own strings, keyed like the web's `shell.*`, R36; the app-only ones `shell.native.*`). |
+| `UITests/` | XCUITest: `LaunchTests`, `SnapshotTests`, `SignInTests` (sign-in, switching, the secret scan and the offline start through `KN_UI_TEST_AUTH=fixture`), and `XCUISnapshot.swift`, the XCUITest reader of `AccessibilityNode` (iOS builds a SwiftUI view's elements only for an assistive client or UI automation, so the in-process reader is macOS only). |
 | `Config/` | `Base`, `Debug`, `Release` xcconfigs with `$(KN_*)` variables only (R55): `KN_BUNDLE_ID`, `KN_DEVELOPMENT_TEAM`, `KN_APP_NAME`. A signed local build sets them in the untracked `Config/Local.xcconfig` (`Local.xcconfig.example`). `Kelta.entitlements`: the Mac sandbox. |
 | `.xcode-version` | The pinned Xcode (R5), for CI: the `Apple` job runs on GitHub's `xcode-27` image, selects `/Applications/Xcode_<version>.app` and fails when the image lacks it (no fallback). Bump it with the image: the image's README lists its Xcodes. A local build uses whatever Xcode is selected; nothing checks the pin locally, and an Xcode older than 27 may fail to build. |
 | `.swiftlint.yml` | R63's rules for editors; CI enforces them with `scripts/apple_hygiene.py`. |

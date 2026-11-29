@@ -1,6 +1,6 @@
 # P8.03 — Native sign-in: the native public client, DPoP-bound refresh, device sessions and the watch hand-over
 
-> **Status:** 🟡 PR 1 (server and web: kn-identity, kn-protocol, kn-shell, the acceptance suites) built 2026-11-28; PR 2 (the Apple app) next; PR 3 (the watch) waits on p8/02 PR 4. §5 answered by Craig (2026-11-28), each as recommended. Security slice (rule 10): every PR waits for
+> **Status:** 🟡 PR 1 (server and web: kn-identity, kn-protocol, kn-shell, the acceptance suites) built 2026-11-28; PR 2 (the Apple app: KeltaKit `Auth/`, `KeltaKitTesting`, the menu actions, the hygiene rules, the XCUITest flows) built 2026-11-28; PR 3 (the watch) waits on p8/02 PR 4. §5 answered by Craig (2026-11-28), each as recommended. Security slice (rule 10): every PR waits for
 > Craig, and the spec gets the reviewer bot.
 > **Repos:** kn-dev (`kn-identity/`, `kn-protocol/`, `kn-apple/`, `kn-shell/`, `acceptance/`,
 > `scripts/`) · **Extractor session:** the session that adds this file · **Implementer session:**
@@ -357,6 +357,28 @@ text above:
   setting), not black-box. R3's "an app id added without a restart" black-box case is not
   written: it needs a trusted-SQL setting fixture the suite does not have; the registry rule is
   covered by `clients::tests::scheme_from_app_ids` and the settings handler's tests.
+
+**As built (PR 2, the Apple app, 2026-11-28).**
+- kn-identity's token answer to a body client (the native client) carries no
+  `refresh_expires_in` (only the cookie answer does), so `SessionRecord.refreshExpiresAt` is
+  optional and the app learns the end of the refresh token from an `invalid_grant`. Adding the
+  member for body clients is a possible kn-identity follow-up.
+- A `revoke-pending` item keeps the client id as well as the issuer and the refresh token, so the
+  revocation is sent with the client it was issued to.
+- `KeltaKitTesting` is a library product the app links in Debug and Release (Xcode links a
+  package product into every configuration). Each of its sources sits inside `#if DEBUG`, so a
+  Release build compiles it empty; CI's `Apple` job builds Release and fails on any fixture
+  symbol or string (R41).
+- An unsigned Mac build has no data-protection keychain (it needs a team), so the fixture mode on
+  macOS keeps the session in `InMemoryKeychain`; iOS uses the real keychain. The offline
+  relaunch flow therefore runs on iOS only.
+- The fixture mode is `KN_UI_TEST_AUTH=fixture` (the workspace `https://kelta.test/acme`), with
+  `KN_UI_TEST_OFFLINE=1` (no network) and `KN_UI_TEST_KEEP_SESSION=1` (keep the record across a
+  launch). It is read only in a Debug build. Its debug panel scans the container, the caches,
+  `UserDefaults` and the pasteboard for every secret the fixture issued (R32, R39).
+- The ID token's claims are checked (issuer, audience, nonce, expiry); its signature is not: the
+  token comes straight from the token endpoint over TLS (OIDC Core 3.1.3.7, item 6).
+- `FixtureIssuer`'s device endpoints come with PR 3 (the watch).
 
 ## 8. Docs to update
 

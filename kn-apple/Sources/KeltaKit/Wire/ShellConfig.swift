@@ -7,6 +7,15 @@ public struct ShellConfig: Codable, Equatable, Sendable {
     public var issuerBase: String
     public var clientId: String
     public var version: String
+    /// The native client's id (kn-dev spec p8/03 R1, R26); absent means `kelta-native`.
+    public var nativeClientId: String?
+
+    public init(issuerBase: String, clientId: String, version: String, nativeClientId: String? = nil) {
+        self.issuerBase = issuerBase
+        self.clientId = clientId
+        self.version = version
+        self.nativeClientId = nativeClientId
+    }
 }
 
 public enum WorkspaceProbeError: Error, Equatable, Sendable {
