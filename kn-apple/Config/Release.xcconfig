@@ -1,0 +1,11 @@
+#include "Base.xcconfig"
+
+// Release values come from the `apple-release` environment (R55, R58) as `KN_*` variables.
+SWIFT_OPTIMIZATION_LEVEL = -O
+SWIFT_COMPILATION_MODE = wholemodule
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+VALIDATE_PRODUCT = YES
+
+// Notarized Mac builds run hardened; a Debug build signed to run locally does not (its test
+// runner is ad-hoc signed, which library validation would refuse).
+ENABLE_HARDENED_RUNTIME[sdk=macosx*] = YES

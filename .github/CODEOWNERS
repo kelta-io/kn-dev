@@ -299,3 +299,5 @@
 /kn-core/metadata/system/routes.json @cklinker
 # spec p6/09: the record entry every write path shares: Origin::Bulk and its admissions (review S6)
 /kn-core/crates/core-api/src/records.rs @cklinker
+# spec p8/02: the apple renderer: its HTTP port decides which origins receive the bearer token (R20), it will hold the session's tokens (R21) and it hosts the one WebView (R46)
+/kn-apple/ @cklinker

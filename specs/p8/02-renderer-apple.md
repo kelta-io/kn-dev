@@ -1,10 +1,14 @@
 # P8.02 — The Apple renderer: one native SwiftUI app for iPhone, iPad and Mac
 
-> **Status:** ⚪ Draft (extractor, 2026-11-28). §5 answered by Craig (2026-11-28), each as
-> recommended, and recorded here; the spec awaits Craig's approval.
+> **Status:** 🟡 In progress (implementer, 2026-11-28). §5 answered by Craig (2026-11-28), each as
+> recommended. PR 1a is built: the parts that stand without `kn-ui-core` (W3) and native sign-in
+> (W7). They are the package, the project, the host ports with the HTTP port, the theme, the size
+> class, the workspace screen, an empty registry and manifest, the accessibility snapshot, the
+> `Apple` CI job and the hygiene guard. Everything that draws a render tree, signs in or claims a
+> key waits for those two slices (§9).
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
-> **Extractor session:** the session that adds this file · **Implementer session:** none yet
+> **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a
 > **Reference:** `kelta-io/kelta` at `0e1bb42b5ef207dc379b4ac95e8a5a190177e12c`, for the user's
 > jobs only. Today's Kelta has no native renderer: it has a Capacitor hook for push
 > (`kelta-ui/app/src/push/deviceRegistration.ts`), an IndexedDB replica with an outbox
@@ -288,16 +292,16 @@ Design calls taken here, not questions:
 | Rule | Test | Where |
 |---|---|---|
 | R1, R2, R5, R6 | `Apple` CI job builds every target from a clean checkout (`xcodebuild build -scheme Kelta -destination` iOS, iPadOS, macOS) | CI (macOS) |
-| R3 | `KeltaKitTests/BuildFacts.swift › deployment targets are iOS 26 and macOS 26` (reads the built product's `MinimumOSVersion`) | unit |
+| R3 | `scripts/test_apple_hygiene.py › a deployment target other than 26.0 fails` (reads `Config/*.xcconfig`, `Package.swift` and the project; the build fails on its own on an older SDK) | unit (CI, Linux), negative on purpose |
 | R4 | `kn-apple/scripts/build-core.test.sh › framework has the four slices and the bindings match` (`lipo -info`, a symbol check of `uniffi_kn_ui_core_ffi_checksum_*` against the generated Swift) | CI (macOS) |
 | R7, R55, R56 | `scripts/test_apple_hygiene.py › no bundle id, team id or tenant name in kn-apple` (scans `kn-apple/` for `PRODUCT_BUNDLE_IDENTIFIER =` with a literal, `DEVELOPMENT_TEAM =` with a literal, `.p8`, `.mobileprovision`), negative on purpose | unit (CI, Linux) |
 | R8 | R63's lint, plus `KeltaKitTests/RendererTests.swift › a view's visible rule is applied by the core, not the renderer` (a fixture whose binding flips; the renderer receives `remove`) | unit |
 | R9, R10, R11 | `KeltaKitTests/SessionTests.swift › open returns the first tree`, `› a change event returns props patches for the bound nodes only`, `› a stale generation's patch is dropped`, `› invalidated view replaces the root and clears the dialog` | unit (fixture HTTP port) |
 | R12 | `SessionTests › closing a session cancels its pending reads` (the fixture port sees the cancellation) | unit |
 | R13 | `RendererTests › an unknown key draws kn.unsupported with the key in its label`, `› a source error draws the node error with retry and the sibling renders`, `› a core panic shows the page error and Retry reopens` (a test-only core build with a panicking key) | unit |
-| R14, R15 | `KeltaKitTests/ManifestTests.swift › renderer-apple.json equals the registry` (diff) | unit (CI diff) |
+| R14, R15 | `KeltaKitTests/ManifestTests.swift › renderer-apple.json equals the registry` (diff), and `swift run kn-apple-manifest --check` in the `Apple` job. Until the first claim the manifest is empty: R14 (c) applies to a renderer only once a key claims it (ops/ui-portability R14, `test_ui_portability.py › an unclaimed renderer's empty manifest passes`) | unit (CI diff) |
 | R16, C7 | `scripts/test_ui_portability.py › an apple claim passes with renderer-apple.json`, `› an apple claim missing from renderer-apple.json fails`, `› an apple manifest key not claimed fails` | unit (CI, Linux), negative on purpose |
-| R17 | `ManifestTests › every ui-menu-items action is implemented`; XCUITest `MenuTests › api tokens opens the browser` | unit; XCUITest |
+| R17 | `ManifestTests › every ui-menu-items action is implemented` (PR 1a implements `shell.theme-mode` only; the sign-in actions come with W7); XCUITest `MenuTests › api tokens opens the browser` | unit; XCUITest |
 | R18, R19 | `scripts/test_ui_portability.py › current tree passes` after the claim PRs; `acceptance/ui-runtime/tests/portability.spec.ts` stays green (it already raises the setting to `[web, apple]`) | unit; black-box |
 | R20 | `KeltaKitTests/HttpPortTests.swift › refuses another origin`, `› sends the core's timeout and fails at it`, `› sends bearer, accept and no cookie`; `› presigned upload carries only its headers and no Authorization` | unit (`URLProtocol` stub) |
 | R21 | `AuthPortTests › a 401 after a refresh ends the session`, `› one refresh at a time under concurrent reads` (with the native-auth slice's test double) | unit |
@@ -310,7 +314,7 @@ Design calls taken here, not questions:
 | R31 | `ScannerTests › not offered on macOS`; `LocationTests › gives up at timeoutMs` | unit |
 | R34 | Render conformance (R60) asserts identifier, label, value and traits per node; `ChartTests › chart descriptor holds every series`; `TreeTests › row speaks level and position` | unit (shared fixtures) |
 | R35 | XCUITest `AccessibilityTests › Reduce Motion has no transition`, `› every control is reachable with Full Keyboard Access on macOS`; `performAccessibilityAudit()` on every smoke screen (Xcode 15+ audit: contrast, hit region, Dynamic Type, labels) | XCUITest |
-| R36 | `CopyTests › server messages override the app's catalog`, `› an Arabic locale mirrors the record header` | unit |
+| R36 | `App/Localizable.xcstrings` keys the web's `shell.*` and adds `shell.native.*` for app-only copy; `CopyTests › server messages override the app's catalog`, `› an Arabic locale mirrors the record header` | unit |
 | R37 | `LayoutTests › a 599-point column is compact on iPad and macOS`, `› 840 is expanded` (driven through the core's size-class input) | unit |
 | R38, R39, R41 | XCUITest `ChromeTests › compact shows tabs and expanded shows the sidebar`; macOS XCUITest `CommandTests › ⌘R rereads, ⌘F focuses search, ⇧⌘N opens a new record form`, `› a record opens in a new window and restores at relaunch` | XCUITest |
 | R40, R42 | XCUITest `ListTests › scrolling past a page loads the next page once`, `› pull to refresh rereads`; `TableTests › expanded width draws a Table with sortable columns` | XCUITest; unit |
@@ -328,9 +332,9 @@ Design calls taken here, not questions:
 | R57 | `WorkspaceTests › refuses http, userinfo, a query and two segments`, `› reads shell config and refuses a non-HTTPS issuer`, `› two workspaces keep separate tokens` | unit |
 | R58 | `apple-release.yml` dry run (`workflow_dispatch` with `dry-run: true`: archive and export, no upload) in nightly | CI (nightly) |
 | R59 | `CompatibilityTests › a min-version above the app shows Update required only` | unit |
-| R60 | The three fixture kinds above; `acceptance/ui-runtime/tests/native-fixtures.spec.ts › committed smoke fixtures equal the stack's answers` | unit; black-box |
-| R61, R62 | The `Apple` job itself; the flows listed in R62 (`KeltaUITests/SmokeTests.swift`) | CI (macOS); nightly live stack |
-| R63 | `kn-apple/.swiftlint.yml` custom rules; `scripts/test_apple_hygiene.py › a KeltaKit file importing JavaScriptCore fails`, `› WebKit outside HtmlDocumentView fails` | lint; unit, negative on purpose |
+| R60 | `AccessibilitySnapshotTests` (macOS, in process: `AccessibilitySnapshot.of`) and `KeltaUITests/SnapshotTests.swift` (every platform, through XCUITest: iOS builds SwiftUI's elements only for an assistive client) read one `AccessibilityNode` shape; the three fixture kinds above; `acceptance/ui-runtime/tests/native-fixtures.spec.ts › committed smoke fixtures equal the stack's answers` | unit; black-box |
+| R61, R62 | The `Apple` job itself (macOS UI tests after `automationmodetool enable-automationmode-without-authentication`; iPhone and iPad from the newest installed iOS runtime); the flows listed in R62 (`KeltaUITests/SmokeTests.swift`) | CI (macOS); nightly live stack |
+| R63 | `scripts/apple_hygiene.py` in Guards enforces the rules (no SwiftLint on the runner); `kn-apple/.swiftlint.yml` repeats them for editors; `scripts/test_apple_hygiene.py › a KeltaKit file importing JavaScriptCore fails`, `› WebKit outside HtmlDocumentView fails` | lint; unit, negative on purpose |
 | W1–W6 | `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; XCUITest `WatchSmokeTests` (home, approve from a notification) | unit; black-box; XCUITest |
 | C1, C3, C6 | Covered by R18, R47, R17 | — |
 
@@ -367,7 +371,11 @@ first PR, for three reasons: it holds the bearer token, it decides which origins
 and it hosts the one WebView (R46). kn-edge (R51) and kn-notify (R52) are security paths whole. Every PR of this slice that
 touches them waits for Craig.
 
-**Suggested PR order** (Craig prefers fewer, larger PRs; each is green alone):
+**Suggested PR order** (Craig prefers fewer, larger PRs; each is green alone). PR 1 ships in two
+parts because W3 and W7 have no spec yet: **1a** (built) is everything in PR 1 that needs neither
+(no `scripts/build-core.sh`, `KeltaCore`, session, chrome, sign-in or claim yet; the package's
+only test target is `KeltaKitTests`, and no extension target exists yet); **1b** adds the rest of
+PR 1 once the core exists.
 1. `kn-apple/` skeleton: the package, project, framework build, ports, chrome, workspace choice,
    the `Apple` CI job, and the first claim set of display keys with their fixtures (R1–R41 less
    push; security).

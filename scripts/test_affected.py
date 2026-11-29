@@ -103,6 +103,23 @@ class AffectedTest(unittest.TestCase):
         # Its WIT.
         self.assertIn("renderer", affected.compute(["kn-protocol/wit/kn-render/render.wit"]).jobs)
 
+    def test_the_apple_renderer_runs_its_own_job(self):
+        # kn-apple is a Swift package and an Xcode project, outside both workspaces (spec p8/02 R61).
+        for path in ("kn-apple/Sources/KeltaKit/Ports/HttpPort.swift", "kn-apple/Kelta.xcodeproj/project.pbxproj", "kn-apple/catalog/renderer-apple.json"):
+            with self.subTest(path=path):
+                res = affected.compute([path])
+                self.assertFalse(res.everything)
+                self.assertEqual(res.jobs, {"guards", "apple"})
+                self.assertEqual(res.rust, set())
+        # Its prose runs nothing but Guards.
+        self.assertEqual(affected.compute(["kn-apple/CLAUDE.md"]).jobs, {"guards"})
+        # The UI contracts it reads, and the catalog's claims, run it too.
+        for path in ("kn-protocol/ui/theme-scale-defaults.json", "kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json", "kn-shell/catalog/components.json"):
+            with self.subTest(path=path):
+                self.assertIn("apple", affected.compute([path]).jobs)
+        # Another kn-protocol file does not.
+        self.assertNotIn("apple", affected.compute(["kn-protocol/openapi/records.yaml"]).jobs)
+
     def test_the_clock_provider_runs_its_job_and_image(self):
         res = affected.compute(["clock-provider/kn_rate_clock.c"])
         self.assertEqual(res.jobs, {"guards", "clock"})

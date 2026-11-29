@@ -1,0 +1,12 @@
+{
+  "components": {
+    "record-action": [],
+    "route": [],
+    "slot": [],
+    "view": []
+  },
+  "menuActions": [
+    "shell.theme-mode"
+  ],
+  "renderer": "apple"
+}

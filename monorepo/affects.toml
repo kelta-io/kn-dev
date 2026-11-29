@@ -63,7 +63,19 @@ glob = [
   "kn-shell/src/descriptors/**", "kn-shell/mfe/setup/src/descriptors/**", "kn-shell/mfe/setup/exposes.json",
   "kn-sdk-web/packages/*/src/descriptors/**", "kn-sdk-web/packages/*/catalog.json",
 ]
-jobs = ["protocol", "tooling"]
+jobs = ["protocol", "tooling", "apple"]
+
+# The apple renderer (spec p8/02 R61): its package, app and manifest run the macOS job; the
+# hygiene guard (scripts/apple_hygiene.py) runs in Guards on every PR.
+[[path]]
+glob = ["kn-apple/**", "scripts/apple_hygiene.py", "scripts/test_apple_hygiene.py"]
+jobs = ["apple"]
+
+# The UI contracts the apple renderer reads in place (theme tokens and scale, the menu actions,
+# the conformance fixtures): the protocol job, and the macOS job.
+[[path]]
+glob = ["kn-protocol/ui/**", "kn-protocol/schemas/ui/**"]
+jobs = ["protocol", "apple"]
 
 [[path]]
 glob = ["scripts/**", "schemas/**", "distribution.yaml", "monorepo/**"]

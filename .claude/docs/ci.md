@@ -25,7 +25,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 - **`Guards`** always runs: no self-registration, tenant SQL only in `kn-sdk-rust/crates/kn-db`,
   no vendor script, `SOURCE` file, `git+ssh` dependency or SSH mount (T6), the vendored JS engine
   equals the SDK's build, the symlink rule (`scripts/symlinks.py --check`), CODEOWNERS generated
-  from `.github/security-paths.yaml` with no GitHub error, actionlint, the timeout rule and the
+  from `.github/security-paths.yaml` with no GitHub error, actionlint, the timeout rule, the Apple hygiene check
+  (`scripts/apple_hygiene.py`: kn-apple's pinned Xcode and deployment targets, no signing
+  material, profile or committed framework, and the source rules of spec p8/02 R63) and the
   tooling unit tests.
 - **Rust.** `Rust lint` (fmt, clippy `-D warnings` on the affected packages, `cargo deny` on a
   manifest or lock change); `Rust build` (one `cargo nextest archive` of every package a shard
@@ -44,6 +46,13 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   the catalog's `surface`/`renderers` against each renderer's manifest, equal sets, and no
   `className`/`style`/`html` prop on a runtime descriptor; `affects.toml` runs it when a
   descriptor, the catalog, a renderer manifest or the script changes); `CLI binaries`; `Formula WASM`.
+- **Apple** (spec p8/02 R61): on a GitHub-hosted `macos-26` runner, in `kn-apple/`. It selects
+  the Xcode in `.xcode-version`, runs `swift test`, checks the committed renderer manifest
+  (`swift run kn-apple-manifest --check`), builds the app unsigned for macOS, iOS and the iOS
+  Simulator (`KN_BUNDLE_ID=test.kn-apple.unsigned`, `CODE_SIGNING_ALLOWED=NO`), enables automation
+  mode and runs the UI tests on macOS, on the newest iPhone and iPad simulators, and KeltaKitTests
+  on the iPhone. `affects.toml` runs it on `kn-apple/**`, the hygiene scripts,
+  `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` and the portability rule's paths.
 - **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
   each when its paths change. `acceptance` also builds the gate runner image
   (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside

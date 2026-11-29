@@ -1,0 +1,10 @@
+# Build outputs, never committed (kn-dev spec p8/02 R4): the core's framework and its bindings.
+/KnUiCore.xcframework/
+/Generated/
+/.build/
+/.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcresult
+# A developer's own team and bundle id (R55).
+/Config/Local.xcconfig
