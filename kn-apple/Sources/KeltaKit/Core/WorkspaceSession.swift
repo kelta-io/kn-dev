@@ -45,6 +45,8 @@ public final class WorkspaceSession: CoreEffects {
     public private(set) var messages: [String: JSONValue] = [:]
     /// The caller's density (`shell.density`, the roaming setting `ui.density`, R30).
     public private(set) var density: Density = .normal
+    /// A universal link waiting for the core (R50): opened once the workspace is read.
+    @ObservationIgnored private var pendingLink: URL?
 
     @ObservationIgnored private let http: any HttpPort
     @ObservationIgnored private let auth: any AuthPort
@@ -110,6 +112,10 @@ public final class WorkspaceSession: CoreEffects {
             try? runtime.send(["kind": "messages", "messages": texts])
         }
         self.runtime = runtime
+        if let link = pendingLink {
+            pendingLink = nil
+            open(link: link)
+        }
         let socket = RealtimeSocket(workspace: workspace, auth: auth, transport: transport) { [weak self] frame in
             self?.heard(frame)
         }
@@ -258,6 +264,22 @@ public final class WorkspaceSession: CoreEffects {
         }
         guard (200 ..< 300).contains(response.status) else { throw WorkspaceSessionError.read(path, response.status) }
         return try JSONValue.parse(data: response.body)
+    }
+
+    /// Opens a web URL of this workspace (R50): its route through the core's route table, or the
+    /// home route with `shell.notFound.page` when no route matches. Before the core runs, the
+    /// link waits for it.
+    public func open(link url: URL) {
+        guard let runtime else {
+            pendingLink = url
+            return
+        }
+        if let route = runtime.match(path: url.path(percentEncoded: true)) {
+            navigate(route, replace: false)
+        } else {
+            if let home = manifest?.home { navigate(RouteRef(route: home), replace: true) }
+            toast(Toast(message: RendererCopy(server: messages).text("shell.notFound.page"), severity: .warning))
+        }
     }
 
     // MARK: CoreEffects

@@ -162,6 +162,8 @@ struct SignedInScreen: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var multipleWindows
     let workspace: WorkspaceURL
     @State private var session: WorkspaceSession?
 
@@ -175,12 +177,16 @@ struct SignedInScreen: View {
                 ) { userMenu }
                 // Density changes list rows only on touch (R30).
                 .environment(\.defaultMinListRowHeight, session.density.rowHeight)
+                .environment(\.openRouteWindow, routeWindow)
             } else {
                 NavigationStack { panel.toolbar { ToolbarItem(placement: .automatic) { userMenu } } }
             }
         }
         .overlay(alignment: .top) { offlineBanner }
         .task(id: workspace) { await start() }
+        .onChange(of: model.link) { _, _ in
+            if let session, let link = model.takeLink(for: workspace) { session.open(link: link) }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: session?.foreground()
@@ -194,6 +200,16 @@ struct SignedInScreen: View {
         }
     }
 
+    /// Opens a model's link in its own window (R41), where the device has windows.
+    private var routeWindow: (@MainActor (JSONValue) -> Void)? {
+        guard multipleWindows else { return nil }
+        let open = openWindow
+        let workspace = workspace
+        return { link in
+            if let route = RouteWindow(workspace: workspace, link: link) { open(value: route) }
+        }
+    }
+
     /// The workspace's core: started once its sign-in is connected (an offline start waits).
     private func start() async {
         session?.stop()
@@ -202,6 +218,7 @@ struct SignedInScreen: View {
         while !Task.isCancelled {
             if let made = await model.workspaceSession(workspace, toasts: toasts, openURL: { open($0) }) {
                 session = made
+                if let link = model.takeLink(for: workspace) { made.open(link: link) }
                 // A read that fails leaves the panel; the next foreground tries again.
                 try? await made.start()
                 return
@@ -314,5 +331,51 @@ struct ThemeModePicker: View {
             Text("shell.theme.system").tag(ThemeMode.system)
         }
         .accessibilityIdentifier("theme-mode")
+    }
+}
+
+/// One route in its own window (R41): its own workspace session and core over the main window's
+/// sign-in, which covers every window of the workspace (§5 Q4).
+struct RouteWindowScreen: View {
+    @Environment(AppModel.self) private var model
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.openURL) private var openURL
+    let route: RouteWindow
+    @State private var session: WorkspaceSession?
+    @State private var signedOut = false
+
+    var body: some View {
+        NavigationStack {
+            if let session, let runtime = session.runtime {
+                CoreScreen(
+                    runtime: runtime,
+                    target: ChromeRoute(route: route.route, params: route.params, title: "").target,
+                    copy: RendererCopy(server: session.messages)
+                )
+            } else if signedOut {
+                ContentUnavailableView("shell.native.window.signedOut", systemImage: "person.crop.circle.badge.exclamationmark")
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: route) { await start() }
+        .onDisappear {
+            session?.stop()
+            session = nil
+        }
+    }
+
+    private func start() async {
+        guard let workspace = try? WorkspaceURL.parse(route.workspace) else {
+            signedOut = true
+            return
+        }
+        let open = openURL
+        guard let made = await model.workspaceSession(workspace, toasts: toasts, openURL: { open($0) }) else {
+            signedOut = true
+            return
+        }
+        session = made
+        try? await made.start()
     }
 }

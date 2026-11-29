@@ -30,3 +30,5 @@
 "ui.combobox.loading" = "Searching";
 "blocks.pagination.previous" = "Previous";
 "blocks.pagination.next" = "Next";
+"shell.notFound.page" = "Page not found";
+"blocks.native.openWindow" = "Open in New Window";

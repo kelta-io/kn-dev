@@ -32,18 +32,22 @@ public struct RenderSession {
     /// Follows a model's link (`{route, params}`) and opens an `href`: the host's navigation.
     let follow: @MainActor (JSONValue) -> Void
     let openHref: @MainActor (String) -> Void
+    /// Opens a model's link in a new window (R41), where the device has windows.
+    let openWindow: (@MainActor (JSONValue) -> Void)?
 
     public init(
         store: TreeStore,
         copy: RendererCopy = RendererCopy(),
         follow: @escaping @MainActor (JSONValue) -> Void = { _ in },
         openHref: @escaping @MainActor (String) -> Void = { _ in },
+        openWindow: (@MainActor (JSONValue) -> Void)? = nil,
         send: @escaping @MainActor (String, String, JSONValue?) -> Void
     ) {
         self.store = store
         self.copy = copy
         self.follow = follow
         self.openHref = openHref
+        self.openWindow = openWindow
         self.send = send
     }
 

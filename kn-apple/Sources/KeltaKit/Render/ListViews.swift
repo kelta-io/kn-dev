@@ -369,7 +369,22 @@ struct CompactRow: View {
         }
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Divider() }
-        .contextMenu { RowActionItems(row: row, session: session, node: node) }
+        .contextMenu {
+            RowActionItems(row: row, session: session, node: node)
+            NewWindowItem(link: row.value["link"], session: session)
+        }
+    }
+}
+
+/// "Open in New Window" for a model's link (R41), where the device has windows.
+struct NewWindowItem: View {
+    let link: JSONValue?
+    let session: RenderSession
+
+    var body: some View {
+        if let link, link.object != nil, let open = session.openWindow {
+            Button { open(link) } label: { Label(session.copy.text("blocks.native.openWindow"), systemImage: "macwindow.badge.plus") }
+        }
     }
 }
 
@@ -622,7 +637,9 @@ struct ListCard: View {
         .padding(10)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
         if let link = card["link"], link.object != nil {
-            Button { session.follow(link) } label: { content.contentShape(Rectangle()) }.buttonStyle(.plain)
+            Button { session.follow(link) } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .contextMenu { NewWindowItem(link: link, session: session) }
         } else {
             content
         }

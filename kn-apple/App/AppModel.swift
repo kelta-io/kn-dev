@@ -296,6 +296,42 @@ final class AppModel {
         )
     }
 
+    // MARK: Universal links (R50)
+
+    /// A web link of a workspace, until that workspace's screen opens it.
+    struct PendingLink: Equatable {
+        let workspace: WorkspaceURL
+        let url: URL
+    }
+
+    private(set) var link: PendingLink?
+
+    /// A workspace's web URL (`https://<host>/<slug>/<route path>`): the signed-in workspace opens
+    /// its route; another workspace opens first, through sign-in when it has no session (R53).
+    func openLink(_ url: URL) async {
+        guard let workspace = Self.workspace(of: url) else { return }
+        link = PendingLink(workspace: workspace, url: url)
+        if case let .signedIn(current) = phase, current == workspace { return }
+        phase = .checking(workspace)
+        await open(workspace)
+    }
+
+    /// The waiting link of `workspace`, taken once.
+    func takeLink(for workspace: WorkspaceURL) -> URL? {
+        guard let link, link.workspace == workspace else { return nil }
+        self.link = nil
+        return link.url
+    }
+
+    /// The workspace part of a web URL: its origin and its first path segment.
+    static func workspace(of url: URL) -> WorkspaceURL? {
+        guard let scheme = url.scheme, let host = url.host(percentEncoded: true),
+              let slug = url.path(percentEncoded: true).split(separator: "/").first
+        else { return nil }
+        let port = url.port.map { ":\($0)" } ?? ""
+        return try? WorkspaceURL.parse("\(scheme)://\(host)\(port)/\(slug)")
+    }
+
     /// `shell.switch-workspace` (p8/03 R44): no token moves; the session stays signed in.
     func switchWorkspace() {
         problem = nil
