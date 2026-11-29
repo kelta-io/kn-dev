@@ -30,21 +30,22 @@ public protocol ExternalPort: AnyObject {
     func openExternal(_ url: URL)
 }
 
-/// Confirm (R29): a `confirmationDialog` whose copy comes from message keys.
+/// Confirm (R29): a `confirmationDialog` with the core's `confirm` prompt, its texts already
+/// resolved in the user's language (core-effect.v1).
 public struct ConfirmPrompt: Sendable, Equatable {
-    public var titleKey: String
-    public var confirmKey: String
-    public var cancelKey: String
+    public var testId: String
+    public var title: String
     /// The record's name, shown as data, never as copy.
-    public var name: String?
-    public var destructive: Bool
+    public var name: String
+    public var confirm: String
+    public var cancel: String
 
-    public init(titleKey: String, confirmKey: String, cancelKey: String, name: String? = nil, destructive: Bool) {
-        self.titleKey = titleKey
-        self.confirmKey = confirmKey
-        self.cancelKey = cancelKey
+    public init(testId: String, title: String, name: String, confirm: String, cancel: String) {
+        self.testId = testId
+        self.title = title
         self.name = name
-        self.destructive = destructive
+        self.confirm = confirm
+        self.cancel = cancel
     }
 }
 

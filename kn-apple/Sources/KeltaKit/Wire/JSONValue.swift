@@ -26,6 +26,17 @@ public enum JSONValue: Sendable, Hashable {
         return JSONValue(any)
     }
 
+    /// Parses one JSON document's bytes (an answer's body).
+    public static func parse(data: Data) throws -> JSONValue {
+        guard let any = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+            throw WireError.notJSON
+        }
+        return JSONValue(any)
+    }
+
+    /// The value as JSON bytes (a request's body).
+    public var data: Data { Data(text.utf8) }
+
     init(_ any: Any) {
         switch any {
         case is NSNull:
