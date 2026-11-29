@@ -237,7 +237,7 @@ struct MenuTreeNode: View {
                     MenuTreeRow(row: rows[index], model: model, testId: testId, session: session, node: node.id)
                 }
                 HStack {
-                    Button(session.copy.text("blocks.menu.add")) { send("add", ["kind": "link"]) }
+                    Button(session.copy.text("blocks.menu.addLink")) { send("add", ["kind": "link"]) }
                         .accessibilityIdentifier("\(testId)-add")
                     Button(session.copy.text("blocks.menu.addGroup")) { send("add", ["kind": "group"]) }
                         .accessibilityIdentifier("\(testId)-add-group")

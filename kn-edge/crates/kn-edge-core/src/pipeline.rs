@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::header::{
-    ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName,
-    ORIGIN, USER_AGENT,
+    ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST,
+    HeaderName, ORIGIN, USER_AGENT,
 };
 use http::{HeaderMap, HeaderValue, StatusCode, Version};
 use jiff::Timestamp;
@@ -1368,6 +1368,13 @@ impl Edge {
                     robots(method, self.settings().platform().get::<String>(settings::ROBOTS_TXT)),
                 );
             }
+            Target::Handler(Handler::AppleAppSiteAssociation) => {
+                let ids = self.settings().platform().get::<Vec<String>>(settings::APPLE_APP_IDS);
+                return match apple_app_site_association(method, &ids) {
+                    Some(reply) => self.finish(&answer, reply),
+                    None => self.refuse(&answer, &not_found),
+                };
+            }
             // Only a preflight that step 8 did not answer gets here (no `Origin`-less request is a
             // preflight, so in practice nothing does): no derived route was matched.
             Target::Handler(Handler::NotFound | Handler::ModuleRoutes) => return self.refuse(&answer, &not_found),
@@ -2337,6 +2344,35 @@ fn robots(method: Method, body: String) -> Reply {
     }
 }
 
+/// `/.well-known/apple-app-site-association` (kn-dev spec p8/02 R51): the app ids as universal
+/// links on every path and as web credentials, `200 application/json` cached for an hour; `HEAD`
+/// gets the headers only. `None` when no app id is set: the caller answers `404`.
+fn apple_app_site_association(method: Method, ids: &[String]) -> Option<Reply> {
+    if ids.is_empty() {
+        return None;
+    }
+    let body = serde_json::json!({
+        "applinks": {"details": [{"appIDs": ids, "components": [{"/": "/*"}]}]},
+        "webcredentials": {"apps": ids},
+    })
+    .to_string();
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600"));
+    Some(Reply {
+        status: StatusCode::OK,
+        headers,
+        body: if method == Method::Head {
+            Bytes::new()
+        } else {
+            Bytes::from(body)
+        },
+        close: false,
+        stamp: Box::default(),
+    })
+}
+
 /// A full `reloaded` delivery reaches every settings handler: only the first reloads the
 /// settings. A `kn.config.reload` (`kn config refresh`, kn-dev spec p2/41) reaches only its own
 /// name's handler, so that one always reloads.
@@ -3097,6 +3133,44 @@ mod tests {
         );
         assert!(head.body.is_empty());
         assert_eq!(head.headers.get(CONTENT_LENGTH).unwrap(), &body.len().to_string());
+    }
+
+    #[tokio::test]
+    async fn apple_app_site_association_serves_the_platform_app_ids() {
+        use kn_nats::config::ConfigChange;
+        use kn_nats::testing::config_delivery;
+        let path = "/.well-known/apple-app-site-association";
+        let builder = EdgeBuilder::new();
+        let layers = builder.layers.clone();
+        let edge = builder.build_loaded().await;
+        // kn-dev spec p8/02 R51: no app id, no file.
+        assert_eq!(reply_status(&edge, &testing::head("GET", path, &[])).await, 404);
+        let ids = ["ABCDE12345.io.kelta.app", "ABCDE12345.io.kelta.beta"];
+        layers.set_platform_value(settings::APPLE_APP_IDS, json!(ids));
+        edge.settings()
+            .apply(&config_delivery(
+                "setting-platform-values",
+                None,
+                uuid::Uuid::now_v7(),
+                ConfigChange::Updated,
+            ))
+            .await
+            .unwrap();
+        let get = reply(edge.decide(&testing::head("GET", path, &[]), Phase::Ready).await);
+        assert_eq!(get.status, 200);
+        assert_eq!(get.headers.get(CONTENT_TYPE).unwrap(), "application/json");
+        assert_eq!(get.headers.get(CACHE_CONTROL).unwrap(), "public, max-age=3600");
+        let body: serde_json::Value = serde_json::from_slice(&get.body).unwrap();
+        assert_eq!(
+            body,
+            json!({
+                "applinks": {"details": [{"appIDs": ids, "components": [{"/": "/*"}]}]},
+                "webcredentials": {"apps": ids},
+            })
+        );
+        let head = reply(edge.decide(&testing::head("HEAD", path, &[]), Phase::Ready).await);
+        assert!(head.body.is_empty());
+        assert_eq!(head.headers.get(CONTENT_LENGTH).unwrap(), &get.body.len().to_string());
     }
 
     #[tokio::test]

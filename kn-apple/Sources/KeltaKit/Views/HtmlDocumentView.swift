@@ -22,7 +22,7 @@ struct HtmlDocumentNode: View {
                 HStack {
                     Image(systemName: "photo").accessibilityHidden(true)
                     VStack(alignment: .leading) {
-                        Text(session.copy.format("blocks.htmlDocument.remoteImages", ["count": String(blocked)]))
+                        Text(session.copy.plural("blocks.htmlDocument.remoteImages", count: String(blocked)))
                         Text(session.copy.text("blocks.htmlDocument.remoteImagesWarning")).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()

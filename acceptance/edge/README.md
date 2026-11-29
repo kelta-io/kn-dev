@@ -52,6 +52,7 @@ placeholder then; it is written now (spec 09b → Revocation endpoint) and passe
 | `support/realtime.ts` | spec p2/02: `handshake` (a WebSocket opening handshake with Node's `http`, so a refusal shows its status and envelope) | — |
 | `tests/realtime.spec.ts` | `handshake` spec, from Phase 2 | p2/02 R1, R11, C4, E1–E9 |
 | `tests/pat.spec.ts` | Playwright `request` spec, from Phase 2 | p2/01 R1, R9, R13–R15, C2, C5, C11, C13 |
+| `tests/apple-app-site-association.spec.ts` | Playwright `request` spec, from Phase 8 | p8/02 R51, C5 |
 
 Rows covered elsewhere are not repeated here: the route table's validation and feed (C1), the
 JWT checks a black-box client cannot reach (`tenant_id`, `nbf`, skew, `token_type`, `sub`), the
@@ -86,6 +87,7 @@ to the rows of its file, or of its file and title. Slice p1/10's specs, by spec 
 | `tests/caller-identity.spec.ts` | `edge.jwt-auth` |
 | `tests/realtime.spec.ts` | `edge.realtime` |
 | `tests/pat.spec.ts` | `edge.pat-auth`, `core.identity-data.pats` |
+| `tests/apple-app-site-association.spec.ts` | `shell.native-apple` |
 
 ## Cases
 
@@ -114,6 +116,9 @@ needs; without it the case skips with that reason.
 | `› the anonymous tenant view has no route check` | |
 | `routing.spec.ts › robots.txt answers as today` | |
 | `› P2.13 robots.txt › robots.txt answers edge.robots-txt` | slice p2/13 (`@p2-13`); `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `apple-app-site-association.spec.ts › P8.02 apple-app-site-association › answers 404 with no app ids` | slice p8/02 (`@p8-02`); `PLATFORM_BASE_URL`, `PLATFORM_TOKEN`, `ALLOW_MUTATION` |
+| `› serves the app ids from native.apple.app-ids without sign-in` | the same |
+| `› is cached for an hour` | the same |
 | `› / is the shell, or 503 without one` | |
 | `› only health and info are public under /actuator` | |
 | `› a service's actuator is not reachable under the slug` | |

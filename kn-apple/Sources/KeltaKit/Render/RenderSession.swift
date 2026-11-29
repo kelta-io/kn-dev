@@ -21,6 +21,22 @@ public struct RendererCopy: Sendable {
     public func format(_ key: String, _ arguments: [String: String]) -> String {
         arguments.reduce(text(key)) { out, argument in out.replacingOccurrences(of: "{\(argument.key)}", with: argument.value) }
     }
+
+    /// A plural message (`{one, other, …}` on the web) with `{count}` and its other arguments put
+    /// in: the server's form for the locale's category, else `<key>.<category>` here, else
+    /// `<key>.other`.
+    public func plural(_ key: String, count: String, _ arguments: [String: String] = [:], locale: AppleLocale = AppleLocale()) -> String {
+        let category = locale.plural(n: count)
+        let all = arguments.merging(["count": count]) { mine, _ in mine }
+        let chosen: String
+        if let forms = server[key]?.object {
+            chosen = forms[category]?.string ?? forms["other"]?.string ?? key
+        } else {
+            let own = Bundle.module.localizedString(forKey: "\(key).\(category)", value: "", table: "Renderer")
+            chosen = own.isEmpty ? Bundle.module.localizedString(forKey: "\(key).other", value: key, table: "Renderer") : own
+        }
+        return all.reduce(chosen) { out, argument in out.replacingOccurrences(of: "{\(argument.key)}", with: argument.value) }
+    }
 }
 
 /// One open view, as its node views see it.

@@ -712,7 +712,7 @@ mod tests {
         }
         assert_eq!(
             reserved.iter().map(String::as_str).collect::<Vec<_>>(),
-            ["actuator", "api", "auth", "internal", "robots.txt", "ui"]
+            [".well-known", "actuator", "api", "auth", "internal", "robots.txt", "ui"]
         );
         let mut lines: Vec<String> = table
             .routes()
@@ -742,6 +742,7 @@ mod tests {
             "core.modules.routes Root tenant=true /modules/** * -> ModuleRoutes Public api",
             "edge.actuator Root tenant=false /actuator/** * -> NotFound Public api",
             "edge.api Root tenant=false /api/** * -> NotFound Public api",
+            "edge.apple-app-site-association Root tenant=false /.well-known/apple-app-site-association GET,HEAD -> AppleAppSiteAssociation Public cacheable",
             "edge.internal Root tenant=false /internal/** * -> NotFound Public api",
             "edge.robots Root tenant=false /robots.txt GET,HEAD -> Robots Public api",
             "identity.claim-links Issuer tenant=true /claim-links POST,OPTIONS -> kn-identity Required identity",

@@ -17,6 +17,21 @@
       "auth": "public"
     },
     {
+      "id": "edge.apple-app-site-association",
+      "base": "root",
+      "tenant": false,
+      "path": "/.well-known/apple-app-site-association",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "handler": "apple-app-site-association"
+      },
+      "auth": "public",
+      "responseHeaders": "cacheable"
+    },
+    {
       "id": "edge.internal",
       "base": "root",
       "tenant": false,

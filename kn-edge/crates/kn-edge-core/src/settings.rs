@@ -33,9 +33,11 @@ pub const OWNER: &str = "module:kn-edge";
 /// The prefixes the edge reads from core's layers: its own keys, the budgets kn-core owns
 /// (`quota.`, kn-dev spec p2/25, p2/18), the login budget kn-identity owns, the tier a tenant
 /// falls back to (spec p2/18), plus the lifecycle, cache, telemetry and config-subscription knobs
-/// every process reads (spec p1/04).
-pub const PREFIXES: [&str; 9] = [
+/// every process reads (spec p1/04), and the native app ids the association file lists (kn-dev
+/// spec p8/02 R51).
+pub const PREFIXES: [&str; 10] = [
     "edge.",
+    "native.apple.",
     "quota.",
     "identity.rate-limit.",
     "tenancy.default-tier",
@@ -48,6 +50,8 @@ pub const PREFIXES: [&str; 9] = [
 
 /// `edge.robots-txt`.
 pub const ROBOTS_TXT: &str = "edge.robots-txt";
+/// `native.apple.app-ids` (kn-dev spec p8/02 R51).
+pub const APPLE_APP_IDS: &str = "native.apple.app-ids";
 /// `edge.upstream.dns-ttl-seconds`.
 pub const DNS_TTL: &str = "edge.upstream.dns-ttl-seconds";
 /// `edge.trusted-proxies`.

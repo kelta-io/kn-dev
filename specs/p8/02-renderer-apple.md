@@ -7,7 +7,11 @@
 > `Apple` CI job and the hygiene guard. PR 1b (2026-11-29, awaiting Craig's review) joins the core
 > and sign-in: the uniffi binding and `scripts/build-core.sh`, the core's host, the host locale,
 > the realtime socket, the manifest read, the chrome, and the first claim set (the layout keys,
-> `kn.button`, the `kn.table` family, `kn.property-list`) with every ui-menus action.
+> `kn.button`, the `kn.table` family, `kn.property-list`) with every ui-menus action. PR 2
+> (2026-11-29, awaiting Craig's review) claims the rest of `@kn/blocks`' runtime keys the core
+> models (inputs, rich text, the record family, lists, views, trees, charts, stats, the action
+> buttons, html-document), and adds the Mac commands and route windows, universal links and
+> kn-edge's association file. What it moved is under §7.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a
@@ -432,6 +436,38 @@ are merged, so PR 1b joins them:
   or change the stored one on a `409`) and `shell.api-tokens` (the `core.account.tokens` web
   page, opened in the browser). `kn.property-list` goes to 1.1.0 (a new renderer is a minor
   version, K8).
+- **What PR 2 built** (implementer, 2026-11-29). Every `@kn/blocks` runtime key whose model
+  the core holds claims `apple` (23 descriptors, each a minor version, K8): the inputs, rich
+  text, the record family, `kn.record-list` and its views (table, kanban, gallery, calendar, the
+  filter builder and the column chooser), `kn.data-table`, `kn.stat`, `kn.tree`, `kn.menu-tree`,
+  `kn.interval-tree`, `kn.chart`, `kn.date-range-input`, the four action buttons and
+  `kn.html-document` (`Views/HtmlDocumentView.swift`, the one file that may import WebKit). The
+  menu bar has View → Refresh and the Go menu (R39); a model's link opens in its own window, which
+  the system restores (R41, `RouteWindow`). A universal link or `onContinueUserActivity` maps its
+  path through the core's `matchRoute` (R50; `DeepLinkTests` runs `routes/match.json` through the
+  binding); an unknown path opens home with `shell.notFound.page`. kn-edge serves the association
+  file from `native.apple.app-ids` (R51, handler `apple-app-site-association`; `.well-known` is a
+  reserved top-level segment). The Associated Domains entitlement needs a signed build with the
+  operator's team and host, so it lands with PR 3's `apple-release.yml`, from build settings,
+  never a committed host (rule 0). `RendererCopy.plural` picks a plural message's form by the
+  host locale's category.
+- **What PR 2 moved** (implementer, 2026-11-29).
+  - **Keys whose logic is not in the core yet** stay web-only: the shell route pages
+    (`shell.search-results`, `shell.app-home`, `shell.view`, `shell.access-denied`,
+    `shell.change-password`, `shell.device-approval`, `shell.device-sessions`; `shell.api-tokens`
+    and `shell.app-consents` open the web), `kn.documents`, `kn.file-input` and
+    `core.approvals.*`. Their models live in kn-shell or `@kn/blocks` TS; each is claimed when
+    the core models it (R8 forbids a Swift copy).
+  - **The logic fixtures (R60, first kind) run in the core.** The binding exports the render
+    session, not the pure models (tree rows, chart series, stat delta, date ranges), so their
+    vectors run in `kn-ui-core`'s Rust tests, and the render fixtures carry each model through the
+    binding to the Swift views. Separate Swift `TreeTests` and `ChartTests` wait for an FFI export
+    of those functions, if one is ever needed.
+  - **R47's core part** ("reads keep the last answer" in memory, with the stale banner) needs a
+    core cache; the app's offline start is p8/03's. `OfflineTests` moves with it.
+  - **The smoke flows (R62) and the performance tests** (`TreePerformanceTests`) need a fixture
+    workspace behind the fixture HTTP port (a manifest, views and records), which the fixture
+    issuer does not serve. They move to a PR of their own before PR 3, with the fixture workspace.
 
 ## 8. Docs to update
 
