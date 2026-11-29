@@ -7,11 +7,14 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
-use crate::models::{favorites, upload_button};
+use crate::models::{favorites, menu_tree, upload_button};
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
 pub(crate) fn has_reads(key: &str) -> bool {
-    matches!(key, "kn.favorite-toggle" | "kn.upload-button")
+    matches!(
+        key,
+        "kn.favorite-toggle" | "kn.menu-tree" | "kn.upload-button"
+    )
 }
 
 /// The block's model members.
@@ -24,9 +27,16 @@ pub(crate) fn block_model(
 ) -> Value {
     match key {
         "kn.favorite-toggle" => favorites::model(controller, node, props, env),
+        "kn.menu-tree" => menu_tree::model(controller, node),
         "kn.upload-button" => upload_button::model(controller, node, props, env),
         _ => Value::Null,
     }
+}
+
+/// Whether a block reads again from the start when its props change, or on `$retry` after its
+/// read failed: the blocks whose reads its props name.
+pub(crate) fn restarts(key: &str) -> bool {
+    matches!(key, "kn.favorite-toggle" | "kn.menu-tree")
 }
 
 /// A newly shown block's first reads.
@@ -38,8 +48,10 @@ pub(crate) fn start(
     key: &str,
     props: &Map<String, Value>,
 ) {
-    if key == "kn.favorite-toggle" {
-        favorites::start(controller, io, env, node, props);
+    match key {
+        "kn.favorite-toggle" => favorites::start(controller, io, env, node, props),
+        "kn.menu-tree" => menu_tree::start(controller, io, node, props),
+        _ => {}
     }
 }
 
@@ -55,6 +67,7 @@ pub(crate) fn answered(
 ) {
     match key {
         "kn.favorite-toggle" => favorites::answered(controller, io, env, node, step, reply),
+        "kn.menu-tree" => menu_tree::answered(controller, io, env, node, step, reply),
         "kn.upload-button" => upload_button::answered(controller, io, env, node, step, reply),
         _ => {}
     }
@@ -87,9 +100,9 @@ pub(crate) fn event(
     name: &str,
     payload: &Value,
 ) -> bool {
-    let _ = payload;
     match key {
         "kn.favorite-toggle" => favorites::event(controller, io, env, node, props, name),
+        "kn.menu-tree" => menu_tree::event(controller, io, node, props, name, payload),
         "kn.upload-button" => upload_button::event(controller, io, env, node, props, name),
         _ => false,
     }

@@ -1238,8 +1238,13 @@ impl Controller {
         if !self.live {
             return moved;
         }
-        for (node, (_, props)) in shown {
-            self.block_props.insert(node.clone(), props.clone());
+        for (node, (key, props)) in shown {
+            let before = self.block_props.insert(node.clone(), props.clone());
+            if before.is_some_and(|before| &before != props) && crate::models::blocks::restarts(key)
+            {
+                self.restart_block(io, env, node, key);
+                moved = true;
+            }
         }
         for (node, (key, props)) in shown {
             if self.blocks.contains_key(node) {
@@ -1250,6 +1255,21 @@ impl Controller {
             moved = true;
         }
         moved
+    }
+
+    /// A block drops its requests and what it kept, and reads again from the start (its props
+    /// changed, or `$retry` after its read failed).
+    pub(crate) fn restart_block(&mut self, io: &mut Io, env: &Env<'_>, node: &str, key: &str) {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return;
+        };
+        for id in std::mem::take(calls).into_values() {
+            io.cancel(id);
+        }
+        self.locals.remove(node);
+        let props = self.block_props.get(node).cloned().unwrap_or_default();
+        crate::models::blocks::start(self, io, env, node, key, &props);
+        self.changed(io);
     }
 
     /// A block's request through egress (R44); a refused one answers as failed at once. A request
@@ -2281,7 +2301,7 @@ fn unslug(path: &str, slug: &str) -> String {
     }
 }
 
-fn encode_component(text: &str) -> String {
+pub(crate) fn encode_component(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         let keep = byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte);

@@ -1,0 +1,4614 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "tree"
+      },
+      "bundle": null,
+      "events": [
+        "saved"
+      ],
+      "key": "kn.menu-tree",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.menu-tree ready (kn-dev spec p2/22 → Editor, p2/46 R25): the block reads its ui-menus row (with its ETag), the routes and the collections itself. Row edits name the item by key (setLabel, setRoute, setParam, add, indent, moveUp) and change a draft; a link's params are its route's :parameters. save PATCHes the draft with If-Match; a refusal's errors show at the item their pointer names, the rest in the summary. A save that passes toasts, reads the row again and runs the node's saved. A failed row read is the error model; $retry reads again.",
+  "manifest": {
+    "messages": {
+      "blocks.menu.saved": "Menu saved"
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-menus/m1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-routes",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ],
+              [
+                "sort",
+                "name"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collections",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ],
+              [
+                "sort",
+                "name"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-menus/m9",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-routes",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ],
+              [
+                "sort",
+                "name"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e14",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collections",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ],
+              [
+                "sort",
+                "name"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "tree",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [
+                          "saved"
+                        ],
+                        "id": "menu",
+                        "key": "kn.menu-tree",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "id": "m1"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-menu",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "tree",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "other",
+                        "key": "kn.menu-tree",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "id": "m9"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-other",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {
+                    "note": {
+                      "kind": "setState",
+                      "name": "saved",
+                      "value": "yes"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {
+                        "saved": [
+                          "note"
+                        ]
+                      },
+                      "id": "menu",
+                      "kind": "component",
+                      "props": {
+                        "id": "m1"
+                      },
+                      "slots": {},
+                      "type": "kn.menu-tree"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "other",
+                      "kind": "component",
+                      "props": {
+                        "id": "m9"
+                      },
+                      "slots": {},
+                      "type": "kn.menu-tree"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {
+                    "saved": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 10,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/actions",
+                "value": [
+                  "shell.sign-out",
+                  "shell.switch-workspace",
+                  "shell.theme-mode",
+                  "shell.density",
+                  "shell.api-tokens"
+                ]
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/collections",
+                "value": []
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/dirty",
+                "value": false
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/kinds",
+                "value": [
+                  "link",
+                  "group",
+                  "source",
+                  "action"
+                ]
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/routes",
+                "value": []
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "action": null,
+                    "canIndent": false,
+                    "canMoveDown": true,
+                    "canMoveUp": false,
+                    "canOutdent": false,
+                    "errors": [],
+                    "key": "home",
+                    "kind": "link",
+                    "label": "Home",
+                    "level": 1,
+                    "params": [],
+                    "route": "core.app.home",
+                    "source": null
+                  },
+                  {
+                    "action": null,
+                    "canIndent": false,
+                    "canMoveDown": true,
+                    "canMoveUp": true,
+                    "canOutdent": false,
+                    "errors": [],
+                    "key": "g",
+                    "kind": "group",
+                    "label": "Admin",
+                    "level": 1,
+                    "params": [],
+                    "route": null,
+                    "source": null
+                  },
+                  {
+                    "action": "shell.sign-out",
+                    "canIndent": true,
+                    "canMoveDown": false,
+                    "canMoveUp": true,
+                    "canOutdent": false,
+                    "errors": [],
+                    "key": "out",
+                    "kind": "action",
+                    "label": null,
+                    "level": 1,
+                    "params": [],
+                    "route": null,
+                    "source": null
+                  }
+                ]
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/sources",
+                "value": [
+                  "collections",
+                  "setup-categories"
+                ]
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/summary",
+                "value": []
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [],
+                    "data": "ready",
+                    "dirty": false,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "items": [
+                  {
+                    "key": "home",
+                    "label": "Home",
+                    "route": "core.app.home"
+                  },
+                  {
+                    "children": [],
+                    "key": "g",
+                    "label": "Admin"
+                  },
+                  {
+                    "action": "shell.sign-out",
+                    "key": "out"
+                  }
+                ],
+                "name": "main"
+              },
+              "id": "m1",
+              "type": "ui-menus"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "\"v1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the menu row answers with its ETag"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/routes/-",
+                "value": {
+                  "name": "core.app.home",
+                  "title": "Home"
+                }
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/routes/-",
+                "value": {
+                  "name": "core.records.list",
+                  "title": "core.records.list"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [],
+                    "data": "ready",
+                    "dirty": false,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "core.app.home",
+                  "path": "/",
+                  "title": "Home"
+                },
+                "id": "r1",
+                "type": "ui-routes"
+              },
+              {
+                "attributes": {
+                  "name": "core.records.list",
+                  "path": "/r/:collection"
+                },
+                "id": "r2",
+                "type": "ui-routes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the routes answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/collections/-",
+                "value": {
+                  "name": "orders",
+                  "title": "Orders"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": false,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "displayName": "Orders",
+                  "name": "orders"
+                },
+                "id": "c1",
+                "type": "collections"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the collections answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "other",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "error"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": false,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "error"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "INTERNAL_ERROR",
+                "status": "404"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 404
+        }
+      },
+      "note": "the other node's row is not found: its error model"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "id": "e14",
+            "kind": "cancel"
+          },
+          {
+            "id": "e12",
+            "kind": "cancel"
+          },
+          {
+            "headers": {},
+            "id": "e16",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-menus/m9",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e18",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-routes",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ],
+              [
+                "sort",
+                "name"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e19",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e20",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collections",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ],
+              [
+                "sort",
+                "name"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e21",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "other",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "pending"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": false,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "$retry",
+        "node": "other",
+        "session": "s1"
+      },
+      "note": "$retry: the failed block reads again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/dirty",
+                "value": true
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/rows/0/params/-",
+                "value": {
+                  "name": "collection",
+                  "value": ""
+                }
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/0/route",
+                "value": "core.records.list"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": ""
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "setRoute",
+        "node": "menu",
+        "payload": {
+          "key": "home",
+          "route": "core.records.list"
+        },
+        "session": "s1"
+      },
+      "note": "setRoute on home: its params are the route's :parameters"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/0/params/0/value",
+                "value": "orders"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "setParam",
+        "node": "menu",
+        "payload": {
+          "key": "home",
+          "name": "collection",
+          "value": "orders"
+        },
+        "session": "s1"
+      },
+      "note": "setParam collection"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "action": null,
+                    "canIndent": false,
+                    "canMoveDown": true,
+                    "canMoveUp": false,
+                    "canOutdent": false,
+                    "errors": [],
+                    "key": "home",
+                    "kind": "link",
+                    "label": "Home",
+                    "level": 1,
+                    "params": [
+                      {
+                        "name": "collection",
+                        "value": "orders"
+                      }
+                    ],
+                    "route": "core.records.list",
+                    "source": null
+                  },
+                  {
+                    "action": null,
+                    "canIndent": false,
+                    "canMoveDown": true,
+                    "canMoveUp": true,
+                    "canOutdent": false,
+                    "errors": [],
+                    "key": "g",
+                    "kind": "group",
+                    "label": "Admin",
+                    "level": 1,
+                    "params": [],
+                    "route": null,
+                    "source": null
+                  },
+                  {
+                    "action": "shell.sign-out",
+                    "canIndent": true,
+                    "canMoveDown": true,
+                    "canMoveUp": true,
+                    "canOutdent": false,
+                    "errors": [],
+                    "key": "out",
+                    "kind": "action",
+                    "label": null,
+                    "level": 1,
+                    "params": [],
+                    "route": null,
+                    "source": null
+                  },
+                  {
+                    "action": null,
+                    "canIndent": false,
+                    "canMoveDown": false,
+                    "canMoveUp": true,
+                    "canOutdent": false,
+                    "errors": [],
+                    "key": "item-4",
+                    "kind": "link",
+                    "label": null,
+                    "level": 1,
+                    "params": [],
+                    "route": "",
+                    "source": null
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": "",
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "add",
+        "node": "menu",
+        "payload": {
+          "kind": "link"
+        },
+        "session": "s1"
+      },
+      "note": "add a link at the end"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/action",
+                "value": null
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/key",
+                "value": "item-4"
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/kind",
+                "value": "link"
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/route",
+                "value": ""
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/3/action",
+                "value": "shell.sign-out"
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/3/key",
+                "value": "out"
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/3/kind",
+                "value": "action"
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/3/route",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": true,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": "",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveUp",
+        "node": "menu",
+        "payload": {
+          "key": "item-4"
+        },
+        "session": "s1"
+      },
+      "note": "moveUp the new link: it stands right below Admin, so it can indent"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/canIndent",
+                "value": false
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/canMoveDown",
+                "value": false
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/canMoveUp",
+                "value": false
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/canOutdent",
+                "value": true
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/level",
+                "value": 2
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/3/canIndent",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "indent",
+        "node": "menu",
+        "payload": {
+          "key": "item-4"
+        },
+        "session": "s1"
+      },
+      "note": "indent into Admin: level 2"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveUp",
+        "node": "menu",
+        "payload": {
+          "key": "item-4"
+        },
+        "session": "s1"
+      },
+      "note": "moveUp the group's first child: no change"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "setLabel",
+        "node": "menu",
+        "payload": {
+          "key": "nope",
+          "label": "x"
+        },
+        "session": "s1"
+      },
+      "note": "setLabel with an unknown key: dropped"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "items": [
+                    {
+                      "key": "home",
+                      "label": "Home",
+                      "params": {
+                        "collection": "orders"
+                      },
+                      "route": "core.records.list"
+                    },
+                    {
+                      "children": [
+                        {
+                          "key": "item-4",
+                          "route": ""
+                        }
+                      ],
+                      "key": "g",
+                      "label": "Admin"
+                    },
+                    {
+                      "action": "shell.sign-out",
+                      "key": "out"
+                    }
+                  ]
+                },
+                "id": "m1",
+                "type": "ui-menus"
+              }
+            },
+            "headers": {
+              "Content-Type": "application/vnd.api+json",
+              "If-Match": "\"v1\""
+            },
+            "id": "e22",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/ui-menus/m1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e23",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": true,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "save",
+        "node": "menu",
+        "session": "s1"
+      },
+      "note": "save: PATCH with If-Match"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/rows/2/errors/-",
+                "value": "Route is required"
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "menu",
+                "op": "add",
+                "path": "/model/summary/-",
+                "value": "Too many items"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [
+                          "Route is required"
+                        ],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": [
+                      "Too many items"
+                    ]
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e22",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "VALIDATION_FAILED",
+                "detail": "Route is required",
+                "source": {
+                  "pointer": "/data/attributes/items/1/children/0/route"
+                },
+                "status": "400"
+              },
+              {
+                "code": "VALIDATION_FAILED",
+                "source": {
+                  "pointer": "/data/attributes/items"
+                },
+                "status": "400",
+                "title": "Too many items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 400
+        }
+      },
+      "note": "refused: an error at the new link's route and one for the whole tree"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/route",
+                "value": "core.app.home"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [
+                          "Route is required"
+                        ],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": [
+                      "Too many items"
+                    ]
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "setRoute",
+        "node": "menu",
+        "payload": {
+          "key": "item-4",
+          "route": "core.app.home"
+        },
+        "session": "s1"
+      },
+      "note": "setRoute on the new link"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "items": [
+                    {
+                      "key": "home",
+                      "label": "Home",
+                      "params": {
+                        "collection": "orders"
+                      },
+                      "route": "core.records.list"
+                    },
+                    {
+                      "children": [
+                        {
+                          "key": "item-4",
+                          "route": "core.app.home"
+                        }
+                      ],
+                      "key": "g",
+                      "label": "Admin"
+                    },
+                    {
+                      "action": "shell.sign-out",
+                      "key": "out"
+                    }
+                  ]
+                },
+                "id": "m1",
+                "type": "ui-menus"
+              }
+            },
+            "headers": {
+              "Content-Type": "application/vnd.api+json",
+              "If-Match": "\"v1\""
+            },
+            "id": "e24",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/ui-menus/m1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e25",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/rows/2/errors",
+                "value": []
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": true
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/summary",
+                "value": []
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": true,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": true,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "save",
+        "node": "menu",
+        "session": "s1"
+      },
+      "note": "save again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "toast",
+            "severity": "success",
+            "text": "Menu saved"
+          },
+          {
+            "headers": {},
+            "id": "e26",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-menus/m1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e27",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/dirty",
+                "value": false
+              },
+              {
+                "id": "menu",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": false,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e24",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {},
+              "id": "m1",
+              "type": "ui-menus"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "saved: a toast, the row read again, saved runs"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "saved"
+                  ],
+                  "id": "menu",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "actions": [
+                      "shell.sign-out",
+                      "shell.switch-workspace",
+                      "shell.theme-mode",
+                      "shell.density",
+                      "shell.api-tokens"
+                    ],
+                    "collections": [
+                      {
+                        "name": "orders",
+                        "title": "Orders"
+                      }
+                    ],
+                    "data": "ready",
+                    "dirty": false,
+                    "kinds": [
+                      "link",
+                      "group",
+                      "source",
+                      "action"
+                    ],
+                    "routes": [
+                      {
+                        "name": "core.app.home",
+                        "title": "Home"
+                      },
+                      {
+                        "name": "core.records.list",
+                        "title": "core.records.list"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": false,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "home",
+                        "kind": "link",
+                        "label": "Home",
+                        "level": 1,
+                        "params": [
+                          {
+                            "name": "collection",
+                            "value": "orders"
+                          }
+                        ],
+                        "route": "core.records.list",
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": true,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "g",
+                        "kind": "group",
+                        "label": "Admin",
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      },
+                      {
+                        "action": null,
+                        "canIndent": false,
+                        "canMoveDown": false,
+                        "canMoveUp": false,
+                        "canOutdent": true,
+                        "errors": [],
+                        "key": "item-4",
+                        "kind": "link",
+                        "label": null,
+                        "level": 2,
+                        "params": [],
+                        "route": "core.app.home",
+                        "source": null
+                      },
+                      {
+                        "action": "shell.sign-out",
+                        "canIndent": true,
+                        "canMoveDown": false,
+                        "canMoveUp": true,
+                        "canOutdent": false,
+                        "errors": [],
+                        "key": "out",
+                        "kind": "action",
+                        "label": null,
+                        "level": 1,
+                        "params": [],
+                        "route": null,
+                        "source": null
+                      }
+                    ],
+                    "saving": false,
+                    "sources": [
+                      "collections",
+                      "setup-categories"
+                    ],
+                    "summary": []
+                  },
+                  "props": {
+                    "id": "m1"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-menu",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "other",
+                  "key": "kn.menu-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "id": "m9"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-other",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e26",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "items": [
+                  {
+                    "key": "home",
+                    "label": "Home",
+                    "params": {
+                      "collection": "orders"
+                    },
+                    "route": "core.records.list"
+                  },
+                  {
+                    "children": [
+                      {
+                        "key": "item-4",
+                        "route": "core.app.home"
+                      }
+                    ],
+                    "key": "g",
+                    "label": "Admin"
+                  },
+                  {
+                    "action": "shell.sign-out",
+                    "key": "out"
+                  }
+                ],
+                "name": "main"
+              },
+              "id": "m1",
+              "type": "ui-menus"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "\"v2\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the row answers its new ETag: the draft is the row"
+    }
+  ]
+}

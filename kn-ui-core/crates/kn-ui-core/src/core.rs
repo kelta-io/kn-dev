@@ -702,6 +702,13 @@ impl UiCore {
                     }
                 } else if shaped.get("failure").is_some() {
                     controller.retry_action(io, &env, id);
+                } else if crate::models::blocks::restarts(
+                    str_of(&definition, "type").unwrap_or_default(),
+                ) && (shaped["model"]["data"] == "error"
+                    || shaped["model"]["status"] == "error")
+                {
+                    let key = str_of(&definition, "type").unwrap_or_default().to_owned();
+                    controller.restart_block(io, &env, id, &key);
                 } else if shaped["model"]["data"] == "error" {
                     // A block's own source failed (R25): its retry reads that source again.
                     let key = str_of(&definition, "type").unwrap_or_default();
