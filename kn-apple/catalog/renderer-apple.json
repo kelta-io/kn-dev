@@ -3,7 +3,22 @@
     "record-action": [],
     "route": [],
     "slot": [],
-    "view": []
+    "view": [
+      "kn.button",
+      "kn.empty-state",
+      "kn.grid",
+      "kn.page",
+      "kn.page-header",
+      "kn.property-list",
+      "kn.section",
+      "kn.stack",
+      "kn.table",
+      "kn.table-body",
+      "kn.table-cell",
+      "kn.table-head",
+      "kn.table-header-cell",
+      "kn.table-row"
+    ]
   },
   "menuActions": [
     "shell.sign-out",

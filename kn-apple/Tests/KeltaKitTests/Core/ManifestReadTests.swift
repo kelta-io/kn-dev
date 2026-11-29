@@ -114,4 +114,23 @@ final class ManualClock: ClockPort {
         await session.settled()
         #expect(http.reads(Self.manifestPath) == 2)
     }
+
+    @Test func aCompactWindowShowsHomeAndAtMostFourTabs() throws {
+        func manifest(menus: Int) throws -> WorkspaceManifest {
+            let included: [JSONValue] = (1 ... max(1, menus)).prefix(menus).map {
+                Self.menu("m\($0)", region: "app", order: $0, items: [])
+            }
+            let document: JSONValue = [
+                "data": ["type": "ui-manifests", "attributes": ["version": "1", "home": "core.home"]],
+                "included": .array(included),
+            ]
+            return try #require(WorkspaceManifest(document: document, settings: [:]))
+        }
+        let few = ChromeTabs.of(try manifest(menus: 3), homeTitle: "Home")
+        #expect(few.tabs.map(\.id) == ["$home", "m1", "m2", "m3"])
+        #expect(few.more.isEmpty)
+        let many = ChromeTabs.of(try manifest(menus: 6), homeTitle: "Home")
+        #expect(many.tabs.map(\.id) == ["$home", "m1", "m2"])
+        #expect(many.more.map(\.name) == ["m3", "m4", "m5", "m6"])
+    }
 }

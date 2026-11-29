@@ -1,6 +1,6 @@
-// The first screen (R57): the workspace URL, then sign-in (kn-dev spec p8/03 R27). The chrome of a
-// signed-in workspace (R38) needs the manifest's menus, which the core reads; it joins with
-// kn-ui-core. Until then the signed-in screen holds the user menu's two native actions,
+// The first screen (R57): the workspace URL, then sign-in (kn-dev spec p8/03 R27), then the
+// signed-in workspace's chrome (R38) over its core session. Until the workspace's manifest is read
+// (or when it cannot be), the signed-in screen holds the user menu's native actions,
 // `shell.switch-workspace` and `shell.sign-out`, and the offline banner.
 import KeltaKit
 import SwiftUI
@@ -9,6 +9,16 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        if case let .signedIn(workspace) = model.phase {
+            // The chrome brings its own navigation containers.
+            SignedInScreen(workspace: workspace)
+                .background(ThemeColor(.bg))
+        } else {
+            signedOut
+        }
+    }
+
+    private var signedOut: some View {
         NavigationStack {
             Group {
                 switch model.phase {
@@ -16,8 +26,8 @@ struct RootView: View {
                     WorkspaceScreen()
                 case let .signIn(workspace), let .signingIn(workspace):
                     SignInScreen(workspace: workspace)
-                case let .signedIn(workspace):
-                    SignedInScreen(workspace: workspace)
+                case .signedIn:
+                    EmptyView()
                 }
             }
             .toolbar {
@@ -149,18 +159,69 @@ struct SignInScreen: View {
 /// the user menu's native actions.
 struct SignedInScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     let workspace: WorkspaceURL
+    @State private var session: WorkspaceSession?
 
     var body: some View {
-        VStack(spacing: 16) {
-            if model.offline {
-                Label("shell.native.offline", systemImage: "wifi.slash")
-                    .themeText(.sm)
-                    .padding(8)
-                    .frame(maxWidth: .infinity)
-                    .background(ThemeColor(.warning).opacity(0.2))
-                    .accessibilityIdentifier("offline-banner")
+        Group {
+            if let session, session.manifest != nil {
+                WorkspaceChrome(
+                    session: session,
+                    homeTitle: String(localized: "shell.native.home"),
+                    moreTitle: String(localized: "shell.native.more")
+                ) { userMenu }
+            } else {
+                NavigationStack { panel.toolbar { ToolbarItem(placement: .automatic) { userMenu } } }
             }
+        }
+        .overlay(alignment: .top) { offlineBanner }
+        .task(id: workspace) { await start() }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: session?.foreground()
+            case .background: session?.background()
+            default: break
+            }
+        }
+        .onDisappear {
+            session?.stop()
+            session = nil
+        }
+    }
+
+    /// The workspace's core: started once its sign-in is connected (an offline start waits).
+    private func start() async {
+        session?.stop()
+        session = nil
+        let open = openURL
+        while !Task.isCancelled {
+            if let made = await model.workspaceSession(workspace, toasts: toasts, openURL: { open($0) }) {
+                session = made
+                // A read that fails leaves the panel; the next foreground tries again.
+                try? await made.start()
+                return
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    @ViewBuilder
+    private var offlineBanner: some View {
+        if model.offline {
+            Label("shell.native.offline", systemImage: "wifi.slash")
+                .themeText(.sm)
+                .padding(8)
+                .frame(maxWidth: .infinity)
+                .background(ThemeColor(.warning).opacity(0.2))
+                .accessibilityIdentifier("offline-banner")
+        }
+    }
+
+    private var panel: some View {
+        VStack(spacing: 16) {
             Text(verbatim: workspace.description)
                 .themeText(.base, role: .mono)
                 .accessibilityIdentifier("signed-in-workspace")
@@ -173,19 +234,19 @@ struct SignedInScreen: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Menu {
-                    Button("shell.menu.switchWorkspace") { model.switchWorkspace() }
-                        .accessibilityIdentifier("menu-switch-workspace")
-                    Button("auth.signOut", role: .destructive) { Task { await model.signOut() } }
-                        .accessibilityIdentifier("menu-sign-out")
-                } label: {
-                    Label("shell.native.userMenu", systemImage: "person.crop.circle")
-                }
-                .accessibilityIdentifier("user-menu")
-            }
+    }
+
+    private var userMenu: some View {
+        Menu {
+            ThemeModePicker(model: model)
+            Button("shell.menu.switchWorkspace") { model.switchWorkspace() }
+                .accessibilityIdentifier("menu-switch-workspace")
+            Button("auth.signOut", role: .destructive) { Task { await model.signOut() } }
+                .accessibilityIdentifier("menu-sign-out")
+        } label: {
+            Label("shell.native.userMenu", systemImage: "person.crop.circle")
         }
+        .accessibilityIdentifier("user-menu")
     }
 }
 

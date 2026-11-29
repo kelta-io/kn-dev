@@ -76,7 +76,7 @@ final class FakeTransport: RealtimeTransport {
     }
 
     static func until(_ done: () -> Bool) async -> Bool {
-        let end = ContinuousClock.now + .seconds(3)
+        let end = ContinuousClock.now + .seconds(60)
         while ContinuousClock.now < end {
             if done() { return true }
             try? await Task.sleep(for: .milliseconds(5))

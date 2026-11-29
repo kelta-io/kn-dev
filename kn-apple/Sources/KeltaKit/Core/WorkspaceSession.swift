@@ -41,6 +41,8 @@ public final class WorkspaceSession: CoreEffects {
     public var confirming: PendingConfirm?
     public private(set) var theme: JSONValue?
     public private(set) var focusRequest: (node: String, field: String?)?
+    /// The workspace's message catalog, which overrides the renderer's own copy (R36).
+    public private(set) var messages: [String: JSONValue] = [:]
 
     @ObservationIgnored private let http: any HttpPort
     @ObservationIgnored private let auth: any AuthPort
@@ -101,6 +103,7 @@ public final class WorkspaceSession: CoreEffects {
         )
         try runtime.start()
         if let messages, let texts = WorkspaceManifest.messages(messages) {
+            self.messages = texts.object ?? [:]
             try? runtime.send(["kind": "messages", "messages": texts])
         }
         self.runtime = runtime

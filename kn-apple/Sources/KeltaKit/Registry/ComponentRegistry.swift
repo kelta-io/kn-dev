@@ -1,9 +1,8 @@
 // The component registry and the renderer manifest (kn-dev spec p8/02 R14, R15, R17).
 //
-// `ComponentRegistry` is the one table from catalog key to the SwiftUI view that draws it. A key
-// enters it only with its view and the render fixtures that prove it (R16), so the table is empty
-// until the core's render tree exists (W3, spec p8/02 §9): with no render tree, no Swift view can
-// draw a node, and R8 forbids a Swift copy of the core's logic. A key outside the table is the
+// `ComponentRegistry` is the one table from catalog key to the SwiftUI view that draws it
+// (`ComponentViews.table`). A key enters it only with its view and the render fixtures that prove
+// it (R16), and its descriptor claims `apple` in the same PR. A key outside the table is the
 // unsupported placeholder (R13).
 //
 // `renderer-apple.json` is written from this table and the menu action table by
@@ -29,9 +28,14 @@ public struct RegistryEntry: Sendable, Equatable {
 }
 
 public enum ComponentRegistry {
-    /// Every key the apple renderer draws. Empty until the core exists: no key is claimed for
-    /// `apple` before a view really renders it (ops/ui-portability R14, spec p8/02 R16).
-    public static let entries: [RegistryEntry] = []
+    /// Each key's view.
+    public static var views: [String: NodeViewEntry] { ComponentViews.table }
+
+    /// Every key the apple renderer draws, and where: each is placed in a view (ops/ui-portability
+    /// R14, spec p8/02 R16).
+    public static let entries: [RegistryEntry] = ComponentViews.table.keys.sorted().map {
+        RegistryEntry(key: $0, placements: [.view])
+    }
 }
 
 /// The `ui-menu-items.v1` actions the app implements (R17): the theme mode, and native sign-in's

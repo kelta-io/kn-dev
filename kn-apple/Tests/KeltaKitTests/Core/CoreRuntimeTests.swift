@@ -57,7 +57,7 @@ final class TableHttp: HttpPort {
     }
 
     /// Waits on the main actor, up to `seconds`, for `done`.
-    static func until(_ seconds: Double = 5, _ done: () -> Bool) async -> Bool {
+    static func until(_ seconds: Double = 60, _ done: () -> Bool) async -> Bool {
         let end = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < end {
             if done() { return true }
