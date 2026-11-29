@@ -1,0 +1,1129 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "group"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.date-range-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "custom": {
+            "default": true,
+            "type": "boolean"
+          },
+          "defaultPreset": {
+            "default": "24h",
+            "enum": [
+              "1h",
+              "6h",
+              "24h",
+              "7d",
+              "30d",
+              "90d",
+              "today",
+              "yesterday",
+              "this-week",
+              "last-week",
+              "this-month",
+              "last-month",
+              "this-quarter",
+              "last-quarter",
+              "this-year",
+              "last-year"
+            ],
+            "type": "string"
+          },
+          "fromState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "granularity": {
+            "default": "datetime",
+            "enum": [
+              "datetime",
+              "date"
+            ],
+            "type": "string"
+          },
+          "inlinePresets": {
+            "default": 5,
+            "maximum": 16,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "presetState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "presets": {
+            "default": [
+              "24h",
+              "7d",
+              "30d",
+              "90d"
+            ],
+            "items": {
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d",
+                "90d",
+                "today",
+                "yesterday",
+                "this-week",
+                "last-week",
+                "this-month",
+                "last-month",
+                "this-quarter",
+                "last-quarter",
+                "this-year",
+                "last-year"
+              ],
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "previousFromState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "previousToState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "toState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "fromState",
+          "toState"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "stateInit": "date-range",
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.date-range-input ready (kn-dev spec p2/43 R27–R32, p2/46 R25): stateInit writes the start preset before the source reads; the model lists the offered presets with their copy (null without it), the chosen key, how many are inline and the editor's texts in the view's zone. choose writes every entry in one commit and the source reads again; an unknown preset is dropped; applyCustom with from not before to writes nothing and shows the problem; a valid one writes the range with a null preset; refresh rereads the bound source even when nothing changed.",
+  "manifest": {
+    "messages": {
+      "kn.date-range.preset.7d": "Last 7 days"
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/events/_aggregate",
+            "query": [
+              [
+                "filter[happenedAt][gte]",
+                "2026-03-24T12:00:00Z"
+              ],
+              [
+                "filter[happenedAt][lt]",
+                "2026-03-31T12:00:00Z"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "6927da3d153ddd5e398aaab8e3851eb98fe5346d83ae4379ca0e6435df238b39",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "range",
+                      "kind": "component",
+                      "props": {
+                        "defaultPreset": "7d",
+                        "fromState": "from",
+                        "inlinePresets": 2,
+                        "presetState": "preset",
+                        "presets": [
+                          "24h",
+                          "7d",
+                          "this-month",
+                          "last-month"
+                        ],
+                        "previousFromState": "previousFrom",
+                        "previousToState": "previousTo",
+                        "toState": "to"
+                      },
+                      "slots": {},
+                      "type": "kn.date-range-input"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "events": {
+                      "activation": "control",
+                      "collection": "events",
+                      "filter": {
+                        "happenedAt": {
+                          "gte": {
+                            "$state": "from"
+                          },
+                          "lt": {
+                            "$state": "to"
+                          }
+                        }
+                      },
+                      "kind": "aggregate"
+                    }
+                  },
+                  "state": {
+                    "from": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "preset": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "previousFrom": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "previousTo": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "to": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render: 7d is written before the control aggregate reads"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "group",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "range",
+                        "key": "kn.date-range-input",
+                        "kind": "component",
+                        "model": {
+                          "custom": true,
+                          "from": "2026-03-24T13:00",
+                          "granularity": "datetime",
+                          "inline": 2,
+                          "presets": [
+                            {
+                              "key": "24h",
+                              "selected": false,
+                              "text": null
+                            },
+                            {
+                              "key": "7d",
+                              "selected": true,
+                              "text": "Last 7 days"
+                            },
+                            {
+                              "key": "this-month",
+                              "selected": false,
+                              "text": null
+                            },
+                            {
+                              "key": "last-month",
+                              "selected": false,
+                              "text": null
+                            }
+                          ],
+                          "problem": null,
+                          "selected": "7d",
+                          "to": "2026-03-31T14:00"
+                        },
+                        "props": {
+                          "defaultPreset": "7d",
+                          "fromState": "from",
+                          "inlinePresets": 2,
+                          "presetState": "preset",
+                          "presets": [
+                            "24h",
+                            "7d",
+                            "this-month",
+                            "last-month"
+                          ],
+                          "previousFromState": "previousFrom",
+                          "previousToState": "previousTo",
+                          "toState": "to"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-range",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "6927da3d153ddd5e398aaab8e3851eb98fe5346d83ae4379ca0e6435df238b39",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "group",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "range",
+                  "key": "kn.date-range-input",
+                  "kind": "component",
+                  "model": {
+                    "custom": true,
+                    "from": "2026-03-24T13:00",
+                    "granularity": "datetime",
+                    "inline": 2,
+                    "presets": [
+                      {
+                        "key": "24h",
+                        "selected": false,
+                        "text": null
+                      },
+                      {
+                        "key": "7d",
+                        "selected": true,
+                        "text": "Last 7 days"
+                      },
+                      {
+                        "key": "this-month",
+                        "selected": false,
+                        "text": null
+                      },
+                      {
+                        "key": "last-month",
+                        "selected": false,
+                        "text": null
+                      }
+                    ],
+                    "problem": null,
+                    "selected": "7d",
+                    "to": "2026-03-31T14:00"
+                  },
+                  "props": {
+                    "defaultPreset": "7d",
+                    "fromState": "from",
+                    "inlinePresets": 2,
+                    "presetState": "preset",
+                    "presets": [
+                      "24h",
+                      "7d",
+                      "this-month",
+                      "last-month"
+                    ],
+                    "previousFromState": "previousFrom",
+                    "previousToState": "previousTo",
+                    "toState": "to"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-range",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "6927da3d153ddd5e398aaab8e3851eb98fe5346d83ae4379ca0e6435df238b39",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groupBy": [],
+                "groups": [],
+                "total": 12
+              },
+              "id": "00000000000000000000000000000000",
+              "type": "record-aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the aggregate answers: the first tree"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "choose",
+        "node": "range",
+        "payload": {
+          "preset": "1h"
+        },
+        "session": "s1"
+      },
+      "note": "choose an unknown preset: dropped"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/events/_aggregate",
+            "query": [
+              [
+                "filter[happenedAt][gte]",
+                "2026-02-28T23:00:00Z"
+              ],
+              [
+                "filter[happenedAt][lt]",
+                "2026-03-31T12:00:00Z"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/from",
+                "value": "2026-03-01T00:00"
+              },
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/presets/1/selected",
+                "value": false
+              },
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/presets/2/selected",
+                "value": true
+              },
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/selected",
+                "value": "this-month"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "group",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "range",
+                  "key": "kn.date-range-input",
+                  "kind": "component",
+                  "model": {
+                    "custom": true,
+                    "from": "2026-03-01T00:00",
+                    "granularity": "datetime",
+                    "inline": 2,
+                    "presets": [
+                      {
+                        "key": "24h",
+                        "selected": false,
+                        "text": null
+                      },
+                      {
+                        "key": "7d",
+                        "selected": false,
+                        "text": "Last 7 days"
+                      },
+                      {
+                        "key": "this-month",
+                        "selected": true,
+                        "text": null
+                      },
+                      {
+                        "key": "last-month",
+                        "selected": false,
+                        "text": null
+                      }
+                    ],
+                    "problem": null,
+                    "selected": "this-month",
+                    "to": "2026-03-31T14:00"
+                  },
+                  "props": {
+                    "defaultPreset": "7d",
+                    "fromState": "from",
+                    "inlinePresets": 2,
+                    "presetState": "preset",
+                    "presets": [
+                      "24h",
+                      "7d",
+                      "this-month",
+                      "last-month"
+                    ],
+                    "previousFromState": "previousFrom",
+                    "previousToState": "previousTo",
+                    "toState": "to"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-range",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "6927da3d153ddd5e398aaab8e3851eb98fe5346d83ae4379ca0e6435df238b39",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "choose",
+        "node": "range",
+        "payload": {
+          "preset": "this-month"
+        },
+        "session": "s1"
+      },
+      "note": "choose this-month: every entry, one commit, the source reads again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/problem",
+                "value": "blocks.dateRange.order"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "group",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "range",
+                  "key": "kn.date-range-input",
+                  "kind": "component",
+                  "model": {
+                    "custom": true,
+                    "from": "2026-03-01T00:00",
+                    "granularity": "datetime",
+                    "inline": 2,
+                    "presets": [
+                      {
+                        "key": "24h",
+                        "selected": false,
+                        "text": null
+                      },
+                      {
+                        "key": "7d",
+                        "selected": false,
+                        "text": "Last 7 days"
+                      },
+                      {
+                        "key": "this-month",
+                        "selected": true,
+                        "text": null
+                      },
+                      {
+                        "key": "last-month",
+                        "selected": false,
+                        "text": null
+                      }
+                    ],
+                    "problem": "blocks.dateRange.order",
+                    "selected": "this-month",
+                    "to": "2026-03-31T14:00"
+                  },
+                  "props": {
+                    "defaultPreset": "7d",
+                    "fromState": "from",
+                    "inlinePresets": 2,
+                    "presetState": "preset",
+                    "presets": [
+                      "24h",
+                      "7d",
+                      "this-month",
+                      "last-month"
+                    ],
+                    "previousFromState": "previousFrom",
+                    "previousToState": "previousTo",
+                    "toState": "to"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-range",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "6927da3d153ddd5e398aaab8e3851eb98fe5346d83ae4379ca0e6435df238b39",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "applyCustom",
+        "node": "range",
+        "payload": {
+          "from": "2026-03-20T10:00",
+          "to": "2026-03-10T10:00"
+        },
+        "session": "s1"
+      },
+      "note": "applyCustom with to before from: the problem, nothing written"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "id": "e6",
+            "kind": "cancel"
+          },
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/events/_aggregate",
+            "query": [
+              [
+                "filter[happenedAt][gte]",
+                "2026-02-28T23:00:00Z"
+              ],
+              [
+                "filter[happenedAt][lt]",
+                "2026-03-15T11:30:00Z"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/presets/2/selected",
+                "value": false
+              },
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/problem",
+                "value": null
+              },
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/selected",
+                "value": "custom"
+              },
+              {
+                "id": "range",
+                "op": "replace",
+                "path": "/model/to",
+                "value": "2026-03-15T12:30"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "group",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "range",
+                  "key": "kn.date-range-input",
+                  "kind": "component",
+                  "model": {
+                    "custom": true,
+                    "from": "2026-03-01T00:00",
+                    "granularity": "datetime",
+                    "inline": 2,
+                    "presets": [
+                      {
+                        "key": "24h",
+                        "selected": false,
+                        "text": null
+                      },
+                      {
+                        "key": "7d",
+                        "selected": false,
+                        "text": "Last 7 days"
+                      },
+                      {
+                        "key": "this-month",
+                        "selected": false,
+                        "text": null
+                      },
+                      {
+                        "key": "last-month",
+                        "selected": false,
+                        "text": null
+                      }
+                    ],
+                    "problem": null,
+                    "selected": "custom",
+                    "to": "2026-03-15T12:30"
+                  },
+                  "props": {
+                    "defaultPreset": "7d",
+                    "fromState": "from",
+                    "inlinePresets": 2,
+                    "presetState": "preset",
+                    "presets": [
+                      "24h",
+                      "7d",
+                      "this-month",
+                      "last-month"
+                    ],
+                    "previousFromState": "previousFrom",
+                    "previousToState": "previousTo",
+                    "toState": "to"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-range",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "6927da3d153ddd5e398aaab8e3851eb98fe5346d83ae4379ca0e6435df238b39",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "applyCustom",
+        "node": "range",
+        "payload": {
+          "from": "2026-03-01T00:00",
+          "to": "2026-03-15T12:30"
+        },
+        "session": "s1"
+      },
+      "note": "applyCustom: the hand-set range in Europe/Berlin, the preset entry null"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "id": "e8",
+            "kind": "cancel"
+          },
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/events/_aggregate",
+            "query": [
+              [
+                "filter[happenedAt][gte]",
+                "2026-02-28T23:00:00Z"
+              ],
+              [
+                "filter[happenedAt][lt]",
+                "2026-03-15T11:30:00Z"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "refresh",
+        "node": "range",
+        "session": "s1"
+      },
+      "note": "refresh: the range is the same, the bound source reads again"
+    }
+  ]
+}

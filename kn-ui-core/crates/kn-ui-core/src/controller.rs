@@ -181,6 +181,8 @@ pub(crate) struct Controller {
     holds: BTreeMap<String, u32>,
     nodes: BTreeMap<String, Value>,
     dialogs: BTreeSet<String>,
+    /// What a block's node keeps between events (a date range's choice, its problem).
+    locals: BTreeMap<String, Map<String, Value>>,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -278,6 +280,7 @@ impl Controller {
             holds: BTreeMap::new(),
             nodes,
             dialogs: BTreeSet::new(),
+            locals: BTreeMap::new(),
             dialog_targets,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -1112,6 +1115,80 @@ impl Controller {
         }
         self.changed(io);
         true
+    }
+
+    /// Several entries in one commit (kn-dev spec p2/43 R32): every value is checked first, and
+    /// one that fails writes nothing.
+    pub(crate) fn write_all(&mut self, io: &mut Io, entries: &[(String, Value)]) -> bool {
+        if !self.live {
+            return false;
+        }
+        let valid = entries.iter().all(|(name, value)| {
+            self.state_schemas
+                .get(name)
+                .is_some_and(|schema| value_problem(schema, value).is_none())
+        });
+        if !valid {
+            return false;
+        }
+        for (name, value) in entries {
+            self.state.insert(name.clone(), value.clone());
+        }
+        self.changed(io);
+        true
+    }
+
+    /// Refresh (kn-dev spec p2/43 R32): every source whose input binds one of `names` reads again,
+    /// even when no value changed. A read in flight is abandoned.
+    pub(crate) fn refresh_state(&mut self, io: &mut Io, names: &[String]) {
+        if !self.live {
+            return;
+        }
+        let mut keys: BTreeSet<String> = BTreeSet::new();
+        for name in &self.order {
+            let Some(key) = self.entries.get(name).and_then(|entry| entry.key.clone()) else {
+                continue;
+            };
+            let bound = source_inputs(self.sources().get(name))
+                .iter()
+                .filter(|(value, _)| is_binding(value))
+                .flat_map(|(value, _)| binding_refs(value))
+                .any(|item| item.kind == RefKind::State && names.contains(&item.name));
+            if bound {
+                keys.insert(key);
+            }
+        }
+        let serials: Vec<u64> = self
+            .reads
+            .iter()
+            .filter(|read| keys.contains(&read.key))
+            .map(|read| read.serial)
+            .collect();
+        for serial in serials {
+            self.abandon(io, serial);
+        }
+        self.reads.retain(|read| !keys.contains(&read.key));
+        for entry in self.entries.values_mut() {
+            if entry.key.as_ref().is_some_and(|key| keys.contains(key)) {
+                entry.key = None;
+                entry.blocked = Blocked::Pending;
+            }
+        }
+        self.changed(io);
+    }
+
+    /// A node's kept value.
+    pub(crate) fn local(&self, node: &str, name: &str) -> Option<&Value> {
+        self.locals.get(node).and_then(|kept| kept.get(name))
+    }
+
+    /// Keeps a node's value; the tree projects it again.
+    pub(crate) fn set_local(&mut self, io: &mut Io, node: &str, name: &str, value: Value) {
+        let kept = self.locals.entry(node.to_owned()).or_default();
+        if kept.get(name) != Some(&value) {
+            kept.insert(name.to_owned(), value);
+            self.changed(io);
+        }
     }
 
     // ---- nodes ----

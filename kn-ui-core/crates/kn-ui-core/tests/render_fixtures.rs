@@ -267,6 +267,10 @@ fn core_only(file: &Value) -> bool {
 fn every_render_fixture() {
     let mut paths = Vec::new();
     files(&fixtures_dir(), &mut paths);
+    // `KN_FIXTURE=<part of a path>` replays only the matching files.
+    if let Ok(only) = std::env::var("KN_FIXTURE") {
+        paths.retain(|path| path.to_string_lossy().contains(&only));
+    }
     assert!(!paths.is_empty(), "no render fixtures");
     let mut failures = Vec::new();
     for path in &paths {

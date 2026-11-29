@@ -12,6 +12,7 @@ use crate::controller::{Controller, Env, Resolved};
 use crate::json::{is_binding, is_user_token, members, object, str_of, text_of};
 use crate::models::chart::{SourceData, chart_model};
 use crate::models::data_table::{PagingState, data_table_model};
+use crate::models::date_range::date_range_model;
 use crate::models::property_list::property_list_model;
 use crate::models::stat::{Compare, stat_model};
 use crate::values::value_problem;
@@ -493,6 +494,11 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         if let Value::Object(table) = table {
             model.extend(table);
         }
+    }
+    if key == "kn.date-range-input"
+        && let Value::Object(range) = date_range_model(controller, &id, &props, context.env)
+    {
+        model.extend(range);
     }
     if key == "kn.property-list"
         && let Value::Object(list) = property_list_model(props.get("value"))

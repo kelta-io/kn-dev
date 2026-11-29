@@ -392,8 +392,7 @@ pub(crate) struct Range {
 /// What a range stands for: a preset of the catalog, or a hand-set range.
 pub(crate) enum Choice<'a> {
     Preset(&'a Value),
-    /// A hand-set range (R32): the date-range block's own choice, with the block models.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// A hand-set range (R32): the date-range block's own choice.
     Custom {
         from: &'a str,
         to: &'a str,
@@ -485,46 +484,126 @@ pub(crate) struct Clock<'a> {
     pub(crate) week_start: i64,
 }
 
+/// A preset of the bundled catalog by key.
+pub(crate) fn preset(key: &str) -> Option<&'static Value> {
+    preset_by_key(key)
+}
+
+fn prop_text<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+    props
+        .get(name)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+}
+
+/// Every state entry a date-range node writes (`fromState`, `toState`, then the optional ones).
+pub(crate) fn range_entry_names(props: &Map<String, Value>) -> Vec<String> {
+    [
+        "fromState",
+        "toState",
+        "previousFromState",
+        "previousToState",
+        "presetState",
+    ]
+    .iter()
+    .filter_map(|name| prop_text(props, name).map(str::to_owned))
+    .collect()
+}
+
+/// The preset a node starts on: `defaultPreset` when it names a known one, else `24h` (R29).
+pub(crate) fn start_preset(props: &Map<String, Value>) -> Option<&'static Value> {
+    preset_by_key(prop_text(props, "defaultPreset").unwrap_or(DEFAULT_PRESET))
+        .or_else(|| preset_by_key(DEFAULT_PRESET))
+}
+
+/// The entries for `choice`, all at once (R32): `from`, `to`, and the previous range and the
+/// preset key (null for a hand-set range) when the node names their entries; `None` when the
+/// props are not usable or the range does not resolve.
+pub(crate) fn range_entries(
+    props: &Map<String, Value>,
+    choice: &Choice<'_>,
+    clock: &Clock<'_>,
+) -> Option<Vec<(String, Value)>> {
+    let from_state = prop_text(props, "fromState")?;
+    let to_state = prop_text(props, "toState")?;
+    let date = props.get("granularity").and_then(Value::as_str) == Some("date");
+    let range = resolve_range(choice, clock.now, clock.time_zone, clock.week_start, date)?;
+    let mut entries = vec![
+        (from_state.to_owned(), Value::String(range.from)),
+        (to_state.to_owned(), Value::String(range.to)),
+    ];
+    if let Some(name) = prop_text(props, "previousFromState") {
+        entries.push((name.to_owned(), Value::String(range.previous_from)));
+    }
+    if let Some(name) = prop_text(props, "previousToState") {
+        entries.push((name.to_owned(), Value::String(range.previous_to)));
+    }
+    if let Some(name) = prop_text(props, "presetState") {
+        let key = match choice {
+            Choice::Preset(preset) => preset.get("key").cloned().unwrap_or(Value::Null),
+            Choice::Custom { .. } => Value::Null,
+        };
+        entries.push((name.to_owned(), key));
+    }
+    Some(entries)
+}
+
 /// `stateInit: date-range` (R31): the start preset's entries, or none when the props are not usable.
 pub(crate) fn init_date_range(
     props: &Map<String, Value>,
     clock: &Clock<'_>,
 ) -> Option<Vec<(String, Value)>> {
-    let text = |name: &str| {
-        props
-            .get(name)
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
+    range_entries(props, &Choice::Preset(start_preset(props)?), clock)
+}
+
+/// A bound as the custom editor shows it: `YYYY-MM-DD`, or the local `YYYY-MM-DDTHH:mm` in the
+/// zone; `''` when there is none.
+pub(crate) fn input_text(bound: Option<&str>, date: bool, zone_name: &str) -> String {
+    let Some(bound) = bound.filter(|bound| !bound.is_empty()) else {
+        return String::new();
     };
-    let from_state = text("fromState")?;
-    let to_state = text("toState")?;
-    let preset = preset_by_key(text("defaultPreset").unwrap_or(DEFAULT_PRESET))
-        .or_else(|| preset_by_key(DEFAULT_PRESET))?;
-    let date = props.get("granularity").and_then(Value::as_str) == Some("date");
-    let range = resolve_range(
-        &Choice::Preset(preset),
-        clock.now,
-        clock.time_zone,
-        clock.week_start,
-        date,
-    )?;
-    let mut entries = vec![
-        (from_state.to_owned(), Value::String(range.from)),
-        (to_state.to_owned(), Value::String(range.to)),
-    ];
-    if let Some(name) = text("previousFromState") {
-        entries.push((name.to_owned(), Value::String(range.previous_from)));
+    if date {
+        return bound.chars().take(10).collect();
     }
-    if let Some(name) = text("previousToState") {
-        entries.push((name.to_owned(), Value::String(range.previous_to)));
+    let (Some(instant), Some(zone)) = (parse_instant(bound), time_zone(zone_name)) else {
+        return String::new();
+    };
+    match local_time(instant, &zone) {
+        Ok(wall) => format!(
+            "{}T{:02}:{:02}",
+            date_text(wall.year, wall.month, wall.day),
+            wall.hour,
+            wall.minute
+        ),
+        Err(()) => String::new(),
     }
-    if let Some(name) = text("presetState") {
-        entries.push((
-            name.to_owned(),
-            preset.get("key").cloned().unwrap_or(Value::Null),
-        ));
+}
+
+/// The editor's text as a bound: the date itself, or the instant of the local time in the zone.
+pub(crate) fn bound_of(text: &str, date: bool, zone_name: &str) -> Option<String> {
+    let digits = |range: std::ops::Range<usize>| {
+        text.get(range)
+            .filter(|part| part.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|part| part.parse::<i64>().ok())
+    };
+    let bytes = text.as_bytes();
+    let shaped = bytes.len() >= 10 && bytes[4] == b'-' && bytes[7] == b'-';
+    if date {
+        return (shaped
+            && bytes.len() == 10
+            && digits(0..4).is_some()
+            && digits(5..7).is_some()
+            && digits(8..10).is_some())
+        .then(|| text.to_owned());
     }
-    Some(entries)
+    if !(shaped && bytes.len() >= 16 && bytes[10] == b'T' && bytes[13] == b':') {
+        return None;
+    }
+    let (year, month, day) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
+    let (hour, minute) = (digits(11..13)?, digits(14..16)?);
+    let zone = time_zone(zone_name)?;
+    let instant = instant_of_wall(wall_ms(year, month, day, hour, minute, 0), &zone).ok()?;
+    Some(instant_text(instant))
 }
 
 #[cfg(test)]
@@ -540,6 +619,34 @@ mod tests {
         );
         let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
         serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"))
+    }
+
+    #[test]
+    fn editor_texts_round_trip_in_the_zone() {
+        use super::{bound_of, input_text};
+        let zone = "Europe/Berlin";
+        assert_eq!(
+            input_text(Some("2026-03-31T12:00:00Z"), false, zone),
+            "2026-03-31T14:00"
+        );
+        assert_eq!(
+            bound_of("2026-03-31T14:00", false, zone).as_deref(),
+            Some("2026-03-31T12:00:00Z")
+        );
+        // The hour that does not exist (spring forward) starts at the first instant after it.
+        assert_eq!(
+            bound_of("2026-03-29T02:30", false, zone).as_deref(),
+            Some("2026-03-29T01:00:00Z")
+        );
+        assert_eq!(input_text(Some("2026-03-01"), true, zone), "2026-03-01");
+        assert_eq!(
+            bound_of("2026-03-01", true, zone).as_deref(),
+            Some("2026-03-01")
+        );
+        assert_eq!(bound_of("2026-3-01", true, zone), None);
+        assert_eq!(bound_of("yesterday", false, zone), None);
+        assert_eq!(input_text(None, false, zone), "");
+        assert_eq!(input_text(Some("nope"), false, zone), "");
     }
 
     #[test]

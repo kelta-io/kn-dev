@@ -691,6 +691,14 @@ impl UiCore {
             }
             return;
         }
+        if key == "kn.date-range-input"
+            && let Some(props) = shaped["props"].as_object()
+            && crate::models::date_range::date_range_event(
+                controller, io, &env, id, props, name, &payload,
+            )
+        {
+            return;
+        }
         if name == "selectRow" && key == "kn.data-table" {
             // Only a key of a row the core projected is written (R29: row events name it by key).
             let chosen = shaped["model"]["rows"]
