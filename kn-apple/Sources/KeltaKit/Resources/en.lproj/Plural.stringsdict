@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The CLDR plural category of a number (kn-dev spec p8/02 R11, AppleLocale.plural): each category
+     maps to its own name, so `String(format:locale:)` returns the category Foundation picks for
+     the locale. These are not user-facing strings. There is no `zero` key: Foundation reads one
+     as "the value 0" in every language, which is not CLDR's category. -->
+<plist version="1.0">
+<dict>
+	<key>integer</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>one</string>
+			<key>two</key>
+			<string>two</string>
+			<key>few</key>
+			<string>few</string>
+			<key>many</key>
+			<string>many</string>
+			<key>other</key>
+			<string>other</string>
+		</dict>
+	</dict>
+	<key>decimal</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>f</string>
+			<key>one</key>
+			<string>one</string>
+			<key>two</key>
+			<string>two</string>
+			<key>few</key>
+			<string>few</string>
+			<key>many</key>
+			<string>many</string>
+			<key>other</key>
+			<string>other</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

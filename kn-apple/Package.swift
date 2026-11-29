@@ -9,6 +9,7 @@ import PackageDescription
 
 let package = Package(
     name: "KeltaKit",
+    defaultLocalization: "en",
     platforms: [.iOS("26.0"), .macOS("26.0")],
     products: [
         .library(name: "KeltaKit", targets: ["KeltaKit"]),
@@ -25,7 +26,7 @@ let package = Package(
             name: "KeltaCore", dependencies: ["KnUiCore"], path: "Generated/KeltaCore",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        .target(name: "KeltaKit", dependencies: ["KeltaCore"]),
+        .target(name: "KeltaKit", dependencies: ["KeltaCore"], resources: [.process("Resources")]),
         .target(name: "KeltaKitTesting", dependencies: ["KeltaKit"]),
         .executableTarget(name: "KnAppleManifest", dependencies: ["KeltaKit"], path: "Sources/kn-apple-manifest"),
         .testTarget(name: "KeltaKitTests", dependencies: ["KeltaKit", "KeltaKitTesting"]),

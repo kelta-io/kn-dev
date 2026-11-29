@@ -396,6 +396,17 @@ are merged, so PR 1b joins them:
   callbacks fail Swift 6's region checks; KeltaKit, which wraps every call, stays Swift 6.
 - **The Swift runner** (R60, p2/46 R55): every render fixture through the binding, patches and
   effects compared; then the Swift tree store, fed the same patches, equals the core's `tree`.
+- **The host locale (R11).** `AppleLocale` draws `format` with Foundation (`Decimal` format
+  styles, so a long decimal stays exact; `DateFormatter` templates, the ICU skeletons `Intl`
+  picks) and passes kn-protocol's `format/specs.json` like the web. Two ICU differences are
+  undone to match `Intl`: a medium datetime uses the plain `{1}, {0}` glue, not newer ICUs'
+  `atTime` ("at"), and the `time` style keeps a one-letter hour. Swift has no public CLDR
+  plural API, so `plural` asks Foundation through a stringsdict whose categories map to their
+  own names. Foundation reads the number, not the digits written, so a whole value written with
+  fraction digits ("1.0") is asked as a value with a fraction; and the stringsdict has no `zero`
+  key (Foundation reads it as the value 0 in every language), so the few languages with a CLDR
+  `zero` category get `other` there. An exact `=0` message case still matches. ICU through
+  `dlopen` was rejected: it is not public API on iOS.
 - **The session (R9–R13).** One `UiCore` per signed-in workspace (the catalog is
   `@kn/blocks`' `compiled.json`, bundled by symlink; the manifest as read), driven by the FFI
   driver's `run` on its own task; the host answers `http` through `WorkspaceHttp`, `timer`,
