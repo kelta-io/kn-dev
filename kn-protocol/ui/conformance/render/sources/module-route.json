@@ -1,0 +1,352 @@
+{
+  "description": "A module-route source reads its route of the manifest as a module GET (p4/16 G1): the path below /modules, an empty query value left out, the page size sent.",
+  "catalog": [],
+  "manifest": {
+    "moduleRoutes": [
+      {
+        "module": "billing",
+        "key": "invoices",
+        "path": "/invoices/*",
+        "methods": [
+          "GET"
+        ]
+      }
+    ]
+  },
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "48c016ec83cd038998d02cf84af4d9ba710cdf66eff41c215d96337c1ae23fa9",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {
+                    "filter": {
+                      "schema": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 40
+                      },
+                      "default": null
+                    }
+                  },
+                  "sources": {
+                    "invoices": {
+                      "kind": "module-route",
+                      "module": "billing",
+                      "route": "invoices",
+                      "params": [
+                        "c1"
+                      ],
+                      "query": {
+                        "filter[status]": {
+                          "$state": "filter"
+                        },
+                        "sort": "date"
+                      },
+                      "pageSize": 10
+                    }
+                  },
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "kind": "text",
+                      "id": "first",
+                      "value": {
+                        "$source": "invoices",
+                        "path": [
+                          "data",
+                          0,
+                          "id"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "48c016ec83cd038998d02cf84af4d9ba710cdf66eff41c215d96337c1ae23fa9"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "first",
+                        "kind": "text",
+                        "status": "pending",
+                        "text": "",
+                        "testId": "view-node-first"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/modules/billing/invoices/c1",
+            "query": [
+              [
+                "sort",
+                "date"
+              ],
+              [
+                "page[size]",
+                "10"
+              ]
+            ],
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the module answers JSON:API",
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "invoices",
+                "id": "inv1",
+                "attributes": {}
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "first",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "first",
+                "path": "/text",
+                "value": "inv1"
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "48c016ec83cd038998d02cf84af4d9ba710cdf66eff41c215d96337c1ae23fa9"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "first",
+                  "kind": "text",
+                  "status": "ready",
+                  "text": "inv1",
+                  "testId": "view-node-first"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

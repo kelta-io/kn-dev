@@ -10,6 +10,7 @@ import {
   type FilterOperator,
   isApiError,
   isFilterOperator,
+  type QueryPair,
   query,
 } from '@kn/sdk';
 import { recordKeys, useApi } from '@kn/sdk/react';
@@ -96,6 +97,15 @@ export type Aggregate =
   /** `400` `AGGREGATE_TOO_LARGE`: more groups than `query.aggregate.max-groups`. */
   | { readonly status: 'too-large' };
 
+/** The query pairs of an `_aggregate` read: the filters, `groupBy`, then `sumOf` when it names any. */
+export function aggregatePairs(filter: Criteria, groupBy: string, sumOf: readonly string[]): QueryPair[] {
+  return [
+    ...query({ filter }),
+    ['groupBy', groupBy],
+    ...(sumOf.length === 0 ? [] : [['sumOf', sumOf.join(',')] as const]),
+  ];
+}
+
 /** `GET /api/<collection>/_aggregate` with the list's filters, `groupBy` and `sumOf`. */
 export async function fetchAggregate(
   client: ApiClient,
@@ -105,11 +115,7 @@ export async function fetchAggregate(
   sumOf: readonly string[],
   signal?: AbortSignal,
 ): Promise<Aggregate> {
-  const pairs = [
-    ...query({ filter }),
-    ['groupBy', groupBy] as const,
-    ...(sumOf.length === 0 ? [] : [['sumOf', sumOf.join(',')] as const]),
-  ];
+  const pairs = aggregatePairs(filter, groupBy, sumOf);
   try {
     const response = await client.get<{
       readonly data: { readonly attributes: { readonly total: number; readonly groups: readonly AggregateGroup[] } };

@@ -1,0 +1,511 @@
+{
+  "description": "navigate sends string params only; a param that is not a string is VIEW_ACTION_UNRESOLVED.",
+  "catalog": [
+    {
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "button"
+      }
+    }
+  ],
+  "manifest": {},
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page",
+          "params": {
+            "collection": "items"
+          }
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "fd2c1e9ce94d4f1152bf2e977be9e3774b5eb534c18cb2102958d2abc7f87347",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {
+                    "n": {
+                      "schema": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "default": 1
+                    }
+                  },
+                  "sources": {},
+                  "actions": {
+                    "go": {
+                      "kind": "navigate",
+                      "routeId": "acme.records",
+                      "params": {
+                        "collection": {
+                          "$route": "collection"
+                        }
+                      }
+                    },
+                    "bad": {
+                      "kind": "navigate",
+                      "routeId": "acme.records",
+                      "params": {
+                        "collection": {
+                          "$state": "n"
+                        }
+                      }
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "kind": "component",
+                      "id": "go",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "goText",
+                            "value": "Go"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "go"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "component",
+                      "id": "bad",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "badText",
+                            "value": "Bad"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "bad"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "fd2c1e9ce94d4f1152bf2e977be9e3774b5eb534c18cb2102958d2abc7f87347"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "go",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "goText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Go",
+                              "testId": "view-node-goText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-go"
+                      },
+                      {
+                        "id": "bad",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "badText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Bad",
+                              "testId": "view-node-badText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-bad"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "navigate",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "go",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "navigate",
+            "route": "acme.records",
+            "params": {
+              "collection": "items"
+            },
+            "replace": false
+          }
+        ]
+      }
+    },
+    {
+      "note": "a number param",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "bad",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "add",
+                "id": "bad",
+                "path": "/failure",
+                "value": {
+                  "code": "VIEW_ACTION_UNRESOLVED",
+                  "retryable": false
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "fd2c1e9ce94d4f1152bf2e977be9e3774b5eb534c18cb2102958d2abc7f87347"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "go",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "goText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Go",
+                        "testId": "view-node-goText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-go"
+                },
+                {
+                  "id": "bad",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "badText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Bad",
+                        "testId": "view-node-badText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "failure": {
+                    "code": "VIEW_ACTION_UNRESOLVED",
+                    "retryable": false
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-bad"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,463 @@
+{
+  "description": "A source whose filter binds another source waits for it (topological order) and never widens its query.",
+  "catalog": [],
+  "manifest": {},
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "963b0e9b09632ad781bbba43bbf92e61acfb5f2a9b46a50078d3ef4c09063fba",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {},
+                  "sources": {
+                    "owner": {
+                      "kind": "query",
+                      "collection": "owners",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20
+                    },
+                    "items": {
+                      "kind": "query",
+                      "collection": "items",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20,
+                      "filter": {
+                        "owner": {
+                          "eq": {
+                            "$source": "owner",
+                            "path": [
+                              "data",
+                              0,
+                              "id"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "kind": "text",
+                      "id": "first",
+                      "value": {
+                        "$source": "items",
+                        "path": [
+                          "data",
+                          0,
+                          "attributes",
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "text",
+                      "id": "who",
+                      "value": {
+                        "$source": "owner",
+                        "path": [
+                          "data",
+                          0,
+                          "attributes",
+                          "name"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "963b0e9b09632ad781bbba43bbf92e61acfb5f2a9b46a50078d3ef4c09063fba"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "first",
+                        "kind": "text",
+                        "status": "pending",
+                        "text": "",
+                        "testId": "view-node-first"
+                      },
+                      {
+                        "id": "who",
+                        "kind": "text",
+                        "status": "pending",
+                        "text": "",
+                        "testId": "view-node-who"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/api/owners",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[owners]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the owner answers: items reads with its id",
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "owners",
+                "id": "o1",
+                "attributes": {
+                  "name": "Olga"
+                }
+              }
+            ],
+            "meta": {}
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "who",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "who",
+                "path": "/text",
+                "value": "Olga"
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e6",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[owner][eq]",
+                "o1"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e7",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "items answers",
+      "input": {
+        "kind": "answer",
+        "id": "e6",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "items",
+                "id": "i1",
+                "attributes": {
+                  "name": "Owned"
+                }
+              }
+            ],
+            "meta": {
+              "page": {
+                "total": 1
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "first",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "first",
+                "path": "/text",
+                "value": "Owned"
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "963b0e9b09632ad781bbba43bbf92e61acfb5f2a9b46a50078d3ef4c09063fba"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "first",
+                  "kind": "text",
+                  "status": "ready",
+                  "text": "Owned",
+                  "testId": "view-node-first"
+                },
+                {
+                  "id": "who",
+                  "kind": "text",
+                  "status": "ready",
+                  "text": "Olga",
+                  "testId": "view-node-who"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

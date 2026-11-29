@@ -29,9 +29,12 @@ kn-sdk-web/packages/blocks/src/chart/conformance
 kn-sdk-web/packages/blocks/src/date-range/conformance
 kn-sdk-web/packages/blocks/src/date-range/presets.json
 kn-sdk-web/packages/blocks/src/format/conformance
+kn-sdk-web/packages/blocks/src/list/conformance
 kn-sdk-web/packages/blocks/src/rich-text-vectors.json
 kn-sdk-web/packages/blocks/src/stat/conformance
 kn-sdk-web/packages/blocks/src/tree/conformance
+kn-sdk-web/packages/blocks/src/view-runtime/render-conformance
+kn-sdk-web/packages/blocks/src/view-runtime/render-schemas
 kn-sdk-web/packages/mfe-vite/test/vectors
 kn-sdk-web/packages/sdk/src/schemas/canonical-vectors.json
 kn-sdk-web/packages/sdk/src/schemas/component-compat-vectors.json

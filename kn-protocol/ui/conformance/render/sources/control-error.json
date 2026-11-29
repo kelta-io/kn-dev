@@ -1,0 +1,435 @@
+{
+  "description": "A failed control source is a view-level error on the root with Retry (`$retry` on $root with {source}).",
+  "catalog": [],
+  "manifest": {},
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "f85b83f89116dfcdd18b1f67de382224f78d175532ed53b500778d0adfe8f160",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {},
+                  "sources": {
+                    "totals": {
+                      "kind": "query",
+                      "collection": "items",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20,
+                      "activation": "control"
+                    }
+                  },
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "kind": "text",
+                      "id": "count",
+                      "value": {
+                        "$source": "totals",
+                        "path": [
+                          "meta",
+                          "page",
+                          "total"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the control read fails: the first tree shows with the error",
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 500,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "errors": [
+              {
+                "status": "500",
+                "code": "INTERNAL"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "f85b83f89116dfcdd18b1f67de382224f78d175532ed53b500778d0adfe8f160"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "count",
+                        "kind": "text",
+                        "status": "error",
+                        "error": {
+                          "code": "VIEW_SOURCE_FAILED",
+                          "retryable": true
+                        },
+                        "text": "",
+                        "testId": "view-node-count"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": [
+                      "totals"
+                    ]
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "Retry the control source",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "$root",
+        "name": "$retry",
+        "payload": {
+          "source": "totals"
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "path": "/model/controlErrors",
+                "value": []
+              },
+              {
+                "op": "remove",
+                "id": "count",
+                "path": "/error"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "pending"
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e6",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e7",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "kind": "answer",
+        "id": "e6",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "items",
+                "id": "i1",
+                "attributes": {
+                  "name": "Again"
+                }
+              }
+            ],
+            "meta": {
+              "page": {
+                "total": 1
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/text",
+                "value": "1"
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "f85b83f89116dfcdd18b1f67de382224f78d175532ed53b500778d0adfe8f160"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "count",
+                  "kind": "text",
+                  "status": "ready",
+                  "text": "1",
+                  "testId": "view-node-count"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

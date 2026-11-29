@@ -1,0 +1,356 @@
+{
+  "description": "An app view waits for its watch's ack: past ACK_TIMEOUT_MS the root is an error; a late ack still admits.",
+  "catalog": [
+    {
+      "bundle": null,
+      "events": [],
+      "key": "kn.page-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "titleTestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": false,
+          "name": "description"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "heading"
+      }
+    }
+  ],
+  "manifest": {},
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "no ack in time",
+      "input": {
+        "kind": "answer",
+        "id": "e1",
+        "result": {
+          "fired": true
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "ops": [
+              {
+                "op": "add",
+                "id": "$root",
+                "path": "/error",
+                "value": {
+                  "code": "VIEW_UNAVAILABLE",
+                  "retryable": false
+                }
+              },
+              {
+                "op": "replace",
+                "id": "$root",
+                "path": "/status",
+                "value": "error"
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "ops": [
+              {
+                "op": "remove",
+                "id": "$root",
+                "path": "/error"
+              },
+              {
+                "op": "replace",
+                "id": "$root",
+                "path": "/status",
+                "value": "pending"
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "2aad5214870cf99f281638b0a0deda6e0fddaf7e43b35f1ae7d0c6432daa1fdf",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {},
+                  "sources": {},
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "kind": "component",
+                      "id": "title",
+                      "type": "kn.page-header",
+                      "componentVersion": "1.1.0",
+                      "props": {
+                        "title": "Late"
+                      },
+                      "slots": {},
+                      "events": {}
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "2aad5214870cf99f281638b0a0deda6e0fddaf7e43b35f1ae7d0c6432daa1fdf"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "title",
+                        "kind": "component",
+                        "key": "kn.page-header",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {
+                          "title": "Late"
+                        },
+                        "slots": {},
+                        "events": [],
+                        "busy": false,
+                        "a11y": {
+                          "role": "heading",
+                          "label": "Late",
+                          "traits": []
+                        },
+                        "testId": "view-node-title"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "2aad5214870cf99f281638b0a0deda6e0fddaf7e43b35f1ae7d0c6432daa1fdf"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "title",
+                  "kind": "component",
+                  "key": "kn.page-header",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {
+                    "title": "Late"
+                  },
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "heading",
+                    "label": "Late",
+                    "traits": []
+                  },
+                  "testId": "view-node-title"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}

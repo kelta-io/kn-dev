@@ -1,0 +1,663 @@
+{
+  "description": "kn.record-input: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (R26, R53).",
+  "catalog": [
+    {
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0",
+      "a11y": {
+        "pattern": "button"
+      }
+    },
+    {
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "displayFields": {
+            "items": {
+              "maxLength": 100,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array"
+          },
+          "filters": {
+            "additionalProperties": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "state",
+          "label",
+          "collection",
+          "displayFields"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0",
+      "a11y": {
+        "pattern": "combobox"
+      }
+    }
+  ],
+  "manifest": {},
+  "context": {
+    "now": "2026-03-31T12:00:00Z",
+    "timeZone": "Europe/Berlin",
+    "locale": "x-fixture",
+    "weekStart": 1,
+    "renderer": "web",
+    "capabilities": [],
+    "slug": "acme"
+  },
+  "steps": [
+    {
+      "note": "open: a watch first",
+      "input": {
+        "kind": "open",
+        "target": {
+          "view": "acme.page"
+        },
+        "sizeClass": "regular"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "1",
+            "view": {
+              "name": null,
+              "contentHash": null
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "pending",
+                  "slots": {
+                    "children": []
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "realtime.send",
+            "frame": {
+              "type": "view.subscribe",
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "view": "acme.page"
+            }
+          },
+          {
+            "kind": "timer",
+            "id": "e1",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack: the render read goes after it",
+      "input": {
+        "kind": "realtime",
+        "frame": {
+          "type": "view.subscribed",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa",
+          "sequence": "1"
+        }
+      },
+      "expect": {
+        "patches": [],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e2",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "headers": {},
+            "timeoutMs": 30000
+          },
+          {
+            "kind": "timer",
+            "id": "e3",
+            "afterMs": 30000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the render answer",
+      "input": {
+        "kind": "answer",
+        "id": "e2",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": {
+              "type": "view-renders",
+              "id": "acme.page",
+              "attributes": {
+                "contractVersion": 1,
+                "viewVersion": 1,
+                "area": "app",
+                "contentHash": "ea5570a0b73eabbaf925c0f7bad740735bb06d83708c0102a49c7962d196f860",
+                "definition": {
+                  "schemaVersion": 1,
+                  "state": {
+                    "name": {
+                      "schema": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 40
+                      },
+                      "default": null
+                    },
+                    "choice": {
+                      "schema": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 40
+                      },
+                      "default": null
+                    },
+                    "gate": {
+                      "schema": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 40
+                      },
+                      "default": null
+                    }
+                  },
+                  "sources": {
+                    "gate": {
+                      "kind": "query",
+                      "collection": "gates",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20,
+                      "activation": "control",
+                      "filter": {
+                        "name": {
+                          "eq": {
+                            "$state": "gate"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "actions": {
+                    "open": {
+                      "kind": "setState",
+                      "name": "gate",
+                      "value": "x"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "kind": "component",
+                      "id": "flip",
+                      "type": "kn.button",
+                      "componentVersion": "1.1.0",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "kind": "text",
+                            "id": "flipText",
+                            "value": "Open"
+                          }
+                        ]
+                      },
+                      "events": {
+                        "click": [
+                          "open"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "component",
+                      "id": "pending",
+                      "type": "kn.record-input",
+                      "componentVersion": "1.0.0",
+                      "props": {},
+                      "slots": {},
+                      "events": {},
+                      "visible": {
+                        "$source": "gate",
+                        "path": [
+                          "meta",
+                          "page",
+                          "shown"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "component",
+                      "id": "invalid",
+                      "type": "kn.record-input",
+                      "componentVersion": "1.0.0",
+                      "props": {
+                        "zzz": 1
+                      },
+                      "slots": {},
+                      "events": {}
+                    },
+                    {
+                      "kind": "component",
+                      "id": "unsupported",
+                      "type": "kn.record-input",
+                      "componentVersion": "2.0.0",
+                      "props": {},
+                      "slots": {},
+                      "events": {}
+                    }
+                  ]
+                }
+              },
+              "meta": {
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "limitGeneration": "1",
+                  "globalGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                },
+                "effectiveLimits": {
+                  "maxBytes": 262144,
+                  "maxNodes": 500,
+                  "maxDepth": 32,
+                  "maxSources": 12,
+                  "maxActions": 64,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxBindingSegments": 16,
+                  "sourceTimeoutMs": 5000,
+                  "maxActionsPerEvent": 8
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "view": {
+              "name": "acme.page",
+              "contentHash": "ea5570a0b73eabbaf925c0f7bad740735bb06d83708c0102a49c7962d196f860"
+            },
+            "ops": [
+              {
+                "op": "replace",
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "status": "ready",
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "flip",
+                        "kind": "component",
+                        "key": "kn.button",
+                        "version": "1.1.0",
+                        "status": "ready",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "flipText",
+                              "kind": "text",
+                              "status": "ready",
+                              "text": "Open",
+                              "testId": "view-node-flipText"
+                            }
+                          ]
+                        },
+                        "events": [
+                          "click"
+                        ],
+                        "busy": false,
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "testId": "view-node-flip"
+                      },
+                      {
+                        "id": "invalid",
+                        "kind": "component",
+                        "key": "kn.record-input",
+                        "version": "1.0.0",
+                        "status": "error",
+                        "props": {},
+                        "slots": {},
+                        "events": [],
+                        "busy": false,
+                        "a11y": {
+                          "role": "combobox",
+                          "traits": []
+                        },
+                        "testId": "view-node-invalid",
+                        "error": {
+                          "code": "VIEW_PROPS_INVALID",
+                          "retryable": true
+                        }
+                      },
+                      {
+                        "id": "unsupported",
+                        "kind": "component",
+                        "key": "kn.record-input",
+                        "version": "2.0.0",
+                        "status": "unsupported",
+                        "props": {},
+                        "slots": {},
+                        "events": [],
+                        "busy": false,
+                        "a11y": {
+                          "role": "unsupported",
+                          "label": "kn.record-input",
+                          "traits": []
+                        },
+                        "testId": "view-node-unsupported"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "testId": "view-runtime"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": []
+      }
+    },
+    {
+      "note": "the gate reads: the node waits on it",
+      "input": {
+        "kind": "event",
+        "session": "s1",
+        "generation": "2",
+        "node": "flip",
+        "name": "click"
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "insert",
+                "parent": "$root",
+                "slot": "children",
+                "index": 1,
+                "node": {
+                  "id": "pending",
+                  "kind": "component",
+                  "key": "kn.record-input",
+                  "version": "1.0.0",
+                  "status": "pending",
+                  "props": {},
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "combobox",
+                    "traits": []
+                  },
+                  "testId": "view-node-pending"
+                }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/api/gates",
+            "query": [
+              [
+                "filter[name][eq]",
+                "x"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[gates]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "session": "s1",
+          "generation": "2",
+          "view": {
+            "name": "acme.page",
+            "contentHash": "ea5570a0b73eabbaf925c0f7bad740735bb06d83708c0102a49c7962d196f860"
+          },
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "status": "ready",
+            "slots": {
+              "children": [
+                {
+                  "id": "flip",
+                  "kind": "component",
+                  "key": "kn.button",
+                  "version": "1.1.0",
+                  "status": "ready",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "flipText",
+                        "kind": "text",
+                        "status": "ready",
+                        "text": "Open",
+                        "testId": "view-node-flipText"
+                      }
+                    ]
+                  },
+                  "events": [
+                    "click"
+                  ],
+                  "busy": false,
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "testId": "view-node-flip"
+                },
+                {
+                  "id": "pending",
+                  "kind": "component",
+                  "key": "kn.record-input",
+                  "version": "1.0.0",
+                  "status": "pending",
+                  "props": {},
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "combobox",
+                    "traits": []
+                  },
+                  "testId": "view-node-pending"
+                },
+                {
+                  "id": "invalid",
+                  "kind": "component",
+                  "key": "kn.record-input",
+                  "version": "1.0.0",
+                  "status": "error",
+                  "props": {},
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "combobox",
+                    "traits": []
+                  },
+                  "testId": "view-node-invalid",
+                  "error": {
+                    "code": "VIEW_PROPS_INVALID",
+                    "retryable": true
+                  }
+                },
+                {
+                  "id": "unsupported",
+                  "kind": "component",
+                  "key": "kn.record-input",
+                  "version": "2.0.0",
+                  "status": "unsupported",
+                  "props": {},
+                  "slots": {},
+                  "events": [],
+                  "busy": false,
+                  "a11y": {
+                    "role": "unsupported",
+                    "label": "kn.record-input",
+                    "traits": []
+                  },
+                  "testId": "view-node-unsupported"
+                }
+              ]
+            },
+            "model": {
+              "controlErrors": []
+            },
+            "testId": "view-runtime"
+          }
+        }
+      }
+    }
+  ]
+}
