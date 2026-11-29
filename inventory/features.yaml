@@ -7405,6 +7405,23 @@
     Spec specs/ops/ui-portability.md (2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
     Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).
 
+- id: shell.ui-core
+  name: "Shared Rust UI core (kn-ui-core: metadata plus data in, a platform-neutral render tree out)"
+  area: shell
+  decision: change
+  decisionSource: reviewed
+  why: "Craig 2026-11-27 and 2026-11-28: fully native renderers over one shared Rust UI core; the web view runtime's logic moves out of TypeScript so every renderer runs one implementation, proven by shared render fixtures"
+  target: { repo: kn-ui-core, phase: 2 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    planned: slice p2/46
+    Spec specs/p2/46-ui-core.md (draft 2026-11-28; plan W3).
+    Kelta Next only: today's Kelta has no shared UI logic and no native client. It replaces kn-sdk-web's TS view runtime (ops/ui-portability H3) and unblocks spec p8/02 (shell.native-apple).
+
 - id: shell.chart
   name: "Chart block kn.chart (bar, line, area over any source's series)"
   area: shell
