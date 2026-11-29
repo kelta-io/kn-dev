@@ -16,10 +16,10 @@ export const intervalTreeDescriptor: ComponentDescriptor = {
     "A source's rows as nested bars on one time axis, a waterfall or a Gantt: each row has an id, a parent, a start and a duration. Choosing a row writes its id to a state entry.",
   category: 'data',
   icon: 'gantt-chart',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'IntervalTree' },
   propsSchema: {
     type: 'object',

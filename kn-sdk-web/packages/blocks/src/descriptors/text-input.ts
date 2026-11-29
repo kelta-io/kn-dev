@@ -8,10 +8,10 @@ export const textInputDescriptor: ComponentDescriptor = {
     'A labelled text input or text area that writes one view state entry: each edit sets the entry, and a setState action clears it.',
   category: 'data',
   icon: 'text-cursor-input',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'TextInput',

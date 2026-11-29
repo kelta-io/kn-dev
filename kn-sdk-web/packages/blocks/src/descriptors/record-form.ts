@@ -11,7 +11,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
   version: '1.3.0',
   placements: ['route', 'view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordForm',

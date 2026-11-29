@@ -8,10 +8,10 @@ export const relatedListDescriptor: ComponentDescriptor = {
     "The child records that reference the page's record, under the child's own authorization. It links to the full list when more rows exist.",
   category: 'data',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RelatedList',

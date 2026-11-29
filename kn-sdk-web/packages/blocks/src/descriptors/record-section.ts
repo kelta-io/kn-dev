@@ -8,10 +8,10 @@ export const recordSectionDescriptor: ComponentDescriptor = {
     'A titled, collapsible grid of fields and blocks on a record page or form. It shows nothing when no child shows.',
   category: 'data',
   icon: 'list',
-  version: '1.0.1',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordSection',

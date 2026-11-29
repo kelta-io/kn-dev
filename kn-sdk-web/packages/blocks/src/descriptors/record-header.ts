@@ -7,10 +7,10 @@ export const recordHeaderDescriptor: ComponentDescriptor = {
   description: "The page's h1 from chosen fields, with an avatar and meta values.",
   category: 'data',
   icon: 'file',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordHeader',

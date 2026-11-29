@@ -8,10 +8,10 @@ export const choiceInputDescriptor: ComponentDescriptor = {
     "A labelled select that writes the chosen option's value to one view state entry; its first option, no choice, clears it.",
   category: 'data',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'ChoiceInput',

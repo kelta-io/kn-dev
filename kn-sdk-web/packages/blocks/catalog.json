@@ -66,7 +66,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -74,7 +75,7 @@
       "parts": [],
       "root": "action-button"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -439,7 +440,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -496,7 +498,7 @@
       ],
       "root": "kn-chart"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -592,7 +594,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -605,7 +608,7 @@
       ],
       "root": "choice-input"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1055,7 +1058,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -1096,7 +1100,7 @@
       ],
       "root": "data-table"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -1274,7 +1278,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "stateInit": "date-range",
@@ -1320,7 +1325,7 @@
       ],
       "root": "kn-date-range"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1380,7 +1385,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -1388,7 +1394,7 @@
       "parts": [],
       "root": "favorite-toggle"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1962,7 +1968,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -1983,7 +1990,7 @@
       ],
       "root": "html-document"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -2131,7 +2138,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -2164,7 +2172,7 @@
       ],
       "root": "interval-tree"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -2360,7 +2368,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -2385,7 +2394,7 @@
       ],
       "root": "menu-tree"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -2474,7 +2483,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -2487,7 +2497,7 @@
       ],
       "root": "module-route-button"
     },
-    "version": "1.0.1"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -2690,7 +2700,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -2711,7 +2722,7 @@
       ],
       "root": null
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -2845,7 +2856,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2931,7 +2943,7 @@
       ],
       "root": "record-detail"
     },
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   {
     "a11y": {
@@ -3011,7 +3023,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -3032,7 +3045,7 @@
       ],
       "root": null
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -3172,7 +3185,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -3262,7 +3276,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -3270,7 +3285,7 @@
       "parts": [],
       "root": "record-header"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -3380,7 +3395,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -3393,7 +3409,7 @@
       ],
       "root": "record-input"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -3697,7 +3713,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -4061,7 +4078,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -4075,7 +4093,7 @@
       "parts": [],
       "root": "record-section"
     },
-    "version": "1.0.1"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -4169,7 +4187,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -4190,7 +4209,7 @@
       ],
       "root": "related-list"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -4472,7 +4491,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -4497,7 +4517,7 @@
       ],
       "root": "kn-stat"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -4593,7 +4613,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -4606,7 +4627,7 @@
       ],
       "root": "text-input"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -4964,7 +4985,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -5037,7 +5059,7 @@
       ],
       "root": "tree"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -5278,7 +5300,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -5299,6 +5322,6 @@
       ],
       "root": "upload-button"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   }
 ]

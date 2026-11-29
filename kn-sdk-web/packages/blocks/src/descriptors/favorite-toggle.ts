@@ -7,10 +7,10 @@ export const favoriteToggleDescriptor: ComponentDescriptor = {
   description: "Adds a page to the caller's favorites, or removes it.",
   category: 'data',
   icon: 'star',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'FavoriteToggle',

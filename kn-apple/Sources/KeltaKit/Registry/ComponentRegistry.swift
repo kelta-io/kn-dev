@@ -31,11 +31,21 @@ public enum ComponentRegistry {
     /// Each key's view.
     public static var views: [String: NodeViewEntry] { ComponentViews.table }
 
-    /// Every key the apple renderer draws, and where: each is placed in a view (ops/ui-portability
-    /// R14, spec p8/02 R16).
+    /// Every key the apple renderer draws, and where (ops/ui-portability R14, spec p8/02 R16):
+    /// each in a view; a route's page when the core opens it as a component target (p2/46 R37),
+    /// which the chrome shows as any route; a slot's component, which the core places in the tree.
     public static let entries: [RegistryEntry] = ComponentViews.table.keys.sorted().map {
-        RegistryEntry(key: $0, placements: [.view])
+        RegistryEntry(key: $0, placements: Set<Placement>([.view]).union(elsewhere[$0] ?? []))
     }
+
+    /// The placements past `view`, as the descriptors offer them.
+    static let elsewhere: [String: Set<Placement>] = [
+        "kn.record-detail": [.route],
+        "kn.record-form": [.route],
+        "kn.record-list": [.route],
+        "kn.action-button": [.slot],
+        "kn.module-route-button": [.slot],
+    ]
 }
 
 /// The `ui-menu-items.v1` actions the app implements (R17): the theme mode, the density (the

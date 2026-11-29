@@ -8,10 +8,10 @@ export const actionButtonDescriptor: ComponentDescriptor = {
     "A button that opens a route by name and does nothing else. In a record page's actions slot it joins More actions.",
   category: 'actions',
   icon: 'link',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view', 'slot'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'ActionButton',

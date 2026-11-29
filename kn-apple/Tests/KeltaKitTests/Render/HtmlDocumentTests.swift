@@ -2,15 +2,13 @@
 // and the content rules block every load but `data:` images until the reader loads images.
 import Foundation
 import Testing
-import WebKit
 @testable import KeltaKit
 
 @MainActor @Suite struct HtmlDocumentTests {
     @Test func javaScriptIsOffAndTheStoreIsNonPersistent() {
-        let configuration = DocumentRules.configuration()
-        #expect(configuration.defaultWebpagePreferences.allowsContentJavaScript == false)
-        #expect(configuration.websiteDataStore.isPersistent == false)
-        #expect(configuration.preferences.javaScriptCanOpenWindowsAutomatically == false)
+        #expect(DocumentChecks.javaScriptOff)
+        #expect(!DocumentChecks.persistent)
+        #expect(!DocumentChecks.opensWindows)
     }
 
     @Test func theRulesBlockEveryLoadButDataImages() throws {
@@ -25,10 +23,7 @@ import WebKit
 
     @Test func bothRuleListsCompile() async throws {
         for images in [false, true] {
-            let list = try await WKContentRuleListStore.default().compileContentRuleList(
-                forIdentifier: "test.kn.html-document.\(images)", encodedContentRuleList: DocumentRules.json(images: images)
-            )
-            #expect(list != nil)
+            #expect(await DocumentChecks.compiles(images: images))
         }
     }
 }

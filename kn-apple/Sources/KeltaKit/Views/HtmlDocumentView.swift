@@ -65,6 +65,25 @@ enum DocumentRules {
     }
 }
 
+/// What a test reads of the configuration and the rules, without importing WebKit (R63).
+enum DocumentChecks {
+    @MainActor
+    static var javaScriptOff: Bool { !DocumentRules.configuration().defaultWebpagePreferences.allowsContentJavaScript }
+    @MainActor
+    static var persistent: Bool { DocumentRules.configuration().websiteDataStore.isPersistent }
+    @MainActor
+    static var opensWindows: Bool { DocumentRules.configuration().preferences.javaScriptCanOpenWindowsAutomatically }
+
+    /// The rule list compiles for WebKit.
+    @MainActor
+    static func compiles(images: Bool) async -> Bool {
+        let list = try? await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "kn.html-document.check.\(images)", encodedContentRuleList: DocumentRules.json(images: images)
+        )
+        return list != nil
+    }
+}
+
 /// Holds the web view's state: the rules in force and the document loaded under them.
 @MainActor
 final class DocumentCoordinator: NSObject, WKNavigationDelegate {

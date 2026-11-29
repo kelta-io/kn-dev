@@ -1,8 +1,15 @@
 {
   "components": {
     "record-action": [],
-    "route": [],
-    "slot": [],
+    "route": [
+      "kn.record-detail",
+      "kn.record-form",
+      "kn.record-list"
+    ],
+    "slot": [
+      "kn.action-button",
+      "kn.module-route-button"
+    ],
     "view": [
       "kn.action-button",
       "kn.button",
