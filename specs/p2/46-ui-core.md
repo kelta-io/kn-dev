@@ -3,8 +3,8 @@
 > **Status:** 🟡 Spec reviewed (2026-11-28). §5 answered by Craig (2026-11-28): "Yes to all", each as
 > recommended (Q1 no fallback switch, Q2 the WASM budget of R56, Q3 the host's ICU, R33). Ready
 > for an implementer session (§7's three PRs). **Building:** §7 PR 1 (contracts and fixtures
-> against today's TS) merged; PR 2 (the Rust core) built, awaiting Craig's review, with PR 2b (the
-> key models and the core-only fixtures, §7 → What PR 2 recorded) next; PR 3 (the web switch) to come.
+> against today's TS) merged; PR 2 (the Rust core) merged; PR 2b (the key models and the core-only
+> fixtures, §7 → What PR 2b recorded) built, awaiting Craig's review; PR 3 (the web switch) to come.
 > **Repos:** kn-dev (new `kn-ui-core/`, `kn-protocol/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`
 > as the first native consumer, `scripts/`, `monorepo/`, `.github/`) ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W3) ·
@@ -402,6 +402,68 @@ after each):
      refetch, `manifest.changed`, `resize` and `context`, `$formula` bindings, preferences, the
      remaining logic vectors, the benches, the fuzz targets, the `Host` trait and `ViewSession`,
      the upload and `openExternal` emitters, and generated TS types.
+
+   **What PR 2b recorded** (implementer, 2026-11-29):
+   - **Coverage.** 99 render fixtures (29 of them `runners: ["core"]`) pass in Rust and on the
+     WASM, and `READY_WITH_THE_CORE` is empty: every key's model is the core's
+     (`render-models/<key>.v1`). The WASM is 2,877,353 bytes raw, 718,193 brotli, inside R56's
+     budget; `--remove-name-section` dropped its 2.3 MiB name section.
+   - **Contract additions.** `Idempotency-Key` joins the http header set. `files.pick` takes
+     `digest: "sha256"` and answers `sha256`. `files.save {id, path, name, maxBytes, timeoutMs}` is
+     answered like a request; the host downloads the path, so bytes never enter the core.
+     `upload`'s timeout is 600 s, and its 401 is not a sign-out. `open`'s target takes an optional
+     `query`. The host context gains `appearance {mode, density, prefersDark}`, and `theme.apply`'s
+     `resolved` is fully specified. Date styles gain `time`, `monthDay`, `monthYear`, `year`,
+     `weekday` and `full`.
+   - **The flattened manifest.** It carries `settings` (`edge.connect-origins`, `ui.tree.state`,
+     `ui.list.mode-choices`), `principal {id, permissions}`, `routes: [{name, path}]`, `theme` (the
+     `ui-themes` row or its attributes) and `messages`. A `manifest.changed` frame re-reads
+     `/api/ui/manifest`: one read at a time, read again if a change arrives mid-read, and a failed
+     read keeps the installed manifest.
+   - **Moved into the model.** Confirmations (a list's delete, a table's row action) live in the
+     model rather than in a `confirm` effect. Tree key presses, its row window and its search are
+     the core's. `filterText` is debounced by the core (300 ms); `search` is debounced by the
+     renderer. Chart ticks are width-free, because the core knows no pixels (R51). Hiding a legend
+     entry is a core event (`toggleSeries`), so the y domain follows it.
+   - **Order.** serde_json maps are sorted, so trims past a cap (`ui.tree.state` past 200 trees,
+     `ui.layout.collapsed`) drop entries by key, not the oldest as the web did. Route ties go to
+     manifest order; the shell breaks ties by chrome group, then row.
+   - **$formula** runs on core-formula, each input typed as admission types it. The compile cache
+     holds 256 formulas per view, and a null input leaves the binding missing. There is no
+     compile-error fixture because admission refuses such a view.
+   - **Theme (R50).** `UiCore::theme()` (WASM `theme()`, FFI `theme()`) is the look at start.
+     `theme.apply` goes out only when an input changes the look, so the earlier fixtures are
+     unchanged. Scale and chart are always complete (`theme-scale-defaults.json`).
+   - **Rich text (R49).** A paste is the pure call `importHtml` (FFI `import_html`); the editor
+     inserts the result at its cursor. The control holds JSON text, and a refused document fails
+     at submit with `blocks.check.pattern`.
+   - **Routes (R36).** `matchRoute(path)` (FFI `match_route`) follows React Router's rules.
+     `ui/conformance/routes/match.json` (19 cases) also runs through React Router in
+     `kn-shell/src/router/match.test.ts`.
+   - **`resize`** stores the size class and patches nothing, since no node lays out by size class
+     yet.
+   - **FFI (R15).** There is one foreign `Host` per core, with generic calls `answer(effect)`,
+     `send(effect)` and `now()` rather than a method per effect kind, plus a `PatchSink`. `attach`
+     comes first, then the async `run`: a loop that keeps effects in flight concurrently and drops
+     the foreign future when `cancel` arrives. A `ViewSession` per open view provides `dispatch`,
+     `resize` and `close`. The tests run on a `futures` LocalPool, without tokio.
+   - **TS types** are generated from the schemas (`@kn/protocol`: RenderTree, RenderPatch,
+     CoreInput, CoreEffect and one `RenderModel<Key>` per model). A definition that is only a
+     `$ref` now aliases its target. `@kn/ui-core` re-exports them.
+   - **Fuzz (R62)** is `tests/fuzz_handle.rs`, not cargo-fuzz, which would need a nightly toolchain
+     and libFuzzer. It replays every fixture with seeded mutations of one input, 40 rounds on each
+     push and 2,000 nightly. It found three panics from indexing a JSON map that lacked a key, all
+     fixed.
+   - **Benches (R57, R58).** All five cases are in one file, `benches/core.rs`, not five; CI's
+     nightly job `UI core benches` enforces the thresholds; the timings are in
+     `reports/p2-46-ui-core-performance.md`. Three changes made the targets reachable: the settle
+     loop projects without models, sources reach the models borrowed, and cell texts are memoized.
+     **Design call for review:** `list_load_more` is held per input (the event to its patch, then
+     the page's answer to its patch: 5.6 and 5.0 ms here). `kn.data-table` draws every row, so the
+     two together take 10.6 ms. A row window in the table's model, as `kn.tree` has, would bring
+     the pair under 8 ms; that is a model contract change, so it waits for its own PR.
+   - **Still for PR 3:** the web host lacks `theme.apply`, `upload`, `files.*` and `focus`, and
+     the `Apple` job does not build the core yet.
 3. **The web switch and the deletion** (security). `ViewRuntime.tsx` renders the tree from a node
    store; the blocks take props and models from it; every effect runs through the web host; the
    TS controller, `check.ts`, `values.ts`, `aggregate.ts`, `formula.ts`, `fields.ts`'s rules,
