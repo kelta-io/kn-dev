@@ -1,0 +1,21 @@
+//! The pure control models (kn-dev spec p2/46 R25, R48): what a key's widget derives from its
+//! props and data, each checked on its shared vectors in kn-protocol `ui/conformance/<control>/`.
+
+pub(crate) mod stat;
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use serde_json::Value;
+
+    /// The `cases` of a kn-protocol `ui/conformance/` vector file.
+    pub(crate) fn vectors(name: &str) -> Vec<Value> {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+        let file: Value =
+            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
+        file["cases"].as_array().cloned().unwrap_or_default()
+    }
+}

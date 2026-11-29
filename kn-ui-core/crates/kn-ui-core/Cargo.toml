@@ -12,6 +12,7 @@ core-formula = { path = "../../../kn-core/crates/core-formula" }
 core-views = { path = "../../../kn-core/crates/core-views" }
 jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
 jiff-tzdb = "=0.1.9"
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 
