@@ -272,6 +272,49 @@ pub(crate) struct Controller {
     next_serial: u64,
     next_run: u64,
     preview: bool,
+    /// `$formula` bindings compiled by expression and input types (R45); `None` for one that does
+    /// not compile. At most [`MAX_COMPILED`]: past it the cache starts again.
+    formulas: std::cell::RefCell<BTreeMap<String, Option<core_formula::CompiledFormula>>>,
+}
+
+/// The compiled formula handles one view keeps (R45).
+const MAX_COMPILED: usize = 256;
+
+/// A `$formula` input's type: its state entry's schema when the binding is a `$state`, as
+/// admission types it (core-views `state::formula_type`: `boolean`, `integer`, a string's
+/// `x-kn-formula-type` of `NUMBER` or its `date` / `date-time` format), else its value's; `None`
+/// for a null value, which leaves the binding missing.
+fn formula_input_type(schema: Option<&Value>, value: &Value) -> Option<core_formula::ValueType> {
+    use core_formula::ValueType;
+    if let Some(schema) = schema {
+        let kind = match schema.get("type") {
+            Some(Value::Array(kinds)) => kinds
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|kind| *kind != "null"),
+            other => other.and_then(Value::as_str),
+        };
+        match kind {
+            Some("boolean") => return Some(ValueType::Boolean),
+            Some("integer") => return Some(ValueType::Number),
+            _ => {}
+        }
+        if str_of(schema, "x-kn-formula-type") == Some("NUMBER") {
+            return Some(ValueType::Number);
+        }
+        match str_of(schema, "format") {
+            Some("date") => return Some(ValueType::Date),
+            Some("date-time") => return Some(ValueType::Datetime),
+            _ => {}
+        }
+    }
+    match value {
+        Value::Bool(_) => Some(ValueType::Boolean),
+        Value::Number(_) => Some(ValueType::Number),
+        Value::String(_) => Some(ValueType::Text),
+        Value::Array(_) | Value::Object(_) => Some(ValueType::Json),
+        Value::Null => None,
+    }
 }
 
 fn failure(code: &str, retryable: bool) -> Value {
@@ -389,6 +432,7 @@ impl Controller {
             next_serial: 0,
             next_run: 0,
             preview,
+            formulas: std::cell::RefCell::new(BTreeMap::new()),
         };
         controller.initialize(env);
         controller
@@ -582,16 +626,65 @@ impl Controller {
         Resolved::Error
     }
 
-    /// A `$formula` binding: its inputs must resolve; the expression is evaluated by the formula
-    /// engine (kn-dev spec p2/16) once it is linked here (spec p2/46 §7, the formula fixtures).
+    /// A `$formula` binding (spec p2/29 R11, p2/46 R45) on `core-formula`: explicit named inputs
+    /// only, each of which must resolve (a missing, pending or failed one is the binding's state);
+    /// evaluated in the view's zone at the input's `now`. A compile or evaluation error is an error.
     fn resolve_formula(&self, binding: &Value, env: &Env<'_>) -> Resolved {
-        for (_, input) in members(binding.get("inputs").filter(|inputs| inputs.is_object())) {
-            match self.resolve(input, env) {
-                Resolved::Value(_) => {}
+        use core_formula::{Engine, Environment, FieldSchema, FieldType, Limits};
+        let expression = str_of(binding, "$formula").unwrap_or_default();
+        let mut schema = FieldSchema::new();
+        let mut values = Map::new();
+        for (name, input) in members(binding.get("inputs").filter(|inputs| inputs.is_object())) {
+            let value = match self.resolve(input, env) {
+                Resolved::Value(value) => value,
                 other => return other,
-            }
+            };
+            let declared = str_of(input, "$state").and_then(|state| self.state_schemas.get(state));
+            let Some(value_type) = formula_input_type(declared, &value) else {
+                return Resolved::Missing;
+            };
+            schema.insert(
+                name.clone(),
+                FieldType {
+                    value_type,
+                    nullable: true,
+                },
+            );
+            values.insert(name.clone(), value);
         }
-        Resolved::Error
+        let signature = format!(
+            "{expression}\u{0}{}",
+            schema
+                .iter()
+                .map(|(name, field)| format!("{name}:{:?}", field.value_type))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let engine = Engine::default();
+        let compiled = {
+            let mut cache = self.formulas.borrow_mut();
+            if !cache.contains_key(&signature) && cache.len() >= MAX_COMPILED {
+                cache.clear();
+            }
+            cache
+                .entry(signature)
+                .or_insert_with(|| {
+                    engine
+                        .compile(expression, Some(&schema), Limits::default())
+                        .ok()
+                })
+                .clone()
+        };
+        let Some(compiled) = compiled else {
+            return Resolved::Error;
+        };
+        let Ok(environment) = Environment::new(env.now, env.time_zone) else {
+            return Resolved::Error;
+        };
+        match engine.evaluate(&compiled, &values, &environment, Limits::default()) {
+            Ok(value) => Resolved::Value(value),
+            Err(_) => Resolved::Error,
+        }
     }
 
     fn resolve_source(&self, name: &str, path: Option<&Value>) -> Resolved {
