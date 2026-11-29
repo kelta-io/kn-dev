@@ -385,6 +385,32 @@ PR 1 once the core exists.
    extension, plus `apple-release.yml` (R52–R59; security).
 4. The watch (W1–W6; security).
 
+**PR 1b's plan** (implementer, 2026-11-29). The core (p2/46) and native sign-in (p8/03 PR 1, 2)
+are merged, so PR 1b joins them:
+- **The binding (R4, R5).** `scripts/build-core.sh` builds `kn-ui-core-ffi` for the four slices
+  (`--host` builds this Mac's only, for a quick `swift test`), generates the Swift with the FFI
+  crate's own `uniffi-bindgen` binary (feature `bindgen`, so no other build gets the CLI) in
+  library mode, and makes the framework. The Apple targets are added by the script, as the WASM
+  build adds its own, not to `rust-toolchain.toml`: every Linux Rust job would download them for
+  nothing. `KeltaCore` (the generated Swift) compiles in Swift 5 mode, because uniffi's async
+  callbacks fail Swift 6's region checks; KeltaKit, which wraps every call, stays Swift 6.
+- **The Swift runner** (R60, p2/46 R55): every render fixture through the binding, patches and
+  effects compared; then the Swift tree store, fed the same patches, equals the core's `tree`.
+- **The session (R9–R13).** One `UiCore` per signed-in workspace (the catalog is
+  `@kn/blocks`' `compiled.json`, bundled by symlink; the manifest as read), driven by the FFI
+  driver's `run` on its own task; the host answers `http` through `WorkspaceHttp`, `timer`,
+  `confirm`, and carries out `navigate`, `openExternal`, `toast`, `focus`, `theme.apply`,
+  `realtime.send` and `signedOut`. A `TreeStore` per session on the main actor applies the
+  patches; each SwiftUI node view observes its own record.
+- **The chrome (R38) and the manifest read (R49)**: the menus as tabs or a sidebar, the home
+  route first, a route as a session; **realtime (R48)**, because an app view opens only after
+  its watch's ack.
+- **The first claim set**: the layout and display keys (`kn.page`, `kn.page-header`,
+  `kn.section`, `kn.stack`, `kn.grid`, `kn.empty-state`, `kn.button`, the `kn.table` family,
+  `kn.property-list`, `kn.stat`) and the route pages `shell.view` and `shell.app-home`, each with
+  its render fixtures' accessibility snapshot. Records, inputs, trees, charts, rich text, files
+  and html-document are PR 2 with R39 (Mac commands) and R41 (windows).
+
 ## 8. Docs to update
 
 - `kn-apple/CLAUDE.md` (new): the package map, the registry, the ports, how to build the framework,

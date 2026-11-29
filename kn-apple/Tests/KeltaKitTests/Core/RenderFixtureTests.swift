@@ -4,6 +4,7 @@
 // pass here proves the binding carries every value unchanged (decimals as text, instants, nulls).
 import Foundation
 import KeltaCore
+@testable import KeltaKit
 import Testing
 
 enum Conformance {
@@ -75,5 +76,48 @@ enum Conformance {
             let got = try Conformance.text(output)
             #expect(Conformance.same(output, wanted), "\(name) step \(index) (\(step["note"] as? String ?? "")): \(got)")
         }
+    }
+}
+
+/// The Swift tree store, fed each fixture's patches, holds the tree the core holds (p2/46 R31).
+@MainActor @Suite struct TreeStoreTests {
+    @Test(arguments: Conformance.renderFixtures())
+    func thePatchesBuildTheCoresTree(_ name: String) throws {
+        let data = try Data(contentsOf: Conformance.renderDirectory.appendingPathComponent(name))
+        let fixture = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let core = try UiCore(
+            catalog: try Conformance.text(fixture["catalog"] ?? [:]),
+            manifest: try Conformance.text(fixture["manifest"] ?? [:]),
+            context: try Conformance.text(fixture["context"] ?? [:]),
+            locale: nil
+        )
+        var stores: [String: TreeStore] = [:]
+        var compared = 0
+        for (index, step) in try #require(fixture["steps"] as? [[String: Any]]).enumerated() {
+            let input = try Conformance.text(try #require(step["input"]))
+            let output = try JSONValue.parse(try core.handle(input: input, now: step["now"] as? String))
+            for patch in output["patches"]?.array ?? [] {
+                let session = try #require(patch["session"]?.string)
+                let store = stores[session] ?? TreeStore(session: session)
+                stores[session] = store
+                try store.apply(patch)
+            }
+            for (session, store) in stores {
+                guard let text = try core.tree(session: session) else { continue }
+                let wanted = try JSONValue.parse(text)
+                compared += 1
+                #expect(store.tree() == wanted, "\(name) step \(index): session \(session)\n\(store.tree().text)\n\(wanted.text)")
+            }
+        }
+        #expect(stores.isEmpty || compared > 0, "\(name): no tree to compare")
+    }
+
+    @Test func anOlderGenerationIsDropped() throws {
+        let store = TreeStore(session: "s1")
+        let root: JSONValue = ["id": "$root", "kind": "root", "status": "ready", "slots": ["children": []], "model": nil, "testId": "view"]
+        #expect(try store.apply(["session": "s1", "generation": "2", "ops": [["op": "replace", "id": "$root", "node": root]]]))
+        #expect(try store.apply(["session": "s1", "generation": "1", "ops": [["op": "replace", "id": "$root", "path": "/status", "value": "error"]]]) == false)
+        #expect(store.node("$root")?.status == "ready")
+        #expect(try store.apply(["session": "s2", "generation": "3", "ops": []]) == false)
     }
 }
