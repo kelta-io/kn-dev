@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AnswerResult, CoreEffect } from '../types.ts';
+import { execute, FileTable, type Host, uploadAllowed } from './index.ts';
+
+function host(overrides: Partial<Host> = {}): Host {
+  return {
+    http: vi.fn(() => Promise.resolve<AnswerResult>({ status: 200, headers: {} })),
+    navigate: vi.fn(),
+    openExternal: vi.fn(),
+    toast: vi.fn(),
+    confirm: vi.fn(() => Promise.resolve(true)),
+    realtimeSend: vi.fn(),
+    signedOut: vi.fn(),
+    ...overrides,
+  };
+}
+
+const effect = (value: Record<string, unknown>) => value as unknown as CoreEffect;
+const signal = () => new AbortController().signal;
+
+describe('uploadAllowed', () => {
+  it('admits an https link with only its own headers', () => {
+    expect(uploadAllowed('https://store.example/b/k?X-Amz-Signature=1', { 'Content-Type': 'text/plain' })).toBe(true);
+    expect(uploadAllowed('https://store.example/b/k', { 'x-amz-checksum-sha256': 'a', 'If-None-Match': '*' })).toBe(
+      true,
+    );
+  });
+
+  it('refuses http, user info, a bad URL and any other header', () => {
+    expect(uploadAllowed('http://store.example/b/k', {})).toBe(false);
+    expect(uploadAllowed('https://user:pw@store.example/b/k', {})).toBe(false);
+    expect(uploadAllowed('not a url', {})).toBe(false);
+    expect(uploadAllowed('https://store.example/b/k', { Authorization: 'Bearer x' })).toBe(false);
+    expect(uploadAllowed('https://store.example/b/k', { Cookie: 'a=b' })).toBe(false);
+  });
+});
+
+describe('execute', () => {
+  it('answers a pick with handles and the digest, never bytes', async () => {
+    const file = new File(['abc'], 'a.txt', { type: 'text/plain' });
+    const files = new FileTable();
+    const pending = execute(
+      host({ pickFiles: vi.fn(() => Promise.resolve([file, file])) }),
+      effect({ kind: 'files.pick', id: 'e1', multiple: false, digest: 'sha256', accept: '.txt' }),
+      signal(),
+      files,
+    );
+    expect(await pending?.answer).toEqual({
+      files: [
+        {
+          file: 'f1',
+          name: 'a.txt',
+          type: 'text/plain',
+          size: 3,
+          sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+        },
+      ],
+    });
+    expect(files.get('f1')).toBe(file);
+  });
+
+  it('answers no files on a host with no chooser', async () => {
+    const pending = execute(host(), effect({ kind: 'files.pick', id: 'e1' }), signal());
+    expect(await pending?.answer).toEqual({ files: [] });
+  });
+
+  it('uploads the picked file by handle, and refuses an unknown handle or a bad link', async () => {
+    const file = new File(['abc'], 'a.txt');
+    const files = new FileTable();
+    const handle = files.put(file);
+    const upload = vi.fn(() => Promise.resolve<AnswerResult>({ status: 200, headers: { ETag: '"1"' } }));
+    const sent = execute(
+      host({ upload }),
+      effect({ kind: 'upload', id: 'e2', url: 'https://store.example/k', headers: {}, file: handle, timeoutMs: 1 }),
+      signal(),
+      files,
+    );
+    expect(await sent?.answer).toEqual({ status: 200, headers: { ETag: '"1"' } });
+    expect(upload).toHaveBeenCalledWith('https://store.example/k', {}, file, expect.any(AbortSignal));
+
+    const unknown = execute(
+      host({ upload }),
+      effect({ kind: 'upload', id: 'e3', url: 'https://store.example/k', headers: {}, file: 'f9', timeoutMs: 1 }),
+      signal(),
+      files,
+    );
+    expect(await unknown?.answer).toEqual({ failure: 'network' });
+    const credentialed = execute(
+      host({ upload }),
+      effect({
+        kind: 'upload',
+        id: 'e4',
+        url: 'https://store.example/k',
+        headers: { Authorization: 'x' },
+        file: handle,
+        timeoutMs: 1,
+      }),
+      signal(),
+      files,
+    );
+    expect(await credentialed?.answer).toEqual({ failure: 'network' });
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves only a module route path', async () => {
+    const saveFile = vi.fn(() => Promise.resolve<AnswerResult>({ status: 200, headers: {} }));
+    const save = (path: string) =>
+      execute(
+        host({ saveFile }),
+        effect({ kind: 'files.save', id: 'e5', path, name: 'r.csv', maxBytes: 10, timeoutMs: 1 }),
+        signal(),
+      )?.answer;
+    expect(await save('/modules/m/export')).toEqual({ status: 200, headers: {} });
+    expect(await save('/api/records')).toEqual({ failure: 'network' });
+    expect(await save('/modules/../api/x')).toEqual({ failure: 'network' });
+    expect(saveFile).toHaveBeenCalledTimes(1);
+    expect(
+      await execute(host(), effect({ kind: 'files.save', id: 'e6', path: '/modules/m' }), signal())?.answer,
+    ).toEqual({
+      failure: 'network',
+    });
+  });
+
+  it('hands focus, the theme and inert actions to the host, and answers none of them', () => {
+    const focus = vi.fn();
+    const applyTheme = vi.fn();
+    const inert = vi.fn();
+    const web = host({ focus, applyTheme, inert });
+    expect(execute(web, effect({ kind: 'focus', node: 'n1', field: 'name' }), signal())).toBeNull();
+    expect(execute(web, effect({ kind: 'theme.apply', resolved: { mode: 'dark' } }), signal())).toBeNull();
+    expect(execute(web, effect({ kind: 'inert', session: 's1', action: 'navigate' }), signal())).toBeNull();
+    expect(focus).toHaveBeenCalledWith('n1', 'name');
+    expect(applyTheme).toHaveBeenCalledWith({ mode: 'dark' });
+    expect(inert).toHaveBeenCalledWith('s1', 'navigate');
+    expect(execute(host(), effect({ kind: 'focus', node: 'n1' }), signal())).toBeNull();
+  });
+});

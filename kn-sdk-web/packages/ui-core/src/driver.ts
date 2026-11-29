@@ -4,7 +4,7 @@
  * `setTimeout`, gives every answered effect its own `AbortController` (a `cancel` aborts it), and
  * passes the rest to the host (`host/`). Every answer goes back as the next input, as JSON text.
  */
-import { execute, type Host } from './host/index.ts';
+import { execute, FileTable, type Host } from './host/index.ts';
 import type { AnswerResult, CoreEffect, CoreInput, CoreOutput, RenderPatch } from './types.ts';
 
 /** The core as the driver calls it: the WASM's `UiCore`, or a fake in tests. */
@@ -37,6 +37,7 @@ export function createDriver(options: DriverOptions): Driver {
   const stop = options.clearTimeout ?? ((handle: unknown) => globalThis.clearTimeout(handle as number));
   const controllers = new Map<string, AbortController>();
   const timers = new Map<string, unknown>();
+  const files = new FileTable();
   let disposed = false;
 
   function answer(id: string, result: AnswerResult): void {
@@ -71,7 +72,7 @@ export function createDriver(options: DriverOptions): Driver {
       }
       default: {
         const controller = new AbortController();
-        const pending = execute(options.host, effect, controller.signal);
+        const pending = execute(options.host, effect, controller.signal, files);
         if (pending === null) return;
         controllers.set(pending.id, controller);
         void pending.answer.then((result) => answer(pending.id, result));
@@ -94,6 +95,7 @@ export function createDriver(options: DriverOptions): Driver {
       for (const timer of timers.values()) stop(timer);
       controllers.clear();
       timers.clear();
+      files.clear();
       options.core.free?.();
     },
   };
