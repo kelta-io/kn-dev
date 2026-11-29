@@ -27,7 +27,7 @@
 | W2 | No module code UI: every runtime page is catalog components | built (spec p4/16, PRs #864, #875) |
 | W3 | `kn-ui-core`: the shared Rust UI core (view metadata plus data in, a platform-neutral render tree out) | spec [p2/46](../p2/46-ui-core.md) (draft): `render-tree.v1`, `render-patch.v1`, the `ViewSession` FFI and `kn-protocol/ui/conformance/render/` (its §7); a hard dependency (§9) |
 | W4 | The runtime controls (trees, charts, layout and input controls) with their apple notes | specs p2/42–p2/45 |
-| W7 | Native sign-in | spec [p8/03](03-native-auth.md) (security, ⚪ Draft); a hard dependency (§9) |
+| W7 | Native sign-in | spec [p8/03](03-native-auth.md) (security, 🟡 spec reviewed); a hard dependency (§9) |
 
 **Craig's decisions (2026-11-28), not reopened here:**
 - One multiplatform **SwiftUI** app for **iPhone, iPad and Mac**. The Mac target is native
