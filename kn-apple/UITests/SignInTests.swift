@@ -46,7 +46,9 @@ enum Flow {
         let button = app.buttons["sign-in"]
         XCTAssertTrue(button.waitForExistence(timeout: 10))
         tap(button)
-        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10))
+        let signedIn = app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10)
+        let error = app.staticTexts["sign-in-error"]
+        XCTAssertTrue(signedIn, error.exists ? "sign-in failed: \(error.label)" : "not signed in: \(app.debugDescription)")
     }
 
     /// A user menu item: an identified button on iOS, a menu item on macOS.
@@ -94,7 +96,7 @@ final class SignInTests: XCTestCase {
         // shell.switch-workspace: no token moves; choosing the same workspace opens it (R44).
         Flow.menu(app, "menu-switch-workspace", title: "Switch workspace")
         Flow.chooseWorkspace(app)
-        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.buttons["sign-in"].exists)
     }
 }

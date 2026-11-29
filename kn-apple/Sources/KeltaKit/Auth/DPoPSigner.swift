@@ -94,7 +94,9 @@ public struct KeyMaker: Sendable {
             do {
                 return EnclaveKey(key: try SecureEnclave.P256.Signing.PrivateKey())
             } catch {
-                throw .unusable
+                // A Debug build on a host whose enclave refuses an unsigned app (a CI VM) falls
+                // back to a software key; a Release build never does.
+                guard allowSoftwareKeys else { throw .unusable }
             }
         }
         guard allowSoftwareKeys else { throw .noSecureHardware }
