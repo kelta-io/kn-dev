@@ -72,3 +72,29 @@ github = ["kelta-io"]
 name = "quoted_printable"
 version = "=0.5.2"
 allow = ["0BSD"]
+
+# uniffi, the UI core's native boundary (kn-dev spec p2/46 R5), is MPL-2.0: file-level copyleft
+# that binds only changes to its own files, which kn-dev does not make.
+[[licenses.exceptions]]
+name = "uniffi"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "uniffi_core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "uniffi_macros"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "uniffi_meta"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "uniffi_internal_macros"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "uniffi_pipeline"
+allow = ["MPL-2.0"]

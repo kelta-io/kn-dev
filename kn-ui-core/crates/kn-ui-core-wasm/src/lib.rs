@@ -35,7 +35,11 @@ impl UiCore {
     /// and answers `{patches, effects}`.
     pub fn handle(&mut self, input: &str, now: Option<String>) -> Result<String, JsError> {
         let input = parse(input, "the input")?;
-        Ok(self.core.handle(&input, now.as_deref()).to_json().to_string())
+        Ok(self
+            .core
+            .handle(&input, now.as_deref())
+            .to_json()
+            .to_string())
     }
 
     /// The current tree of `session`, as JSON, for a host that mounts late.

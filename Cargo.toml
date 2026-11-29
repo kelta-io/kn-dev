@@ -162,6 +162,8 @@ trybuild = {version = "1.0"}
 typify = {version = "=0.8.0"}
 unicode-normalization = {version = "0.1.24"}
 url = {version = "2.5"}
+# The UI core's native boundary, proc-macro mode (kn-dev spec p2/46 R5): pinned exactly.
+uniffi = {version = "=0.32.2", default-features = false}
 uuid = {version = "1.18"}
 wasmparser = {version = "0.261.0", default-features = false, features = ["std", "validate", "component-model", "features", "simd"]}
 wit-bindgen = {version = "=0.57.1", default-features = false, features = ["macros", "realloc"]}
