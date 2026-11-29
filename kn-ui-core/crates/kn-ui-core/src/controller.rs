@@ -251,6 +251,10 @@ pub(crate) struct Controller {
     catalogs: BTreeMap<String, CatalogRead>,
     /// The session's area (`app`, `setup`): a record's route prefers one of it.
     pub(crate) area: &'static str,
+    /// The session's query (`open`'s `target.query`): a views-mode list's URL state.
+    pub(crate) query: Map<String, Value>,
+    /// A collection's id by name, from its definition's `relationships.collection`.
+    collection_ids: BTreeMap<String, String>,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -354,6 +358,8 @@ impl Controller {
             trees: BTreeMap::new(),
             collection_holds: BTreeMap::new(),
             catalogs: BTreeMap::new(),
+            query: Map::new(),
+            collection_ids: BTreeMap::new(),
             area: "app",
             dialog_targets,
             running: BTreeSet::new(),
@@ -1609,15 +1615,27 @@ impl Controller {
                         return;
                     }
                 }
-                let read = self.catalogs.get_mut(key).expect("present");
-                read.status = Catalog::Ready(Value::Array(std::mem::take(&mut read.rows)));
+                if let Some(read) = self.catalogs.get_mut(key) {
+                    read.status = Catalog::Ready(Value::Array(std::mem::take(&mut read.rows)));
+                }
             }
             Some(document) => {
                 read.status = Catalog::Ready(document["data"]["attributes"].clone());
+                let id = str_of(
+                    &document["data"]["relationships"]["collection"]["data"],
+                    "id",
+                );
+                if let (Some(name), Some(id)) = (key.strip_prefix("collection:"), id) {
+                    self.collection_ids.insert(name.to_owned(), id.to_owned());
+                }
             }
             None => read.status = Catalog::Error(reply.error_status()),
         }
-        let waiting = std::mem::take(&mut self.catalogs.get_mut(key).expect("present").waiting);
+        let waiting = self
+            .catalogs
+            .get_mut(key)
+            .map(|read| std::mem::take(&mut read.waiting))
+            .unwrap_or_default();
         for node in waiting {
             if !self.blocks.contains_key(&node) {
                 continue;
@@ -1653,6 +1671,16 @@ impl Controller {
             }
             _ => crate::fields::FieldTypes::new(),
         }
+    }
+
+    /// A read collection's id (`list-views`' `collectionId`).
+    pub(crate) fn collection_id(&self, name: &str) -> Option<&str> {
+        self.collection_ids.get(name).map(String::as_str)
+    }
+
+    /// The session's query.
+    pub(crate) fn route_query(&self) -> &Map<String, Value> {
+        &self.query
     }
 
     /// The session's route parameters.
@@ -2568,6 +2596,20 @@ fn first_code(document: &Value) -> Value {
             && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
     });
     code.filter(|_| valid).map_or(Value::Null, Value::from)
+}
+
+/// The read of a document's next page (`links.next`), workspace-relative.
+pub(crate) fn next_page_request(
+    document: &Value,
+    slug: &str,
+    timeout_ms: u64,
+) -> Option<crate::egress::Request> {
+    let (path, query) = split_link(&next_link(document)?);
+    Some(crate::egress::Request::get(
+        unslug(&path, slug),
+        query,
+        timeout_ms,
+    ))
 }
 
 /// A document's `links.next`: a string link, or a link object's `href`.

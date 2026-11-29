@@ -58,6 +58,7 @@ struct Session {
     number: u64,
     view: String,
     params: Map<String, Value>,
+    query: Map<String, Value>,
     setup: bool,
     preview: bool,
     generation: u64,
@@ -304,6 +305,11 @@ impl UiCore {
             view: view.unwrap_or_default().to_owned(),
             params: target
                 .get("params")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
+            query: target
+                .get("query")
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default(),
@@ -637,6 +643,7 @@ impl UiCore {
             &env,
         );
         controller.area = if session.setup { "setup" } else { "app" };
+        controller.query = session.query.clone();
         controller.start(&mut self.io);
         session.controller = Some(controller);
     }

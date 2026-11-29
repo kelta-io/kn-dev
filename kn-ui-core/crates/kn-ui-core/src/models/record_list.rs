@@ -22,6 +22,7 @@ use crate::fields::{
 };
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
+use crate::models::record_list_views;
 use crate::query::{
     Criteria, QueryField, criteria_json, criteria_of, filter_pairs, fixed_criteria,
     is_filter_operator, route_filters, user_filters,
@@ -32,14 +33,14 @@ const FILTER_DELAY_MS: u64 = 300;
 const LIST_STEP: &str = "list";
 const DELETE_STEP: &str = "delete";
 
-fn collection_of(props: &Map<String, Value>) -> Option<&str> {
+pub(crate) fn collection_of(props: &Map<String, Value>) -> Option<&str> {
     props
         .get("collection")
         .and_then(Value::as_str)
         .filter(|name| !name.is_empty())
 }
 
-fn strings(value: Option<&Value>) -> Option<Vec<String>> {
+pub(crate) fn strings(value: Option<&Value>) -> Option<Vec<String>> {
     value.and_then(Value::as_array).map(|items| {
         items
             .iter()
@@ -50,7 +51,7 @@ fn strings(value: Option<&Value>) -> Option<Vec<String>> {
 }
 
 /// `columnLayout`'s fields, else `columns`.
-fn column_names(props: &Map<String, Value>) -> Option<Vec<String>> {
+pub(crate) fn column_names(props: &Map<String, Value>) -> Option<Vec<String>> {
     match props.get("columnLayout").and_then(Value::as_array) {
         Some(layout) => Some(
             layout
@@ -70,7 +71,7 @@ fn filters_of(props: &Map<String, Value>) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-fn local_map(controller: &Controller, node: &str, name: &str) -> Map<String, Value> {
+pub(crate) fn local_map(controller: &Controller, node: &str, name: &str) -> Map<String, Value> {
     controller
         .local(node, name)
         .and_then(Value::as_object)
@@ -78,7 +79,7 @@ fn local_map(controller: &Controller, node: &str, name: &str) -> Map<String, Val
         .unwrap_or_default()
 }
 
-fn phase<'a>(controller: &'a Controller, node: &str) -> &'a str {
+pub(crate) fn phase<'a>(controller: &'a Controller, node: &str) -> &'a str {
     controller
         .local(node, "phase")
         .and_then(Value::as_str)
@@ -126,7 +127,7 @@ pub(crate) fn start(
 
 /// The fixed filters with the route's and the user's values; `None` when one needs a user and
 /// nobody is signed in.
-fn fixed_filters(
+pub(crate) fn fixed_filters(
     controller: &Controller,
     env: &Env<'_>,
     props: &Map<String, Value>,
@@ -146,7 +147,7 @@ fn fixed_filters(
 
 /// The related columns (`relationship.field` on a to-one reference): path → (relationship, target
 /// collection, the target's field). `None` while a target's definition is read.
-fn related_columns(
+pub(crate) fn related_columns(
     controller: &mut Controller,
     io: &mut Io,
     env: &Env<'_>,
@@ -243,12 +244,39 @@ pub(crate) fn resume(
     };
     controller.set_local(io, node, "fixed", criteria_json(&criteria));
     controller.set_local(io, node, "phase", Value::from("ready"));
-    read(controller, io, env, node, props);
+    if views_on(props) {
+        record_list_views::begin(controller, io, env, node, props);
+    } else {
+        read(controller, io, env, node, props);
+    }
+}
+
+/// `views: true`: saved views and list modes (spec p2/28), `record_list_views`.
+pub(crate) fn views_on(props: &Map<String, Value>) -> bool {
+    props.get("views") == Some(&Value::Bool(true))
+}
+
+/// The list's current read again: the page, and in views mode its totals or month.
+pub(crate) fn reread(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    if views_on(props) {
+        record_list_views::read(controller, io, env, node, props);
+    } else {
+        read(controller, io, env, node, props);
+    }
 }
 
 /// The search of the list: the display field by `icontains` when it is text, `id` by `eq`
 /// without a display field, else none.
-fn search_of(schema: &Value, types: &crate::fields::FieldTypes) -> Option<(String, &'static str)> {
+pub(crate) fn search_of(
+    schema: &Value,
+    types: &crate::fields::FieldTypes,
+) -> Option<(String, &'static str)> {
     match str_of(schema, "displayField") {
         None => Some(("id".to_owned(), "eq")),
         Some(name) => {
@@ -261,7 +289,7 @@ fn search_of(schema: &Value, types: &crate::fields::FieldTypes) -> Option<(Strin
 }
 
 /// A JSON array of strings, as `string-array` operands are typed.
-fn string_array(text: &str) -> Option<Value> {
+pub(crate) fn string_array(text: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(text).ok()?;
     value
         .as_array()?
@@ -270,7 +298,7 @@ fn string_array(text: &str) -> Option<Value> {
         .then_some(value)
 }
 
-fn merge(criteria: &mut Criteria, field: &str, operator: &str, value: Value) {
+pub(crate) fn merge(criteria: &mut Criteria, field: &str, operator: &str, value: Value) {
     match criteria.iter_mut().find(|(name, _)| name == field) {
         Some((_, operations)) => match operations.iter_mut().find(|(name, _)| name == operator) {
             Some((_, current)) => *current = value,
@@ -442,7 +470,7 @@ fn read(
 }
 
 /// An error answer's parts the renderer shows: its status, code, detail and request id.
-fn error_of(reply: &Reply) -> Value {
+pub(crate) fn error_of(reply: &Reply) -> Value {
     match reply {
         Reply::Answer { status, body, .. } => {
             let first = body
@@ -479,7 +507,7 @@ fn error_of(reply: &Reply) -> Value {
 }
 
 /// Whether an error is `busy` (`classifyError`): a timeout, the network, or a `503`.
-fn busy(error: &Value) -> bool {
+pub(crate) fn busy(error: &Value) -> bool {
     error.get("kind").is_some() || error["status"] == 503
 }
 
@@ -492,6 +520,11 @@ pub(crate) fn answered(
     reply: &Reply,
 ) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
+    if views_on(&props)
+        && record_list_views::answered(controller, io, env, node, &props, step, reply)
+    {
+        return;
+    }
     match step {
         LIST_STEP => {
             controller.set_local(io, node, "fetching", Value::Bool(false));
@@ -564,12 +597,27 @@ fn read_references(
         .local(node, "list")
         .cloned()
         .unwrap_or(Value::Null);
+    let columns = column_names(props);
+    let fields: Vec<Value> = list_columns(&schema, env, columns.as_deref())
+        .into_iter()
+        .cloned()
+        .collect();
+    read_reference_targets(controller, io, node, &fields, &document);
+}
+
+/// The reads of `fields`' reference targets on `document`'s rows that no label covers yet.
+pub(crate) fn read_reference_targets(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    fields: &[Value],
+    document: &Value,
+) {
     let records = document["data"].as_array().map_or(&[][..], Vec::as_slice);
     let included = document["included"].as_array();
-    let columns = column_names(props);
     let known = local_map(controller, node, "refs");
     let mut targets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for field in list_columns(&schema, env, columns.as_deref()) {
+    for field in fields {
         if field.get("reference").is_none() {
             continue;
         }
@@ -593,10 +641,10 @@ fn read_references(
     }
     // The included rows a label needs the definition of.
     for row in included.into_iter().flatten() {
-        if row["meta"]["displayLabel"].is_null() {
-            if let Some(kind) = str_of(row, "type") {
-                let _ = controller.collection_schema(io, node, kind);
-            }
+        if row["meta"]["displayLabel"].is_null()
+            && let Some(kind) = str_of(row, "type")
+        {
+            let _ = controller.collection_schema(io, node, kind);
         }
     }
     let size = records.len().max(1);
@@ -622,7 +670,7 @@ fn read_references(
 }
 
 /// The labels of the references the page shows: the server's, the included rows', the reads'.
-fn references(controller: &Controller, node: &str) -> References {
+pub(crate) fn references(controller: &Controller, node: &str) -> References {
     let mut labels: References = BTreeMap::new();
     let document = controller
         .local(node, "list")
@@ -665,7 +713,11 @@ fn references(controller: &Controller, node: &str) -> References {
 
 /// A row's link parameters (`rowLinkParams`): `collection` and `id`, then each `rowParams` entry
 /// from a field of the row; an unset field fills `''`.
-fn link_params(collection: &str, record: &Value, row_params: Option<&Value>) -> Map<String, Value> {
+pub(crate) fn link_params(
+    collection: &str,
+    record: &Value,
+    row_params: Option<&Value>,
+) -> Map<String, Value> {
     let id = str_of(record, "id").unwrap_or_default();
     let mut params = Map::from_iter([
         ("collection".to_owned(), Value::from(collection)),
@@ -689,14 +741,14 @@ fn link_params(collection: &str, record: &Value, row_params: Option<&Value>) -> 
     params
 }
 
-fn route_name<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+pub(crate) fn route_name<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     props
         .get("routes")
         .and_then(|routes| routes.get(name))
         .and_then(Value::as_str)
 }
 
-fn link(env: &Env<'_>, route: Option<&str>, params: Map<String, Value>) -> Value {
+pub(crate) fn link(env: &Env<'_>, route: Option<&str>, params: Map<String, Value>) -> Value {
     match route.filter(|route| route_listed(env.manifest, route)) {
         Some(route) => object([
             ("route", Value::from(route)),
@@ -706,13 +758,18 @@ fn link(env: &Env<'_>, route: Option<&str>, params: Map<String, Value>) -> Value
     }
 }
 
-struct Allowed {
-    create: bool,
-    edit: bool,
-    delete: bool,
+pub(crate) struct Allowed {
+    pub(crate) create: bool,
+    pub(crate) edit: bool,
+    pub(crate) delete: bool,
 }
 
-fn allowed(env: &Env<'_>, props: &Map<String, Value>, schema: &Value, collection: &str) -> Allowed {
+pub(crate) fn allowed(
+    env: &Env<'_>,
+    props: &Map<String, Value>,
+    schema: &Value,
+    collection: &str,
+) -> Allowed {
     let permission = object_permission(env, collection);
     let writable = schema.get("readOnly") != Some(&Value::Bool(true));
     let actions = strings(props.get("rowActions")).unwrap_or_default();
@@ -726,7 +783,7 @@ fn allowed(env: &Env<'_>, props: &Map<String, Value>, schema: &Value, collection
     }
 }
 
-fn records_of(controller: &Controller, node: &str) -> Vec<Value> {
+pub(crate) fn records_of(controller: &Controller, node: &str) -> Vec<Value> {
     controller
         .local(node, "list")
         .and_then(|list| list["data"].as_array())
@@ -782,6 +839,9 @@ pub(crate) fn model(
     let Some(schema) = schema else {
         return model;
     };
+    if views_on(props) {
+        return record_list_views::model(controller, node, props, env, schema, model);
+    }
     let types = controller.known_field_types();
     let permitted = allowed(env, props, schema, collection);
     model["create"] = if permitted.create {
@@ -989,189 +1049,26 @@ pub(crate) fn model(
         .local(node, "list")
         .cloned()
         .unwrap_or(Value::Null);
-    let included: BTreeMap<(String, String), &Value> = document["included"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| {
-            Some((
-                (
-                    str_of(row, "type")?.to_owned(),
-                    str_of(row, "id")?.to_owned(),
-                ),
-                row,
-            ))
-        })
-        .collect();
-    let detail = route_name(props, "detail");
-    let row_params = props.get("rowParams");
-    model["rows"] = Value::Array(
-        records
-            .iter()
-            .map(|record| {
-                let params = link_params(collection, record, row_params);
-                let name = display_value(record, Some(schema));
-                let cells: Vec<Value> = shown
-                    .iter()
-                    .enumerate()
-                    .map(|(index, (_, field, relationship))| match relationship {
-                        None => field_display(
-                            env,
-                            controller.area,
-                            field,
-                            record,
-                            &types,
-                            &references,
-                            false,
-                            index != 0,
-                        ),
-                        Some(relationship) => {
-                            let linkage = &record["relationships"][relationship]["data"];
-                            let source = match (str_of(linkage, "type"), str_of(linkage, "id")) {
-                                (Some(kind), Some(id)) => {
-                                    included.get(&(kind.to_owned(), id.to_owned())).copied()
-                                }
-                                _ => None,
-                            };
-                            let row = source
-                                .cloned()
-                                .unwrap_or_else(|| object([("attributes", object([]))]));
-                            field_display(
-                                env,
-                                controller.area,
-                                field,
-                                &row,
-                                &types,
-                                &references,
-                                false,
-                                index != 0,
-                            )
-                        }
-                    })
-                    .collect();
-                let mut row = object([
-                    ("key", record.get("id").cloned().unwrap_or(Value::Null)),
-                    ("link", link(env, detail, params.clone())),
-                    ("cells", Value::Array(cells)),
-                ]);
-                if permitted.edit {
-                    let target = link(env, route_name(props, "edit"), params);
-                    if !target.is_null() {
-                        row["edit"] = object([
-                            ("link", target),
-                            (
-                                "label",
-                                Value::from(message(
-                                    env,
-                                    "blocks.list.edit",
-                                    &[("name", Value::from(name.clone()))],
-                                )),
-                            ),
-                        ]);
-                    }
-                }
-                if permitted.delete {
-                    row["delete"] = object([(
-                        "label",
-                        Value::from(message(
-                            env,
-                            "blocks.list.delete",
-                            &[("name", Value::from(name))],
-                        )),
-                    )]);
-                }
-                row
-            })
-            .collect(),
+    model["rows"] = row_models(
+        controller,
+        env,
+        props,
+        schema,
+        &types,
+        &references,
+        &shown,
+        &records,
+        &document,
+        &permitted,
     );
     if permitted.edit || permitted.delete {
         model["actionsLabel"] = text("blocks.list.actions");
     }
-    let page = &document["meta"]["page"];
-    if page.is_object() {
-        model["pagination"] = object([
-            ("page", page.get("number").cloned().unwrap_or(Value::Null)),
-            (
-                "pages",
-                page.get("totalPages").cloned().unwrap_or(Value::Null),
-            ),
-            ("total", page.get("total").cloned().unwrap_or(Value::Null)),
-            (
-                "clampedSize",
-                if page["clamped"] == Value::Bool(true) {
-                    page.get("size").cloned().unwrap_or(Value::Null)
-                } else {
-                    Value::Null
-                },
-            ),
-        ]);
+    if let Some(pagination) = pagination_model(&document) {
+        model["pagination"] = pagination;
     }
-    if let Some(deleting) = controller
-        .local(node, "deleting")
-        .filter(|value| value.is_object())
-    {
-        let cascade = str_of(deleting, "stage") == Some("cascade");
-        let error = &deleting["error"];
-        model["deleting"] = object([
-            ("key", deleting.get("id").cloned().unwrap_or(Value::Null)),
-            (
-                "stage",
-                deleting.get("stage").cloned().unwrap_or(Value::Null),
-            ),
-            (
-                "title",
-                text(if cascade {
-                    "blocks.delete.cascadeTitle"
-                } else {
-                    "blocks.delete.title"
-                }),
-            ),
-            (
-                "description",
-                if cascade {
-                    Value::from(message(
-                        env,
-                        "blocks.delete.cascade",
-                        &[(
-                            "count",
-                            deleting.get("count").cloned().unwrap_or(Value::from(0)),
-                        )],
-                    ))
-                } else {
-                    text("blocks.delete.description")
-                },
-            ),
-            ("confirmLabel", text("blocks.delete.confirm")),
-            (
-                "busy",
-                Value::Bool(controller.block_busy(node, DELETE_STEP)),
-            ),
-            (
-                "error",
-                if error.is_object() {
-                    object([
-                        (
-                            "title",
-                            text(if busy(error) {
-                                "blocks.error.busy"
-                            } else {
-                                "blocks.error.title"
-                            }),
-                        ),
-                        (
-                            "detail",
-                            error.get("detail").cloned().unwrap_or(Value::Null),
-                        ),
-                        (
-                            "requestId",
-                            error.get("requestId").cloned().unwrap_or(Value::Null),
-                        ),
-                    ])
-                } else {
-                    Value::Null
-                },
-            ),
-        ]);
+    if let Some(deleting) = deleting_model(controller, env, node) {
+        model["deleting"] = deleting;
     }
     model
 }
@@ -1211,14 +1108,14 @@ fn related_known(
 }
 
 /// The record a row's event names by `key`.
-fn record_by_key(controller: &Controller, node: &str, payload: &Value) -> Option<Value> {
+pub(crate) fn record_by_key(controller: &Controller, node: &str, payload: &Value) -> Option<Value> {
     let key = payload.get("key")?.as_str()?;
     records_of(controller, node)
         .into_iter()
         .find(|record| str_of(record, "id") == Some(key))
 }
 
-fn first_page(controller: &mut Controller, io: &mut Io, node: &str) {
+pub(crate) fn first_page(controller: &mut Controller, io: &mut Io, node: &str) {
     controller.set_local(io, node, "page", Value::from(1));
 }
 
@@ -1235,6 +1132,14 @@ pub(crate) fn event(
     payload: &Value,
 ) -> bool {
     let ready = phase(controller, node) == "ready";
+    if views_on(props) {
+        if record_list_views::event(controller, io, env, node, props, name, payload) {
+            return true;
+        }
+        if matches!(name, "search" | "filter" | "filterText" | "sort" | "page") {
+            return false;
+        }
+    }
     match name {
         "search" => {
             if !ready {
@@ -1415,7 +1320,7 @@ pub(crate) fn event(
         }
         "retryList" => {
             if ready {
-                read(controller, io, env, node, props);
+                reread(controller, io, env, node, props);
             }
         }
         _ => return false,
@@ -1423,7 +1328,7 @@ pub(crate) fn event(
     true
 }
 
-fn delete_answered(
+pub(crate) fn delete_answered(
     controller: &mut Controller,
     io: &mut Io,
     env: &Env<'_>,
@@ -1445,7 +1350,7 @@ fn delete_answered(
             ("severity", Value::from("success")),
             ("text", Value::from(message(env, "blocks.delete.done", &[]))),
         ]));
-        read(controller, io, env, node, props);
+        reread(controller, io, env, node, props);
         return;
     }
     let error = error_of(reply);
@@ -1491,10 +1396,14 @@ pub(crate) fn fired(
     node: &str,
     step: &str,
 ) {
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    if views_on(&props) {
+        record_list_views::fired(controller, io, env, node, &props, step);
+        return;
+    }
     let Some(field) = step.strip_prefix("filter:") else {
         return;
     };
-    let props = controller.block_props(node).cloned().unwrap_or_default();
     let typed = local_map(controller, node, "filterInput")
         .get(field)
         .and_then(Value::as_str)
@@ -1514,7 +1423,215 @@ pub(crate) fn changed(controller: &mut Controller, io: &mut Io, env: &Env<'_>, n
         return;
     }
     let props = controller.block_props(node).cloned().unwrap_or_default();
-    read(controller, io, env, node, &props);
+    reread(controller, io, env, node, &props);
+}
+
+/// A list's shown columns: `(name, field, the related column's relationship)`.
+pub(crate) type Shown = Vec<(String, Value, Option<String>)>;
+
+/// The rows of a page: each record's key, link, cells and row actions.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn row_models(
+    controller: &Controller,
+    env: &Env<'_>,
+    props: &Map<String, Value>,
+    schema: &Value,
+    types: &crate::fields::FieldTypes,
+    references: &References,
+    shown: &Shown,
+    records: &[Value],
+    document: &Value,
+    permitted: &Allowed,
+) -> Value {
+    let collection = collection_of(props).unwrap_or_default();
+    let included: BTreeMap<(String, String), &Value> = document["included"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some((
+                (
+                    str_of(row, "type")?.to_owned(),
+                    str_of(row, "id")?.to_owned(),
+                ),
+                row,
+            ))
+        })
+        .collect();
+    let detail = route_name(props, "detail");
+    let row_params = props.get("rowParams");
+    Value::Array(
+        records
+            .iter()
+            .map(|record| {
+                let params = link_params(collection, record, row_params);
+                let name = display_value(record, Some(schema));
+                let cells: Vec<Value> = shown
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (_, field, relationship))| match relationship {
+                        None => field_display(
+                            env,
+                            controller.area,
+                            field,
+                            record,
+                            types,
+                            references,
+                            false,
+                            index != 0,
+                        ),
+                        Some(relationship) => {
+                            let linkage = &record["relationships"][relationship]["data"];
+                            let source = match (str_of(linkage, "type"), str_of(linkage, "id")) {
+                                (Some(kind), Some(id)) => {
+                                    included.get(&(kind.to_owned(), id.to_owned())).copied()
+                                }
+                                _ => None,
+                            };
+                            let row = source
+                                .cloned()
+                                .unwrap_or_else(|| object([("attributes", object([]))]));
+                            field_display(
+                                env,
+                                controller.area,
+                                field,
+                                &row,
+                                types,
+                                references,
+                                false,
+                                index != 0,
+                            )
+                        }
+                    })
+                    .collect();
+                let mut row = object([
+                    ("key", record.get("id").cloned().unwrap_or(Value::Null)),
+                    ("link", link(env, detail, params.clone())),
+                    ("cells", Value::Array(cells)),
+                ]);
+                if permitted.edit {
+                    let target = link(env, route_name(props, "edit"), params);
+                    if !target.is_null() {
+                        row["edit"] = object([
+                            ("link", target),
+                            (
+                                "label",
+                                Value::from(message(
+                                    env,
+                                    "blocks.list.edit",
+                                    &[("name", Value::from(name.clone()))],
+                                )),
+                            ),
+                        ]);
+                    }
+                }
+                if permitted.delete {
+                    row["delete"] = object([(
+                        "label",
+                        Value::from(message(
+                            env,
+                            "blocks.list.delete",
+                            &[("name", Value::from(name))],
+                        )),
+                    )]);
+                }
+                row
+            })
+            .collect(),
+    )
+}
+
+/// The pager of a page's `meta.page`.
+pub(crate) fn pagination_model(document: &Value) -> Option<Value> {
+    let page = &document["meta"]["page"];
+    page.is_object().then(|| {
+        object([
+            ("page", page.get("number").cloned().unwrap_or(Value::Null)),
+            (
+                "pages",
+                page.get("totalPages").cloned().unwrap_or(Value::Null),
+            ),
+            ("total", page.get("total").cloned().unwrap_or(Value::Null)),
+            (
+                "clampedSize",
+                if page["clamped"] == Value::Bool(true) {
+                    page.get("size").cloned().unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                },
+            ),
+        ])
+    })
+}
+
+/// The delete confirmation, while one is open.
+pub(crate) fn deleting_model(controller: &Controller, env: &Env<'_>, node: &str) -> Option<Value> {
+    let text = |key: &str| Value::from(message(env, key, &[]));
+    let deleting = controller
+        .local(node, "deleting")
+        .filter(|value| value.is_object())?;
+    let cascade = str_of(deleting, "stage") == Some("cascade");
+    let error = &deleting["error"];
+    Some(object([
+        ("key", deleting.get("id").cloned().unwrap_or(Value::Null)),
+        (
+            "stage",
+            deleting.get("stage").cloned().unwrap_or(Value::Null),
+        ),
+        (
+            "title",
+            text(if cascade {
+                "blocks.delete.cascadeTitle"
+            } else {
+                "blocks.delete.title"
+            }),
+        ),
+        (
+            "description",
+            if cascade {
+                Value::from(message(
+                    env,
+                    "blocks.delete.cascade",
+                    &[(
+                        "count",
+                        deleting.get("count").cloned().unwrap_or(Value::from(0)),
+                    )],
+                ))
+            } else {
+                text("blocks.delete.description")
+            },
+        ),
+        ("confirmLabel", text("blocks.delete.confirm")),
+        (
+            "busy",
+            Value::Bool(controller.block_busy(node, DELETE_STEP)),
+        ),
+        (
+            "error",
+            if error.is_object() {
+                object([
+                    (
+                        "title",
+                        text(if busy(error) {
+                            "blocks.error.busy"
+                        } else {
+                            "blocks.error.title"
+                        }),
+                    ),
+                    (
+                        "detail",
+                        error.get("detail").cloned().unwrap_or(Value::Null),
+                    ),
+                    (
+                        "requestId",
+                        error.get("requestId").cloned().unwrap_or(Value::Null),
+                    ),
+                ])
+            } else {
+                Value::Null
+            },
+        ),
+    ]))
 }
 
 #[cfg(test)]

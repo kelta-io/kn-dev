@@ -762,10 +762,10 @@ pub(crate) fn json_number(value: f64) -> Value {
 
 /// The field to focus after a failed save (ops/ui-portability R19): the first in form order with
 /// an error.
-pub(crate) fn first_invalid_field<'a>(
-    order: &'a [String],
+pub(crate) fn first_invalid_field(
+    order: &[String],
     invalid: impl Fn(&str) -> bool,
-) -> Option<&'a str> {
+) -> Option<&str> {
     order.iter().map(String::as_str).find(|name| invalid(name))
 }
 

@@ -16,6 +16,7 @@
   "$defs": {
     "effectId": { "type": "string", "pattern": "^e[1-9][0-9]{0,18}$", "description": "An effect of one `UiCore`, from a counter." },
     "params": { "type": "object", "additionalProperties": { "type": "string" } },
+    "query": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The route's query (spec p2/46 R36): a views-mode `kn.record-list` reads its URL state from it." },
     "sizeClass": { "enum": ["compact", "regular", "wide"] },
     "open": {
       "type": "object",
@@ -30,13 +31,13 @@
               "type": "object",
               "required": ["view"],
               "additionalProperties": false,
-              "properties": { "view": { "type": "string" }, "params": { "$ref": "#/$defs/params" } }
+              "properties": { "view": { "type": "string" }, "params": { "$ref": "#/$defs/params" }, "query": { "$ref": "#/$defs/query" } }
             },
             {
               "type": "object",
               "required": ["route"],
               "additionalProperties": false,
-              "properties": { "route": { "type": "string" }, "params": { "$ref": "#/$defs/params" } }
+              "properties": { "route": { "type": "string" }, "params": { "$ref": "#/$defs/params" }, "query": { "$ref": "#/$defs/query" } }
             }
           ]
         },
