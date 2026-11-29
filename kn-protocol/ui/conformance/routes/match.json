@@ -1,0 +1,202 @@
+{
+  "description": "Web path to {route, params} by the manifest's route table (kn-dev spec p2/46 R36, p8/02 R50): kn-ui-core's routes::tests and kn-shell's src/router/match.test.ts (React Router's matchRoutes over the route shapes build.tsx makes) both run these. `path` is the full web path; the basename is `/{slug}`. Routes are in manifest order.",
+  "slug": "acme",
+  "routes": [
+    {
+      "name": "home",
+      "path": "/"
+    },
+    {
+      "name": "items",
+      "path": "/items"
+    },
+    {
+      "name": "item",
+      "path": "/items/:id"
+    },
+    {
+      "name": "itemNew",
+      "path": "/items/new"
+    },
+    {
+      "name": "edit",
+      "path": "/items/:id/edit"
+    },
+    {
+      "name": "collection",
+      "path": "/:collection"
+    },
+    {
+      "name": "record",
+      "path": "/:collection/:id"
+    }
+  ],
+  "cases": [
+    {
+      "note": "the basename alone is the index route",
+      "path": "/acme",
+      "expect": {
+        "route": "home",
+        "params": {}
+      }
+    },
+    {
+      "note": "a trailing slash",
+      "path": "/acme/",
+      "expect": {
+        "route": "home",
+        "params": {}
+      }
+    },
+    {
+      "note": "a literal outranks a parameter",
+      "path": "/acme/items",
+      "expect": {
+        "route": "items",
+        "params": {}
+      }
+    },
+    {
+      "note": "two literals outrank a literal and a parameter",
+      "path": "/acme/items/new",
+      "expect": {
+        "route": "itemNew",
+        "params": {}
+      }
+    },
+    {
+      "note": "a parameter takes one segment",
+      "path": "/acme/items/r1",
+      "expect": {
+        "route": "item",
+        "params": {
+          "id": "r1"
+        }
+      }
+    },
+    {
+      "note": "literals compare case-insensitively",
+      "path": "/acme/ITEMS/r1",
+      "expect": {
+        "route": "item",
+        "params": {
+          "id": "r1"
+        }
+      }
+    },
+    {
+      "note": "the basename compares case-insensitively",
+      "path": "/ACME/items",
+      "expect": {
+        "route": "items",
+        "params": {}
+      }
+    },
+    {
+      "note": "trailing slashes are ignored",
+      "path": "/acme/items/r1//",
+      "expect": {
+        "route": "item",
+        "params": {
+          "id": "r1"
+        }
+      }
+    },
+    {
+      "note": "a query and a fragment are dropped",
+      "path": "/acme/items/r1/edit?tab=history#top",
+      "expect": {
+        "route": "edit",
+        "params": {
+          "id": "r1"
+        }
+      }
+    },
+    {
+      "note": "the parameter route takes what no literal does",
+      "path": "/acme/orders",
+      "expect": {
+        "route": "collection",
+        "params": {
+          "collection": "orders"
+        }
+      }
+    },
+    {
+      "note": "parameters are percent-decoded",
+      "path": "/acme/orders/o%201",
+      "expect": {
+        "route": "record",
+        "params": {
+          "collection": "orders",
+          "id": "o 1"
+        }
+      }
+    },
+    {
+      "note": "an encoded slash stays in one parameter",
+      "path": "/acme/items/a%2Fb",
+      "expect": {
+        "route": "item",
+        "params": {
+          "id": "a/b"
+        }
+      }
+    },
+    {
+      "note": "UTF-8 escapes decode",
+      "path": "/acme/items/%E2%82%AC",
+      "expect": {
+        "route": "item",
+        "params": {
+          "id": "€"
+        }
+      }
+    },
+    {
+      "note": "a path that does not decode is kept as it came",
+      "path": "/acme/items/%zz",
+      "expect": {
+        "route": "item",
+        "params": {
+          "id": "%zz"
+        }
+      }
+    },
+    {
+      "note": "an empty segment inside matches nothing",
+      "path": "/acme/items//edit",
+      "expect": {
+        "notFound": true
+      }
+    },
+    {
+      "note": "too many segments",
+      "path": "/acme/items/r1/edit/more",
+      "expect": {
+        "notFound": true
+      }
+    },
+    {
+      "note": "another workspace's path",
+      "path": "/other/items",
+      "expect": {
+        "notFound": true
+      }
+    },
+    {
+      "note": "a basename that only starts the same",
+      "path": "/acmex/items",
+      "expect": {
+        "notFound": true
+      }
+    },
+    {
+      "note": "a path without the leading slash",
+      "path": "acme/items",
+      "expect": {
+        "notFound": true
+      }
+    }
+  ]
+}

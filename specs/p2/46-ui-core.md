@@ -3,8 +3,8 @@
 > **Status:** 🟡 Spec reviewed (2026-11-28). §5 answered by Craig (2026-11-28): "Yes to all", each as
 > recommended (Q1 no fallback switch, Q2 the WASM budget of R56, Q3 the host's ICU, R33). Ready
 > for an implementer session (§7's three PRs). **Building:** §7 PR 1 (contracts and fixtures
-> against today's TS) merged; PR 2 (the Rust core) built, awaiting Craig's review, with PR 2b (the
-> key models and the core-only fixtures, §7 → What PR 2 recorded) next; PR 3 (the web switch) to come.
+> against today's TS) merged; PR 2 (the Rust core) merged; PR 2b (the key models and the core-only
+> fixtures, §7 → What PR 2b recorded) built, awaiting Craig's review; PR 3 (the web switch) to come.
 > **Repos:** kn-dev (new `kn-ui-core/`, `kn-protocol/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`
 > as the first native consumer, `scripts/`, `monorepo/`, `.github/`) ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W3) ·
@@ -91,7 +91,7 @@ unchanged across the web switch (§7 PR 3), plus the shared fixtures in four run
 | # | Rule | Source |
 |---|---|---|
 | R8 | **Sans-I/O.** The core is a state machine: `UiCore::handle(input) → Output { patches: [(session, render-patch.v1)], effects: [effect] }`. It never calls a host. Every port of ops/ui-portability, p2/45 and p8/02 §2.D is either an effect the core emits or a value the host passes in. Fixtures are therefore plain scripts of inputs and expected outputs (R48), and the same script runs in every runner. | p8/02 C2 |
-| R9 | **The effects** (`kn-protocol/schemas/ui/core-effect.v1.schema.json`), each with an `id` unique in the `UiCore`: <ul><li>`http {id, method, path, query, headers, body, timeoutMs}` — `path` is workspace-relative, `/api/…` or `/modules/…` (the host adds `/{slug}` and its origin); the core never names an origin, a scheme or a host. Its guard `timer` (R13) is the next effect after it. `headers` is a closed set: `If-Match`, `Content-Type`, `Accept` (JSON:API by default). Answer: `{status, headers (ETag, Location, Content-Type), body}` or `{failure: network \| timeout \| cancelled}`.</li><li>`upload {id, url, headers, file, timeoutMs}` — a presigned link from a kn-files answer (p2/45 R4); the one effect with a full URL, checked by R44.</li><li>`cancel {id}`.</li><li>`timer {id, afterMs}` → answer `{fired}`.</li><li>`navigate {route, params, replace}` and `openExternal {url, newTab, replace}` (ops/ui-portability R22, R23).</li><li>`toast {severity, text}`, `confirm {id, prompt}` → `{confirmed}`, `focus {node, field?}` (ops/ui-portability R19).</li><li>`files.pick {id, accept, maxBytes, multiple}` → `[{file, name, type, size}]`; `files.capture`, `files.save {name, type, data: {file} \| {url}}`, `files.share`; `scanner.scan`, `location.locate`, `ink.render` (p2/45 R1–R3) — each only when the host's context says it offers it.</li><li>`realtime.send {frame}` (R40).</li><li>`theme.apply {resolved}` (ops/ui-portability R21).</li><li>`signedOut {}` (R43).</li><li>`inert {session, action}`: a preview session's `navigate`, `submitForm` or `invoke` that did not run (p2/35 R15), so a builder can show it.</li></ul> A `file` is an opaque host handle (`f1`, `f2`…): **file bytes never enter the core.** The core decides limits from `size` before any read (ops/ui-portability R33). | ops/ui-portability R19–R23, R33; p2/45 R1–R4 |
+| R9 | **The effects** (`kn-protocol/schemas/ui/core-effect.v1.schema.json`), each with an `id` unique in the `UiCore`: <ul><li>`http {id, method, path, query, headers, body, timeoutMs}` — `path` is workspace-relative, `/api/…` or `/modules/…` (the host adds `/{slug}` and its origin); the core never names an origin, a scheme or a host. Its guard `timer` (R13) is the next effect after it. `headers` is a closed set: `If-Match`, `Content-Type`, `Accept` (JSON:API by default), `Idempotency-Key` (a module route's create or completion, a counter-derived UUID). Answer: `{status, headers (ETag, Location, Content-Type), body}` or `{failure: network \| timeout \| cancelled}`.</li><li>`upload {id, url, headers, file, timeoutMs}` — a presigned link from a kn-files answer (p2/45 R4); the one effect with a full URL, checked by R44.</li><li>`cancel {id}`.</li><li>`timer {id, afterMs}` → answer `{fired}`.</li><li>`navigate {route, params, replace}` and `openExternal {url, newTab, replace}` (ops/ui-portability R22, R23).</li><li>`toast {severity, text}`, `confirm {id, prompt}` → `{confirmed}`, `focus {node, field?}` (ops/ui-portability R19).</li><li>`files.pick {id, accept, maxBytes, multiple, digest?}` → `[{file, name, type, size, sha256?}]` (with `digest: "sha256"` the host hashes the file, so `kn.upload-button`'s create can send it without the bytes entering the core); `files.capture`, `files.save {name, type, data: {file} \| {url}}`, `files.share`; `scanner.scan`, `location.locate`, `ink.render` (p2/45 R1–R3) — each only when the host's context says it offers it.</li><li>`realtime.send {frame}` (R40).</li><li>`theme.apply {resolved}` (ops/ui-portability R21).</li><li>`signedOut {}` (R43).</li><li>`inert {session, action}`: a preview session's `navigate`, `submitForm` or `invoke` that did not run (p2/35 R15), so a builder can show it.</li></ul> A `file` is an opaque host handle (`f1`, `f2`…): **file bytes never enter the core.** The core decides limits from `size` before any read (ops/ui-portability R33). | ops/ui-portability R19–R23, R33; p2/45 R1–R4 |
 | R10 | **Values the host passes in**, never effects: `now` (UTC instant, on every `handle` call), the device zone, the locale, `calendar.week-start`, the container size class per session (p2/44 R2), the required renderer (`web`, `apple`, …) and the host's offered capabilities (`capture`, `share`, `scanner`, `location`, `ink`). A change is an input `context {…}`; open sessions re-resolve (a zone change re-resolves date ranges, p8/02 R26). | p2/43 R30; p8/02 R26, R37 |
 | R11 | **Two synchronous host functions** stay calls, because they are pure lookups with no I/O and their answers are needed mid-render: `format(spec) → text` and `plural(n) → category` (the `Locale` port, R33). Each binding offers them as a synchronous foreign function (uniffi sync callback; a JS import in WASM). They are the only calls from the core into a host. | p2/43 R33 |
 | R12 | **Async model and cancellation.** An effect that has an answer stays pending in the core until the answer, a `cancel`, or its timer. The core emits `cancel {id}` when the reason for a read goes away (a dependency changed, the node left the tree, the session closed, a realtime invalidation); a late answer to a cancelled or unknown id is dropped. A host may cancel on its own and answer `{failure: cancelled}`. | p2/29 R10; `controller.ts:759-762` |
@@ -402,6 +402,71 @@ after each):
      refetch, `manifest.changed`, `resize` and `context`, `$formula` bindings, preferences, the
      remaining logic vectors, the benches, the fuzz targets, the `Host` trait and `ViewSession`,
      the upload and `openExternal` emitters, and generated TS types.
+
+   **What PR 2b recorded** (implementer, 2026-11-29):
+   - **Coverage.** 99 render fixtures (29 of them `runners: ["core"]`) pass in Rust and on the
+     WASM, and `READY_WITH_THE_CORE` is empty: every key's model is the core's
+     (`render-models/<key>.v1`). The WASM is 2,877,353 bytes raw, 718,193 brotli, inside R56's
+     budget; `--remove-name-section` dropped its 2.3 MiB name section.
+   - **Contract additions.** `Idempotency-Key` joins the http header set. `files.pick` takes
+     `digest: "sha256"` and answers `sha256`. `files.save {id, path, name, maxBytes, timeoutMs}` is
+     answered like a request; the host downloads the path, so bytes never enter the core.
+     `upload`'s timeout is 600 s, and its 401 is not a sign-out. `open`'s target takes an optional
+     `query`. The host context gains `appearance {mode, density, prefersDark}`, and `theme.apply`'s
+     `resolved` is fully specified. Date styles gain `time`, `monthDay`, `monthYear`, `year`,
+     `weekday` and `full`.
+   - **The flattened manifest.** It carries `settings` (`edge.connect-origins`, `ui.tree.state`,
+     `ui.list.mode-choices`), `principal {id, permissions}`, `routes: [{name, path}]`, `theme` (the
+     `ui-themes` row or its attributes) and `messages`. A `manifest.changed` frame re-reads
+     `/api/ui/manifest`: one read at a time, read again if a change arrives mid-read, and a failed
+     read keeps the installed manifest.
+   - **Moved into the model.** Confirmations (a list's delete, a table's row action) live in the
+     model rather than in a `confirm` effect. Tree key presses, its row window and its search are
+     the core's. `filterText` is debounced by the core (300 ms); `search` is debounced by the
+     renderer. Chart ticks are width-free, because the core knows no pixels (R51). Hiding a legend
+     entry is a core event (`toggleSeries`), so the y domain follows it.
+   - **Order.** A serde_json map's order depends on the build: cedar-policy-core turns on
+     `preserve_order` in the workspace. So the core never relies on it. JSON it hands out as text
+     (a read's dedupe key, the rich-text control) is written with sorted members
+     (`json::canonical`). Trims past a cap (`ui.tree.state` past 200 trees, `ui.layout.collapsed`)
+     drop the smallest keys, not the oldest as the web did. Route ties go to manifest order; the
+     shell breaks ties by chrome group, then row.
+   - **$formula** runs on core-formula, each input typed as admission types it. The compile cache
+     holds 256 formulas per view, and a null input leaves the binding missing. There is no
+     compile-error fixture because admission refuses such a view.
+   - **Theme (R50).** `UiCore::theme()` (WASM `theme()`, FFI `theme()`) is the look at start.
+     `theme.apply` goes out only when an input changes the look, so the earlier fixtures are
+     unchanged. Scale and chart are always complete (`theme-scale-defaults.json`).
+   - **Rich text (R49).** A paste is the pure call `importHtml` (FFI `import_html`); the editor
+     inserts the result at its cursor. The control holds JSON text, and a refused document fails
+     at submit with `blocks.check.pattern`.
+   - **Routes (R36).** `matchRoute(path)` (FFI `match_route`) follows React Router's rules.
+     `ui/conformance/routes/match.json` (19 cases) also runs through React Router in
+     `kn-shell/src/router/match.test.ts`.
+   - **`resize`** stores the size class and patches nothing, since no node lays out by size class
+     yet.
+   - **FFI (R15).** There is one foreign `Host` per core, with generic calls `answer(effect)`,
+     `send(effect)` and `now()` rather than a method per effect kind, plus a `PatchSink`. `attach`
+     comes first, then the async `run`: a loop that keeps effects in flight concurrently and drops
+     the foreign future when `cancel` arrives. A `ViewSession` per open view provides `dispatch`,
+     `resize` and `close`. The tests run on a `futures` LocalPool, without tokio.
+   - **TS types** are generated from the schemas (`@kn/protocol`: RenderTree, RenderPatch,
+     CoreInput, CoreEffect and one `RenderModel<Key>` per model). A definition that is only a
+     `$ref` now aliases its target. `@kn/ui-core` re-exports them.
+   - **Fuzz (R62)** is `tests/fuzz_handle.rs`, not cargo-fuzz, which would need a nightly toolchain
+     and libFuzzer. It replays every fixture with seeded mutations of one input, 40 rounds on each
+     push and 2,000 nightly. It found three panics from indexing a JSON map that lacked a key, all
+     fixed.
+   - **Benches (R57, R58).** All five cases are in one file, `benches/core.rs`, not five; CI's
+     nightly job `UI core benches` enforces the thresholds; the timings are in
+     `reports/p2-46-ui-core-performance.md`. Three changes made the targets reachable: the settle
+     loop projects without models, sources reach the models borrowed, and cell texts are memoized.
+     **Design call for review:** `list_load_more` is held per input (the event to its patch, then
+     the page's answer to its patch: 5.6 and 5.0 ms here). `kn.data-table` draws every row, so the
+     two together take 10.6 ms. A row window in the table's model, as `kn.tree` has, would bring
+     the pair under 8 ms; that is a model contract change, so it waits for its own PR.
+   - **Still for PR 3:** the web host lacks `theme.apply`, `upload`, `files.*` and `focus`, and
+     the `Apple` job does not build the core yet.
 3. **The web switch and the deletion** (security). `ViewRuntime.tsx` renders the tree from a node
    store; the blocks take props and models from it; every effect runs through the web host; the
    TS controller, `check.ts`, `values.ts`, `aggregate.ts`, `formula.ts`, `fields.ts`'s rules,

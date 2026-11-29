@@ -13,6 +13,9 @@
     "wasm",
     "README.md"
   ],
+  "dependencies": {
+    "@kn/protocol": "workspace:*"
+  },
   "engines": {
     "node": ">=24"
   }

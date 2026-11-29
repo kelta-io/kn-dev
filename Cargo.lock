@@ -4331,14 +4331,19 @@ dependencies = [
  "core-views",
  "jiff",
  "jiff-tzdb",
+ "kn-rich-text",
+ "num-bigint",
  "regex",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
 name = "kn-ui-core-ffi"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "futures",
  "kn-ui-core",
  "serde_json",
  "uniffi",

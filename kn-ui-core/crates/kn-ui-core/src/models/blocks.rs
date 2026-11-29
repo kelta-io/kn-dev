@@ -1,0 +1,275 @@
+//! Blocks with their own reads (kn-dev spec p2/46 R25): the keys whose model the core keeps from
+//! requests of their own, not from a view source. Each mounted node starts its reads once
+//! (`Controller::mount_blocks`), its answers come back by node and step, and its events are the
+//! core's. A block's requests go through egress (R44), so a refused path emits nothing.
+
+use serde_json::{Map, Value};
+
+use crate::controller::{Controller, Env};
+use crate::io::{Io, Reply};
+use crate::models::{
+    favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
+    record_list, record_page, row_actions, tree_block, upload_button,
+};
+
+/// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
+pub(crate) fn has_reads(key: &str) -> bool {
+    matches!(
+        key,
+        "kn.favorite-toggle"
+            | "kn.menu-tree"
+            | "kn.record-list"
+            | "kn.tree"
+            | "kn.upload-button"
+            | "kn.record-detail"
+            | "kn.record-field"
+            | "kn.record-header"
+            | "kn.record-section"
+            | "kn.related-list"
+            | "kn.record-form"
+            | "kn.record-control"
+            | "kn.record-input"
+            | "kn.data-table"
+            | "kn.module-route-button"
+            | "kn.chart"
+    )
+}
+
+/// The block's model members.
+pub(crate) fn block_model(
+    controller: &Controller,
+    node: &str,
+    key: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Value {
+    match key {
+        "kn.favorite-toggle" => favorites::model(controller, node, props, env),
+        "kn.menu-tree" => menu_tree::model(controller, node),
+        "kn.record-list" => record_list::model(controller, node, props, env),
+        "kn.tree" => tree_block::model(controller, node, props),
+        "kn.upload-button" => upload_button::model(controller, node, props, env),
+        "kn.record-detail" => record_detail::model(controller, node, props, env),
+        "kn.record-field" => record_page::field_model(controller, node, props, env),
+        "kn.record-header" => record_page::header_model(controller, node, props, env),
+        "kn.record-section" => record_page::section_model(controller, node, props, env),
+        "kn.related-list" => record_page::related_list_model(controller, node, props, env),
+        "kn.record-form" => record_form::model(controller, node, props, env),
+        "kn.record-control" => record_form::control(controller, node, props, env),
+        "kn.record-input" => record_input::model(controller, node, props, env),
+        "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        // Its row actions join the source's model (`row_actions::with_row_actions`).
+        _ => Value::Null,
+    }
+}
+
+/// Whether a block reads again from the start when its props change, or on `$retry` after its
+/// read failed: the blocks whose reads its props name.
+pub(crate) fn restarts(key: &str) -> bool {
+    matches!(
+        key,
+        "kn.favorite-toggle"
+            | "kn.menu-tree"
+            | "kn.record-list"
+            | "kn.tree"
+            | "kn.record-detail"
+            | "kn.related-list"
+            | "kn.record-form"
+            | "kn.record-input"
+    )
+}
+
+/// A newly shown block's first reads.
+pub(crate) fn start(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    props: &Map<String, Value>,
+) {
+    match key {
+        "kn.favorite-toggle" => favorites::start(controller, io, env, node, props),
+        "kn.menu-tree" => menu_tree::start(controller, io, node, props),
+        "kn.record-list" => record_list::start(controller, io, env, node, props),
+        "kn.tree" => tree_block::start(controller, io, env, node, props),
+        "kn.record-detail" => record_detail::start(controller, io, env, node, props),
+        "kn.related-list" => record_page::related_start(controller, io, env, node, props),
+        "kn.record-form" => record_form::start(controller, io, env, node, props),
+        "kn.record-input" => record_input::start(controller, io, node, props),
+        _ => {}
+    }
+}
+
+/// A block's answer.
+pub(crate) fn answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+    reply: &Reply,
+) {
+    match key {
+        "kn.favorite-toggle" => favorites::answered(controller, io, env, node, step, reply),
+        "kn.menu-tree" => menu_tree::answered(controller, io, env, node, step, reply),
+        "kn.record-list" => record_list::answered(controller, io, env, node, step, reply),
+        "kn.tree" => tree_block::answered(controller, io, env, node, step, reply),
+        "kn.upload-button" => upload_button::answered(controller, io, env, node, step, reply),
+        "kn.record-detail" => record_detail::answered(controller, io, env, node, step, reply),
+        "kn.record-section" => record_page::section_answered(controller, io, node, step, reply),
+        "kn.related-list" => {
+            record_page::related_list_answered(controller, io, env, node, step, reply);
+        }
+        "kn.record-form" => record_form::answered(controller, io, env, node, step, reply),
+        "kn.record-input" => record_input::answered(controller, io, node, step, reply),
+        "kn.data-table" => row_actions::answered(controller, io, env, node, step, reply),
+        "kn.module-route-button" => {
+            module_route_button::answered(controller, io, env, node, step, reply);
+        }
+        _ => {}
+    }
+}
+
+/// A shared catalog the block waited on answered.
+pub(crate) fn resume(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+) {
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    match key {
+        "kn.record-list" => record_list::resume(controller, io, env, node, &props),
+        "kn.record-detail" => {
+            record_detail::resume(controller, io, env, node, &props);
+            record_page::related_resume(controller, io, env, node);
+        }
+        "kn.related-list" => record_page::related_resume(controller, io, env, node),
+        "kn.record-form" => record_form::resume(controller, io, env, node, &props),
+        _ => {}
+    }
+}
+
+/// A collection the block holds changed (R40).
+pub(crate) fn changed(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    collection: &str,
+    record: Option<&str>,
+) {
+    match key {
+        "kn.tree" => tree_block::changed(controller, io, env, node, collection, record),
+        "kn.record-list" => record_list::changed(controller, io, env, node),
+        "kn.record-detail" => record_detail::changed(controller, io, env, node, record),
+        "kn.related-list" => record_page::related_resume(controller, io, env, node),
+        _ => {}
+    }
+}
+
+/// A block's own timer fired.
+pub(crate) fn fired(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+) {
+    match key {
+        "kn.tree" => tree_block::fired(controller, io, env, node, step),
+        "kn.record-list" => record_list::fired(controller, io, env, node, step),
+        _ => {}
+    }
+}
+
+/// A block's `files.pick` answer.
+pub(crate) fn picked(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+    files: &[Value],
+) {
+    if key == "kn.upload-button" && step == "pick" {
+        upload_button::picked(controller, io, env, node, files);
+    }
+}
+
+/// A block's event; `true` when the block took it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    props: &Map<String, Value>,
+    name: &str,
+    payload: &Value,
+) -> bool {
+    match key {
+        "kn.favorite-toggle" => favorites::event(controller, io, env, node, props, name),
+        "kn.menu-tree" => menu_tree::event(controller, io, node, props, name, payload),
+        "kn.record-list" => record_list::event(controller, io, env, node, props, name, payload),
+        "kn.tree" => tree_block::event(controller, io, env, node, props, name, payload),
+        "kn.upload-button" => upload_button::event(controller, io, env, node, props, name),
+        "kn.record-detail" => record_detail::event(controller, io, env, node, props, name, payload),
+        "kn.record-field" => {
+            record_page::field_event(controller, io, env, node, props, name, payload)
+        }
+        "kn.record-section" => record_page::section_event(controller, io, env, node, props, name),
+        "kn.related-list" => {
+            record_page::related_list_event(controller, io, env, node, props, name, payload)
+        }
+        "kn.record-form" => record_form::event(controller, io, env, node, props, name, payload),
+        "kn.record-control" => {
+            record_form::control_event(controller, io, env, node, props, name, payload)
+        }
+        "kn.record-input" => record_input::event(controller, io, node, props, name, payload),
+        "kn.module-route-button" => {
+            module_route_button::event(controller, io, env, node, props, name)
+        }
+        "kn.chart" if name == "toggleSeries" => {
+            let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
+            {
+                crate::models::chart::SourceData::Ready(result) => {
+                    crate::models::chart::chart_series(result, &Value::Object(props.clone()))
+                        ["series"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|one| one["id"].as_str().map(str::to_owned))
+                        .collect()
+                }
+                _ => return true,
+            };
+            let hidden = crate::models::chart_axes::hidden_of(controller.local(node, "hidden"));
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Some(next) = crate::models::chart_axes::toggled(&hidden, &ids, id) {
+                let next = Value::Array(next.into_iter().map(Value::from).collect());
+                controller.set_local(io, node, "hidden", next);
+            }
+            true
+        }
+        "kn.data-table" => {
+            let data = crate::project::source_data(controller, props.get("source"));
+            let crate::models::chart::SourceData::Ready(result) = data else {
+                return false;
+            };
+            let rows = crate::models::data_table::rows_of(result).to_vec();
+            row_actions::event(controller, io, env, node, props, &rows, name, payload)
+        }
+        _ => false,
+    }
+}

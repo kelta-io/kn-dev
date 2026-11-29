@@ -16,6 +16,7 @@
   "$defs": {
     "effectId": { "type": "string", "pattern": "^e[1-9][0-9]{0,18}$", "description": "An effect of one `UiCore`, from a counter." },
     "params": { "type": "object", "additionalProperties": { "type": "string" } },
+    "query": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The route's query (spec p2/46 R36): a views-mode `kn.record-list` reads its URL state from it." },
     "sizeClass": { "enum": ["compact", "regular", "wide"] },
     "open": {
       "type": "object",
@@ -30,13 +31,13 @@
               "type": "object",
               "required": ["view"],
               "additionalProperties": false,
-              "properties": { "view": { "type": "string" }, "params": { "$ref": "#/$defs/params" } }
+              "properties": { "view": { "type": "string" }, "params": { "$ref": "#/$defs/params" }, "query": { "$ref": "#/$defs/query" } }
             },
             {
               "type": "object",
               "required": ["route"],
               "additionalProperties": false,
-              "properties": { "route": { "type": "string" }, "params": { "$ref": "#/$defs/params" } }
+              "properties": { "route": { "type": "string" }, "params": { "$ref": "#/$defs/params" }, "query": { "$ref": "#/$defs/query" } }
             }
           ]
         },
@@ -108,7 +109,8 @@
                       "file": { "type": "string", "pattern": "^f[1-9][0-9]{0,18}$" },
                       "name": { "type": "string" },
                       "type": { "type": "string" },
-                      "size": { "type": "integer", "minimum": 0 }
+                      "size": { "type": "integer", "minimum": 0 },
+                      "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The file's SHA-256, when the pick asked for `digest: \"sha256\"`." }
                     }
                   }
                 }
@@ -129,7 +131,7 @@
       "type": "object",
       "required": ["kind", "session", "generation", "node", "name"],
       "additionalProperties": false,
-      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`. An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
+      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
       "properties": {
         "kind": { "const": "event" },
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
@@ -181,7 +183,7 @@
       "type": "object",
       "required": ["now", "timeZone", "locale", "renderer"],
       "additionalProperties": false,
-      "description": "R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, and the workspace slug (only to read server links; no effect names it).",
+      "description": "R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), and the appearance theme resolution reads (R50).",
       "properties": {
         "now": { "type": "string", "format": "date-time" },
         "timeZone": { "type": "string" },
@@ -193,7 +195,17 @@
           "items": { "enum": ["capture", "share", "scanner", "location", "ink"] },
           "uniqueItems": true
         },
-        "slug": { "type": "string" }
+        "slug": { "type": "string" },
+        "appearance": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What theme resolution reads besides the manifest's theme (R50, kn-dev spec p2/23 R1, R2, R7): the caller's own `ui.theme.mode` and `ui.density` values, which the host reads and writes, and whether the platform prefers dark. An unknown value is no value.",
+          "properties": {
+            "mode": { "type": "string" },
+            "density": { "type": "string" },
+            "prefersDark": { "type": "boolean" }
+          }
+        }
       }
     }
   }

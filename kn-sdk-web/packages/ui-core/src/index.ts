@@ -3,19 +3,42 @@
  * committed WASM on demand (importing the package fetches nothing); `createDriver` runs it.
  */
 import type { CoreHandle } from './driver.ts';
+import type { CoreLocale } from './locale.ts';
 
 export { type CoreHandle, createDriver, type Driver, type DriverOptions } from './driver.ts';
 export { execute, externalAllowed, type Host, pathAllowed } from './host/index.ts';
-export type { AnswerResult, CoreEffect, CoreInput, CoreOutput, HttpEffect, RenderPatch } from './types.ts';
+export { type CoreLocale, type FormatSpec, formatSpec, intlLocale, pluralOf } from './locale.ts';
+export type {
+  AnswerResult,
+  CoreEffect,
+  CoreInput,
+  CoreOutput,
+  HttpEffect,
+  RenderPatch,
+  RenderTree,
+  RenderTreeNode,
+} from './types.ts';
 
-/** One workspace's core over the catalog (an array of entries), the UI manifest and R10's context. */
+/**
+ * One workspace's core over the catalog (an array of entries), the UI manifest and R10's context.
+ * `locale` draws every display text (R11: `intlLocale(tag)` on the web); without one the core uses
+ * the fixture locale `x-fixture` (R52), for tests.
+ */
 export async function loadUiCore(
   catalog: unknown,
   manifest: unknown,
   context: unknown,
   bytes?: Uint8Array,
-): Promise<CoreHandle & { tree(session: string): string | undefined }> {
+  locale?: CoreLocale,
+): Promise<
+  CoreHandle & {
+    tree(session: string): string | undefined;
+    theme(): string;
+    matchRoute(path: string): string;
+    importHtml(html: string): string;
+  }
+> {
   const module = await import('../wasm/kn_ui_core_wasm.js');
   await module.default(bytes === undefined ? {} : { module_or_path: bytes.slice() });
-  return new module.UiCore(JSON.stringify(catalog), JSON.stringify(manifest), JSON.stringify(context));
+  return new module.UiCore(JSON.stringify(catalog), JSON.stringify(manifest), JSON.stringify(context), locale);
 }

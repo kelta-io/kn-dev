@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-header.v1.schema.json",
+  "title": "kn.record-header render model v1",
+  "description": "The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "noRecord",
+            "loading"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "title",
+        "avatar",
+        "meta"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ready"
+        },
+        "title": {
+          "type": "string"
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "meta": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

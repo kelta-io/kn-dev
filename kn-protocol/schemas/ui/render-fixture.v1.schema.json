@@ -46,9 +46,40 @@
       "additionalProperties": false,
       "description": "The parts of the UI manifest and message catalog the fixture uses.",
       "properties": {
-        "messages": { "type": "object", "additionalProperties": { "type": "string" } },
+        "messages": {
+          "type": "object",
+          "description": "`ui-messages` texts by key; a plural message is one text per CLDR category the host's `plural` names (`other` required).",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["other"],
+                "additionalProperties": false,
+                "properties": {
+                  "zero": { "type": "string" },
+                  "one": { "type": "string" },
+                  "two": { "type": "string" },
+                  "few": { "type": "string" },
+                  "many": { "type": "string" },
+                  "other": { "type": "string" }
+                }
+              }
+            ]
+          }
+        },
         "moduleRoutes": { "type": "array", "items": { "type": "object" } },
         "routes": { "type": "array", "items": { "type": "object" } },
+        "principal": {
+          "type": "object",
+          "description": "The caller (`GET /api/me?include=permissions`, flattened): `id` the user id (a level filter's `$user`), `permissions` its `principal-permissions` attributes. A renderer never reads a permission (R51); the core does (field visibility, R7).",
+          "properties": { "id": { "type": "string" }, "permissions": { "type": "object" } }
+        },
+        "settings": {
+          "type": "object",
+          "description": "The client settings the manifest carries (R36), by name: `edge.connect-origins` (the origins an `upload` may go to).",
+          "properties": { "edge.connect-origins": { "type": "array", "items": { "type": "string", "pattern": "^https://" } } }
+        },
         "adapters": {
           "type": "object",
           "additionalProperties": false,

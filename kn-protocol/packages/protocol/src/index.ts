@@ -414,6 +414,63 @@ export type ShellConfig = {
 };
 
 /**
+ * Render tree v1
+ *
+ * The shared UI core's output for one view session (kn-dev spec p2/46 R20–R30): nodes by stable id, each with its catalog key, resolved props, a derived model, slots, accessibility and a test id. A renderer draws it and decides no data: no binding, definition, schema or permission reaches it. It crosses every binding as UTF-8 JSON text. No secret, bearer value, grant list or descriptor is ever in a tree (R30).
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json`.
+ */
+export type RenderTree = {
+  contractVersion: 1;
+  session: RenderTreeSessionId;
+  generation: RenderTreeGeneration;
+  /** The admitted view; both null while the render read is pending or refused. */
+  view: {
+    name: string | null;
+    contentHash: string | null;
+  };
+  root: RenderTreeRoot;
+};
+
+/**
+ * Render patch v1
+ *
+ * One ordered list of changes to a session's render tree (kn-dev spec p2/46 R31, R32), applied in order. Structural ops name nodes by id; value ops change members inside one node with RFC 6902 `add`, `remove` and `replace` and a pointer relative to the node. A value op never reaches into `slots`: children move only by structural ops. One `handle` call yields at most one patch per session, naming only what changed. A `replace` of `$root` starts the patch's `generation`; the renderer clears dialogs and focus first and drops any later patch of an older generation (R34).
+ *
+ * The core's diff, which every runner reproduces: a root whose generation moved is one `replace` of `$root`. Otherwise each pair of nodes with one id is compared: another `kind` or `key` is a `replace` of the node; else the members other than `slots` are compared as JSON (an object member gone is `remove`, a new one `add`, a changed one compared inside; an array that only grew is one `add` at `-` per new item; another array of the same length is compared item by item; any other array, and any changed scalar, is one `replace`), then each slot: children no longer there are removed (`remove {id}`, in old order), then the new children are walked in order, each one either compared in place, moved to its index (`move`) and compared, or inserted (`insert`).
+ *
+ * Source: `schemas/ui/render-patch.v1.schema.json`.
+ */
+export type RenderPatch = {
+  session: RenderTreeSessionId;
+  generation: RenderTreeGeneration;
+  /** Present exactly when the patch replaces `$root` and so starts its generation: the tree's new `view`. */
+  view?: {
+    name: string | null;
+    contentHash: string | null;
+  };
+  ops: RenderPatchOp[];
+};
+
+/**
+ * UI core input v1
+ *
+ * What a host hands the shared UI core in one `handle` call (kn-dev spec p2/46 R8, R10, R36–R43): an open, an answer to an effect, a renderer's event, a realtime frame, a context change, a manifest, a resize or a close. The core answers each with at most one patch per session and a list of effects (`core-effect.v1`). `now` (a UTC instant) is passed with every call, never read by the core.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json`.
+ */
+export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | CoreInputClose | CoreInputResize | CoreInputContext | CoreInputManifest | CoreInputRealtime);
+
+/**
+ * UI core effect v1
+ *
+ * A request from the shared UI core to its host (kn-dev spec p2/46 R9): the core does no I/O and asks for it here. Each effect that has an answer carries an `id` unique in the `UiCore`; the host answers with `core-input.v1` `answer`. File bytes never enter the core: a `file` is an opaque host handle. No effect ever carries a token (R30, R43); the host's `http`, `upload` and socket add credentials.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json`.
+ */
+export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectFiles | CoreEffectDevice | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
+
+/**
  * CLI manifest v1
  *
  * The kn-cli release image's `GET /cli/manifest.json` (kn-dev spec p5/19 C22, C23): the build the platform serves, and for each target the path-absolute path of its binary under `/cli/releases/`, its SHA-256 and its size. `kelta update` and `install.sh` read it and check the downloaded binary's digest before installing it (C24, C26); kn-dev's `distribution.py` pins each target's digest from it (C23). The image writes it at build time and serves it with `Cache-Control: no-cache`.
@@ -1590,6 +1647,915 @@ export type ClaimLinkDocument = JsonApiDocumentResourceDocument & {
   [key: string]: unknown;
 };
 
+/**
+ * kn.chart render model v1
+ *
+ * The `model` of a `kn.chart` node (kn-dev spec p2/43 R13–R18, p2/46 R25, R33): where its source stands and, once it answered, the series model of `chart/series.json` with each display text formatted (`texts` beside `raw`, an x value's `text`), `empty` (R17) and the data of the accessible summary (R18). The ticks are the core's without pixels (`xAxis`, `yScales`: every choice a size would pick from); the geometry (pixels, paths, the cursor) is the renderer's, from its measured size; the words (`blocks.chart.*`) are its messages. The renderer sends `toggleSeries {id}` for the legend (`hidden`, at least one series stays shown).
+ *
+ * Source: `schemas/ui/render-models/kn.chart.v1.schema.json`.
+ */
+export type RenderModelChart = Record<string, unknown> & ({
+  data?: "pending" | "error";
+} | {
+  data: "ready";
+  series: ({
+    id: string;
+    /** Null for an empty series key: the renderer's `blocks.chart.emptyKey`. */
+    label: string | null;
+    empty: boolean;
+    measure?: number;
+    key?: unknown;
+    format?: Record<string, unknown>;
+    values: (number | null)[];
+    raw: unknown[];
+    texts: string[];
+  })[];
+  xValues: ({
+    key: unknown;
+    label: string | null;
+    empty: boolean;
+    time: number | null;
+    /** Null for an empty key: the renderer's `blocks.chart.emptyKey`. */
+    text: string | null;
+  })[];
+  truncated: (null | {
+    series: {
+      shown: number;
+      total: number;
+    };
+    points: {
+      shown: number;
+      total: number;
+    };
+  });
+  empty: boolean;
+  summary: {
+    kind: "bar" | "line" | "area";
+    series: unknown[];
+    pointCount: number;
+    first: unknown;
+    last: unknown;
+  };
+  /** Series ids the legend hid (p2/43 R19): not drawn and not in the y domain. */
+  hidden: string[];
+  /** p2/43 R16: `bucket` the answer's `timeBucket`, else the smallest gap between instants (null on a category axis); `labels` one per x value, a time one formatted for the bucket (datetime styles `time`, `monthDay`, `monthYear`, `year`), a category one the x value's text (null for an empty key); `steps` tick index lists finest first: every x value, then each calendar step whose boundaries in the view's zone give two ticks or more. The renderer shows the first that fits its width (one tick per 72 px), else every n-th x value. */
+  xAxis: {
+    bucket: null | "minute" | "hour" | "day" | "week" | "month" | "quarter" | "year";
+    labels: (string | null)[];
+    steps: number[][];
+  };
+  /** For each tick count 2 to 8 in order, the nice step's ticks over the shown series' domain (0 always in it; a stacked bar or area by its positive and negative sums), each value with its label in the first shown series' format. The renderer takes the count its plot height fits (one per 40 px). */
+  yScales: {
+    count: number;
+    min: number;
+    max: number;
+    ticks: {
+      value: number;
+      label: string;
+    }[];
+  }[];
+});
+
+/**
+ * kn.choice-input render model v1
+ *
+ * The `model` of a `kn.choice-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the chosen option's value; `null` while the entry has none. The renderer shows it and sends `change {value}`; it never keeps a value of its own.
+ *
+ * Source: `schemas/ui/render-models/kn.choice-input.v1.schema.json`.
+ */
+export type RenderModelChoiceInput = {
+  value: string | null;
+};
+
+/**
+ * kn.data-table render model v1
+ *
+ * The `model` of a `kn.data-table` node (kn-dev spec p4/16 G2, p2/46 R25, R33): where its source stands and, once it answered, its rows (key, cells as raw value, text and tone, chosen), whether rows can be chosen, the row actions' labels, each row's usable actions and a waiting confirmation, and the source's paging. The renderer sends `selectRow {key}`, `loadMore`, `rowAction {key, action}`, `confirmAction` and `cancelAction`; the words (`blocks.dataTable.*`) are its messages.
+ *
+ * Source: `schemas/ui/render-models/kn.data-table.v1.schema.json`.
+ */
+export type RenderModelDataTable = Record<string, unknown> & ({
+  data?: "pending" | "error";
+} | {
+  data: "ready";
+  rows: ({
+    /** The row key's text (`rowKey`); null when the row has none. `selectRow` names a row by it. */
+    key: string | null;
+    cells: ({
+      /** The value at the column's path; null when missing. */
+      raw: unknown;
+      /** Plain text: the host's format of the core's spec, or the value as text when its format cannot read it; empty for null. */
+      text: string;
+      /** A status column's badge tone; null otherwise. */
+      tone: null | "neutral" | "success" | "warning" | "danger" | "primary";
+    })[];
+    selected: boolean;
+    /** The row actions this row can take, by their index in `rowActions` (`rowAction {key, action}` runs one): a `navigate` the row has every param of, a `moduleRoute` the manifest lists for this caller with a value for each `*` of its path. None on a row without a key. */
+    actions: ({
+      action: number;
+      label: string;
+      busy: boolean;
+      /** The last call's failure: the module's message for its code, the detail, or the generic one. */
+      error: string | null;
+    })[];
+  })[];
+  /** The table has a `select` entry. */
+  selectable: boolean;
+  actions: ({
+    kind: "navigate" | "moduleRoute";
+    label: string;
+  })[];
+  paging: {
+    more: boolean;
+    loading: boolean;
+    failed: boolean;
+  };
+  /** A row action with `confirm` waiting on its question: `confirmAction` runs it, `cancelAction` withdraws it. */
+  confirm: (null | {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    key: string;
+    action: number;
+  });
+});
+
+/**
+ * kn.date-range-input render model v1
+ *
+ * The `model` of a `kn.date-range-input` node (kn-dev spec p2/43 R27–R32, p2/46 R25): the offered presets with their copy and which is chosen, how many are buttons (the rest a menu), the chosen key (`custom` for a hand-set range), whether a hand-set range is allowed, the editor's texts for `from` and `to` in the view's zone, and the hand-set range's problem key. The renderer sends `choose {preset}`, `applyCustom {from, to}` (the editor's texts) and `refresh`; the core resolves, checks and writes every entry in one commit.
+ *
+ * Source: `schemas/ui/render-models/kn.date-range-input.v1.schema.json`.
+ */
+export type RenderModelDateRangeInput = {
+  presets: ({
+    key: string;
+    /** The preset's ui-messages copy; null without it (the renderer's `blocks.dateRange.presetKey`). */
+    text: string | null;
+    selected: boolean;
+  })[];
+  inline: number;
+  selected: string | null;
+  custom: boolean;
+  granularity: "date" | "datetime";
+  /** `YYYY-MM-DD`, or the local `YYYY-MM-DDTHH:mm`; empty without a bound. */
+  from: string;
+  to: string;
+  /** A message key: `blocks.dateRange.order` after a hand-set range whose from is not before its to. */
+  problem: string | null;
+};
+
+/**
+ * kn.favorite-toggle render model v1
+ *
+ * The `model` of a `kn.favorite-toggle` node (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's `ui-menus` row itself. `shown` is false without a `route` (the renderer draws nothing); `status` is the menu read's; `active` whether the row holds this route and params; `pending` while a write runs; `failed` after one failed (`blocks.favorite.failed`). The renderer sends `toggle`; the label (`blocks.favorite.add` or `.remove`) is its message.
+ *
+ * Source: `schemas/ui/render-models/kn.favorite-toggle.v1.schema.json`.
+ */
+export type RenderModelFavoriteToggle = {
+  shown: boolean;
+  status: "none" | "pending" | "ready" | "error";
+  active: boolean;
+  pending: boolean;
+  failed: boolean;
+};
+
+/**
+ * kn.html-document render model v1
+ *
+ * The `model` of a `kn.html-document` node (kn-dev spec p4/16 G8, p2/46 R25, R44): `document` is the whole frame document the core built (its CSP, no referrer, the fixed style, the server's sanitized HTML), shown as given in a frame that can do nothing (the web's `sandbox=""`; a native content-only web view, scripts and network off). `blockedImages` counts the parked remote images; the renderer offers Load images (`blocks.htmlDocument.*`) while `imagesLoaded` is false and sends `loadImages`.
+ *
+ * Source: `schemas/ui/render-models/kn.html-document.v1.schema.json`.
+ */
+export type RenderModelHtmlDocument = {
+  document: string;
+  height: number;
+  blockedImages: number;
+  imagesLoaded: boolean;
+};
+
+/**
+ * kn.interval-tree render model v1
+ *
+ * The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`.
+ *
+ * Source: `schemas/ui/render-models/kn.interval-tree.v1.schema.json`.
+ */
+export type RenderModelIntervalTree = {
+  data: "pending" | "error" | "ready";
+  empty?: boolean;
+  rows?: {
+    key: string;
+    label: string;
+    depth: number;
+    duration: number;
+    durationText: string;
+    left: number;
+    width: number;
+    selected: boolean;
+  }[];
+  span?: number;
+  ticks?: {
+    at: number;
+    text: string;
+  }[];
+  selectable?: boolean;
+};
+
+/**
+ * kn.menu-tree render model v1
+ *
+ * The `model` of a `kn.menu-tree` node (kn-dev spec p2/22 → Editor, p2/46 R25): the core reads the `ui-menus` row (with its ETag), the routes and the collections, and keeps the draft. `data` is the row read's status (`error`: the renderer offers `$retry`). When ready, `rows` are the items in display order, each with its `key`, `level` (1, or 2 in a group: the tree pattern), `kind`, `label`, `route` and its `params` (the route's `:parameters`, each with its value), `source`, `action`, which moves it can make, and the `errors` a refused save put at it; `summary` holds the rest. `dirty` when the draft differs from the row; `saving` while a save runs. `routes` and `collections` offer the pickers (`name`, `title`); `kinds`, `sources` and `actions` the choices. The renderer sends `add {kind}`, `setKind`, `setLabel`, `setRoute`, `setParam {name, value}`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent` and `remove`, each with the item's `{key}`, and `save`. Its words are the `blocks.menu.*` messages.
+ *
+ * Source: `schemas/ui/render-models/kn.menu-tree.v1.schema.json`.
+ */
+export type RenderModelMenuTree = {
+  data: "pending" | "error" | "ready";
+  rows?: ({
+    key: string;
+    level: 1 | 2;
+    kind: "link" | "group" | "source" | "action";
+    label: string | null;
+    route: string | null;
+    params: {
+      name: string;
+      value: string;
+    }[];
+    source: string | null;
+    action: string | null;
+    canMoveUp: boolean;
+    canMoveDown: boolean;
+    canIndent: boolean;
+    canOutdent: boolean;
+    errors: RenderModelMenuTreeStrings;
+  })[];
+  summary?: RenderModelMenuTreeStrings;
+  dirty?: boolean;
+  saving?: boolean;
+  routes?: RenderModelMenuTreeChoice[];
+  collections?: RenderModelMenuTreeChoice[];
+  kinds?: RenderModelMenuTreeStrings;
+  sources?: RenderModelMenuTreeStrings;
+  actions?: RenderModelMenuTreeStrings;
+};
+
+/**
+ * kn.module-route-button render model v1
+ *
+ * The `model` of a `kn.module-route-button` node (kn-dev spec p4/12 C20, p2/46 R25, R44): `shown` only when the manifest lists the route's `POST` for this caller. The renderer sends `click`; with a `confirm` prop the core asks first (`confirm`, `cancel`). `busy` while the call runs and after a redirect went out (the page is leaving); `error` the module's message for its code, the detail, or the generic failure.
+ *
+ * Source: `schemas/ui/render-models/kn.module-route-button.v1.schema.json`.
+ */
+export type RenderModelModuleRouteButton = ({
+  shown: false;
+} | {
+  shown: true;
+  busy: boolean;
+  error: string | null;
+  confirm: RenderModelModuleRouteButtonConfirm;
+});
+
+/**
+ * kn.property-list render model v1
+ *
+ * The `model` of a `kn.property-list` node (kn-dev spec p4/16 G9, p2/46 R25): the pairs of its `value` (an object's entries, or a list's `{key, value}` items) sorted by name, each value as plain text. No pairs: the renderer shows `blocks.propertyList.empty`.
+ *
+ * Source: `schemas/ui/render-models/kn.property-list.v1.schema.json`.
+ */
+export type RenderModelPropertyList = {
+  pairs: {
+    name: string;
+    value: string;
+  }[];
+};
+
+/**
+ * kn.record-control render model v1
+ *
+ * The `model` of a `kn.record-control` node (kn-dev spec p2/34 R11, p2/46 R46): its nearest `kn.record-form`'s control for one field, with the view's `label`, `help`, `required` and `span`; its `change` and `search` events go to the form. `readOnly` shows the value alone (a field the caller may not change, or `readOnly`, on an existing record); `hidden` a field the caller may not read, or may not change on a new record; `unknown` (with `errorText`) a field the collection lacks, or a control outside a form.
+ *
+ * Source: `schemas/ui/render-models/kn.record-control.v1.schema.json`.
+ */
+export type RenderModelRecordControl = ({
+  status: "loading" | "hidden";
+} | {
+  status: "unknown";
+  errorText: string;
+} | {
+  status: "readOnly";
+  field: string;
+  label: string;
+  span: number;
+  value: RenderModelRecordListDisplay;
+} | {
+  field: string;
+  label: string;
+  renderer: string;
+  value: unknown;
+  error: string | null;
+  required: boolean;
+  help: string | null;
+  disabled: boolean;
+  options?: RenderModelRecordFormOption[];
+  free?: boolean;
+  reference?: {
+    collection: string;
+    selectedLabel: string | null;
+    placeholder: string;
+    status: "idle" | "loading" | "ready" | "error";
+    options: RenderModelRecordFormOption[];
+  };
+  status: "ready";
+  span: number;
+});
+
+/**
+ * kn.record-detail render model v1
+ *
+ * The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}`. Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's. `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).
+ *
+ * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json`.
+ */
+export type RenderModelRecordDetail = {
+  status: "loading" | "ready" | "error";
+  loadingText?: string;
+  error?: RenderModelRecordListError;
+  title?: string;
+  approval?: {
+    label: string;
+    locked: boolean;
+    lockedLabel: string | null;
+  };
+  edit?: ({
+    label: string;
+    link: RenderModelRecordListLink;
+  } | null);
+  menu?: {
+    key: string;
+    label: string;
+    tone?: "danger";
+  }[];
+  menuLabel?: string;
+  fields?: RenderModelRecordDetailField[];
+  relatedLists?: RenderModelRecordDetailRelatedList[];
+  tab?: string;
+  tabsLabel?: string;
+  groups?: {
+    name: string;
+    label: string;
+  }[];
+  rail?: boolean;
+  railLabel?: string;
+  conflict?: {
+    title: string;
+    description: string;
+    keepEditing: string;
+    reload: string;
+  };
+  deleting?: {
+    key: string;
+    stage: "confirm" | "cascade";
+    title: string;
+    description: string;
+    confirmLabel: string;
+    busy: boolean;
+    error: ({
+      title: string;
+      detail: string | null;
+      requestId: string | null;
+    } | null);
+  };
+};
+
+/**
+ * kn.record-field render model v1
+ *
+ * The `model` of a `kn.record-field` node (kn-dev spec p2/34 R6, p2/46 R27): one field of the nearest `kn.record-detail`'s record, with the view's `label`, `span` and `help`; `readOnly` only narrows. `noRecord` outside a detail, `loading` until its record is read, `hidden` when the caller may not read the field, `unknown` (with `errorText`) when the collection has no such field. The inline edit's events are sent on this node and carried out by the detail.
+ *
+ * Source: `schemas/ui/render-models/kn.record-field.v1.schema.json`.
+ */
+export type RenderModelRecordField = ({
+  status: "noRecord" | "loading" | "hidden";
+} | {
+  status: "unknown";
+  errorText: string;
+} | {
+  field: string;
+  label: string;
+  value: RenderModelRecordListDisplay;
+  editable: boolean;
+  editLabel?: string;
+  /** The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. */
+  editing?: {
+    renderer: string;
+    value: unknown;
+    error: string | null;
+    busy: boolean;
+    multiline: boolean;
+  };
+  status: "ready";
+  span: number;
+  help: string | null;
+});
+
+/**
+ * kn.record-form render model v1
+ *
+ * The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control. The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).
+ *
+ * Source: `schemas/ui/render-models/kn.record-form.v1.schema.json`.
+ */
+export type RenderModelRecordForm = {
+  status: "loading" | "ready" | "error";
+  loadingText?: string;
+  error?: RenderModelRecordListError;
+  title?: string;
+  fields?: RenderModelRecordFormControl[];
+  summary?: {
+    title: string;
+    items: ({
+      field: string | null;
+      text: string;
+    })[];
+  };
+  failure?: {
+    title: string;
+    detail: string | null;
+    requestId: string | null;
+  };
+  saving?: boolean;
+  saveLabel?: string;
+  cancel?: ({
+    label: string;
+    link: RenderModelRecordListLink;
+  } | null);
+  conflict?: {
+    title: string;
+    description: string;
+    keepEditing: string;
+    reload: string;
+    busy: boolean;
+  };
+};
+
+/**
+ * kn.record-header render model v1
+ *
+ * The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text.
+ *
+ * Source: `schemas/ui/render-models/kn.record-header.v1.schema.json`.
+ */
+export type RenderModelRecordHeader = ({
+  status: "noRecord" | "loading";
+} | {
+  status: "ready";
+  title: string;
+  avatar: string | null;
+  meta: {
+    field: string;
+    label: string;
+    value: RenderModelRecordListDisplay;
+  }[];
+});
+
+/**
+ * kn.record-input render model v1
+ *
+ * The `model` of a `kn.record-input` node (kn-dev spec p6/06 C17, p2/46 R25): `value` is the view state entry its `state` prop names, the chosen record's id (`null` while the entry has none); the renderer sends `change {value}` and never keeps a value of its own. `search {text}` reads the collection (`status`, `options`, each labelled by its display fields); `selectedLabel` is the chosen record's label, from the options or a read of the record the entry held at the start, else its id.
+ *
+ * Source: `schemas/ui/render-models/kn.record-input.v1.schema.json`.
+ */
+export type RenderModelRecordInput = {
+  value: string | null;
+  selectedLabel: string | null;
+  options: {
+    value: string;
+    label: string;
+  }[];
+  status: "idle" | "loading" | "ready" | "error";
+  placeholder: string;
+};
+
+/**
+ * kn.record-list render model v1
+ *
+ * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`: the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top.
+ *
+ * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json`.
+ */
+export type RenderModelRecordList = {
+  status: "loading" | "error" | "misconfigured" | "noUser" | "ready";
+  title: string;
+  loadingText?: string;
+  emptyText?: string;
+  errorText?: string;
+  error?: RenderModelRecordListError;
+  create?: ({
+    link: RenderModelRecordListLink;
+    label: string;
+  } | null);
+  search?: ({
+    label: string;
+    placeholder: string;
+    text: string;
+  } | null);
+  filters?: ({
+    field: string;
+    control: "text" | "select" | "toggle";
+    label: string | null;
+    options: {
+      value: unknown;
+      label: unknown;
+    }[];
+    value: string | boolean;
+    text: string;
+    error: string | null;
+  })[];
+  filtersLabel?: string;
+  list?: {
+    status: "loading" | "error" | "ready";
+    fetching: boolean;
+    error: (RenderModelRecordListError | null);
+  };
+  columns?: ({
+    field: string;
+    label: string;
+    sortable: boolean;
+    sort: "asc" | "desc" | null;
+  })[];
+  rows?: ({
+    key: string;
+    link: (RenderModelRecordListLink | null);
+    cells: RenderModelRecordListDisplay[];
+    edit?: {
+      link: RenderModelRecordListLink;
+      label: string;
+    };
+    delete?: {
+      label: string;
+    };
+  })[];
+  actionsLabel?: string;
+  pagination?: {
+    page: number | null;
+    pages: number | null;
+    total: number | null;
+    clampedSize: number | null;
+    size?: number | null;
+    sizes?: number[];
+  };
+  /** The delete confirmation (spec p1/11 → Errors): `confirm`, then `cascade` with the count after a 409 CONFIRMATION_REQUIRED. */
+  deleting?: {
+    key: string;
+    stage: "confirm" | "cascade";
+    title: string;
+    description: string;
+    confirmLabel: string;
+    busy: boolean;
+    error: ({
+      title: string;
+      detail: string | null;
+      requestId: string | null;
+    } | null);
+  };
+  views?: {
+    status: "loading" | "ready" | "failed";
+    shared: RenderModelRecordListViewSummary[];
+    personal: RenderModelRecordListViewSummary[];
+    current: string | null;
+    /** What the current view takes: `viewUpdate`, `viewRename`, `viewDefault`, `viewDelete`; each `value` is the event to send. */
+    actions: RenderModelRecordListOption[];
+    save: string | null;
+    publish: string | null;
+    error: string | null;
+    toolbarLabel: string;
+  };
+  mode?: {
+    value: "table" | "kanban" | "calendar" | "gallery";
+    options: RenderModelRecordListOption[];
+  };
+  group?: RenderModelRecordListChoice;
+  modeField?: RenderModelRecordListChoice;
+  columnChooser?: {
+    shown: RenderModelRecordListOption[];
+    hidden: RenderModelRecordListOption[];
+  };
+  filterBuilder?: {
+    label: string;
+    fields: {
+      value: string;
+      label: string;
+      operators: RenderModelRecordListOption[];
+      boolean: boolean;
+      options: {
+        value: unknown;
+        label: unknown;
+        [key: string]: unknown;
+      }[];
+    }[];
+    rows: {
+      key: number;
+      field: string;
+      op: string;
+      text: string;
+    }[];
+  };
+  notice?: string;
+  moveError?: string;
+  dialog?: {
+    kind: "save" | "publish" | "rename";
+    title: string;
+    nameLabel: string;
+    name: string;
+    default: ({
+      label: string;
+      value: boolean;
+    } | null);
+    submit: string;
+    cancel: string;
+    canSubmit: boolean;
+    busy: boolean;
+    error: ({
+      title: string;
+      detail: string;
+    } | null);
+  };
+  viewDelete?: {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    busy: boolean;
+    error: ({
+      title: string;
+      detail: string;
+    } | null);
+  };
+  /** Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`). */
+  body?: ({
+    kind: "busy";
+    text: string;
+  } | {
+    kind: "unavailable";
+    text: string;
+  } | {
+    kind: "modeEmpty";
+    text: string;
+  } | {
+    kind: "empty";
+    text: string;
+  } | {
+    kind: "error";
+    error: (RenderModelRecordListError | null);
+  } | {
+    kind: "table";
+    fetching: boolean;
+    pagination?: {
+      page: number | null;
+      pages: number | null;
+      total: number | null;
+      clampedSize: number | null;
+      size?: number | null;
+      sizes?: number[];
+    };
+    columns: ({
+      field: string;
+      label: string;
+      sortable: boolean;
+      sort: "asc" | "desc" | null;
+      sortLevel: number | null;
+    })[];
+    rows: ({
+      key: string;
+      link: (RenderModelRecordListLink | null);
+      cells: RenderModelRecordListDisplay[];
+      edit?: {
+        link: RenderModelRecordListLink;
+        label: string;
+      };
+      delete?: {
+        label: string;
+      };
+    })[];
+    actionsLabel?: string;
+    groupNotice?: string;
+    groups?: ({
+      key: string | null;
+      label: string;
+      rows: string[];
+      count: number | null;
+      sums: ({
+        label: string;
+        value: string;
+      }[] | null);
+    })[];
+  } | {
+    kind: "kanban";
+    fetching: boolean;
+    pagination?: {
+      page: number | null;
+      pages: number | null;
+      total: number | null;
+      clampedSize: number | null;
+      size?: number | null;
+      sizes?: number[];
+    };
+    canMove: boolean;
+    lanes: ({
+      key: string | null;
+      label: string;
+      count: number | null;
+      cards: RenderModelRecordListCard[];
+    })[];
+  } | {
+    kind: "gallery";
+    fetching: boolean;
+    pagination?: {
+      page: number | null;
+      pages: number | null;
+      total: number | null;
+      clampedSize: number | null;
+      size?: number | null;
+      sizes?: number[];
+    };
+    label: string;
+    cards: RenderModelRecordListCard[];
+  } | {
+    kind: "calendar";
+    status: "loading" | "ready" | "error";
+    error: (RenderModelRecordListError | null);
+    title: string | null;
+    weekdays: string[];
+    weeks: (({
+      day: string;
+      number: number;
+      label: string;
+      inMonth: boolean;
+      today: boolean;
+      entries: ({
+        key: string;
+        title: string;
+        link: (RenderModelRecordListLink | null);
+      })[];
+      more: string | null;
+    })[])[];
+    truncated: string | null;
+  });
+};
+
+/**
+ * kn.record-section render model v1
+ *
+ * The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`.
+ *
+ * Source: `schemas/ui/render-models/kn.record-section.v1.schema.json`.
+ */
+export type RenderModelRecordSection = {
+  title: string | null;
+  columns: number;
+  shows: boolean;
+  tab?: string;
+  collapsed?: boolean;
+  toggleLabel?: string;
+};
+
+/**
+ * kn.related-list render model v1
+ *
+ * The `model` of a `kn.related-list` node (kn-dev spec p2/34 R8): the child records of the nearest detail's record whose `field` names it, with the view's `columns`, sort and `limit`; the same shape as a detail's default related list.
+ *
+ * Source: `schemas/ui/render-models/kn.related-list.v1.schema.json`.
+ */
+export type RenderModelRelatedList = unknown;
+
+/**
+ * kn.stat render model v1
+ *
+ * The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages.
+ *
+ * Source: `schemas/ui/render-models/kn.stat.v1.schema.json`.
+ */
+export type RenderModelStat = {
+  value: {
+    /** The resolved `value` prop as written. */
+    raw: number | string | null;
+    /** The host's text for the value, or `—` when it is null or not readable. */
+    text: string;
+    /** False when the value is a string that is not a decimal; the tile shows the dash. */
+    readable: boolean;
+  };
+  /** `none`: no `compare` prop. `value`: resolved (the delta may still be null when either side is not a number). `pending`: its source is still reading. `error`: it failed or is missing. */
+  compare: "none" | "value" | "pending" | "error";
+  delta: (null | {
+    /** value − compare, exact decimal text. */
+    absolute: string;
+    /** The host's text for the absolute under the value's format, `+` before an increase. */
+    absoluteText: string;
+    /** absolute / |compare|, 12 fractional digits half-even; null when compare is zero. */
+    ratio: string | null;
+    shown: "percent" | "absolute";
+    /** The percent with one fractional digit, rounded once half-even; null when compare is zero. */
+    percentText: string | null;
+    trend: "up" | "down" | "flat";
+    tone: "positive" | "negative" | "neutral";
+  });
+};
+
+/**
+ * kn.text-input render model v1
+ *
+ * The `model` of a `kn.text-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the text the input shows; `null` while the entry has none. The renderer shows it and sends `change {value}`; it never keeps a value of its own.
+ *
+ * Source: `schemas/ui/render-models/kn.text-input.v1.schema.json`.
+ */
+export type RenderModelTextInput = {
+  value: string | null;
+};
+
+/**
+ * kn.tree render model v1
+ *
+ * The `model` of a `kn.tree` node (kn-dev spec p2/42, p2/46 R25, R51): the core reads the `ui-hierarchies` row, each child list a page per level and its child counts, and keeps expansion, focus and selection. `data`: `pending`, `missing` (no such hierarchy: `blocks.tree.missing`), `error` (the hierarchy or the root list failed: `blocks.tree.loadError` with `$retry`), `ready`. When ready: `label` names the tree; `count` is every visible row and `window` the rows to draw (`start` inclusive, `end` exclusive, `rowHeight` pixels each, `scrollTop` the core's); `rows` are that window's rows, each with its `index`, `key`, `parent`, `depth` (`aria-level`), `kind` (`node`, `more`, `loading`, `error`) and `focused`; a node row adds `label`, `level`, `badge`, `status`, `expanded`, `hasChildren`, `loading`, `setsize`, `posinset`, `selected` and `check` (`checked`, `unchecked`, `mixed` with checkbox selection, else null). `activeKey` is the focused row's (`aria-activedescendant`); `path` the chosen node's ancestors and itself (breadcrumbs); `partial` when a checked node has descendants that are not loaded. The renderer sends `key {key}` for a key press (the core's `keyEffect` decides), `toggle {key}` for an expander, `activate {key}` for a row's click and `scroll {top}`. Search (R20): `searchable` shows the box; `search {term}` and `preset {key}` (null clears it) start a search, which reads each level's matches (its `searchFields`, else its label, with `icontains`; a preset's statuses with `in`), then walks up to each hit's root through `ancestorsOf` on a recursive level and the parent lookups (at most 64 steps). While `search` is set the rows are the hits under their paths, expanded: `status` `pending`, `ready` or `error` (`$retry` runs it again), `truncated` when a level had more matches than `searchLimit`, `hits` the number found. An empty term with no preset ends the search. `presets` are the quick filters, each `chosen` or not. Reparent (R22): `reparent` when the caller may move some level's nodes (never while searching); a `movable` node row adds `moveLevels`, the levels a target may be of ("Move to…"). The renderer sends `move {key, target}` (a drop or Move to…): the node moves at once and its lookup is written with one `PATCH`; a refusal puts it back and sets `moveError` `{code, text}` (`HIERARCHY_CYCLE`: `blocks.tree.cycle`), which `dismissMove` clears. The expanded nodes, the selection and the scroll are the user's `ui.tree.state` under `persistKey` (else the hierarchy's name; empty keeps nothing), read from the boot settings and stored 800 ms after a change (R25). The tree holds its levels' collections on the host's socket (R40); a `record.changed` of one reads again only the loaded lists that can hold its records (R23).
+ *
+ * Source: `schemas/ui/render-models/kn.tree.v1.schema.json`.
+ */
+export type RenderModelTree = {
+  data: "pending" | "missing" | "error" | "ready";
+  label?: string;
+  selection?: "none" | "single" | "multi" | "checkbox";
+  count?: number;
+  window?: {
+    start: number;
+    end: number;
+  };
+  rowHeight?: number;
+  scrollTop?: number;
+  rows?: ({
+    index: number;
+    key: string;
+    parent: string;
+    depth: number;
+    kind: "node" | "more" | "loading" | "error";
+    focused: boolean;
+    label?: string;
+    level?: string | null;
+    badge?: string | null;
+    status?: string | null;
+    expanded?: boolean;
+    hasChildren?: boolean;
+    loading?: boolean;
+    setsize?: number;
+    posinset?: number;
+    selected?: boolean;
+    check?: "checked" | "unchecked" | "mixed" | null;
+    movable?: boolean;
+    moveLevels?: string[];
+  })[];
+  activeKey?: string | null;
+  path?: {
+    key: string;
+    label: string;
+  }[];
+  partial?: boolean;
+  searchable?: boolean;
+  reparent?: boolean;
+  moveError?: (null | {
+    code: string | null;
+    text: string;
+  });
+  presets?: {
+    key: string;
+    label: string;
+    chosen: boolean;
+  }[];
+  search?: (null | {
+    term: string;
+    preset: string | null;
+    status: "pending" | "ready" | "error";
+    truncated: boolean;
+    hits: number;
+  });
+};
+
+/**
+ * kn.upload-button render model v1
+ *
+ * The `model` of a `kn.upload-button` node (kn-dev spec p4/16 G7, p2/46 R25): the core runs the upload. `shown` is false unless the manifest lists both the `route` and the `complete` route for `POST` (the renderer draws nothing). `busy` while a picked file is created, uploaded and completed (the renderer shows `blocks.upload.uploading` and takes no click). `failure` is the last one: `key` the message key (`blocks.upload.failed`, `blocks.upload.tooLarge`, or the module's `module.<module>.error.<CODE>`; null for a module's own detail) and `text` its words when there are some. `done` names the last uploaded file (`blocks.upload.done` with `{name}`). The renderer sends `pick`; the button's text is the `label` prop.
+ *
+ * Source: `schemas/ui/render-models/kn.upload-button.v1.schema.json`.
+ */
+export type RenderModelUploadButton = {
+  shown: boolean;
+  busy: boolean;
+  failure: (null | {
+    key: string | null;
+    text: string | null;
+  });
+  done: (null | {
+    name: string;
+    text: string | null;
+  });
+};
+
 /** Source: `schemas/config/config-export.v1.schema.json#/$defs/ItemReference`. */
 export type ConfigExportItemReference = {
   type: string;
@@ -2517,6 +3483,569 @@ export type RichTextDocumentBlock4 = (RichTextDocumentParagraph | RichTextDocume
  * Source: `schemas/ui/rich-text.v1.schema.json#/$defs/block5`.
  */
 export type RichTextDocumentBlock5 = (RichTextDocumentParagraph | RichTextDocumentHeading | RichTextDocumentQuote);
+
+/**
+ * A session of one `UiCore`, from a counter (R2: no randomness).
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/sessionId`.
+ */
+export type RenderTreeSessionId = string;
+
+/**
+ * A decimal that grows by one on every root `replace` (R21, R34). A renderer drops a patch of an older generation.
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/generation`.
+ */
+export type RenderTreeGeneration = string;
+
+/**
+ * A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), or `$root`. `.` and `$` are outside the view grammar, so no id collides.
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/nodeId`.
+ */
+export type RenderTreeNodeId = string;
+
+/**
+ * `pending`: a binding, a `visible` rule or a read the node needs is loading. `error`: see `error`. `unsupported`: an unknown key, another major, an authoring key outside setup, or a key without the session's renderer (R26).
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/status`.
+ */
+export type RenderTreeStatus = "ready" | "pending" | "error" | "unsupported";
+
+/**
+ * A node-local failure with no payload and no record data (p2/29 R8). `VIEW_VISIBILITY_FAILED` is drawn hidden: a failed guard never shows its subtree. `retryable` shows Retry, which the renderer sends as the event `$retry`.
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/error`.
+ */
+export type RenderTreeError = {
+  code: "VIEW_SOURCE_FAILED" | "VIEW_SOURCE_DENIED" | "VIEW_PROPS_INVALID" | "VIEW_VISIBILITY_FAILED" | "VIEW_NOT_FOUND" | "VIEW_UNAVAILABLE";
+  retryable: boolean;
+};
+
+/**
+ * The last failed action of a ready node's event (p2/29 R12; spec p2/46 R45). `retryable` shows Retry (`$retry` runs the failed action again, then the rest); Cancel is the event `$dismiss`. `message`, when present, is the failure's own copy: `text` the server catalog's text of `key`, else the renderer's own message `fallback` filled with `values` (data shown as text). Without it the renderer shows the code's own copy.
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/failure`.
+ */
+export type RenderTreeFailure = {
+  code: "VIEW_STATE_INVALID" | "VIEW_ACTION_FAILED" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE";
+  retryable: boolean;
+  message?: {
+    key: string;
+    text?: string;
+    fallback: string;
+    values: { [key: string]: string };
+  };
+};
+
+/**
+ * Built by the core (R28): `role` is the descriptor's `a11y.pattern`; `label` and `value` come from resolved props (`labelFrom`/`valueFrom`, by default `label`, then `title`). Row-level accessibility is in the model.
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/a11y`.
+ */
+export type RenderTreeA11y = {
+  role: string;
+  label?: string;
+  value?: string;
+  hint?: string;
+  traits: string[];
+  level?: number;
+  setSize?: number;
+  position?: number;
+  expanded?: boolean;
+};
+
+/**
+ * Each slot the node fills, in the descriptor's slot order, children in view order (R27). Empty unless the node is `ready`: a node that is not drawn mounts no child.
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/slots`.
+ */
+export type RenderTreeSlots = { [key: string]: RenderTreeNode[] };
+
+/** Source: `schemas/ui/render-tree.v1.schema.json#/$defs/node`. */
+export type RenderTreeNode = (RenderTreeComponent | RenderTreeText);
+
+/** Source: `schemas/ui/render-tree.v1.schema.json#/$defs/component`. */
+export type RenderTreeComponent = {
+  id: RenderTreeNodeId;
+  kind: "component";
+  /** The catalog key, kept when unsupported so the placeholder can name it. */
+  key: string;
+  /** The node's `componentVersion`. */
+  version: string;
+  status: RenderTreeStatus;
+  error?: RenderTreeError;
+  /** Resolved values only (R24): no `$state`, `$source`, `$route`, `$message` or `$formula`. A binding that resolved to missing drops its prop. Empty unless `ready`. */
+  props: Record<string, unknown>;
+  /** The derived data the key's widget needs (R25), one schema per key in `render-models/<key>.v1.schema.json`. Absent for a key with no derived data and for a node that is not `ready`. */
+  model?: Record<string, unknown>;
+  slots: RenderTreeSlots;
+  /** The event names the node wires (`node.events` keys), sorted. The runtime events `$retry`, `$dismiss` and `$close` are always accepted where they apply. */
+  events: string[];
+  /** An action list of this node is running: a second activation does nothing (R29). */
+  busy: boolean;
+  failure?: RenderTreeFailure;
+  /** Present while the node is an open dialog target (`openDialog`): the renderer draws the node in a dialog; closing it sends `$close`. `title` is the node's resolved `title` prop when it is a string, else null (the renderer's default copy). */
+  dialog?: {
+    title: string | null;
+  };
+  a11y: RenderTreeA11y;
+  /** `view-node-<id>`; a renderer's inner ids follow the descriptor's `testIds`. */
+  testId: string;
+};
+
+/** Source: `schemas/ui/render-tree.v1.schema.json#/$defs/text`. */
+export type RenderTreeText = {
+  id: RenderTreeNodeId;
+  kind: "text";
+  status: "ready" | "pending" | "error";
+  error?: RenderTreeError;
+  /** A string, number or boolean value as its text; anything else is empty. */
+  text: string;
+  dialog?: {
+    title: string | null;
+  };
+  testId: string;
+};
+
+/**
+ * The session's root: `pending` while the render read or the control sources load (R37), `error` for a refused render (`VIEW_NOT_FOUND`, `VIEW_UNAVAILABLE`; no detail), else `ready` with the view's top-level nodes in `slots.children`.
+ *
+ * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/root`.
+ */
+export type RenderTreeRoot = {
+  id: "$root";
+  kind: "root";
+  status: "ready" | "pending" | "error";
+  error?: RenderTreeError;
+  slots: {
+    children: RenderTreeNode[];
+  };
+  model: {
+    /** The control sources whose read failed, in source order: each a view-level error with Retry (the event `$retry` on `$root` with payload `{source}`; test id `view-control-<name>-error`). */
+    controlErrors: string[];
+  };
+  testId: "view-runtime";
+};
+
+/**
+ * An RFC 6901 pointer relative to the node (`/props/title`, `/model/rows/120`, `/status`); never into `slots`.
+ *
+ * Source: `schemas/ui/render-patch.v1.schema.json#/$defs/pointer`.
+ */
+export type RenderPatchPointer = string;
+
+/** Source: `schemas/ui/render-patch.v1.schema.json#/$defs/op`. */
+export type RenderPatchOp = (RenderPatchInsert | RenderPatchRemoveNode | RenderPatchMove | RenderPatchReplaceNode | RenderPatchAdd | RenderPatchRemove | RenderPatchReplace);
+
+/** Source: `schemas/ui/render-patch.v1.schema.json#/$defs/insert`. */
+export type RenderPatchInsert = {
+  op: "insert";
+  parent: RenderTreeNodeId;
+  slot: string;
+  index: number;
+  node: RenderTreeNode;
+};
+
+/** Source: `schemas/ui/render-patch.v1.schema.json#/$defs/removeNode`. */
+export type RenderPatchRemoveNode = {
+  op: "remove";
+  id: RenderTreeNodeId;
+};
+
+/** Source: `schemas/ui/render-patch.v1.schema.json#/$defs/move`. */
+export type RenderPatchMove = {
+  op: "move";
+  id: RenderTreeNodeId;
+  parent: RenderTreeNodeId;
+  slot: string;
+  index: number;
+};
+
+/**
+ * The node and its subtree swapped whole; for `$root`, `node` is a root and the patch's generation starts.
+ *
+ * Source: `schemas/ui/render-patch.v1.schema.json#/$defs/replaceNode`.
+ */
+export type RenderPatchReplaceNode = {
+  op: "replace";
+  id: RenderTreeNodeId;
+  node: (RenderTreeNode | RenderTreeRoot);
+};
+
+/** Source: `schemas/ui/render-patch.v1.schema.json#/$defs/add`. */
+export type RenderPatchAdd = {
+  op: "add";
+  id: RenderTreeNodeId;
+  path: RenderPatchPointer;
+  value: unknown;
+};
+
+/** Source: `schemas/ui/render-patch.v1.schema.json#/$defs/remove`. */
+export type RenderPatchRemove = {
+  op: "remove";
+  id: RenderTreeNodeId;
+  path: RenderPatchPointer;
+};
+
+/** Source: `schemas/ui/render-patch.v1.schema.json#/$defs/replace`. */
+export type RenderPatchReplace = {
+  op: "replace";
+  id: RenderTreeNodeId;
+  path: RenderPatchPointer;
+  value: unknown;
+};
+
+/**
+ * An effect of one `UiCore`, from a counter.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/effectId`.
+ */
+export type CoreInputEffectId = string;
+
+/** Source: `schemas/ui/core-input.v1.schema.json#/$defs/params`. */
+export type CoreInputParams = { [key: string]: string };
+
+/**
+ * The route's query (spec p2/46 R36): a views-mode `kn.record-list` reads its URL state from it.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/query`.
+ */
+export type CoreInputQuery = { [key: string]: string };
+
+/** Source: `schemas/ui/core-input.v1.schema.json#/$defs/sizeClass`. */
+export type CoreInputSizeClass = "compact" | "regular" | "wide";
+
+/**
+ * Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15).
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/open`.
+ */
+export type CoreInputOpen = {
+  kind: "open";
+  target: ({
+    view: string;
+    params?: CoreInputParams;
+    query?: CoreInputQuery;
+  } | {
+    route: string;
+    params?: CoreInputParams;
+    query?: CoreInputQuery;
+  });
+  sizeClass?: CoreInputSizeClass;
+  area?: "app" | "setup";
+  preview?: boolean;
+};
+
+/**
+ * The answer to an effect that has one (R9, R12). A late answer to a cancelled or unknown id is dropped.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/answer`.
+ */
+export type CoreInputAnswer = {
+  kind: "answer";
+  id: CoreInputEffectId;
+  result: ({
+    status: number;
+    headers: {
+      ETag?: string;
+      Location?: string;
+      "Content-Type"?: string;
+    };
+    body?: unknown;
+  } | {
+    failure: "network" | "timeout" | "cancelled";
+  } | {
+    fired: true;
+  } | {
+    confirmed: boolean;
+  } | {
+    files: {
+      file: string;
+      name: string;
+      type: string;
+      size: number;
+      /** The file's SHA-256, when the pick asked for `digest: "sha256"`. */
+      sha256?: string;
+    }[];
+  } | {
+    value: unknown;
+  });
+};
+
+/**
+ * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/event`.
+ */
+export type CoreInputEvent = {
+  kind: "event";
+  session: RenderTreeSessionId;
+  generation: RenderTreeGeneration;
+  node: RenderTreeNodeId;
+  name: string;
+  payload?: unknown;
+};
+
+/**
+ * Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/close`.
+ */
+export type CoreInputClose = {
+  kind: "close";
+  session: RenderTreeSessionId;
+};
+
+/** Source: `schemas/ui/core-input.v1.schema.json#/$defs/resize`. */
+export type CoreInputResize = {
+  kind: "resize";
+  session: RenderTreeSessionId;
+  sizeClass: CoreInputSizeClass;
+};
+
+/**
+ * A change of R10's values: open sessions re-resolve.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/context`.
+ */
+export type CoreInputContext = {
+  kind: "context";
+  context: CoreInputHostContext;
+};
+
+/**
+ * A `GET /api/ui/manifest` answer installed (R36).
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/manifest`.
+ */
+export type CoreInputManifest = {
+  kind: "manifest";
+  document: Record<string, unknown>;
+};
+
+/**
+ * A frame the host's socket received (`realtime.v1`), or a host event: `{type: "disconnected"}`, `{type: "credentialsLost"}` (R40).
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/realtime`.
+ */
+export type CoreInputRealtime = {
+  kind: "realtime";
+  frame: Record<string, unknown>;
+};
+
+/**
+ * R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), and the appearance theme resolution reads (R50).
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/hostContext`.
+ */
+export type CoreInputHostContext = {
+  now: string;
+  timeZone: string;
+  locale: string;
+  weekStart?: number;
+  renderer: string;
+  capabilities?: ("capture" | "share" | "scanner" | "location" | "ink")[];
+  slug?: string;
+  /** What theme resolution reads besides the manifest's theme (R50, kn-dev spec p2/23 R1, R2, R7): the caller's own `ui.theme.mode` and `ui.density` values, which the host reads and writes, and whether the platform prefers dark. An unknown value is no value. */
+  appearance?: {
+    mode?: string;
+    density?: string;
+    prefersDark?: boolean;
+  };
+};
+
+/** Source: `schemas/ui/core-effect.v1.schema.json#/$defs/effectId`. */
+export type CoreEffectEffectId = CoreInputEffectId;
+
+/**
+ * A request to the workspace. `path` starts `/api/` or `/modules/` and is relative to the workspace (`/{slug}`), which the host's client adds with the origin and the credentials: the core never names an origin, a scheme or a host. `query` pairs are sent in order with their names as written. The core arms its own `timer` at `timeoutMs` with each one (R13).
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/http`.
+ */
+export type CoreEffectHttp = {
+  kind: "http";
+  id: CoreEffectEffectId;
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  path: string;
+  query: unknown[][];
+  /** The closed set. Absent `Accept` is JSON:API. `Idempotency-Key` is a module route's create or completion (p4/16 G1), a counter-derived UUID. */
+  headers: {
+    "If-Match"?: string;
+    "Content-Type"?: string;
+    Accept?: string;
+    "Idempotency-Key"?: string;
+  };
+  body?: unknown;
+  timeoutMs: number;
+};
+
+/**
+ * A presigned upload (p2/45 R4): the one effect with a full URL, HTTPS on an origin of the client setting `edge.connect-origins` (R44), with only the link's `content-type`, `x-amz-checksum-sha256` and `if-none-match` headers. The host sends no credential, follows no redirect and sends no referrer; its answer is an `http` answer, and a `401` there is the store's, not a sign-out.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/upload`.
+ */
+export type CoreEffectUpload = {
+  kind: "upload";
+  id: CoreEffectEffectId;
+  url: string;
+  headers: { [key: string]: string };
+  file: string;
+  timeoutMs: number;
+};
+
+/**
+ * The reason for a pending effect went away (R12). Its late answer is dropped.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/cancel`.
+ */
+export type CoreEffectCancel = {
+  kind: "cancel";
+  id: CoreEffectEffectId;
+};
+
+/**
+ * Answered `{fired: true}` after `afterMs`. Never cancelled: a fire the core no longer wants is dropped.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/timer`.
+ */
+export type CoreEffectTimer = {
+  kind: "timer";
+  id: CoreEffectEffectId;
+  afterMs: number;
+};
+
+/**
+ * A route key the manifest lists, with string params (ops/ui-portability R22).
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/navigate`.
+ */
+export type CoreEffectNavigate = {
+  kind: "navigate";
+  route: string;
+  params: { [key: string]: string };
+  replace: boolean;
+};
+
+/**
+ * A URL that passed the core's checks (R44); a refused URL emits nothing.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/openExternal`.
+ */
+export type CoreEffectOpenExternal = {
+  kind: "openExternal";
+  url: string;
+  newTab: boolean;
+  replace: boolean;
+};
+
+/** Source: `schemas/ui/core-effect.v1.schema.json#/$defs/toast`. */
+export type CoreEffectToast = {
+  kind: "toast";
+  severity: "info" | "success" | "warning" | "error";
+  text: string;
+};
+
+/**
+ * A question an adapter puts to the user (p2/41 R19), answered `{confirmed}`. `title`, `confirm` and `cancel` are message keys; `name` is server data shown as text in its own element. Test ids `<testId>-dialog`, `-name`, `-confirm`, `-cancel`. One question at a time per host.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/confirm`.
+ */
+export type CoreEffectConfirm = {
+  kind: "confirm";
+  id: CoreEffectEffectId;
+  prompt: {
+    testId: string;
+    title: string;
+    name: string;
+    confirm: string;
+    cancel: string;
+  };
+};
+
+/** Source: `schemas/ui/core-effect.v1.schema.json#/$defs/focus`. */
+export type CoreEffectFocus = {
+  kind: "focus";
+  node: RenderTreeNodeId;
+  field?: string;
+};
+
+/**
+ * A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15).
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/inert`.
+ */
+export type CoreEffectInert = {
+  kind: "inert";
+  session: RenderTreeSessionId;
+  action: "navigate" | "submitForm" | "invoke";
+};
+
+/**
+ * The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: "sha256"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9): the host `GET`s the workspace-relative `/modules/…` `path` through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/files`.
+ */
+export type CoreEffectFiles = {
+  kind: "files.pick" | "files.capture" | "files.save" | "files.share";
+  id?: CoreEffectEffectId;
+  accept?: string;
+  maxBytes?: number;
+  multiple?: boolean;
+  digest?: "sha256";
+  path?: string;
+  name?: string;
+  timeoutMs?: number;
+  [key: string]: unknown;
+};
+
+/**
+ * `scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/device`.
+ */
+export type CoreEffectDevice = {
+  kind: "scanner.scan" | "location.locate" | "ink.render";
+  id: CoreEffectEffectId;
+  [key: string]: unknown;
+};
+
+/**
+ * A `realtime.v1` client frame for the host's socket: `view.subscribe`, `view.unsubscribe`, a collection hold (R40).
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/realtimeSend`.
+ */
+export type CoreEffectRealtimeSend = {
+  kind: "realtime.send";
+  frame: Record<string, unknown>;
+};
+
+/**
+ * The workspace's look changed (R50): a host draws it whole. `UiCore.theme()` answers the same document at start. `tokens` null is the renderer's built-in colours; `scale` and `chart` are always complete (kn-protocol `ui/theme-scale-defaults.json` when the theme sets none); `logo` is an `https` URL or null.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/themeApply`.
+ */
+export type CoreEffectThemeApply = {
+  kind: "theme.apply";
+  resolved: {
+    mode: "light" | "dark" | "system";
+    resolved: "light" | "dark";
+    density: "compact" | "normal" | "comfortable";
+    tokens: (null | UiThemeTokensColorMap);
+    scale: UiThemeTokensScale;
+    chart: string[];
+    logo: string | null;
+  };
+};
+
+/**
+ * An answered `401`: every session ended, nothing retried (R43).
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/signedOut`.
+ */
+export type CoreEffectSignedOut = {
+  kind: "signedOut";
+};
 
 /** Source: `schemas/cli/manifest.v1.schema.json#/$defs/target`. */
 export type CliManifestTarget = {
@@ -5840,4 +7369,194 @@ export type SearchReindexRequest = {
     };
   };
   jsonapi?: Record<string, unknown>;
+};
+
+/** Source: `schemas/ui/render-models/kn.menu-tree.v1.schema.json#/$defs/choice`. */
+export type RenderModelMenuTreeChoice = {
+  name: string;
+  title: string;
+};
+
+/** Source: `schemas/ui/render-models/kn.menu-tree.v1.schema.json#/$defs/strings`. */
+export type RenderModelMenuTreeStrings = string[];
+
+/**
+ * The question to ask before the call (the renderer's own cancel words): `confirm` answers it, `cancel` withdraws it.
+ *
+ * Source: `schemas/ui/render-models/kn.module-route-button.v1.schema.json#/$defs/confirm`.
+ */
+export type RenderModelModuleRouteButtonConfirm = (null | {
+  title: string;
+  description: string;
+  confirmLabel: string;
+});
+
+/**
+ * One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it.
+ *
+ * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/field`.
+ */
+export type RenderModelRecordDetailField = {
+  field: string;
+  label: string;
+  value: RenderModelRecordListDisplay;
+  editable: boolean;
+  editLabel?: string;
+  /** The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. */
+  editing?: {
+    renderer: string;
+    value: unknown;
+    error: string | null;
+    busy: boolean;
+    multiline: boolean;
+  };
+};
+
+/**
+ * One related list (spec p2/34 R8): the child records whose `field` names this record, read with the caller's own authorization. `hidden` when the caller may not read them (the renderer draws nothing). `pagination` and `more` (the list route) when there is more than one page; the renderer sends `relatedPage {list, number}` and `retryRelated {list}` on the detail, `page {number}` and `retry` on a `kn.related-list`.
+ *
+ * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/relatedList`.
+ */
+export type RenderModelRecordDetailRelatedList = ({
+  status: "loading" | "hidden";
+  title?: string;
+  list?: number;
+} | {
+  status: "error";
+  title?: string;
+  error: RenderModelRecordListError;
+  list?: number;
+} | {
+  status: "ready";
+  title: string;
+  list?: number;
+  columns: {
+    field: string;
+    label: string;
+  }[];
+  rows: ({
+    key: string;
+    link: (RenderModelRecordListLink | null);
+    cells: RenderModelRecordListDisplay[];
+  })[];
+  emptyText?: string;
+  pagination?: {
+    page: number | null;
+    pages: number | null;
+    total: number | null;
+    clampedSize: number | null;
+    size?: number | null;
+    sizes?: number[];
+  };
+  more?: {
+    link: RenderModelRecordListLink;
+    label: string;
+  };
+});
+
+/** Source: `schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/option`. */
+export type RenderModelRecordFormOption = {
+  value: string;
+  label: string;
+  disabled?: boolean;
+};
+
+/**
+ * One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted.
+ *
+ * Source: `schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control`.
+ */
+export type RenderModelRecordFormControl = {
+  field: string;
+  label: string;
+  renderer: string;
+  value: unknown;
+  error: string | null;
+  required: boolean;
+  help: string | null;
+  disabled: boolean;
+  options?: RenderModelRecordFormOption[];
+  free?: boolean;
+  /** A reference control: the renderer sends `search {field, text}` and shows `options` (the target's display value); `selectedLabel` is the chosen record's. */
+  reference?: {
+    collection: string;
+    selectedLabel: string | null;
+    placeholder: string;
+    status: "idle" | "loading" | "ready" | "error";
+    options: RenderModelRecordFormOption[];
+  };
+};
+
+/**
+ * A destination as `{route, params}` (R44): a route the manifest lists.
+ *
+ * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link`.
+ */
+export type RenderModelRecordListLink = {
+  route: string;
+  params: { [key: string]: string };
+};
+
+/**
+ * How one value shows: `text`, and `href` (phone, email, an http(s)/ftp url), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty`, `multiline` (textarea), `code` (json).
+ *
+ * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display`.
+ */
+export type RenderModelRecordListDisplay = {
+  text: string;
+  href?: string;
+  link?: RenderModelRecordListLink;
+  unavailable?: string;
+  richText?: Record<string, unknown>;
+  error?: string;
+  empty?: true;
+  multiline?: true;
+  code?: true;
+};
+
+/**
+ * A failed read: an answer's `status`, `code`, `detail`, `requestId`, or `kind` (`network`, `timeout`) without one.
+ *
+ * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error`.
+ */
+export type RenderModelRecordListError = {
+  status?: number | null;
+  code?: string | null;
+  detail?: string | null;
+  requestId?: string | null;
+  kind?: "network" | "timeout";
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/option`. */
+export type RenderModelRecordListOption = {
+  value: string;
+  label: string;
+  tone?: "danger";
+};
+
+/** Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/choice`. */
+export type RenderModelRecordListChoice = {
+  label: string;
+  value: string;
+  options: RenderModelRecordListOption[];
+};
+
+/** Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/viewSummary`. */
+export type RenderModelRecordListViewSummary = {
+  id: string;
+  label: string;
+  isDefault: boolean;
+};
+
+/** Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/card`. */
+export type RenderModelRecordListCard = {
+  key: string;
+  title: string;
+  link: (RenderModelRecordListLink | null);
+  image?: string | null;
+  fields: {
+    label: string;
+    value: RenderModelRecordListDisplay;
+  }[];
 };

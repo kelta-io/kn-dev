@@ -12,6 +12,8 @@ use crate::json::object;
 pub(crate) const REQUEST_TIMEOUT_MS: u64 = 30_000;
 /// An app view waits this long for its watch's ack.
 pub(crate) const ACK_TIMEOUT_MS: u64 = 5_000;
+/// An `upload`'s timeout: one file's `PUT` straight to the store, which takes longer than a read.
+pub(crate) const UPLOAD_TIMEOUT_MS: u64 = 600_000;
 
 /// What an answered request came back as, before any reading of it.
 #[derive(Debug, Clone)]
@@ -56,6 +58,8 @@ impl Reply {
 /// What resumes when a request answers.
 #[derive(Debug, Clone)]
 pub(crate) enum HttpCont {
+    /// The UI manifest's re-read after `manifest.changed` (R40): no session's.
+    Manifest,
     /// The view's render read.
     Render { session: u64, generation: u64 },
     /// A source read.
@@ -66,6 +70,14 @@ pub(crate) enum HttpCont {
         serial: u64,
         module: Option<String>,
     },
+    /// A block's own request (R25): its model reads the answer by node and step.
+    Block {
+        controller: u64,
+        node: String,
+        step: String,
+    },
+    /// A read of a catalog the record blocks share: a collection's definition, the field types.
+    Catalog { controller: u64, key: String },
     /// An adapter's request in an action run.
     Adapter {
         controller: u64,
@@ -91,13 +103,33 @@ pub(crate) enum AdapterStep {
 
 #[derive(Debug, Clone)]
 pub(crate) enum TimerCont {
-    Ack { session: u64, generation: u64 },
-    Guard { http: u64 },
+    Ack {
+        session: u64,
+        generation: u64,
+    },
+    Guard {
+        http: u64,
+    },
+    /// A block's own delay (kn.tree's 800 ms before it stores its state).
+    Block {
+        controller: u64,
+        node: String,
+        step: String,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum PendingKind {
     Http(HttpCont),
+    /// An `upload`, or a `files.save` of a module route's file: answered like a request, but its
+    /// `401` is not a sign-out (the store's, or a module route's, which never signs out).
+    Upload(HttpCont),
+    /// A `files.pick` of a block.
+    Pick {
+        controller: u64,
+        node: String,
+        step: String,
+    },
     Confirm {
         controller: u64,
         run: u64,
@@ -149,6 +181,8 @@ pub(crate) struct Io {
     pub(crate) pending: BTreeMap<u64, Pending>,
     pub(crate) jobs: VecDeque<Job>,
     pub(crate) confirm_open: bool,
+    /// R40: the collections held on the host's socket, by how many blocks hold each.
+    collections: BTreeMap<String, u32>,
     next_effect: u64,
     next_uuid: u64,
     next_controller: u64,
@@ -162,6 +196,40 @@ impl Io {
     pub(crate) fn next_effect(&mut self) -> u64 {
         self.next_effect += 1;
         self.next_effect
+    }
+
+    /// Holds `collection` on the socket (R40): the first hold sends `subscribe`.
+    pub(crate) fn hold_collection(&mut self, collection: &str) {
+        let count = self.collections.entry(collection.to_owned()).or_insert(0);
+        *count += 1;
+        if *count == 1 {
+            self.realtime_send("subscribe", collection);
+        }
+    }
+
+    /// Releases a hold: the last one sends `unsubscribe`.
+    pub(crate) fn release_collection(&mut self, collection: &str) {
+        let Some(count) = self.collections.get_mut(collection) else {
+            return;
+        };
+        *count -= 1;
+        if *count == 0 {
+            self.collections.remove(collection);
+            self.realtime_send("unsubscribe", collection);
+        }
+    }
+
+    fn realtime_send(&mut self, kind: &str, collection: &str) {
+        self.effects.push(object([
+            ("kind", Value::from("realtime.send")),
+            (
+                "frame",
+                object([
+                    ("type", Value::from(kind)),
+                    ("collection", Value::from(collection)),
+                ]),
+            ),
+        ]));
     }
 
     /// The counter-derived UUID used for subscriptions and idempotency keys (R19, R40).
@@ -217,6 +285,24 @@ impl Io {
         Some(id)
     }
 
+    /// A `files.pick` of one file (R9): `digest: "sha256"` asks the host for the file's SHA-256
+    /// with its handle, so the bytes never enter the core.
+    pub(crate) fn pick(&mut self, session: u64, accept: Option<&str>, kind: PendingKind) -> u64 {
+        let id = self.next_effect();
+        let mut effect = object([
+            ("kind", Value::from("files.pick")),
+            ("id", Value::from(effect_id(id))),
+            ("multiple", Value::Bool(false)),
+            ("digest", Value::from("sha256")),
+        ]);
+        if let (Some(accept), Some(map)) = (accept, effect.as_object_mut()) {
+            map.insert("accept".to_owned(), Value::from(accept));
+        }
+        self.effects.push(effect);
+        self.pending.insert(id, Pending { session, kind });
+        id
+    }
+
     /// Withdraws a pending effect: a `cancel` for a request or a confirm, nothing for a timer.
     pub(crate) fn cancel(&mut self, id: u64) {
         let Some(pending) = self.pending.remove(&id) else {
@@ -228,7 +314,9 @@ impl Io {
                 self.confirm_open = false;
                 self.push_cancel(id);
             }
-            PendingKind::Http(_) => self.push_cancel(id),
+            PendingKind::Http(_) | PendingKind::Upload(_) | PendingKind::Pick { .. } => {
+                self.push_cancel(id);
+            }
         }
     }
 

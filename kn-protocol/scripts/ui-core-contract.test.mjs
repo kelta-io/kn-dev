@@ -13,17 +13,12 @@ import addFormats from 'ajv-formats'
 const root = join(import.meta.dirname, '..')
 const read = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const BASE = 'https://schemas.kelta.io/kn-protocol/schemas/ui/'
-const CORE = ['render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture']
+const CORE = ['render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture', 'ui-theme-tokens']
 const RENDER = 'ui/conformance/render'
 
 // Keys whose ready fixture needs the key's model or the block's own reads: they come with the
 // Rust core (spec p2/46 §7 PR 2), as `runners: ["core"]` fixtures. PR 2 empties this list.
-const READY_WITH_THE_CORE = new Set([
-  'kn.chart', 'kn.data-table', 'kn.date-range-input', 'kn.favorite-toggle', 'kn.html-document',
-  'kn.interval-tree', 'kn.menu-tree', 'kn.property-list', 'kn.record-control', 'kn.record-detail',
-  'kn.record-field', 'kn.record-form', 'kn.record-header', 'kn.record-input', 'kn.record-list',
-  'kn.record-section', 'kn.related-list', 'kn.stat', 'kn.tree', 'kn.upload-button',
-])
+const READY_WITH_THE_CORE = new Set([])
 
 function files(dir, prefix = '') {
   return readdirSync(join(root, dir))

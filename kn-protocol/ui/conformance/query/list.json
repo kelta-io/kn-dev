@@ -57,23 +57,19 @@
       "name": "scalar filters",
       "input": {
         "filter": {
-          "title": {
-            "eq": "A"
-          },
           "amount": {
             "gt": 5,
             "lte": 10
           },
           "done": {
             "eq": true
+          },
+          "title": {
+            "eq": "A"
           }
         }
       },
       "expect": [
-        [
-          "filter[title][eq]",
-          "A"
-        ],
         [
           "filter[amount][gt]",
           "5"
@@ -85,6 +81,10 @@
         [
           "filter[done][eq]",
           "true"
+        ],
+        [
+          "filter[title][eq]",
+          "A"
         ]
       ]
     },
@@ -398,18 +398,18 @@
       "name": "implementation params",
       "input": {
         "params": {
-          "groupBy": "stage",
-          "filter-mode": "x"
+          "filter-mode": "x",
+          "groupBy": "stage"
         }
       },
       "expect": [
         [
-          "groupBy",
-          "stage"
-        ],
-        [
           "filter-mode",
           "x"
+        ],
+        [
+          "groupBy",
+          "stage"
         ]
       ]
     },
@@ -427,29 +427,29 @@
     {
       "name": "every member in order",
       "input": {
-        "params": {
-          "groupBy": "stage"
-        },
-        "include": [
-          "owner"
-        ],
         "fields": {
           "deals": [
             "title"
           ]
         },
-        "page": {
-          "number": 1,
-          "size": 20
-        },
-        "sort": [
-          "-amount"
-        ],
         "filter": {
           "title": {
             "icontains": "a"
           }
-        }
+        },
+        "include": [
+          "owner"
+        ],
+        "page": {
+          "number": 1,
+          "size": 20
+        },
+        "params": {
+          "groupBy": "stage"
+        },
+        "sort": [
+          "-amount"
+        ]
       },
       "expect": [
         [
@@ -596,11 +596,11 @@
         }
       ],
       "base": {
-        "title": {
-          "neq": "C"
-        },
         "stage": {
           "eq": "open"
+        },
+        "title": {
+          "neq": "C"
         }
       },
       "expect": {
@@ -1035,14 +1035,14 @@
     {
       "name": "every member",
       "query": {
-        "view": "mine",
+        "cols": "title,amount",
         "filter": "[{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"open\"}]",
-        "sort": "title,-amount",
-        "page": "2",
-        "pageSize": "50",
         "group": "stage",
         "mode": "kanban",
-        "cols": "title,amount"
+        "page": "2",
+        "pageSize": "50",
+        "sort": "title,-amount",
+        "view": "mine"
       },
       "expect": {
         "parsed": {
@@ -1088,8 +1088,8 @@
     {
       "name": "explicit none",
       "query": {
-        "view": "",
-        "group": ""
+        "group": "",
+        "view": ""
       },
       "expect": {
         "parsed": {
@@ -1141,11 +1141,11 @@
     {
       "name": "bad numbers, group, mode and columns are dropped",
       "query": {
-        "page": "0",
-        "pageSize": "01",
+        "cols": "a,,a,1b",
         "group": "1bad",
         "mode": "grid",
-        "cols": "a,,a,1b"
+        "page": "0",
+        "pageSize": "01"
       },
       "expect": {
         "parsed": {
@@ -1189,8 +1189,8 @@
       "name": "a click sorts by a new field",
       "current": [
         {
-          "field": "a",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "a"
         }
       ],
       "field": "b",
@@ -1215,12 +1215,12 @@
       "name": "a click on the first level flips it",
       "current": [
         {
-          "field": "a",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "a"
         },
         {
-          "field": "b",
-          "direction": "desc"
+          "direction": "desc",
+          "field": "b"
         }
       ],
       "field": "a",
@@ -1245,12 +1245,12 @@
       "name": "a click on a later level sorts by it alone",
       "current": [
         {
-          "field": "a",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "a"
         },
         {
-          "field": "b",
-          "direction": "desc"
+          "direction": "desc",
+          "field": "b"
         }
       ],
       "field": "b",
@@ -1275,8 +1275,8 @@
       "name": "shift adds a level",
       "current": [
         {
-          "field": "a",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "a"
         }
       ],
       "field": "b",
@@ -1284,8 +1284,8 @@
       "expect": {
         "next": [
           {
-            "field": "a",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "a"
           },
           {
             "field": "b",
@@ -1309,12 +1309,12 @@
       "name": "shift flips a level in place",
       "current": [
         {
-          "field": "a",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "a"
         },
         {
-          "field": "b",
-          "direction": "desc"
+          "direction": "desc",
+          "field": "b"
         }
       ],
       "field": "b",
@@ -1322,8 +1322,8 @@
       "expect": {
         "next": [
           {
-            "field": "a",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "a"
           },
           {
             "field": "b",
@@ -1347,24 +1347,24 @@
       "name": "shift adds nothing past five levels",
       "current": [
         {
-          "field": "a",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "a"
         },
         {
-          "field": "b",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "b"
         },
         {
-          "field": "c",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "c"
         },
         {
-          "field": "d",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "d"
         },
         {
-          "field": "e",
-          "direction": "asc"
+          "direction": "asc",
+          "field": "e"
         }
       ],
       "field": "f",
@@ -1372,24 +1372,24 @@
       "expect": {
         "next": [
           {
-            "field": "a",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "a"
           },
           {
-            "field": "b",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "b"
           },
           {
-            "field": "c",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "c"
           },
           {
-            "field": "d",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "d"
           },
           {
-            "field": "e",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "e"
           }
         ],
         "written": "a,b,c,d,e",
@@ -1443,8 +1443,8 @@
         ],
         "sort": [
           {
-            "field": "title",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "title"
           }
         ]
       },
@@ -1455,8 +1455,8 @@
         "filters": [],
         "sort": [
           {
-            "field": "title",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "title"
           }
         ],
         "page": 1,
@@ -1479,18 +1479,18 @@
             "value": "open"
           }
         ],
-        "sort": [
-          {
-            "field": "amount",
-            "direction": "desc"
-          }
-        ],
-        "pageSize": 50,
         "groupBy": "stage",
         "mode": "kanban",
         "modeConfig": {
           "laneField": "stage"
-        }
+        },
+        "pageSize": 50,
+        "sort": [
+          {
+            "direction": "desc",
+            "field": "amount"
+          }
+        ]
       },
       "defaults": {
         "columns": [
@@ -1498,8 +1498,8 @@
         ],
         "sort": [
           {
-            "field": "title",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "title"
           }
         ]
       },
@@ -1516,8 +1516,8 @@
         ],
         "sort": [
           {
-            "field": "amount",
-            "direction": "desc"
+            "direction": "desc",
+            "field": "amount"
           }
         ],
         "page": 1,
@@ -1543,8 +1543,8 @@
         ],
         "sort": [
           {
-            "field": "title",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "title"
           }
         ]
       },
@@ -1555,8 +1555,8 @@
         "filters": [],
         "sort": [
           {
-            "field": "title",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "title"
           }
         ],
         "page": 1,
@@ -1568,19 +1568,19 @@
     {
       "name": "the URL over the view",
       "url": {
-        "filter": [],
-        "sort": [
-          {
-            "field": "title",
-            "direction": "asc"
-          }
-        ],
-        "page": 3,
-        "pageSize": 10,
-        "group": null,
-        "mode": "gallery",
         "cols": [
           "owner"
+        ],
+        "filter": [],
+        "group": null,
+        "mode": "gallery",
+        "page": 3,
+        "pageSize": 10,
+        "sort": [
+          {
+            "direction": "asc",
+            "field": "title"
+          }
         ]
       },
       "view": {
@@ -1594,15 +1594,15 @@
             "value": "open"
           }
         ],
+        "groupBy": "stage",
+        "mode": "kanban",
+        "pageSize": 50,
         "sort": [
           {
-            "field": "amount",
-            "direction": "desc"
+            "direction": "desc",
+            "field": "amount"
           }
-        ],
-        "pageSize": 50,
-        "groupBy": "stage",
-        "mode": "kanban"
+        ]
       },
       "defaults": {},
       "expect": {
@@ -1612,8 +1612,8 @@
         "filters": [],
         "sort": [
           {
-            "field": "title",
-            "direction": "asc"
+            "direction": "asc",
+            "field": "title"
           }
         ],
         "page": 3,
@@ -1629,8 +1629,8 @@
       "view": {
         "columns": [],
         "filters": [],
-        "sort": [],
-        "mode": "kanban"
+        "mode": "kanban",
+        "sort": []
       },
       "defaults": {},
       "choice": "calendar",
@@ -1649,8 +1649,8 @@
       "view": {
         "columns": [],
         "filters": [],
-        "sort": [],
-        "mode": "grid"
+        "mode": "grid",
+        "sort": []
       },
       "defaults": {},
       "expect": {

@@ -95,6 +95,63 @@ fn upload_origin_must_be_listed() {
 }
 
 #[test]
+fn an_upload_effect_takes_only_the_links_headers_and_a_handle() {
+    let origins = ["https://files.example.com"];
+    let cont = || crate::io::HttpCont::Block {
+        controller: 1,
+        node: "n".into(),
+        step: "put".into(),
+    };
+    let mut headers = serde_json::Map::new();
+    headers.insert("content-type".into(), json!("text/plain"));
+    let mut io = Io::default();
+    let url = "https://files.example.com/k?sig=1";
+    assert!(
+        io.upload(1, url, headers.clone(), "f1", &origins, cont())
+            .is_some()
+    );
+    assert_eq!(io.effects[0]["kind"], "upload");
+    assert_eq!(io.effects[1]["kind"], "timer");
+    for file in ["f0", "f", "x1", "f01", "../f1"] {
+        let mut io = Io::default();
+        assert!(
+            io.upload(1, url, headers.clone(), file, &origins, cont())
+                .is_none(),
+            "{file}"
+        );
+        assert!(io.effects.is_empty());
+    }
+    for (name, value) in [
+        ("authorization", json!("Bearer t")),
+        ("cookie", json!("a=b")),
+        ("content-length", json!("3")),
+        ("content-type", json!(3)),
+    ] {
+        let mut refused = headers.clone();
+        refused.insert(name.into(), value);
+        let mut io = Io::default();
+        assert!(
+            io.upload(1, url, refused, "f1", &origins, cont()).is_none(),
+            "{name}"
+        );
+        assert!(io.effects.is_empty());
+    }
+    let mut io = Io::default();
+    assert!(
+        io.upload(
+            1,
+            "https://other.example.com/k",
+            headers,
+            "f1",
+            &origins,
+            cont()
+        )
+        .is_none()
+    );
+    assert!(io.effects.is_empty());
+}
+
+#[test]
 fn navigate_only_to_manifest_routes() {
     let manifest = json!({"routes": [{"name": "acme.records"}, "core.app.home"]});
     assert!(route_listed(&manifest, "acme.records"));
@@ -150,4 +207,37 @@ fn http_paths_stay_in_the_workspace() {
         .insert("Authorization".to_owned(), json!("Bearer x"));
     assert_eq!(io.http(1, request, cont), None);
     assert!(io.effects.is_empty());
+}
+
+#[test]
+fn a_download_names_only_a_module_path() {
+    let cont = || crate::io::HttpCont::Block {
+        controller: 1,
+        node: "table".into(),
+        step: "action:j1/2".into(),
+    };
+    for refused in [
+        "/api/records/x",
+        "/modules/../api/x",
+        "/modules/a/%2e%2e/b",
+        "/modules/a%2fb",
+        "//evil.example/modules/a",
+        "https://evil.example/modules/a",
+        "/modules/a?x=1",
+        "/modules/a\\b",
+        "modules/a",
+    ] {
+        let mut io = Io::default();
+        assert_eq!(io.download(1, refused, "f.log", cont()), None, "{refused}");
+        assert!(io.effects.is_empty(), "{refused}");
+    }
+    let mut io = Io::default();
+    assert!(
+        io.download(1, "/modules/ops/jobs/j1/log", "f.log", cont())
+            .is_some()
+    );
+    assert_eq!(io.effects[0]["kind"], "files.save");
+    assert_eq!(io.effects[0]["path"], "/modules/ops/jobs/j1/log");
+    assert_eq!(io.effects[0]["maxBytes"], super::MAX_SAVE_BYTES);
+    assert_eq!(io.effects[1]["kind"], "timer");
 }

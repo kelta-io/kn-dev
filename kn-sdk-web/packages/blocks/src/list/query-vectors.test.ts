@@ -97,7 +97,34 @@ function withPairs(criteria: Criteria | null): Json {
     : { criteria: criteria as Json, pairs: query({ filter: criteria }) as unknown as Json };
 }
 
-const CASES = {
+/**
+ * Every object of the inputs with its members in key order: the Rust core reads a JSON object's
+ * members in key order (kn-dev spec p2/46 R35), JavaScript in insertion order, so an input written
+ * in key order means the same to both.
+ */
+function keyOrdered<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(keyOrdered) as T;
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((name) => [name, keyOrdered((value as Record<string, unknown>)[name])]),
+    ) as T;
+  }
+  return value;
+}
+
+/** Each case's members in place, each member's value key-ordered. */
+function inputsKeyOrdered<T extends Record<string, readonly Record<string, unknown>[]>>(groups: T): T {
+  return Object.fromEntries(
+    Object.entries(groups).map(([group, cases]) => [
+      group,
+      cases.map((entry) => Object.fromEntries(Object.entries(entry).map(([name, value]) => [name, keyOrdered(value)]))),
+    ]),
+  ) as unknown as T;
+}
+
+const CASES = inputsKeyOrdered({
   query: [
     { name: 'empty', input: {} },
     {
@@ -363,7 +390,7 @@ const CASES = {
     },
     { name: 'an invalid URL filter stays invalid', url: { filter: 'invalid' }, view: null, defaults: {} },
   ] as { name: string; url: UrlState; view: ViewState | null; defaults: Defaults; choice?: ListMode }[],
-};
+});
 
 function computed(): Json {
   const fields = schemaFields(FIELDS);

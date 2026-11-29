@@ -235,17 +235,52 @@ fn replay(file: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// `KN_WRITE_CORE_FIXTURES=1`: each `runners: ["core"]` file's `expect` recorded from the core
+/// (its inputs are written by hand; review a rewrite like code, R52).
+fn record(path: &Path, file: &mut Value) {
+    let mut core = UiCore::new(
+        &file["catalog"],
+        file["manifest"].clone(),
+        file["context"].clone(),
+    );
+    for step in file["steps"].as_array_mut().into_iter().flatten() {
+        let now = step.get("now").and_then(Value::as_str).map(str::to_owned);
+        let output = core.handle(&step["input"], now.as_deref()).to_json();
+        let keep_tree = step["expect"].get("tree").is_some();
+        let mut expect =
+            serde_json::json!({"patches": output["patches"], "effects": output["effects"]});
+        if keep_tree {
+            expect["tree"] = core.tree("s1").cloned().unwrap_or(Value::Null);
+        }
+        step["expect"] = expect;
+    }
+    let text = serde_json::to_string_pretty(file).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(path, format!("{text}\n"))
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+}
+
+fn core_only(file: &Value) -> bool {
+    file.get("runners") == Some(&serde_json::json!(["core"]))
+}
+
 #[test]
 fn every_render_fixture() {
     let mut paths = Vec::new();
     files(&fixtures_dir(), &mut paths);
+    // `KN_FIXTURE=<part of a path>` replays only the matching files.
+    if let Ok(only) = std::env::var("KN_FIXTURE") {
+        paths.retain(|path| path.to_string_lossy().contains(&only));
+    }
     assert!(!paths.is_empty(), "no render fixtures");
     let mut failures = Vec::new();
     for path in &paths {
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let file: Value = serde_json::from_str(&text)
+        let mut file: Value = serde_json::from_str(&text)
             .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        if std::env::var("KN_WRITE_CORE_FIXTURES").as_deref() == Ok("1") && core_only(&file) {
+            record(path, &mut file);
+        }
         let name = path
             .strip_prefix(fixtures_dir())
             .unwrap_or(path)

@@ -1,0 +1,1330 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.empty-state",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "icon": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": false,
+          "name": "action"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "heading"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.page-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "titleTestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": false,
+          "name": "description"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "Theme resolution in the core (spec p2/46 R50, p2/23's order): the caller's own mode and density (the context's appearance), else the manifest theme's, else system and compact; system follows the platform's dark preference. A manifest or context input that changes the look emits one theme.apply with the whole look (tokens null for the built-in colours, the default scale and chart palette when the theme sets none); one that leaves it alone emits none. UiCore.theme() is the look before the first input. Core-only until the web runs the core.",
+  "manifest": {
+    "messages": {
+      "acme.greeting": "Hello {name}"
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "params": {
+            "collection": "items"
+          },
+          "view": "acme.page"
+        }
+      },
+      "note": "open: a watch first"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack: the render read goes after it"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "items",
+                          "role": "heading",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "route",
+                        "key": "kn.page-header",
+                        "kind": "component",
+                        "props": {
+                          "title": "items"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-route",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Ada",
+                          "role": "region",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "state",
+                        "key": "kn.section",
+                        "kind": "component",
+                        "props": {
+                          "title": "Ada"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-state",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Hello Ada",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "message",
+                        "key": "kn.empty-state",
+                        "kind": "component",
+                        "props": {
+                          "title": "Hello Ada"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-message",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "id": "source",
+                        "kind": "text",
+                        "status": "pending",
+                        "testId": "view-node-source",
+                        "text": ""
+                      },
+                      {
+                        "id": "unknownMessage",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-unknownMessage",
+                        "text": "acme.missing"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "898f8cad84e3a548af48e27afbb7f57bfd97b67f9d70a547321fa6fbc4a7e4a0",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "items",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "route",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "items"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-route",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Ada",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "state",
+                  "key": "kn.section",
+                  "kind": "component",
+                  "props": {
+                    "title": "Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-state",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Hello Ada",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "message",
+                  "key": "kn.empty-state",
+                  "kind": "component",
+                  "props": {
+                    "title": "Hello Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-message",
+                  "version": "1.1.0"
+                },
+                {
+                  "id": "source",
+                  "kind": "text",
+                  "status": "pending",
+                  "testId": "view-node-source",
+                  "text": ""
+                },
+                {
+                  "id": "unknownMessage",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-unknownMessage",
+                  "text": "acme.missing"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "898f8cad84e3a548af48e27afbb7f57bfd97b67f9d70a547321fa6fbc4a7e4a0",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "898f8cad84e3a548af48e27afbb7f57bfd97b67f9d70a547321fa6fbc4a7e4a0",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "route",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$route": "collection"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.page-header"
+                    },
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "state",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$state": "name"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.section"
+                    },
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "message",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$message": "acme.greeting",
+                          "values": {
+                            "name": {
+                              "$state": "name"
+                            }
+                          }
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.empty-state"
+                    },
+                    {
+                      "id": "source",
+                      "kind": "text",
+                      "value": {
+                        "$source": "items",
+                        "path": [
+                          "data",
+                          0,
+                          "attributes",
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "id": "unknownMessage",
+                      "kind": "text",
+                      "value": {
+                        "$message": "acme.missing"
+                      }
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "items": {
+                      "collection": "items",
+                      "kind": "query",
+                      "pageSize": 20,
+                      "select": [
+                        "name"
+                      ]
+                    }
+                  },
+                  "state": {
+                    "name": {
+                      "default": "Ada",
+                      "schema": {
+                        "maxLength": 40,
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "theme.apply",
+            "resolved": {
+              "chart": [
+                "#818cf8",
+                "#22d3ee",
+                "#fb923c",
+                "#4ade80",
+                "#f472b6",
+                "#c4b5fd",
+                "#facc15",
+                "#94a3b8"
+              ],
+              "density": "compact",
+              "logo": null,
+              "mode": "system",
+              "resolved": "dark",
+              "scale": {
+                "radius": {
+                  "lg": 6,
+                  "md": 4,
+                  "none": 0,
+                  "sm": 2
+                },
+                "spacing": {
+                  "unit": 4
+                },
+                "typography": {
+                  "family": {
+                    "body": "system",
+                    "heading": "system",
+                    "mono": "mono"
+                  },
+                  "lineHeight": 1.5,
+                  "size": {
+                    "2xl": 24,
+                    "base": 16,
+                    "lg": 18,
+                    "sm": 13,
+                    "xl": 20,
+                    "xs": 12
+                  },
+                  "weight": {
+                    "bold": 700,
+                    "medium": 500,
+                    "regular": 400,
+                    "semibold": 600
+                  }
+                }
+              },
+              "tokens": null
+            }
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "items",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "route",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "items"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-route",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Ada",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "state",
+                  "key": "kn.section",
+                  "kind": "component",
+                  "props": {
+                    "title": "Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-state",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Hello Ada",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "message",
+                  "key": "kn.empty-state",
+                  "kind": "component",
+                  "props": {
+                    "title": "Hello Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-message",
+                  "version": "1.1.0"
+                },
+                {
+                  "id": "source",
+                  "kind": "text",
+                  "status": "pending",
+                  "testId": "view-node-source",
+                  "text": ""
+                },
+                {
+                  "id": "unknownMessage",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-unknownMessage",
+                  "text": "acme.missing"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "898f8cad84e3a548af48e27afbb7f57bfd97b67f9d70a547321fa6fbc4a7e4a0",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "context": {
+          "appearance": {
+            "prefersDark": true
+          },
+          "capabilities": [],
+          "locale": "x-fixture",
+          "now": "2026-03-31T12:00:00Z",
+          "renderer": "web",
+          "slug": "acme",
+          "timeZone": "Europe/Berlin",
+          "weekStart": 1
+        },
+        "kind": "context"
+      },
+      "note": "the platform turns dark: the built-in look in dark"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "items",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "route",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "items"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-route",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Ada",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "state",
+                  "key": "kn.section",
+                  "kind": "component",
+                  "props": {
+                    "title": "Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-state",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Hello Ada",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "message",
+                  "key": "kn.empty-state",
+                  "kind": "component",
+                  "props": {
+                    "title": "Hello Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-message",
+                  "version": "1.1.0"
+                },
+                {
+                  "id": "source",
+                  "kind": "text",
+                  "status": "pending",
+                  "testId": "view-node-source",
+                  "text": ""
+                },
+                {
+                  "id": "unknownMessage",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-unknownMessage",
+                  "text": "acme.missing"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "898f8cad84e3a548af48e27afbb7f57bfd97b67f9d70a547321fa6fbc4a7e4a0",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "context": {
+          "appearance": {
+            "prefersDark": true
+          },
+          "capabilities": [],
+          "locale": "x-fixture",
+          "now": "2026-03-31T12:00:00Z",
+          "renderer": "web",
+          "slug": "acme",
+          "timeZone": "Europe/Berlin",
+          "weekStart": 1
+        },
+        "kind": "context"
+      },
+      "note": "the same context again: no theme.apply"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "theme.apply",
+            "resolved": {
+              "chart": [
+                "#818cf8",
+                "#22d3ee",
+                "#fb923c",
+                "#4ade80",
+                "#f472b6",
+                "#c4b5fd",
+                "#facc15",
+                "#94a3b8"
+              ],
+              "density": "comfortable",
+              "logo": "https://cdn.example.com/ocean.svg",
+              "mode": "system",
+              "resolved": "dark",
+              "scale": {
+                "radius": {
+                  "lg": 6,
+                  "md": 4,
+                  "none": 0,
+                  "sm": 2
+                },
+                "spacing": {
+                  "unit": 4
+                },
+                "typography": {
+                  "family": {
+                    "body": "system",
+                    "heading": "system",
+                    "mono": "mono"
+                  },
+                  "lineHeight": 1.5,
+                  "size": {
+                    "2xl": 24,
+                    "base": 16,
+                    "lg": 18,
+                    "sm": 13,
+                    "xl": 20,
+                    "xs": 12
+                  },
+                  "weight": {
+                    "bold": 700,
+                    "medium": 500,
+                    "regular": 400,
+                    "semibold": 600
+                  }
+                }
+              },
+              "tokens": {
+                "accent": "#001020",
+                "bg": "#001020",
+                "border": "#001020",
+                "danger": "#001020",
+                "danger-fg": "#001020",
+                "fg": "#001020",
+                "input-border": "#001020",
+                "muted": "#001020",
+                "muted-fg": "#001020",
+                "primary": "#001020",
+                "primary-fg": "#001020",
+                "primary-hover": "#001020",
+                "ring": "#001020",
+                "success": "#001020",
+                "surface": "#001020",
+                "warning": "#001020"
+              }
+            }
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "items",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "route",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "items"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-route",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Ada",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "state",
+                  "key": "kn.section",
+                  "kind": "component",
+                  "props": {
+                    "title": "Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-state",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Hello Ada",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "message",
+                  "key": "kn.empty-state",
+                  "kind": "component",
+                  "props": {
+                    "title": "Hello Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-message",
+                  "version": "1.1.0"
+                },
+                {
+                  "id": "source",
+                  "kind": "text",
+                  "status": "pending",
+                  "testId": "view-node-source",
+                  "text": ""
+                },
+                {
+                  "id": "unknownMessage",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-unknownMessage",
+                  "text": "acme.missing"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "898f8cad84e3a548af48e27afbb7f57bfd97b67f9d70a547321fa6fbc4a7e4a0",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "document": {
+          "messages": {
+            "acme.greeting": "Hello {name}"
+          },
+          "theme": {
+            "attributes": {
+              "defaultMode": "system",
+              "density": "comfortable",
+              "logo": {
+                "light": "https://cdn.example.com/ocean.svg"
+              },
+              "name": "Ocean",
+              "tokens": {
+                "dark": {
+                  "accent": "#001020",
+                  "bg": "#001020",
+                  "border": "#001020",
+                  "danger": "#001020",
+                  "danger-fg": "#001020",
+                  "fg": "#001020",
+                  "input-border": "#001020",
+                  "muted": "#001020",
+                  "muted-fg": "#001020",
+                  "primary": "#001020",
+                  "primary-fg": "#001020",
+                  "primary-hover": "#001020",
+                  "ring": "#001020",
+                  "success": "#001020",
+                  "surface": "#001020",
+                  "warning": "#001020"
+                },
+                "light": {
+                  "accent": "#f0f8ff",
+                  "bg": "#f0f8ff",
+                  "border": "#f0f8ff",
+                  "danger": "#f0f8ff",
+                  "danger-fg": "#f0f8ff",
+                  "fg": "#f0f8ff",
+                  "input-border": "#f0f8ff",
+                  "muted": "#f0f8ff",
+                  "muted-fg": "#f0f8ff",
+                  "primary": "#f0f8ff",
+                  "primary-fg": "#f0f8ff",
+                  "primary-hover": "#f0f8ff",
+                  "ring": "#f0f8ff",
+                  "success": "#f0f8ff",
+                  "surface": "#f0f8ff",
+                  "warning": "#f0f8ff"
+                }
+              }
+            },
+            "id": "0190a0c0-0000-7000-8000-0000000000f1",
+            "type": "ui-themes"
+          }
+        },
+        "kind": "manifest"
+      },
+      "note": "a manifest with a theme: its dark tokens, density and logo"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "theme.apply",
+            "resolved": {
+              "chart": [
+                "#4f46e5",
+                "#0e7490",
+                "#c2410c",
+                "#15803d",
+                "#be185d",
+                "#7c3aed",
+                "#a16207",
+                "#475569"
+              ],
+              "density": "normal",
+              "logo": "https://cdn.example.com/ocean.svg",
+              "mode": "light",
+              "resolved": "light",
+              "scale": {
+                "radius": {
+                  "lg": 6,
+                  "md": 4,
+                  "none": 0,
+                  "sm": 2
+                },
+                "spacing": {
+                  "unit": 4
+                },
+                "typography": {
+                  "family": {
+                    "body": "system",
+                    "heading": "system",
+                    "mono": "mono"
+                  },
+                  "lineHeight": 1.5,
+                  "size": {
+                    "2xl": 24,
+                    "base": 16,
+                    "lg": 18,
+                    "sm": 13,
+                    "xl": 20,
+                    "xs": 12
+                  },
+                  "weight": {
+                    "bold": 700,
+                    "medium": 500,
+                    "regular": 400,
+                    "semibold": 600
+                  }
+                }
+              },
+              "tokens": {
+                "accent": "#f0f8ff",
+                "bg": "#f0f8ff",
+                "border": "#f0f8ff",
+                "danger": "#f0f8ff",
+                "danger-fg": "#f0f8ff",
+                "fg": "#f0f8ff",
+                "input-border": "#f0f8ff",
+                "muted": "#f0f8ff",
+                "muted-fg": "#f0f8ff",
+                "primary": "#f0f8ff",
+                "primary-fg": "#f0f8ff",
+                "primary-hover": "#f0f8ff",
+                "ring": "#f0f8ff",
+                "success": "#f0f8ff",
+                "surface": "#f0f8ff",
+                "warning": "#f0f8ff"
+              }
+            }
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "items",
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "route",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {
+                    "title": "items"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-route",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Ada",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "state",
+                  "key": "kn.section",
+                  "kind": "component",
+                  "props": {
+                    "title": "Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-state",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Hello Ada",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "message",
+                  "key": "kn.empty-state",
+                  "kind": "component",
+                  "props": {
+                    "title": "Hello Ada"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-message",
+                  "version": "1.1.0"
+                },
+                {
+                  "id": "source",
+                  "kind": "text",
+                  "status": "pending",
+                  "testId": "view-node-source",
+                  "text": ""
+                },
+                {
+                  "id": "unknownMessage",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-unknownMessage",
+                  "text": "acme.missing"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "898f8cad84e3a548af48e27afbb7f57bfd97b67f9d70a547321fa6fbc4a7e4a0",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "context": {
+          "appearance": {
+            "density": "normal",
+            "mode": "light",
+            "prefersDark": true
+          },
+          "capabilities": [],
+          "locale": "x-fixture",
+          "now": "2026-03-31T12:00:00Z",
+          "renderer": "web",
+          "slug": "acme",
+          "timeZone": "Europe/Berlin",
+          "weekStart": 1
+        },
+        "kind": "context"
+      },
+      "note": "the caller chooses light and normal: the theme's light tokens"
+    }
+  ]
+}

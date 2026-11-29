@@ -1,0 +1,5203 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "form"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-form",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "fieldControls": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "filter": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "type": "object"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "sections"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.3.0"
+    },
+    {
+      "a11y": {
+        "pattern": "form"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-control",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "help": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "span": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "columns": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.1"
+    },
+    {
+      "a11y": {
+        "pattern": "button"
+      },
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.record-form editing a record through its sections and a view's submitForm (kn-dev spec p1/11 → Record form, p2/29 submitForm, p2/34 R11, p2/46 R46): the record reads with include; each kn.record-control shows its form's control with the view's label and required, a readOnly one shows the value alone, an unknown field an error. A button's submitForm runs the form's submit and waits: a failed check or save stops the run (its next action does not run), a save lets it go on. The PATCH sends only the changed fields with If-Match. A 400 with field pointers shows at the field (prefixed with its label in the summary) and the rest in the summary; a 409 STALE_WRITE opens the conflict, and Reload reads the record again and resets the values.",
+  "manifest": {
+    "messages": {
+      "blocks.check.required": "{field} is required.",
+      "blocks.conflict.description": "Someone saved this record after you opened it.",
+      "blocks.conflict.keep": "Keep editing",
+      "blocks.conflict.reload": "Reload",
+      "blocks.conflict.title": "Changed elsewhere",
+      "blocks.form.cancel": "Cancel",
+      "blocks.form.editTitle": "Edit {name}",
+      "blocks.form.loading": "Loading form",
+      "blocks.form.newTitle": "New {collection}",
+      "blocks.form.save": "Save",
+      "blocks.form.saved": "Saved.",
+      "blocks.form.summary": "Fix these to save:",
+      "blocks.record.unknownField": "This field does not exist.",
+      "blocks.reference.search": "Search {collection}"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "users": {
+            "canRead": true
+          }
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "form",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "form",
+                        "key": "kn.record-form",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "Loading form",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "items",
+                          "id": "r1",
+                          "routes": {
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {
+                          "sections": [
+                            {
+                              "a11y": {
+                                "label": "Main",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "main",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "collapsed": false,
+                                "columns": 2,
+                                "shows": true,
+                                "title": "Main",
+                                "toggleLabel": "blocks.section.collapse"
+                              },
+                              "props": {
+                                "title": "Main"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "label": "Item name",
+                                      "role": "form",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "c-name",
+                                    "key": "kn.record-control",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "name",
+                                      "help": "Short and unique.",
+                                      "label": "Item name"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-c-name",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "role": "form",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "c-amount",
+                                    "key": "kn.record-control",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "amount",
+                                      "readOnly": true
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-c-amount",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "role": "form",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "c-nope",
+                                    "key": "kn.record-control",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "nope"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-c-nope",
+                                    "version": "1.0.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-main",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-form",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [
+                          "click"
+                        ],
+                        "id": "save",
+                        "key": "kn.button",
+                        "kind": "component",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "saveText",
+                              "kind": "text",
+                              "status": "ready",
+                              "testId": "view-node-saveText",
+                              "text": "Save"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-save",
+                        "version": "1.1.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "loadingText": "Loading form",
+                    "status": "loading"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {
+                    "done": {
+                      "kind": "toast",
+                      "message": "Saved by the view.",
+                      "severity": "success"
+                    },
+                    "save": {
+                      "kind": "submitForm",
+                      "nodeId": "form"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "form",
+                      "kind": "component",
+                      "props": {
+                        "collection": "items",
+                        "id": "r1",
+                        "routes": {
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {
+                        "sections": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "main",
+                            "kind": "component",
+                            "props": {
+                              "title": "Main"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "c-name",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name",
+                                    "help": "Short and unique.",
+                                    "label": "Item name"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-control"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "c-amount",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "amount",
+                                    "readOnly": true
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-control"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "c-nope",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "nope"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-control"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-form"
+                    },
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {
+                        "click": [
+                          "save",
+                          "done"
+                        ]
+                      },
+                      "id": "save",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "id": "saveText",
+                            "kind": "text",
+                            "value": "Save"
+                          }
+                        ]
+                      },
+                      "type": "kn.button"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "loadingText": "Loading form",
+                    "status": "loading"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "datetime",
+                  "renderer": "datetime",
+                  "storageType": "datetime"
+                },
+                "id": "datetime",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "number",
+                  "renderer": "number",
+                  "storageType": "float"
+                },
+                "id": "number",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "picklist",
+                  "renderer": "picklist",
+                  "storageType": "text"
+                },
+                "id": "picklist",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "reference",
+                  "renderer": "reference",
+                  "storageType": "uuid"
+                },
+                "id": "reference",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "string",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "string",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the field types answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [
+              [
+                "include",
+                "owner"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "loadingText": "Loading form",
+                    "status": "loading"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "maxLength": 10,
+                    "name": "name",
+                    "required": true,
+                    "type": "string"
+                  },
+                  {
+                    "name": "amount",
+                    "type": "number"
+                  },
+                  {
+                    "name": "state",
+                    "picklist": {
+                      "values": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ]
+                    },
+                    "type": "picklist"
+                  },
+                  {
+                    "name": "owner",
+                    "reference": {
+                      "target": "users"
+                    },
+                    "type": "reference"
+                  },
+                  {
+                    "name": "notes",
+                    "type": "string"
+                  },
+                  {
+                    "name": "createdAt",
+                    "systemMaintained": true,
+                    "type": "datetime"
+                  }
+                ],
+                "formulaTimeZone": "UTC",
+                "name": "items",
+                "readOnly": false
+              },
+              "id": "items",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition answers: the record reads with include"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/users",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/cancel",
+                "value": null
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saveLabel",
+                "value": "Save"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Edit Alpha"
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/error",
+                "value": null
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/field",
+                "value": "name"
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/help",
+                "value": "Short and unique."
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/label",
+                "value": "Item name"
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/renderer",
+                "value": "text"
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/required",
+                "value": true
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "c-name",
+                "op": "add",
+                "path": "/model/value",
+                "value": "Alpha"
+              },
+              {
+                "id": "c-amount",
+                "op": "add",
+                "path": "/model/field",
+                "value": "amount"
+              },
+              {
+                "id": "c-amount",
+                "op": "add",
+                "path": "/model/label",
+                "value": "amount"
+              },
+              {
+                "id": "c-amount",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "c-amount",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "readOnly"
+              },
+              {
+                "id": "c-amount",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "⟦number:12|digits=3⟧"
+                }
+              },
+              {
+                "id": "c-nope",
+                "op": "add",
+                "path": "/model/errorText",
+                "value": "This field does not exist."
+              },
+              {
+                "id": "c-nope",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "unknown"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Alpha"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 12,
+                "name": "Alpha",
+                "notes": "n",
+                "state": "open"
+              },
+              "id": "r1",
+              "relationships": {
+                "owner": {
+                  "data": {
+                    "id": "u7",
+                    "type": "users"
+                  }
+                }
+              },
+              "type": "items"
+            },
+            "included": [
+              {
+                "attributes": {
+                  "name": "Uma"
+                },
+                "id": "u7",
+                "type": "users"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the record answers: the controls show its values"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/value",
+                "value": ""
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": ""
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "c-name",
+        "payload": {
+          "value": ""
+        },
+        "session": "s1"
+      },
+      "note": "clear the name"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "field": "name",
+            "kind": "focus",
+            "node": "form"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/summary",
+                "value": {
+                  "items": [
+                    {
+                      "field": "name",
+                      "text": "Item name is required."
+                    }
+                  ],
+                  "title": "Fix these to save:"
+                }
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/error",
+                "value": "Item name is required."
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "summary": {
+                      "items": [
+                        {
+                          "field": "name",
+                          "text": "Item name is required."
+                        }
+                      ],
+                      "title": "Fix these to save:"
+                    },
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": "Item name is required.",
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": ""
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "save",
+        "session": "s1"
+      },
+      "note": "Save: the required check fails, name gets focus, the run stops before its toast"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/summary"
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/error",
+                "value": null
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/value",
+                "value": "Beta"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Beta"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "c-name",
+        "payload": {
+          "value": "Beta"
+        },
+        "session": "s1"
+      },
+      "note": "a new name"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "name": "Beta"
+                },
+                "id": "r1",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "W/\"1\""
+            },
+            "id": "e12",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": true
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": true
+              },
+              {
+                "id": "save",
+                "op": "replace",
+                "path": "/busy",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": true,
+                    "status": "ready",
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": true,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Beta"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": true,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "save",
+        "session": "s1"
+      },
+      "note": "Save: the PATCH sends only name, with If-Match"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "field": "name",
+            "kind": "focus",
+            "node": "form"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/summary",
+                "value": {
+                  "items": [
+                    {
+                      "field": "name",
+                      "text": "Item name: Too similar to another item."
+                    },
+                    {
+                      "field": null,
+                      "text": "Check the record again."
+                    }
+                  ],
+                  "title": "Fix these to save:"
+                }
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/error",
+                "value": "Too similar to another item."
+              },
+              {
+                "id": "save",
+                "op": "replace",
+                "path": "/busy",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "summary": {
+                      "items": [
+                        {
+                          "field": "name",
+                          "text": "Item name: Too similar to another item."
+                        },
+                        {
+                          "field": null,
+                          "text": "Check the record again."
+                        }
+                      ],
+                      "title": "Fix these to save:"
+                    },
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": "Too similar to another item.",
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Beta"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "INVALID_FIELD",
+                "detail": "Too similar to another item.",
+                "source": {
+                  "pointer": "/data/attributes/name"
+                },
+                "status": "400"
+              },
+              {
+                "code": "INVALID_FIELD",
+                "detail": "Check the record again.",
+                "source": {
+                  "pointer": "/data/attributes/archived"
+                },
+                "status": "400"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 400
+        }
+      },
+      "note": "400 with a pointer at name and one without: shown at name and in the summary, focus on name, the run stops"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/summary/items",
+                "value": [
+                  {
+                    "field": null,
+                    "text": "Check the record again."
+                  }
+                ]
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/error",
+                "value": null
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/value",
+                "value": "Gamma"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "summary": {
+                      "items": [
+                        {
+                          "field": null,
+                          "text": "Check the record again."
+                        }
+                      ],
+                      "title": "Fix these to save:"
+                    },
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Gamma"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "c-name",
+        "payload": {
+          "value": "Gamma"
+        },
+        "session": "s1"
+      },
+      "note": "another name"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "name": "Gamma"
+                },
+                "id": "r1",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "W/\"1\""
+            },
+            "id": "e14",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/summary"
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": true
+              },
+              {
+                "id": "save",
+                "op": "replace",
+                "path": "/busy",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": true,
+                    "status": "ready",
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": true,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Gamma"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": true,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "save",
+        "session": "s1"
+      },
+      "note": "Save again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/conflict",
+                "value": {
+                  "busy": false,
+                  "description": "Someone saved this record after you opened it.",
+                  "keepEditing": "Keep editing",
+                  "reload": "Reload",
+                  "title": "Changed elsewhere"
+                }
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "save",
+                "op": "replace",
+                "path": "/busy",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "conflict": {
+                      "busy": false,
+                      "description": "Someone saved this record after you opened it.",
+                      "keepEditing": "Keep editing",
+                      "reload": "Reload",
+                      "title": "Changed elsewhere"
+                    },
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Gamma"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e14",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "STALE_WRITE",
+                "status": "409"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 409
+        }
+      },
+      "note": "409 STALE_WRITE: the conflict opens, the run stops"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e16",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [
+              [
+                "include",
+                "owner"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/conflict"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Gamma"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "reloadRecord",
+        "node": "form",
+        "session": "s1"
+      },
+      "note": "Reload: the record reads again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Edit Alpha (theirs)"
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/value",
+                "value": "Alpha (theirs)"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha (theirs)"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Alpha (theirs)"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e16",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 12,
+                "name": "Alpha (theirs)",
+                "notes": "n",
+                "state": "open"
+              },
+              "id": "r1",
+              "relationships": {
+                "owner": {
+                  "data": {
+                    "id": "u7",
+                    "type": "users"
+                  }
+                }
+              },
+              "type": "items"
+            },
+            "included": [
+              {
+                "attributes": {
+                  "name": "Uma"
+                },
+                "id": "u7",
+                "type": "users"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"2\""
+          },
+          "status": 200
+        }
+      },
+      "note": "it answers: the values reset to the record's"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/value",
+                "value": "Delta"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha (theirs)"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Delta"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "c-name",
+        "payload": {
+          "value": "Delta"
+        },
+        "session": "s1"
+      },
+      "note": "a name over the theirs"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "name": "Delta"
+                },
+                "id": "r1",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "W/\"2\""
+            },
+            "id": "e18",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e19",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": true
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": true
+              },
+              {
+                "id": "save",
+                "op": "replace",
+                "path": "/busy",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": true,
+                    "status": "ready",
+                    "title": "Edit Alpha (theirs)"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": true,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Delta"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": true,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "save",
+        "session": "s1"
+      },
+      "note": "Save"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "toast",
+            "severity": "success",
+            "text": "Saved."
+          },
+          {
+            "kind": "toast",
+            "severity": "success",
+            "text": "Saved by the view."
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "save",
+                "op": "replace",
+                "path": "/busy",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "form",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "form",
+                  "key": "kn.record-form",
+                  "kind": "component",
+                  "model": {
+                    "cancel": null,
+                    "saveLabel": "Save",
+                    "saving": false,
+                    "status": "ready",
+                    "title": "Edit Alpha (theirs)"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "sections": [
+                      {
+                        "a11y": {
+                          "label": "Main",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "main",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "Main",
+                          "toggleLabel": "blocks.section.collapse"
+                        },
+                        "props": {
+                          "title": "Main"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "Item name",
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-name",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name",
+                                "renderer": "text",
+                                "required": true,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "Delta"
+                              },
+                              "props": {
+                                "field": "name",
+                                "help": "Short and unique.",
+                                "label": "Item name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-name",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-amount",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "field": "amount",
+                                "label": "amount",
+                                "span": 1,
+                                "status": "readOnly",
+                                "value": {
+                                  "text": "⟦number:12|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "field": "amount",
+                                "readOnly": true
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-amount",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-nope",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "errorText": "This field does not exist.",
+                                "status": "unknown"
+                              },
+                              "props": {
+                                "field": "nope"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-main",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-form",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "save",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "saveText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-saveText",
+                        "text": "Save"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-save",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e18",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "name": "Delta"
+              },
+              "id": "r1",
+              "type": "items"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "200: no detail route, so a toast; the run goes on to its own toast"
+    }
+  ]
+}

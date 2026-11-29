@@ -1,0 +1,465 @@
+{
+  "description": "A host's Locale (kn-dev spec p2/46 R11, R33): format(spec) and plural(n), the two synchronous calls the core makes into a host. The core has already chosen the kind, rounded `value` exactly (decimal text) and decided nulls, durations and byte units; a host only draws the locale's glyphs. Styles: a number's `fixed` draws exactly `digits`; a datetime's or a date's `time`, `monthDay`, `monthYear`, `year`, `weekday` and `full` (none: a medium date, with a short time for a datetime). A date is a calendar date, never moved by a zone. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there. `plurals` are CLDR categories of decimal text, its fraction digits counted.",
+  "cases": [
+    {
+      "name": "a number at its digits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "1234.5",
+        "digits": 3
+      },
+      "expected": "1,234.5"
+    },
+    {
+      "name": "a number never pads",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "2",
+        "digits": 2
+      },
+      "expected": "2"
+    },
+    {
+      "name": "style fixed draws exactly digits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "2",
+        "digits": 2,
+        "style": "fixed"
+      },
+      "expected": "2.00"
+    },
+    {
+      "name": "a long decimal stays exact",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "12345678901234567.25",
+        "digits": 2
+      },
+      "expected": "12,345,678,901,234,567.25"
+    },
+    {
+      "name": "a negative number",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "-0.5",
+        "digits": 3
+      },
+      "expected": "-0.5"
+    },
+    {
+      "name": "an integer",
+      "locale": "en-US",
+      "spec": {
+        "kind": "integer",
+        "value": "1500000"
+      },
+      "expected": "1,500,000"
+    },
+    {
+      "name": "a percent of a fraction",
+      "locale": "en-US",
+      "spec": {
+        "kind": "percent",
+        "value": "0.125",
+        "digits": 1
+      },
+      "expected": "12.5%"
+    },
+    {
+      "name": "a currency at its own digits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "10.5",
+        "currency": "EUR"
+      },
+      "expected": "€10.50"
+    },
+    {
+      "name": "a currency at given digits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "1234",
+        "currency": "JPY",
+        "digits": 0
+      },
+      "expected": "¥1,234"
+    },
+    {
+      "name": "a datetime: medium date, short time, in its zone",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T22:00:00Z",
+        "timeZone": "Europe/Berlin"
+      },
+      "expected": "Mar 30, 2026, 12:00 AM"
+    },
+    {
+      "name": "style time",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "time"
+      },
+      "expected": "9:05 AM"
+    },
+    {
+      "name": "style monthDay",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T22:00:00Z",
+        "timeZone": "Europe/Berlin",
+        "style": "monthDay"
+      },
+      "expected": "Mar 30"
+    },
+    {
+      "name": "style monthYear",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-04-01T00:00:00Z",
+        "timeZone": "UTC",
+        "style": "monthYear"
+      },
+      "expected": "April 2026"
+    },
+    {
+      "name": "style year",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-12-31T23:30:00Z",
+        "timeZone": "Asia/Tokyo",
+        "style": "year"
+      },
+      "expected": "2027"
+    },
+    {
+      "name": "a date: medium, no zone",
+      "locale": "en-US",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01"
+      },
+      "expected": "Mar 1, 2026"
+    },
+    {
+      "name": "a date, style monthYear",
+      "locale": "en-US",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "monthYear"
+      },
+      "expected": "March 2026"
+    },
+    {
+      "name": "a date, style weekday",
+      "locale": "en-US",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-02",
+        "style": "weekday"
+      },
+      "expected": "Mon"
+    },
+    {
+      "name": "a date, style full",
+      "locale": "en-US",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "full"
+      },
+      "expected": "Sunday, March 1, 2026"
+    },
+    {
+      "name": "a number at its digits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "1234.5",
+        "digits": 3
+      },
+      "expected": "1.234,5"
+    },
+    {
+      "name": "a number never pads",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "2",
+        "digits": 2
+      },
+      "expected": "2"
+    },
+    {
+      "name": "style fixed draws exactly digits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "2",
+        "digits": 2,
+        "style": "fixed"
+      },
+      "expected": "2,00"
+    },
+    {
+      "name": "a long decimal stays exact",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "12345678901234567.25",
+        "digits": 2
+      },
+      "expected": "12.345.678.901.234.567,25"
+    },
+    {
+      "name": "a negative number",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "-0.5",
+        "digits": 3
+      },
+      "expected": "-0,5"
+    },
+    {
+      "name": "an integer",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "integer",
+        "value": "1500000"
+      },
+      "expected": "1.500.000"
+    },
+    {
+      "name": "a percent of a fraction",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "percent",
+        "value": "0.125",
+        "digits": 1
+      },
+      "expected": "12,5 %"
+    },
+    {
+      "name": "a currency at its own digits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "10.5",
+        "currency": "EUR"
+      },
+      "expected": "10,50 €"
+    },
+    {
+      "name": "a currency at given digits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "1234",
+        "currency": "JPY",
+        "digits": 0
+      },
+      "expected": "1.234 ¥"
+    },
+    {
+      "name": "a datetime: medium date, short time, in its zone",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T22:00:00Z",
+        "timeZone": "Europe/Berlin"
+      },
+      "expected": "30.03.2026, 00:00"
+    },
+    {
+      "name": "style time",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "time"
+      },
+      "expected": "9:05"
+    },
+    {
+      "name": "style monthDay",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T22:00:00Z",
+        "timeZone": "Europe/Berlin",
+        "style": "monthDay"
+      },
+      "expected": "30. März"
+    },
+    {
+      "name": "style monthYear",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-04-01T00:00:00Z",
+        "timeZone": "UTC",
+        "style": "monthYear"
+      },
+      "expected": "April 2026"
+    },
+    {
+      "name": "style year",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-12-31T23:30:00Z",
+        "timeZone": "Asia/Tokyo",
+        "style": "year"
+      },
+      "expected": "2027"
+    },
+    {
+      "name": "a date: medium, no zone",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01"
+      },
+      "expected": "01.03.2026"
+    },
+    {
+      "name": "a date, style monthYear",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "monthYear"
+      },
+      "expected": "März 2026"
+    },
+    {
+      "name": "a date, style weekday",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-02",
+        "style": "weekday"
+      },
+      "expected": "Mo"
+    },
+    {
+      "name": "a date, style full",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "full"
+      },
+      "expected": "Sonntag, 1. März 2026"
+    }
+  ],
+  "plurals": [
+    {
+      "locale": "en-US",
+      "n": "0",
+      "expected": "other"
+    },
+    {
+      "locale": "en-US",
+      "n": "1",
+      "expected": "one"
+    },
+    {
+      "locale": "en-US",
+      "n": "1.0",
+      "expected": "other"
+    },
+    {
+      "locale": "en-US",
+      "n": "2",
+      "expected": "other"
+    },
+    {
+      "locale": "en-US",
+      "n": "5",
+      "expected": "other"
+    },
+    {
+      "locale": "en-US",
+      "n": "21",
+      "expected": "other"
+    },
+    {
+      "locale": "de-DE",
+      "n": "0",
+      "expected": "other"
+    },
+    {
+      "locale": "de-DE",
+      "n": "1",
+      "expected": "one"
+    },
+    {
+      "locale": "de-DE",
+      "n": "1.0",
+      "expected": "other"
+    },
+    {
+      "locale": "de-DE",
+      "n": "2",
+      "expected": "other"
+    },
+    {
+      "locale": "de-DE",
+      "n": "5",
+      "expected": "other"
+    },
+    {
+      "locale": "de-DE",
+      "n": "21",
+      "expected": "other"
+    },
+    {
+      "locale": "pl-PL",
+      "n": "0",
+      "expected": "many"
+    },
+    {
+      "locale": "pl-PL",
+      "n": "1",
+      "expected": "one"
+    },
+    {
+      "locale": "pl-PL",
+      "n": "1.0",
+      "expected": "other"
+    },
+    {
+      "locale": "pl-PL",
+      "n": "2",
+      "expected": "few"
+    },
+    {
+      "locale": "pl-PL",
+      "n": "5",
+      "expected": "many"
+    },
+    {
+      "locale": "pl-PL",
+      "n": "21",
+      "expected": "many"
+    }
+  ]
+}

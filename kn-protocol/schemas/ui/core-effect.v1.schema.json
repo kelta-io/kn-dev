@@ -39,11 +39,12 @@
         "headers": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The closed set. Absent `Accept` is JSON:API.",
+          "description": "The closed set. Absent `Accept` is JSON:API. `Idempotency-Key` is a module route's create or completion (p4/16 G1), a counter-derived UUID.",
           "properties": {
             "If-Match": { "type": "string" },
             "Content-Type": { "type": "string" },
-            "Accept": { "type": "string" }
+            "Accept": { "type": "string" },
+            "Idempotency-Key": { "type": "string" }
           }
         },
         "body": {},
@@ -54,7 +55,7 @@
       "type": "object",
       "required": ["kind", "id", "url", "headers", "file", "timeoutMs"],
       "additionalProperties": false,
-      "description": "A presigned upload (p2/45 R4): the one effect with a full URL, HTTPS on an origin of `edge.connect-origins` (R44).",
+      "description": "A presigned upload (p2/45 R4): the one effect with a full URL, HTTPS on an origin of the client setting `edge.connect-origins` (R44), with only the link's `content-type`, `x-amz-checksum-sha256` and `if-none-match` headers. The host sends no credential, follows no redirect and sends no referrer; its answer is an `http` answer, and a `401` there is the store's, not a sign-out.",
       "properties": {
         "kind": { "const": "upload" },
         "id": { "$ref": "#/$defs/effectId" },
@@ -158,10 +159,17 @@
     "files": {
       "type": "object",
       "required": ["kind"],
-      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple}` and `files.capture {id, kind}` are answered `{files}`; `files.save {name, type, data: {file} | {url}}` and `files.share {…}` are one-way.",
+      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: \"sha256\"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9): the host `GET`s the workspace-relative `/modules/…` `path` through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.",
       "properties": {
         "kind": { "enum": ["files.pick", "files.capture", "files.save", "files.share"] },
-        "id": { "$ref": "#/$defs/effectId" }
+        "id": { "$ref": "#/$defs/effectId" },
+        "accept": { "type": "string" },
+        "maxBytes": { "type": "integer", "minimum": 0 },
+        "multiple": { "type": "boolean" },
+        "digest": { "const": "sha256" },
+        "path": { "type": "string", "pattern": "^/modules(/[^?#]*)?$" },
+        "name": { "type": "string" },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
       }
     },
     "device": {
@@ -184,7 +192,24 @@
       "type": "object",
       "required": ["kind", "resolved"],
       "additionalProperties": false,
-      "properties": { "kind": { "const": "theme.apply" }, "resolved": { "type": "object" } }
+      "description": "The workspace's look changed (R50): a host draws it whole. `UiCore.theme()` answers the same document at start. `tokens` null is the renderer's built-in colours; `scale` and `chart` are always complete (kn-protocol `ui/theme-scale-defaults.json` when the theme sets none); `logo` is an `https` URL or null.",
+      "properties": {
+        "kind": { "const": "theme.apply" },
+        "resolved": {
+          "type": "object",
+          "required": ["mode", "resolved", "density", "tokens", "scale", "chart", "logo"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "enum": ["light", "dark", "system"] },
+            "resolved": { "enum": ["light", "dark"] },
+            "density": { "enum": ["compact", "normal", "comfortable"] },
+            "tokens": { "oneOf": [{ "type": "null" }, { "$ref": "ui-theme-tokens.v1.schema.json#/$defs/colorMap" }] },
+            "scale": { "$ref": "ui-theme-tokens.v1.schema.json#/$defs/scale" },
+            "chart": { "type": "array", "minItems": 8, "maxItems": 8, "items": { "type": "string", "pattern": "^#[0-9a-f]{6}$" } },
+            "logo": { "type": ["string", "null"] }
+          }
+        }
+      }
     },
     "signedOut": {
       "type": "object",

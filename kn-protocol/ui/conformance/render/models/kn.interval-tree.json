@@ -1,0 +1,1497 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "list"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.interval-tree",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "duration": {
+            "default": [
+              "duration"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "id": {
+            "default": [
+              "id"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "label": {
+            "default": [
+              "name"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "parent": {
+            "default": [
+              "parentId"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "select": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "start": {
+            "default": [
+              "start"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.interval-tree ready (kn-dev spec p4/16 G6, p2/46 R25): a source's rows nested by parent on one time axis, roots and children by start; a row without an id or start is left out, a parent cycle breaks into roots; each row's left and width are percentages of the span, with its duration text, and five ticks from zero to the span. selectRow writes a projected row's key to the select entry; another key is dropped. A failed source is the error model, a pending one the pending model.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/traces",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "50"
+              ],
+              [
+                "fields[traces]",
+                "name"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/spans",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "50"
+              ],
+              [
+                "fields[spans]",
+                "name,parentId,start,duration"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Trace",
+                          "role": "list",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "trace",
+                        "key": "kn.interval-tree",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "duration": [
+                            "attributes",
+                            "duration"
+                          ],
+                          "id": [
+                            "id"
+                          ],
+                          "label": [
+                            "attributes",
+                            "name"
+                          ],
+                          "parent": [
+                            "attributes",
+                            "parentId"
+                          ],
+                          "select": "span",
+                          "source": "spans",
+                          "start": [
+                            "attributes",
+                            "start"
+                          ],
+                          "title": "Trace"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-trace",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "list",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "failing",
+                        "key": "kn.interval-tree",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "source": "broken"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-failing",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Trace",
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "trace",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "duration": [
+                      "attributes",
+                      "duration"
+                    ],
+                    "id": [
+                      "id"
+                    ],
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "parent": [
+                      "attributes",
+                      "parentId"
+                    ],
+                    "select": "span",
+                    "source": "spans",
+                    "start": [
+                      "attributes",
+                      "start"
+                    ],
+                    "title": "Trace"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-trace",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "failing",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "source": "broken"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-failing",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "trace",
+                      "kind": "component",
+                      "props": {
+                        "duration": [
+                          "attributes",
+                          "duration"
+                        ],
+                        "id": [
+                          "id"
+                        ],
+                        "label": [
+                          "attributes",
+                          "name"
+                        ],
+                        "parent": [
+                          "attributes",
+                          "parentId"
+                        ],
+                        "select": "span",
+                        "source": "spans",
+                        "start": [
+                          "attributes",
+                          "start"
+                        ],
+                        "title": "Trace"
+                      },
+                      "slots": {},
+                      "type": "kn.interval-tree"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "failing",
+                      "kind": "component",
+                      "props": {
+                        "source": "broken"
+                      },
+                      "slots": {},
+                      "type": "kn.interval-tree"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "broken": {
+                      "collection": "traces",
+                      "kind": "query",
+                      "pageSize": 50,
+                      "select": [
+                        "name"
+                      ]
+                    },
+                    "spans": {
+                      "collection": "spans",
+                      "kind": "query",
+                      "pageSize": 50,
+                      "select": [
+                        "name",
+                        "parentId",
+                        "start",
+                        "duration"
+                      ]
+                    }
+                  },
+                  "state": {
+                    "span": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 64,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "trace",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "trace",
+                "op": "add",
+                "path": "/model/empty",
+                "value": false
+              },
+              {
+                "id": "trace",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "depth": 0,
+                    "duration": 1000,
+                    "durationText": "⟦number:1|digits=2⟧ s",
+                    "key": "s1",
+                    "label": "request",
+                    "left": 0,
+                    "selected": false,
+                    "width": 100
+                  },
+                  {
+                    "depth": 1,
+                    "duration": 0,
+                    "durationText": "⟦number:0|digits=2⟧ ms",
+                    "key": "s3",
+                    "label": "render",
+                    "left": 10,
+                    "selected": false,
+                    "width": 0
+                  },
+                  {
+                    "depth": 1,
+                    "duration": 500,
+                    "durationText": "⟦number:500|digits=0⟧ ms",
+                    "key": "s2",
+                    "label": "query",
+                    "left": 25,
+                    "selected": false,
+                    "width": 50
+                  },
+                  {
+                    "depth": 0,
+                    "duration": 0,
+                    "durationText": "⟦number:0|digits=2⟧ ms",
+                    "key": "s4",
+                    "label": "s4",
+                    "left": 0,
+                    "selected": false,
+                    "width": 0
+                  }
+                ]
+              },
+              {
+                "id": "trace",
+                "op": "add",
+                "path": "/model/selectable",
+                "value": true
+              },
+              {
+                "id": "trace",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1000
+              },
+              {
+                "id": "trace",
+                "op": "add",
+                "path": "/model/ticks",
+                "value": [
+                  {
+                    "at": 0,
+                    "text": "⟦number:0|digits=2⟧ ms"
+                  },
+                  {
+                    "at": 250,
+                    "text": "⟦number:250|digits=0⟧ ms"
+                  },
+                  {
+                    "at": 500,
+                    "text": "⟦number:500|digits=0⟧ ms"
+                  },
+                  {
+                    "at": 750,
+                    "text": "⟦number:750|digits=0⟧ ms"
+                  },
+                  {
+                    "at": 1000,
+                    "text": "⟦number:1|digits=2⟧ s"
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Trace",
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "trace",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "empty": false,
+                    "rows": [
+                      {
+                        "depth": 0,
+                        "duration": 1000,
+                        "durationText": "⟦number:1|digits=2⟧ s",
+                        "key": "s1",
+                        "label": "request",
+                        "left": 0,
+                        "selected": false,
+                        "width": 100
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s3",
+                        "label": "render",
+                        "left": 10,
+                        "selected": false,
+                        "width": 0
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 500,
+                        "durationText": "⟦number:500|digits=0⟧ ms",
+                        "key": "s2",
+                        "label": "query",
+                        "left": 25,
+                        "selected": false,
+                        "width": 50
+                      },
+                      {
+                        "depth": 0,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s4",
+                        "label": "s4",
+                        "left": 0,
+                        "selected": false,
+                        "width": 0
+                      }
+                    ],
+                    "selectable": true,
+                    "span": 1000,
+                    "ticks": [
+                      {
+                        "at": 0,
+                        "text": "⟦number:0|digits=2⟧ ms"
+                      },
+                      {
+                        "at": 250,
+                        "text": "⟦number:250|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 500,
+                        "text": "⟦number:500|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 750,
+                        "text": "⟦number:750|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 1000,
+                        "text": "⟦number:1|digits=2⟧ s"
+                      }
+                    ]
+                  },
+                  "props": {
+                    "duration": [
+                      "attributes",
+                      "duration"
+                    ],
+                    "id": [
+                      "id"
+                    ],
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "parent": [
+                      "attributes",
+                      "parentId"
+                    ],
+                    "select": "span",
+                    "source": "spans",
+                    "start": [
+                      "attributes",
+                      "start"
+                    ],
+                    "title": "Trace"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-trace",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "failing",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "source": "broken"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-failing",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "duration": 500,
+                  "name": "query",
+                  "parentId": "s1",
+                  "start": "2026-03-31T12:00:00.250Z"
+                },
+                "id": "s2",
+                "type": "spans"
+              },
+              {
+                "attributes": {
+                  "duration": 1000,
+                  "name": "request",
+                  "start": "2026-03-31T12:00:00Z"
+                },
+                "id": "s1",
+                "type": "spans"
+              },
+              {
+                "attributes": {
+                  "name": "render",
+                  "parentId": "s1",
+                  "start": "2026-03-31T12:00:00.100Z"
+                },
+                "id": "s3",
+                "type": "spans"
+              },
+              {
+                "attributes": {
+                  "duration": -5,
+                  "parentId": "s9",
+                  "start": 1774958400000
+                },
+                "id": "s4",
+                "type": "spans"
+              },
+              {
+                "attributes": {
+                  "name": "no start"
+                },
+                "id": "s5",
+                "type": "spans"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the spans answer: the tree lays out; the broken source is still pending"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "failing",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "error"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Trace",
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "trace",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "empty": false,
+                    "rows": [
+                      {
+                        "depth": 0,
+                        "duration": 1000,
+                        "durationText": "⟦number:1|digits=2⟧ s",
+                        "key": "s1",
+                        "label": "request",
+                        "left": 0,
+                        "selected": false,
+                        "width": 100
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s3",
+                        "label": "render",
+                        "left": 10,
+                        "selected": false,
+                        "width": 0
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 500,
+                        "durationText": "⟦number:500|digits=0⟧ ms",
+                        "key": "s2",
+                        "label": "query",
+                        "left": 25,
+                        "selected": false,
+                        "width": 50
+                      },
+                      {
+                        "depth": 0,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s4",
+                        "label": "s4",
+                        "left": 0,
+                        "selected": false,
+                        "width": 0
+                      }
+                    ],
+                    "selectable": true,
+                    "span": 1000,
+                    "ticks": [
+                      {
+                        "at": 0,
+                        "text": "⟦number:0|digits=2⟧ ms"
+                      },
+                      {
+                        "at": 250,
+                        "text": "⟦number:250|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 500,
+                        "text": "⟦number:500|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 750,
+                        "text": "⟦number:750|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 1000,
+                        "text": "⟦number:1|digits=2⟧ s"
+                      }
+                    ]
+                  },
+                  "props": {
+                    "duration": [
+                      "attributes",
+                      "duration"
+                    ],
+                    "id": [
+                      "id"
+                    ],
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "parent": [
+                      "attributes",
+                      "parentId"
+                    ],
+                    "select": "span",
+                    "source": "spans",
+                    "start": [
+                      "attributes",
+                      "start"
+                    ],
+                    "title": "Trace"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-trace",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "failing",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "error"
+                  },
+                  "props": {
+                    "source": "broken"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-failing",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "INTERNAL_ERROR",
+                "status": "500"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 500
+        }
+      },
+      "note": "the broken source fails: its tree is the error model"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Trace",
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "trace",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "empty": false,
+                    "rows": [
+                      {
+                        "depth": 0,
+                        "duration": 1000,
+                        "durationText": "⟦number:1|digits=2⟧ s",
+                        "key": "s1",
+                        "label": "request",
+                        "left": 0,
+                        "selected": false,
+                        "width": 100
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s3",
+                        "label": "render",
+                        "left": 10,
+                        "selected": false,
+                        "width": 0
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 500,
+                        "durationText": "⟦number:500|digits=0⟧ ms",
+                        "key": "s2",
+                        "label": "query",
+                        "left": 25,
+                        "selected": false,
+                        "width": 50
+                      },
+                      {
+                        "depth": 0,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s4",
+                        "label": "s4",
+                        "left": 0,
+                        "selected": false,
+                        "width": 0
+                      }
+                    ],
+                    "selectable": true,
+                    "span": 1000,
+                    "ticks": [
+                      {
+                        "at": 0,
+                        "text": "⟦number:0|digits=2⟧ ms"
+                      },
+                      {
+                        "at": 250,
+                        "text": "⟦number:250|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 500,
+                        "text": "⟦number:500|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 750,
+                        "text": "⟦number:750|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 1000,
+                        "text": "⟦number:1|digits=2⟧ s"
+                      }
+                    ]
+                  },
+                  "props": {
+                    "duration": [
+                      "attributes",
+                      "duration"
+                    ],
+                    "id": [
+                      "id"
+                    ],
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "parent": [
+                      "attributes",
+                      "parentId"
+                    ],
+                    "select": "span",
+                    "source": "spans",
+                    "start": [
+                      "attributes",
+                      "start"
+                    ],
+                    "title": "Trace"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-trace",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "failing",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "error"
+                  },
+                  "props": {
+                    "source": "broken"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-failing",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "selectRow",
+        "node": "trace",
+        "payload": {
+          "key": "s5"
+        },
+        "session": "s1"
+      },
+      "note": "selectRow with a key no row has: dropped"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "trace",
+                "op": "replace",
+                "path": "/model/rows/2/selected",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Trace",
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "trace",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "empty": false,
+                    "rows": [
+                      {
+                        "depth": 0,
+                        "duration": 1000,
+                        "durationText": "⟦number:1|digits=2⟧ s",
+                        "key": "s1",
+                        "label": "request",
+                        "left": 0,
+                        "selected": false,
+                        "width": 100
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s3",
+                        "label": "render",
+                        "left": 10,
+                        "selected": false,
+                        "width": 0
+                      },
+                      {
+                        "depth": 1,
+                        "duration": 500,
+                        "durationText": "⟦number:500|digits=0⟧ ms",
+                        "key": "s2",
+                        "label": "query",
+                        "left": 25,
+                        "selected": true,
+                        "width": 50
+                      },
+                      {
+                        "depth": 0,
+                        "duration": 0,
+                        "durationText": "⟦number:0|digits=2⟧ ms",
+                        "key": "s4",
+                        "label": "s4",
+                        "left": 0,
+                        "selected": false,
+                        "width": 0
+                      }
+                    ],
+                    "selectable": true,
+                    "span": 1000,
+                    "ticks": [
+                      {
+                        "at": 0,
+                        "text": "⟦number:0|digits=2⟧ ms"
+                      },
+                      {
+                        "at": 250,
+                        "text": "⟦number:250|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 500,
+                        "text": "⟦number:500|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 750,
+                        "text": "⟦number:750|digits=0⟧ ms"
+                      },
+                      {
+                        "at": 1000,
+                        "text": "⟦number:1|digits=2⟧ s"
+                      }
+                    ]
+                  },
+                  "props": {
+                    "duration": [
+                      "attributes",
+                      "duration"
+                    ],
+                    "id": [
+                      "id"
+                    ],
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "parent": [
+                      "attributes",
+                      "parentId"
+                    ],
+                    "select": "span",
+                    "source": "spans",
+                    "start": [
+                      "attributes",
+                      "start"
+                    ],
+                    "title": "Trace"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-trace",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "failing",
+                  "key": "kn.interval-tree",
+                  "kind": "component",
+                  "model": {
+                    "data": "error"
+                  },
+                  "props": {
+                    "source": "broken"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-failing",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "selectRow",
+        "node": "trace",
+        "payload": {
+          "key": "s2"
+        },
+        "session": "s1"
+      },
+      "note": "selectRow s2: the entry holds it, the row is chosen"
+    }
+  ]
+}

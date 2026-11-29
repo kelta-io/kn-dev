@@ -14,9 +14,9 @@ what a page shows from data the server already authorized; it is not one.
 
 | Crate | Owns |
 |---|---|
-| `crates/kn-ui-core` | The core, sans-I/O (R2). `UiCore::new(catalog, manifest, context)`, `handle(input, now) -> Output {patches, effects}`, `tree(session)`. `core` (sessions: open, the watch and its ack, the render read, admission, close, `401` sign-out; the settle loop), `controller` (the port of today's `ViewController`: bindings, state, sources, holds, actions, adapters), `project` (the render tree), `diff` (render-patch.v1's diff), `io` (effect ids, the pending table, the job queue), `egress` (**security path**: the only builder of `http` effects, `navigate`, `openExternal`; R44's URL policy: workspace-relative `/api/` or `/modules/` paths, the closed header set, `http`/`https`/`mailto`/`tel` external URLs, module redirect hosts, upload origins, manifest routes), `admission` (R3: `core_views::validate` over the served catalog, published; a node-local code draws one node as an error, every other error refuses the view), `check` (what the runtime reads of a definition: refs, source order, the node walk, per-node contract checks, the effective limits), `daterange` (the `date-range` presets and zone arithmetic on jiff), `values` (the JSON Schema subset state writes check), `json` (JS-compatible value helpers) |
-| `crates/kn-ui-core-wasm` | **Security path.** The web boundary (R4, R11): `UiCore` with `new(catalogJson, manifestJson, contextJson)`, `handle(inputJson, now?) -> outputJson`, `tree(session)`. Synchronous; no host import, no future |
-| `crates/kn-ui-core-ffi` | **Security path.** The native boundary (R5): uniffi `=0.32.2` in proc-macro mode (no UDL), the object `UiCore` with the same three calls and `CoreError`. Built with `panic = "unwind"` (the workspace's release profile does not abort), so a panic is an error at the boundary. The `Host` foreign trait and R15's async `ViewSession` come with the Apple runner |
+| `crates/kn-ui-core` | The core, sans-I/O (R2). `UiCore::new(catalog, manifest, context)`, `handle(input, now) -> Output {patches, effects}`, `tree(session)`. `core` (sessions: open, the watch and its ack, the render read, admission, close, `401` sign-out; the settle loop), `controller` (the port of today's `ViewController`: bindings, state, sources, holds, actions, adapters), `project` (the render tree), `diff` (render-patch.v1's diff), `io` (effect ids, the pending table, the job queue), `egress` (**security path**: the only builder of `http` effects, `navigate`, `openExternal`; R44's URL policy: workspace-relative `/api/` or `/modules/` paths, the closed header set, `http`/`https`/`mailto`/`tel` external URLs, module redirect hosts, upload origins, manifest routes), `admission` (R3: `core_views::validate` over the served catalog, published; a node-local code draws one node as an error, every other error refuses the view), `check` (what the runtime reads of a definition: refs, source order, the node walk, per-node contract checks, the effective limits), `daterange` (the `date-range` presets and zone arithmetic on jiff), `values` (the JSON Schema subset state writes check), `json` (JS-compatible value helpers), `models/` (each key's model, `render-models/<key>.v1`; `data_table::CellMemo` memoizes cell texts), `format` (R33's specs and the `Locale` trait; `FixtureLocale` for fixtures), `fields` (R46's client rules), `theme` (R50's look), `routes` (R36's route match), `rich_text` (R49's canonical documents and HTML import) |
+| `crates/kn-ui-core-wasm` | **Security path.** The web boundary (R4, R11): `UiCore` with `new(catalogJson, manifestJson, contextJson, locale?)`, `handle(inputJson, now?) -> outputJson`, `tree(session)`, `theme()`, `matchRoute(path)`, `importHtml(html)`. Synchronous; the only host import is the optional `locale {format, plural}` |
+| `crates/kn-ui-core-ffi` | **Security path.** The native boundary (R5): uniffi `=0.32.2` in proc-macro mode (no UDL), the object `UiCore` with the web's calls (`theme`, `match_route`, `import_html` too), the foreign trait `HostLocale` and `CoreError`. `driver.rs` is R15's loop: the foreign traits `Host` (`answer`, `send`, `now`) and `PatchSink`, `attach` then the async `run` (effects in flight at once, `cancel` drops the foreign future), and a `ViewSession` per open view. Built with `panic = "unwind"` (the workspace's release profile does not abort), so a panic is an error at the boundary |
 
 ## The effect loop
 
@@ -36,7 +36,17 @@ in the settle loop until quiet.
   `@kn/ui-core`'s `conformance.test.ts`) and, later, Swift.
 - `admission::tests::view_corpus`: kn-protocol's `view-corpus.v1.json` through admission.
 - `egress::tests`: R44's policy, negative on purpose.
-- `daterange` tests run `ui/conformance/date-range/`.
+- `daterange` tests run `ui/conformance/date-range/`; `routes` runs `ui/conformance/routes/match.json`
+  (kn-shell runs the same file through React Router); `rich_text` runs `rich-text-vectors.json`.
+- A file with `runners: ["core"]` is core-only: the TS controller has no such model. Record its
+  `expect` with `KN_WRITE_CORE_FIXTURES=1` (and `KN_FIXTURE=<path part>` to pick files), then read
+  the diff: the recorder writes what the core does, right or wrong.
+- `tests/fuzz_handle.rs` (R62): every fixture replayed with seeded mutations of one input; the
+  core must not panic. 40 rounds per push; nightly runs the `#[ignore]`d 2,000
+  (`KN_FUZZ_ROUNDS`). A failure names the fixture and the seed.
+- `benches/core.rs` (R57, R58): five cases at the spec's sizes, thresholds enforced, nightly
+  (`UI core benches`); timings in `reports/p2-46-ui-core-performance.md`. Every projection of a
+  table draws all its rows, so keep the per-row work (cells, row actions) cheap.
 - `scripts/ui_core_deps.py` (kn-dev root, R2): `cargo tree -e normal` of `kn-ui-core` and
   `kn-ui-core-wasm` names no `tokio`, `mio`, `socket2`, `hyper`, `reqwest`, `ring`, `openssl*`,
   `rustls`, `getrandom` or `uuid`.
@@ -47,7 +57,15 @@ in the settle loop until quiet.
 cargo nextest run -p kn-ui-core -p kn-ui-core-ffi -p kn-ui-core-wasm
 cargo clippy -p kn-ui-core -p kn-ui-core-ffi -p kn-ui-core-wasm --all-targets
 python3 scripts/ui_core_deps.py
+cargo bench -p kn-ui-core --bench core                     # release; fails over a threshold
 ```
+
+## The TS types
+
+`@kn/ui-core`'s types are `@kn/protocol`'s, generated from the schemas
+(`kn-protocol/scripts/generate-protocol-types.mjs`): `RenderTree`, `RenderPatch`, `CoreInput`,
+`CoreEffect` and one `RenderModel<Key>` per `render-models/` file. A schema change regenerates
+them in the same PR; never hand-write a type the schemas define.
 
 ## The WASM rebuild
 

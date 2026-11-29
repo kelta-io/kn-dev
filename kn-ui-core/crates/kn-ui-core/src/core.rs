@@ -12,11 +12,13 @@ use crate::controller::{Controller, Env};
 use crate::daterange::view_time_zone;
 use crate::diff::diff_node;
 use crate::egress::Request;
+use crate::format::{FixtureLocale, Locale};
 use crate::io::{
     ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, TimerCont,
 };
 use crate::json::{as_f64, empty_object, members, object, str_of};
-use crate::project::{STATE_INPUTS, project};
+use crate::project::{STATE_INPUTS, project, project_holds};
+use crate::theme;
 
 const ROOT: &str = "$root";
 
@@ -57,6 +59,7 @@ struct Session {
     number: u64,
     view: String,
     params: Map<String, Value>,
+    query: Map<String, Value>,
     setup: bool,
     preview: bool,
     generation: u64,
@@ -68,6 +71,8 @@ struct Session {
     shown: bool,
     holds: BTreeMap<String, Vec<String>>,
     tree: Option<Value>,
+    /// The session's size class (R39, p2/44 R2): `compact`, `regular` or `wide`.
+    size_class: String,
 }
 
 impl Session {
@@ -89,6 +94,64 @@ pub struct UiCore {
     io: Io,
     sessions: Vec<Session>,
     next_session: u64,
+    /// The host's `format` and `plural` (R11).
+    locale: Box<dyn Locale + Send + Sync>,
+    /// The cell texts already formatted (R58).
+    cells: crate::models::data_table::CellMemo,
+    /// The look last resolved (R50), which `theme.apply` sends again when it changes.
+    theme: Value,
+    /// A manifest re-read is out (R40); `manifest_again`: a `manifest.changed` came during it.
+    manifest_reading: bool,
+    manifest_again: bool,
+}
+
+/// The effect owner of the core's own requests (no session is numbered 0).
+const CORE_OWNER: u64 = 0;
+
+/// The runtime manifest from a `GET /api/ui/manifest` document (`ui-manifest.v1`): its
+/// attributes, and each relationship as the attributes of the `included` rows it names (a to-one
+/// as one row or null, a to-many as a list). The message catalog is not in it, so `messages`
+/// stays the installed one's. Any other document is installed as it is (the fixtures' flattened
+/// manifests).
+fn runtime_manifest(document: &Value, installed: &Value) -> Value {
+    let data = &document["data"];
+    if str_of(data, "type") != Some("ui-manifests") {
+        return document.clone();
+    }
+    let included: Vec<&Value> = document["included"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    let row = |identifier: &Value| -> Value {
+        included
+            .iter()
+            .find(|row| {
+                row["type"] == identifier["type"]
+                    && row["id"] == identifier["id"]
+                    && row["id"].is_string()
+            })
+            .map_or(Value::Null, |row| row["attributes"].clone())
+    };
+    let mut manifest = data["attributes"].as_object().cloned().unwrap_or_default();
+    for (name, relationship) in members(data.get("relationships")) {
+        let value = match &relationship["data"] {
+            Value::Array(identifiers) => Value::Array(
+                identifiers
+                    .iter()
+                    .map(row)
+                    .filter(|row| !row.is_null())
+                    .collect(),
+            ),
+            Value::Object(_) => row(&relationship["data"]),
+            _ => Value::Null,
+        };
+        manifest.insert(name.clone(), value);
+    }
+    if let Some(messages) = installed.get("messages") {
+        manifest.insert("messages".to_owned(), messages.clone());
+    }
+    Value::Object(manifest)
 }
 
 struct Shared<'a> {
@@ -98,6 +161,8 @@ struct Shared<'a> {
     time_zone: &'a str,
     week_start: i64,
     now: &'a str,
+    locale: &'a dyn Locale,
+    cells: &'a crate::models::data_table::CellMemo,
 }
 
 impl Shared<'_> {
@@ -109,6 +174,8 @@ impl Shared<'_> {
             time_zone: self.time_zone,
             week_start: self.week_start,
             slug: str_of(self.context, "slug").unwrap_or_default(),
+            locale: self.locale,
+            cells: self.cells,
         }
     }
 
@@ -128,8 +195,18 @@ fn controller_of(sessions: &mut [Session], id: u64) -> Option<&mut Controller> {
 
 impl UiCore {
     /// A core for one catalog (the compiled component table), one UI manifest and the host's
-    /// context (R10).
+    /// context (R10), formatting with the fixture locale (R52): for tests and fixtures.
     pub fn new(catalog: &Value, manifest: Value, context: Value) -> Self {
+        Self::with_locale(catalog, manifest, context, Box::new(FixtureLocale))
+    }
+
+    /// A core that formats through the host's `locale` (R11, R33).
+    pub fn with_locale(
+        catalog: &Value,
+        manifest: Value,
+        context: Value,
+        locale: Box<dyn Locale + Send + Sync>,
+    ) -> Self {
         let catalog = catalog
             .as_array()
             .into_iter()
@@ -148,8 +225,14 @@ impl UiCore {
             io: Io::default(),
             sessions: Vec::new(),
             next_session: 0,
+            locale,
+            cells: Default::default(),
+            theme: Value::Null,
+            manifest_reading: false,
+            manifest_again: false,
         };
         core.set_context(context);
+        core.theme = theme::resolve(&core.manifest, core.context.get("appearance"));
         core
     }
 
@@ -162,6 +245,28 @@ impl UiCore {
             .unwrap_or(1);
         self.now = str_of(&context, "now").unwrap_or_default().to_owned();
         self.context = context;
+    }
+
+    /// The workspace's look (R50, `theme.apply`'s `resolved`): what a host draws at start; a
+    /// `manifest` or `context` input that changes it emits `theme.apply`.
+    pub fn theme(&self) -> &Value {
+        &self.theme
+    }
+
+    /// A web path (`/{slug}/…`) to `{route, params}` by the manifest's route table, or
+    /// `{notFound: true}` (R36, p8/02 R50; kn-shell's router rules, `ui/conformance/routes/`).
+    pub fn match_route(&self, path: &str) -> Value {
+        crate::routes::match_route(
+            &self.manifest,
+            str_of(&self.context, "slug").unwrap_or_default(),
+            path,
+        )
+    }
+
+    /// Pasted HTML as a canonical `rich-text.v1` document (R49): what a rich-text editor inserts
+    /// at its cursor. Pure; it touches no session.
+    pub fn import_html(&self, html: &str) -> Value {
+        crate::rich_text::import_html(html)
     }
 
     /// The session's current tree (`render-tree.v1`), as last sent.
@@ -185,6 +290,14 @@ impl UiCore {
             .map(|s| (s.number, s.generation))
             .collect();
         self.apply(input);
+        let look = theme::resolve(&self.manifest, self.context.get("appearance"));
+        if look != self.theme {
+            self.theme = look.clone();
+            self.io.effects.push(object([
+                ("kind", Value::from("theme.apply")),
+                ("resolved", look),
+            ]));
+        }
         self.settle();
         let mut patches = Vec::new();
         let shared = Shared {
@@ -194,6 +307,8 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
+            cells: &self.cells,
         };
         for session in &mut self.sessions {
             let tree = tree_of(session, &shared);
@@ -251,6 +366,18 @@ impl UiCore {
                     self.sessions.remove(index);
                 }
             }
+            Some("resize") => {
+                // No node lays out by size class yet (p2/44's layout controls are not built), so
+                // a resize moves nothing and patches nothing; the class is kept for them (R39).
+                let target = str_of(input, "session").unwrap_or_default();
+                let class = str_of(input, "sizeClass")
+                    .filter(|class| matches!(*class, "compact" | "regular" | "wide"));
+                if let (Some(session), Some(class)) =
+                    (self.sessions.iter_mut().find(|s| s.id() == target), class)
+                {
+                    session.size_class = class.to_owned();
+                }
+            }
             Some("context") => {
                 if let Some(context) = input.get("context").filter(|c| c.is_object()) {
                     self.set_context(context.clone());
@@ -261,13 +388,47 @@ impl UiCore {
             }
             Some("manifest") => {
                 if let Some(document) = input.get("document").filter(|d| d.is_object()) {
-                    self.manifest = document.clone();
-                    for index in 0..self.sessions.len() {
-                        self.touch(index);
-                    }
+                    self.install_manifest(document);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn install_manifest(&mut self, document: &Value) {
+        self.manifest = runtime_manifest(document, &self.manifest);
+        for index in 0..self.sessions.len() {
+            self.touch(index);
+        }
+    }
+
+    /// `manifest.changed` (R40): one re-read at a time; a change during it reads once more.
+    fn read_manifest(&mut self) {
+        if self.manifest_reading {
+            self.manifest_again = true;
+            return;
+        }
+        let request = Request::get(
+            "/api/ui/manifest".to_owned(),
+            Vec::new(),
+            REQUEST_TIMEOUT_MS,
+        );
+        self.manifest_reading = self
+            .io
+            .http(CORE_OWNER, request, HttpCont::Manifest)
+            .is_some();
+    }
+
+    fn manifest_answered(&mut self, reply: &Reply) {
+        self.manifest_reading = false;
+        // A failed read keeps the installed manifest: it is presentation, and every API still
+        // authorizes each call (the shell's watcher, kn-shell `router/manifest.ts`).
+        if let Some(document) = reply.ok_body().filter(|body| body["data"].is_object()) {
+            let document = document.clone();
+            self.install_manifest(&document);
+        }
+        if std::mem::take(&mut self.manifest_again) {
+            self.read_manifest();
         }
     }
 
@@ -290,6 +451,11 @@ impl UiCore {
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default(),
+            query: target
+                .get("query")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
             setup: str_of(input, "area") == Some("setup"),
             preview: input.get("preview") == Some(&Value::Bool(true)),
             generation: 1,
@@ -305,6 +471,7 @@ impl UiCore {
             shown: false,
             holds: BTreeMap::new(),
             tree: None,
+            size_class: str_of(input, "sizeClass").unwrap_or("regular").to_owned(),
         };
         self.sessions.push(session);
         if view.is_some() {
@@ -427,6 +594,32 @@ impl UiCore {
                 }
                 self.http_answered(cont, &reply);
             }
+            PendingKind::Upload(cont) => self.http_answered(cont, &reply_of(result)),
+            PendingKind::Pick {
+                controller,
+                node,
+                step,
+            } => {
+                let files = result
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                    cells: &self.cells,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.block_picked(&mut self.io, &env, &node, &step, &files);
+                }
+            }
             PendingKind::Confirm {
                 controller,
                 run,
@@ -450,10 +643,30 @@ impl UiCore {
                     }
                 }
             }
+            PendingKind::Timer(TimerCont::Block {
+                controller,
+                node,
+                step,
+            }) => {
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                    cells: &self.cells,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.block_fired(&mut self.io, &env, &node, &step);
+                }
+            }
             PendingKind::Timer(TimerCont::Guard { http }) => {
                 if let Some(guarded) = self.io.pending.remove(&http) {
                     self.io.push_cancel(http);
-                    if let PendingKind::Http(cont) = guarded.kind {
+                    if let PendingKind::Http(cont) | PendingKind::Upload(cont) = guarded.kind {
                         self.http_answered(cont, &Reply::Failed(Failure::Timeout));
                     }
                 }
@@ -463,6 +676,7 @@ impl UiCore {
 
     fn http_answered(&mut self, cont: HttpCont, reply: &Reply) {
         match cont {
+            HttpCont::Manifest => self.manifest_answered(reply),
             HttpCont::Render {
                 session,
                 generation,
@@ -488,6 +702,42 @@ impl UiCore {
             } => {
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     controller.adapter_answered(&mut self.io, run, step, reply);
+                }
+            }
+            HttpCont::Block {
+                controller,
+                node,
+                step,
+            } => {
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                    cells: &self.cells,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.block_answered(&mut self.io, &env, &node, &step, reply);
+                }
+            }
+            HttpCont::Catalog { controller, key } => {
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                    cells: &self.cells,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.catalog_answered(&mut self.io, &env, &key, reply);
                 }
             }
         }
@@ -523,6 +773,8 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
+            cells: &self.cells,
         };
         let env = shared.env();
         let session = &mut self.sessions[index];
@@ -540,6 +792,9 @@ impl UiCore {
             session.preview,
             &env,
         );
+        controller.area = if session.setup { "setup" } else { "app" };
+        controller.query = session.query.clone();
+        controller.view = session.view.clone();
         controller.start(&mut self.io);
         session.controller = Some(controller);
     }
@@ -555,6 +810,34 @@ impl UiCore {
 
     fn realtime(&mut self, frame: &Value) {
         let kind = str_of(frame, "type").unwrap_or_default();
+        if kind == "manifest.changed" {
+            self.read_manifest();
+            return;
+        }
+        if kind == "record.changed" || kind == "resync" {
+            // R40: a held collection changed; each block holding it reads again what it shows.
+            let collection = str_of(frame, "collection").filter(|_| kind == "record.changed");
+            let record = str_of(frame, "recordId");
+            let shared = Shared {
+                catalog: &self.catalog,
+                manifest: &self.manifest,
+                context: &self.context,
+                time_zone: &self.time_zone,
+                week_start: self.week_start,
+                now: &self.now,
+                locale: &*self.locale,
+                cells: &self.cells,
+            };
+            let env = shared.env();
+            for session in &mut self.sessions {
+                if let Some(controller) = session.controller.as_mut() {
+                    controller.collection_changed(&mut self.io, &env, collection, record);
+                }
+            }
+            if kind == "record.changed" {
+                return;
+            }
+        }
         let host = kind == "disconnected" || kind == "credentialsLost";
         for index in 0..self.sessions.len() {
             let session = &mut self.sessions[index];
@@ -601,6 +884,8 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
+            cells: &self.cells,
         };
         let env = shared.env();
         let io = &mut self.io;
@@ -639,6 +924,37 @@ impl UiCore {
                     }
                 } else if shaped.get("failure").is_some() {
                     controller.retry_action(io, &env, id);
+                } else if shaped["model"]["search"]["status"] == "error" {
+                    let key = str_of(&definition, "type").unwrap_or_default().to_owned();
+                    let props = shaped["props"].as_object().cloned().unwrap_or_default();
+                    crate::models::blocks::event(
+                        controller,
+                        io,
+                        &env,
+                        id,
+                        &key,
+                        &props,
+                        "retrySearch",
+                        &Value::Null,
+                    );
+                } else if crate::models::blocks::restarts(
+                    str_of(&definition, "type").unwrap_or_default(),
+                ) && (shaped["model"]["data"] == "error"
+                    || shaped["model"]["status"] == "error")
+                {
+                    let key = str_of(&definition, "type").unwrap_or_default().to_owned();
+                    controller.restart_block(io, &env, id, &key);
+                } else if shaped["model"]["data"] == "error" {
+                    // A block's own source failed (R25): its retry reads that source again.
+                    let key = str_of(&definition, "type").unwrap_or_default();
+                    let names = env
+                        .catalog
+                        .get(key)
+                        .map(|entry| source_refs(&definition, entry, controller.source_map()))
+                        .unwrap_or_default();
+                    for source in names {
+                        controller.retry_source(io, &source);
+                    }
                 }
                 return;
             }
@@ -658,6 +974,42 @@ impl UiCore {
                 payload.get("value"),
             ) {
                 controller.write_state(io, state, value.clone());
+            }
+            return;
+        }
+        if key == "kn.html-document"
+            && let Some(props) = shaped["props"].as_object()
+            && crate::models::html_document::html_document_event(controller, io, id, props, name)
+        {
+            return;
+        }
+        if key == "kn.date-range-input"
+            && let Some(props) = shaped["props"].as_object()
+            && crate::models::date_range::date_range_event(
+                controller, io, &env, id, props, name, &payload,
+            )
+        {
+            return;
+        }
+        if crate::models::blocks::has_reads(key)
+            && let Some(props) = shaped["props"].as_object()
+            && crate::models::blocks::event(controller, io, &env, id, key, props, name, &payload)
+        {
+            return;
+        }
+        if name == "selectRow" && matches!(key, "kn.data-table" | "kn.interval-tree") {
+            // Only a key of a row the core projected is written (R29: row events name it by key).
+            let chosen = shaped["model"]["rows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| row.get("key").filter(|key| key.is_string()))
+                .find(|key| payload.get("key") == Some(*key));
+            if let (Some(state), Some(chosen)) = (
+                shaped["props"].get("select").and_then(Value::as_str),
+                chosen,
+            ) {
+                controller.write_state(io, state, chosen.clone());
             }
             return;
         }
@@ -691,6 +1043,8 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
+            cells: &self.cells,
         };
         let env = shared.env();
         let io = &mut self.io;
@@ -732,7 +1086,7 @@ impl UiCore {
                 let Some(controller) = session.controller.as_mut() else {
                     continue;
                 };
-                let projection = project(controller, &env, shared.renderer(), session.setup);
+                let projection = project_holds(controller, &env, shared.renderer(), session.setup);
                 let stale: Vec<String> = session
                     .holds
                     .iter()
@@ -744,6 +1098,9 @@ impl UiCore {
                         controller.release(io, &names);
                         moved = true;
                     }
+                }
+                if controller.mount_blocks(io, &env, &projection.blocks) {
+                    moved = true;
                 }
                 for (id, names) in projection.holds {
                     if let std::collections::btree_map::Entry::Vacant(e) = session.holds.entry(id) {
@@ -914,4 +1271,29 @@ fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option
         definition,
         limits,
     })
+}
+
+#[cfg(test)]
+mod manifest_tests {
+    use serde_json::json;
+
+    use super::UiCore;
+
+    #[test]
+    fn a_served_manifest_is_flattened_and_its_routes_match() {
+        let context = json!({"now": "2026-03-31T12:00:00Z", "timeZone": "UTC", "locale": "x-fixture", "renderer": "web", "slug": "acme"});
+        let mut core = UiCore::new(&json!([]), json!({"messages": {"a": "A"}}), context);
+        let id = "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0101";
+        let document = json!({"jsonapi": {"version": "1.1"}, "data": {"type": "ui-manifests", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+            "attributes": {"version": "2", "home": "core.app"},
+            "relationships": {"routes": {"data": [{"type": "ui-routes", "id": id}, {"type": "ui-routes", "id": "missing"}]}, "theme": {"data": null}}},
+            "included": [{"type": "ui-routes", "id": id, "attributes": {"name": "core.app.items", "path": "/items/:id"}}]});
+        core.handle(&json!({"kind": "manifest", "document": document}), None);
+        assert_eq!(
+            core.match_route("/acme/items/r1"),
+            json!({"route": "core.app.items", "params": {"id": "r1"}})
+        );
+        assert_eq!(core.match_route("/acme/other"), json!({"notFound": true}));
+        assert_eq!(core.theme()["tokens"], serde_json::Value::Null);
+    }
 }

@@ -282,7 +282,11 @@ importers:
         specifier: workspace:*
         version: link:../sdk
 
-  kn-sdk-web/packages/ui-core: {}
+  kn-sdk-web/packages/ui-core:
+    dependencies:
+      '@kn/protocol':
+        specifier: workspace:*
+        version: link:../../../kn-protocol/packages/protocol
 
   kn-shell:
     dependencies:

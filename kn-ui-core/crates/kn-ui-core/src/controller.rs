@@ -12,6 +12,7 @@ use crate::check::{
 };
 use crate::daterange::{Clock, init_date_range};
 use crate::egress::Request;
+use crate::format::Locale;
 use crate::io::{
     AdapterStep, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, StepOutcome,
 };
@@ -37,16 +38,58 @@ pub(crate) struct Env<'a> {
     pub(crate) time_zone: &'a str,
     pub(crate) week_start: i64,
     pub(crate) slug: &'a str,
+    /// The host's `format` and `plural` (R11).
+    pub(crate) locale: &'a dyn Locale,
+    /// The core's memo of formatted cell texts (R58).
+    pub(crate) cells: &'a crate::models::data_table::CellMemo,
 }
 
 impl Env<'_> {
+    /// A client setting of the manifest (R36), such as `edge.connect-origins`.
+    pub(crate) fn setting(&self, name: &str) -> Option<&Value> {
+        self.manifest
+            .get("settings")
+            .and_then(|settings| settings.get(name))
+    }
+
+    /// The manifest's module route `module`/`key` when it lists `method` for this caller.
+    pub(crate) fn module_route(&self, module: &str, key: &str, method: &str) -> Option<&Value> {
+        self.manifest
+            .get("moduleRoutes")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|route| {
+                str_of(route, "module") == Some(module)
+                    && str_of(route, "key") == Some(key)
+                    && route
+                        .get("methods")
+                        .and_then(Value::as_array)
+                        .is_some_and(|methods| methods.iter().any(|m| m == method))
+            })
+    }
+
+    /// A module route's workspace-relative path (`/modules/<module>/…`), each `*` the next param.
+    pub(crate) fn module_path(&self, route: &Value, params: &[String]) -> String {
+        unslug(&route_path(self.slug, route, params), self.slug)
+    }
+
     /// The text of a `ui-messages` key with `{name}` filled; `None` when the manifest has none.
     pub(crate) fn message(&self, key: &str, values: &Map<String, Value>) -> Option<String> {
-        let text = self
+        let entry = self
             .manifest
             .get("messages")
-            .and_then(|messages| messages.get(key))
-            .and_then(Value::as_str)?;
+            .and_then(|messages| messages.get(key))?;
+        // A plural message: the form of `count` by the host's plural rules (R11), else `other`.
+        let text = match entry {
+            Value::Object(forms) => {
+                let count = values.get("count").map(|count| text_of(Some(count)));
+                let form = count.map(|count| self.locale.plural(&count));
+                form.and_then(|form| forms.get(&form))
+                    .or_else(|| forms.get("other"))
+                    .and_then(Value::as_str)?
+            }
+            other => other.as_str()?,
+        };
         let mut out = String::new();
         let mut rest = text;
         while let Some(open) = rest.find('{') {
@@ -73,7 +116,7 @@ impl Env<'_> {
     }
 }
 
-const JSON_API: &str = "application/vnd.api+json";
+pub(crate) const JSON_API: &str = "application/vnd.api+json";
 /// Completed reads kept for this mounted view: one read per canonical input.
 const MAX_KEPT_READS: usize = 64;
 /// The first segments of first-party keys: never a module's operation.
@@ -164,6 +207,24 @@ struct Run {
     index: usize,
 }
 
+/// A shared catalog's read: pending, its value, or the failed answer's status.
+#[derive(Debug, Clone)]
+pub(crate) enum Catalog {
+    Pending,
+    Ready(Value),
+    Error(Option<u64>),
+}
+
+#[derive(Debug, Clone)]
+struct CatalogRead {
+    status: Catalog,
+    waiting: BTreeSet<String>,
+    rows: Vec<Value>,
+    pages: u32,
+    path: String,
+    query: Vec<(String, String)>,
+}
+
 pub(crate) struct Controller {
     pub(crate) id: u64,
     session: u64,
@@ -177,7 +238,30 @@ pub(crate) struct Controller {
     queue: Vec<u64>,
     holds: BTreeMap<String, u32>,
     nodes: BTreeMap<String, Value>,
+    /// Each slotted node's parent and the slot it is in (a record page block reads its ancestor's
+    /// record, spec p2/34 R4).
+    parents: BTreeMap<String, (String, String)>,
     dialogs: BTreeSet<String>,
+    /// What a block's node keeps between events (a date range's choice, its problem).
+    locals: BTreeMap<String, Map<String, Value>>,
+    /// The mounted blocks with their own reads, and their requests in flight by step.
+    blocks: BTreeMap<String, BTreeMap<String, u64>>,
+    /// Each shown block's props as last projected (bindings resolved).
+    block_props: BTreeMap<String, Map<String, Value>>,
+    /// Each `kn.tree` node's loaded tree, expansion, focus and selection.
+    trees: BTreeMap<String, crate::models::tree_block::TreeState>,
+    /// R40: the collections each block node holds on the socket.
+    collection_holds: BTreeMap<String, BTreeSet<String>>,
+    /// The catalogs the record blocks share, by key (`collection:<name>`, `field-types`).
+    catalogs: BTreeMap<String, CatalogRead>,
+    /// The session's area (`app`, `setup`): a record's route prefers one of it.
+    pub(crate) area: &'static str,
+    /// The session's query (`open`'s `target.query`): a views-mode list's URL state.
+    pub(crate) query: Map<String, Value>,
+    /// The view's name: a section's collapse state is kept under `<view>/<node>`.
+    pub(crate) view: String,
+    /// A collection's id by name, from its definition's `relationships.collection`.
+    collection_ids: BTreeMap<String, String>,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -190,6 +274,49 @@ pub(crate) struct Controller {
     next_serial: u64,
     next_run: u64,
     preview: bool,
+    /// `$formula` bindings compiled by expression and input types (R45); `None` for one that does
+    /// not compile. At most [`MAX_COMPILED`]: past it the cache starts again.
+    formulas: std::cell::RefCell<BTreeMap<String, Option<core_formula::CompiledFormula>>>,
+}
+
+/// The compiled formula handles one view keeps (R45).
+const MAX_COMPILED: usize = 256;
+
+/// A `$formula` input's type: its state entry's schema when the binding is a `$state`, as
+/// admission types it (core-views `state::formula_type`: `boolean`, `integer`, a string's
+/// `x-kn-formula-type` of `NUMBER` or its `date` / `date-time` format), else its value's; `None`
+/// for a null value, which leaves the binding missing.
+fn formula_input_type(schema: Option<&Value>, value: &Value) -> Option<core_formula::ValueType> {
+    use core_formula::ValueType;
+    if let Some(schema) = schema {
+        let kind = match schema.get("type") {
+            Some(Value::Array(kinds)) => kinds
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|kind| *kind != "null"),
+            other => other.and_then(Value::as_str),
+        };
+        match kind {
+            Some("boolean") => return Some(ValueType::Boolean),
+            Some("integer") => return Some(ValueType::Number),
+            _ => {}
+        }
+        if str_of(schema, "x-kn-formula-type") == Some("NUMBER") {
+            return Some(ValueType::Number);
+        }
+        match str_of(schema, "format") {
+            Some("date") => return Some(ValueType::Date),
+            Some("date-time") => return Some(ValueType::Datetime),
+            _ => {}
+        }
+    }
+    match value {
+        Value::Bool(_) => Some(ValueType::Boolean),
+        Value::Number(_) => Some(ValueType::Number),
+        Value::String(_) => Some(ValueType::Text),
+        Value::Array(_) | Value::Object(_) => Some(ValueType::Json),
+        Value::Null => None,
+    }
 }
 
 fn failure(code: &str, retryable: bool) -> Value {
@@ -250,9 +377,18 @@ impl Controller {
             })
             .collect();
         let mut nodes = BTreeMap::new();
+        let mut parents = BTreeMap::new();
         for node in walk_nodes(definition.get("nodes")) {
             if let Some(id) = node.get("id").and_then(Value::as_str) {
                 nodes.insert(id.to_owned(), node.clone());
+                for (slot, children) in members(node.get("slots").filter(|slots| slots.is_object()))
+                {
+                    for child in children.as_array().into_iter().flatten() {
+                        if let Some(child) = str_of(child, "id") {
+                            parents.insert(child.to_owned(), (id.to_owned(), slot.clone()));
+                        }
+                    }
+                }
             }
         }
         let dialog_targets = members(definition.get("actions"))
@@ -275,6 +411,17 @@ impl Controller {
             holds: BTreeMap::new(),
             nodes,
             dialogs: BTreeSet::new(),
+            locals: BTreeMap::new(),
+            blocks: BTreeMap::new(),
+            block_props: BTreeMap::new(),
+            trees: BTreeMap::new(),
+            collection_holds: BTreeMap::new(),
+            catalogs: BTreeMap::new(),
+            parents,
+            query: Map::new(),
+            view: String::new(),
+            collection_ids: BTreeMap::new(),
+            area: "app",
             dialog_targets,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -287,6 +434,7 @@ impl Controller {
             next_serial: 0,
             next_run: 0,
             preview,
+            formulas: std::cell::RefCell::new(BTreeMap::new()),
         };
         controller.initialize(env);
         controller
@@ -349,6 +497,32 @@ impl Controller {
         self.nodes.get(id)
     }
 
+    /// The mounted blocks that have their own reads.
+    pub(crate) fn block_nodes(&self) -> Vec<String> {
+        self.blocks.keys().cloned().collect()
+    }
+
+    /// A node's parent and the slot it is in.
+    pub(crate) fn parent_of(&self, id: &str) -> Option<(&str, &str)> {
+        self.parents
+            .get(id)
+            .map(|(parent, slot)| (parent.as_str(), slot.as_str()))
+    }
+
+    /// The nearest ancestor of `id` whose type is one of `keys`.
+    pub(crate) fn ancestor(&self, id: &str, keys: &[&str]) -> Option<String> {
+        let mut current = id;
+        for _ in 0..crate::check::MAX_WALK_DEPTH {
+            let (parent, _) = self.parent_of(current)?;
+            let kind = self.node(parent).and_then(|node| str_of(node, "type"));
+            if kind.is_some_and(|kind| keys.contains(&kind)) {
+                return Some(parent.to_owned());
+            }
+            current = parent;
+        }
+        None
+    }
+
     pub(crate) fn top_nodes(&self) -> Vec<Value> {
         self.definition
             .get("nodes")
@@ -369,6 +543,10 @@ impl Controller {
     /// Aborts every read and retires the controller.
     pub(crate) fn stop(&mut self, io: &mut Io) {
         self.live = false;
+        let nodes: Vec<String> = self.collection_holds.keys().cloned().collect();
+        for node in nodes {
+            self.release_collections(io, &node);
+        }
         let serials: Vec<u64> = self.reads.iter().map(|read| read.serial).collect();
         for serial in serials {
             self.abandon(io, serial);
@@ -450,16 +628,65 @@ impl Controller {
         Resolved::Error
     }
 
-    /// A `$formula` binding: its inputs must resolve; the expression is evaluated by the formula
-    /// engine (kn-dev spec p2/16) once it is linked here (spec p2/46 §7, the formula fixtures).
+    /// A `$formula` binding (spec p2/29 R11, p2/46 R45) on `core-formula`: explicit named inputs
+    /// only, each of which must resolve (a missing, pending or failed one is the binding's state);
+    /// evaluated in the view's zone at the input's `now`. A compile or evaluation error is an error.
     fn resolve_formula(&self, binding: &Value, env: &Env<'_>) -> Resolved {
-        for (_, input) in members(binding.get("inputs").filter(|inputs| inputs.is_object())) {
-            match self.resolve(input, env) {
-                Resolved::Value(_) => {}
+        use core_formula::{Engine, Environment, FieldSchema, FieldType, Limits};
+        let expression = str_of(binding, "$formula").unwrap_or_default();
+        let mut schema = FieldSchema::new();
+        let mut values = Map::new();
+        for (name, input) in members(binding.get("inputs").filter(|inputs| inputs.is_object())) {
+            let value = match self.resolve(input, env) {
+                Resolved::Value(value) => value,
                 other => return other,
-            }
+            };
+            let declared = str_of(input, "$state").and_then(|state| self.state_schemas.get(state));
+            let Some(value_type) = formula_input_type(declared, &value) else {
+                return Resolved::Missing;
+            };
+            schema.insert(
+                name.clone(),
+                FieldType {
+                    value_type,
+                    nullable: true,
+                },
+            );
+            values.insert(name.clone(), value);
         }
-        Resolved::Error
+        let signature = format!(
+            "{expression}\u{0}{}",
+            schema
+                .iter()
+                .map(|(name, field)| format!("{name}:{:?}", field.value_type))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let engine = Engine::default();
+        let compiled = {
+            let mut cache = self.formulas.borrow_mut();
+            if !cache.contains_key(&signature) && cache.len() >= MAX_COMPILED {
+                cache.clear();
+            }
+            cache
+                .entry(signature)
+                .or_insert_with(|| {
+                    engine
+                        .compile(expression, Some(&schema), Limits::default())
+                        .ok()
+                })
+                .clone()
+        };
+        let Some(compiled) = compiled else {
+            return Resolved::Error;
+        };
+        let Ok(environment) = Environment::new(env.now, env.time_zone) else {
+            return Resolved::Error;
+        };
+        match engine.evaluate(&compiled, &values, &environment, Limits::default()) {
+            Ok(value) => Resolved::Value(value),
+            Err(_) => Resolved::Error,
+        }
     }
 
     fn resolve_source(&self, name: &str, path: Option<&Value>) -> Resolved {
@@ -487,22 +714,48 @@ impl Controller {
 
     /// The whole normalized result of a source, or why there is none.
     pub(crate) fn source_status(&self, name: &str) -> Resolved {
+        match self.source_ref(name) {
+            Ok(value) => Resolved::Value(value.clone()),
+            Err(status) => status,
+        }
+    }
+
+    /// A ready source's value, borrowed (a 1,000-row page is not copied per projection, R58);
+    /// otherwise its status, as `source_status` answers it.
+    pub(crate) fn source_ref(&self, name: &str) -> Result<&Value, Resolved> {
+        static NULL: Value = Value::Null;
         let Some(entry) = self.entries.get(name) else {
-            return Resolved::Missing;
+            return Err(Resolved::Missing);
         };
         let Some(key) = &entry.key else {
-            return match entry.blocked {
+            return Err(match entry.blocked {
                 Blocked::Missing => Resolved::Missing,
                 Blocked::Error => Resolved::Error,
                 _ => Resolved::Pending,
-            };
+            });
         };
         match self.reads.iter().find(|read| &read.key == key) {
             Some(read) if read.status == ReadStatus::Ready => {
-                Resolved::Value(read.value.clone().unwrap_or(Value::Null))
+                Ok(read.value.as_ref().unwrap_or(&NULL))
             }
-            Some(read) if read.status == ReadStatus::Error => Resolved::Error,
-            _ => Resolved::Pending,
+            Some(read) if read.status == ReadStatus::Error => Err(Resolved::Error),
+            _ => Err(Resolved::Pending),
+        }
+    }
+
+    /// A ready source's paging (`more`: it has a next page; `loading`; `failed`: the last page
+    /// read failed).
+    pub(crate) fn paging(&self, name: &str) -> (bool, bool, bool) {
+        let Some(key) = self.entries.get(name).and_then(|entry| entry.key.as_ref()) else {
+            return (false, false, false);
+        };
+        match self.reads.iter().find(|read| &read.key == key) {
+            Some(read) if read.status == ReadStatus::Ready => (
+                read.next.is_some(),
+                read.paging == Paging::Loading,
+                read.paging == Paging::Failed,
+            ),
+            _ => (false, false, false),
         }
     }
 
@@ -568,7 +821,7 @@ impl Controller {
     }
 
     /// Every source reads again (kn-dev spec p6/06 C15): an adapter's call changed records.
-    fn reread(&mut self, io: &mut Io) {
+    pub(crate) fn reread(&mut self, io: &mut Io) {
         if !self.live {
             return;
         }
@@ -1095,6 +1348,645 @@ impl Controller {
         true
     }
 
+    /// Several entries in one commit (kn-dev spec p2/43 R32): every value is checked first, and
+    /// one that fails writes nothing.
+    pub(crate) fn write_all(&mut self, io: &mut Io, entries: &[(String, Value)]) -> bool {
+        if !self.live {
+            return false;
+        }
+        let valid = entries.iter().all(|(name, value)| {
+            self.state_schemas
+                .get(name)
+                .is_some_and(|schema| value_problem(schema, value).is_none())
+        });
+        if !valid {
+            return false;
+        }
+        for (name, value) in entries {
+            self.state.insert(name.clone(), value.clone());
+        }
+        self.changed(io);
+        true
+    }
+
+    /// Refresh (kn-dev spec p2/43 R32): every source whose input binds one of `names` reads again,
+    /// even when no value changed. A read in flight is abandoned.
+    pub(crate) fn refresh_state(&mut self, io: &mut Io, names: &[String]) {
+        if !self.live {
+            return;
+        }
+        let mut keys: BTreeSet<String> = BTreeSet::new();
+        for name in &self.order {
+            let Some(key) = self.entries.get(name).and_then(|entry| entry.key.clone()) else {
+                continue;
+            };
+            let bound = source_inputs(self.sources().get(name))
+                .iter()
+                .filter(|(value, _)| is_binding(value))
+                .flat_map(|(value, _)| binding_refs(value))
+                .any(|item| item.kind == RefKind::State && names.contains(&item.name));
+            if bound {
+                keys.insert(key);
+            }
+        }
+        let serials: Vec<u64> = self
+            .reads
+            .iter()
+            .filter(|read| keys.contains(&read.key))
+            .map(|read| read.serial)
+            .collect();
+        for serial in serials {
+            self.abandon(io, serial);
+        }
+        self.reads.retain(|read| !keys.contains(&read.key));
+        for entry in self.entries.values_mut() {
+            if entry.key.as_ref().is_some_and(|key| keys.contains(key)) {
+                entry.key = None;
+                entry.blocked = Blocked::Pending;
+            }
+        }
+        self.changed(io);
+    }
+
+    /// The blocks the tree shows now: a new one starts (its first reads), a gone one cancels its
+    /// requests and forgets what it kept. `true` when one started or left.
+    pub(crate) fn mount_blocks(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        shown: &BTreeMap<String, (String, Map<String, Value>)>,
+    ) -> bool {
+        let gone: Vec<String> = self
+            .blocks
+            .keys()
+            .filter(|node| !shown.contains_key(*node))
+            .cloned()
+            .collect();
+        let mut moved = !gone.is_empty();
+        for node in gone {
+            if let Some(calls) = self.blocks.remove(&node) {
+                for id in calls.into_values() {
+                    io.cancel(id);
+                }
+            }
+            self.locals.remove(&node);
+            self.block_props.remove(&node);
+            self.trees.remove(&node);
+            self.release_collections(io, &node);
+        }
+        if !self.live {
+            return moved;
+        }
+        for (node, (key, props)) in shown {
+            let before = self.block_props.insert(node.clone(), props.clone());
+            if before.is_some_and(|before| &before != props) && crate::models::blocks::restarts(key)
+            {
+                self.restart_block(io, env, node, key);
+                moved = true;
+            }
+        }
+        for (node, (key, props)) in shown {
+            if self.blocks.contains_key(node) {
+                continue;
+            }
+            self.blocks.insert(node.clone(), BTreeMap::new());
+            crate::models::blocks::start(self, io, env, node, key, props);
+            moved = true;
+        }
+        moved
+    }
+
+    /// A block drops its requests and what it kept, and reads again from the start (its props
+    /// changed, or `$retry` after its read failed).
+    pub(crate) fn restart_block(&mut self, io: &mut Io, env: &Env<'_>, node: &str, key: &str) {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return;
+        };
+        for id in std::mem::take(calls).into_values() {
+            io.cancel(id);
+        }
+        self.locals.remove(node);
+        self.trees.remove(node);
+        let props = self.block_props.get(node).cloned().unwrap_or_default();
+        crate::models::blocks::start(self, io, env, node, key, &props);
+        self.changed(io);
+    }
+
+    /// A block's request through egress (R44); a refused one answers as failed at once. A request
+    /// of the same step in flight is cancelled first.
+    pub(crate) fn block_http(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        request: crate::egress::Request,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let cont = HttpCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        match io.http(self.session, request, cont) {
+            Some(id) => {
+                calls.insert(step.to_owned(), id);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A block's own timer of `step`; one of the same step still waiting is dropped first.
+    pub(crate) fn block_timer(&mut self, io: &mut Io, node: &str, step: &str, after_ms: u64) {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let cont = crate::io::TimerCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.timer(self.session, after_ms, cont);
+        calls.insert(step.to_owned(), id);
+    }
+
+    /// A block's timer fired: dropped when the block left or set it again since.
+    pub(crate) fn block_fired(&mut self, io: &mut Io, env: &Env<'_>, node: &str, step: &str) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::fired(self, io, env, node, &key, step);
+    }
+
+    /// A block's `files.pick` (R9). A pick of the same step still open is withdrawn first.
+    pub(crate) fn block_pick(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        accept: Option<&str>,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let kind = PendingKind::Pick {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.pick(self.session, accept, kind);
+        calls.insert(step.to_owned(), id);
+        true
+    }
+
+    /// A block's `files.save` of a module route's file through egress (R44); false (nothing
+    /// emitted) for a refused path. One of the same step in flight is withdrawn first.
+    pub(crate) fn block_download(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        path: &str,
+        name: &str,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let cont = HttpCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        match io.download(self.session, path, name, cont) {
+            Some(id) => {
+                calls.insert(step.to_owned(), id);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A block's `upload` through egress (R44): the link's URL on one of the client setting
+    /// `edge.connect-origins`; false (nothing emitted) for a refused one.
+    pub(crate) fn block_upload(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        link: (&str, Map<String, Value>, &str),
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let origins: Vec<&str> = env
+            .setting("edge.connect-origins")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let cont = HttpCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let (url, headers, file) = link;
+        match io.upload(self.session, url, headers, file, &origins, cont) {
+            Some(id) => {
+                calls.insert(step.to_owned(), id);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A block's `files.pick` answer: dropped when the block left or picked again since.
+    pub(crate) fn block_picked(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        files: &[Value],
+    ) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::picked(self, io, env, node, &key, step, files);
+    }
+
+    /// A block's answer: dropped when the block left or the step was asked again since.
+    pub(crate) fn block_answered(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        reply: &Reply,
+    ) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::answered(self, io, env, node, &key, step, reply);
+    }
+
+    /// Whether a block has a request of `step` in flight.
+    pub(crate) fn block_busy(&self, node: &str, step: &str) -> bool {
+        self.blocks
+            .get(node)
+            .is_some_and(|calls| calls.contains_key(step))
+    }
+
+    /// A collection's definition (`/api/collection-definitions/{name}`'s attributes) for `node`,
+    /// read once per controller; a block waiting on it resumes when it answers.
+    pub(crate) fn collection_schema(&mut self, io: &mut Io, node: &str, name: &str) -> Catalog {
+        let key = format!("collection:{name}");
+        let path = format!("/api/collection-definitions/{}", encode_component(name));
+        self.catalog(io, node, &key, path, Vec::new())
+    }
+
+    /// The `field-types` catalog for `node`. A failed read is not fatal: every field is text.
+    pub(crate) fn field_types(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+    ) -> Option<crate::fields::FieldTypes> {
+        let query = vec![("sort".to_owned(), "key".to_owned())];
+        match self.catalog(
+            io,
+            node,
+            "field-types",
+            "/api/field-types".to_owned(),
+            query,
+        ) {
+            Catalog::Pending => None,
+            Catalog::Ready(rows) => Some(crate::fields::field_types_of(
+                rows.as_array().map_or(&[], Vec::as_slice),
+            )),
+            Catalog::Error(_) => Some(crate::fields::FieldTypes::new()),
+        }
+    }
+
+    fn catalog(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        key: &str,
+        path: String,
+        query: Vec<(String, String)>,
+    ) -> Catalog {
+        if let Some(read) = self.catalogs.get_mut(key) {
+            if matches!(read.status, Catalog::Pending) {
+                read.waiting.insert(node.to_owned());
+            }
+            return read.status.clone();
+        }
+        let mut read = CatalogRead {
+            status: Catalog::Pending,
+            waiting: BTreeSet::from([node.to_owned()]),
+            rows: Vec::new(),
+            pages: 0,
+            path: path.clone(),
+            query: query.clone(),
+        };
+        if !self.catalog_read(io, key, path, query) {
+            read.status = Catalog::Error(None);
+            read.waiting.clear();
+        }
+        let status = read.status.clone();
+        self.catalogs.insert(key.to_owned(), read);
+        status
+    }
+
+    fn catalog_read(
+        &mut self,
+        io: &mut Io,
+        key: &str,
+        path: String,
+        query: Vec<(String, String)>,
+    ) -> bool {
+        let cont = HttpCont::Catalog {
+            controller: self.id,
+            key: key.to_owned(),
+        };
+        let request = crate::egress::Request::get(path, query, crate::io::REQUEST_TIMEOUT_MS);
+        io.http(self.session, request, cont).is_some()
+    }
+
+    /// A catalog's read answered: the field types follow their pages by key (`fetchAllByKey`, at
+    /// most 100); the waiting blocks resume.
+    pub(crate) fn catalog_answered(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        key: &str,
+        reply: &Reply,
+    ) {
+        let Some(read) = self.catalogs.get_mut(key) else {
+            return;
+        };
+        match reply.ok_body() {
+            Some(document) if key == "field-types" => {
+                let rows = document["data"].as_array().cloned().unwrap_or_default();
+                let last = rows
+                    .last()
+                    .and_then(|row| row["attributes"]["key"].as_str())
+                    .map(str::to_owned);
+                read.rows.extend(rows);
+                read.pages += 1;
+                let more =
+                    !document["links"]["next"].is_null() && document["links"].get("next").is_some();
+                if let (true, Some(last)) = (more && read.pages < 100, last) {
+                    let mut query = read.query.clone();
+                    query.push(("filter[key][gt]".to_owned(), last));
+                    let path = read.path.clone();
+                    if self.catalog_read(io, key, path, query) {
+                        return;
+                    }
+                }
+                if let Some(read) = self.catalogs.get_mut(key) {
+                    read.status = Catalog::Ready(Value::Array(std::mem::take(&mut read.rows)));
+                }
+            }
+            Some(document) => {
+                read.status = Catalog::Ready(document["data"]["attributes"].clone());
+                let id = str_of(
+                    &document["data"]["relationships"]["collection"]["data"],
+                    "id",
+                );
+                if let (Some(name), Some(id)) = (key.strip_prefix("collection:"), id) {
+                    self.collection_ids.insert(name.to_owned(), id.to_owned());
+                }
+            }
+            None => read.status = Catalog::Error(reply.error_status()),
+        }
+        let waiting = self
+            .catalogs
+            .get_mut(key)
+            .map(|read| std::mem::take(&mut read.waiting))
+            .unwrap_or_default();
+        for node in waiting {
+            if !self.blocks.contains_key(&node) {
+                continue;
+            }
+            let block = self
+                .node(&node)
+                .and_then(|definition| str_of(definition, "type"))
+                .unwrap_or_default()
+                .to_owned();
+            crate::models::blocks::resume(self, io, env, &node, &block);
+        }
+        self.changed(io);
+    }
+
+    /// A catalog's state as last read, without asking for it.
+    pub(crate) fn catalog_status(&self, key: &str) -> Option<&Catalog> {
+        self.catalogs.get(key).map(|read| &read.status)
+    }
+
+    /// A collection's definition when it has been read.
+    pub(crate) fn schema_of(&self, name: &str) -> Option<&Value> {
+        match self.catalog_status(&format!("collection:{name}")) {
+            Some(Catalog::Ready(schema)) => Some(schema),
+            _ => None,
+        }
+    }
+
+    /// The field types as read so far; a failed read is an empty catalog.
+    pub(crate) fn known_field_types(&self) -> crate::fields::FieldTypes {
+        match self.catalog_status("field-types") {
+            Some(Catalog::Ready(rows)) => {
+                crate::fields::field_types_of(rows.as_array().map_or(&[], Vec::as_slice))
+            }
+            _ => crate::fields::FieldTypes::new(),
+        }
+    }
+
+    /// A read collection's id (`list-views`' `collectionId`).
+    pub(crate) fn collection_id(&self, name: &str) -> Option<&str> {
+        self.collection_ids.get(name).map(String::as_str)
+    }
+
+    /// The session's query.
+    pub(crate) fn route_query(&self) -> &Map<String, Value> {
+        &self.query
+    }
+
+    /// The session's route parameters.
+    pub(crate) fn route_params(&self) -> &Map<String, Value> {
+        &self.route
+    }
+
+    /// A failed catalog is read again on the next ask (a block's `$retry`).
+    pub(crate) fn forget_failed_catalogs(&mut self) {
+        self.catalogs
+            .retain(|_, read| !matches!(read.status, Catalog::Error(_)));
+    }
+
+    /// A block holds the collections it shows on the socket (R40), in place of what it held.
+    pub(crate) fn hold_collections(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        collections: BTreeSet<String>,
+    ) {
+        if !self.blocks.contains_key(node) {
+            return;
+        }
+        let before = self.collection_holds.remove(node).unwrap_or_default();
+        for name in collections.difference(&before) {
+            io.hold_collection(name);
+        }
+        for name in before.difference(&collections) {
+            io.release_collection(name);
+        }
+        if !collections.is_empty() {
+            self.collection_holds.insert(node.to_owned(), collections);
+        }
+    }
+
+    fn release_collections(&mut self, io: &mut Io, node: &str) {
+        for name in self.collection_holds.remove(node).unwrap_or_default() {
+            io.release_collection(&name);
+        }
+    }
+
+    /// A held collection changed (R40, `record.changed`), or every one may have (`resync`, with
+    /// `None`): each block holding it reads again what it shows of it.
+    pub(crate) fn collection_changed(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        collection: Option<&str>,
+        record: Option<&str>,
+    ) {
+        let nodes: Vec<(String, Vec<String>)> = self
+            .collection_holds
+            .iter()
+            .filter_map(|(node, held)| {
+                let names: Vec<String> = held
+                    .iter()
+                    .filter(|name| collection.is_none_or(|changed| changed == name.as_str()))
+                    .cloned()
+                    .collect();
+                (!names.is_empty()).then(|| (node.clone(), names))
+            })
+            .collect();
+        for (node, names) in nodes {
+            let key = self
+                .node(&node)
+                .and_then(|definition| str_of(definition, "type"))
+                .unwrap_or_default()
+                .to_owned();
+            for name in names {
+                crate::models::blocks::changed(self, io, env, &node, &key, &name, record);
+            }
+        }
+    }
+
+    /// A tree node's state, taken out to change; `put_tree` puts it back.
+    pub(crate) fn take_tree(&mut self, node: &str) -> Option<crate::models::tree_block::TreeState> {
+        if !self.blocks.contains_key(node) {
+            return None;
+        }
+        Some(self.trees.remove(node).unwrap_or_default())
+    }
+
+    /// Puts a tree node's state back; the tree projects it again.
+    pub(crate) fn put_tree(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        state: crate::models::tree_block::TreeState,
+    ) {
+        if self.blocks.contains_key(node) {
+            self.trees.insert(node.to_owned(), state);
+            self.changed(io);
+        }
+    }
+
+    pub(crate) fn tree(&self, node: &str) -> Option<&crate::models::tree_block::TreeState> {
+        self.trees.get(node)
+    }
+
+    /// Withdraws a block's request of `step`, if it is in flight.
+    pub(crate) fn block_cancel(&mut self, io: &mut Io, node: &str, step: &str) {
+        if let Some(id) = self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+        {
+            io.cancel(id);
+        }
+    }
+
+    /// A shown block's props as the tree last projected them.
+    pub(crate) fn block_props(&self, node: &str) -> Option<&Map<String, Value>> {
+        self.block_props.get(node)
+    }
+
+    /// A node's kept value.
+    pub(crate) fn local(&self, node: &str, name: &str) -> Option<&Value> {
+        self.locals.get(node).and_then(|kept| kept.get(name))
+    }
+
+    /// Keeps a node's value; the tree projects it again.
+    pub(crate) fn set_local(&mut self, io: &mut Io, node: &str, name: &str, value: Value) {
+        let kept = self.locals.entry(node.to_owned()).or_default();
+        if kept.get(name) != Some(&value) {
+            kept.insert(name.to_owned(), value);
+            self.changed(io);
+        }
+    }
+
     // ---- nodes ----
 
     /// Strict boolean true mounts; pending shows chrome; anything else hides (spec p2/29 R11).
@@ -1382,8 +2274,18 @@ impl Controller {
                     self.inert(io, "submitForm");
                     return Some(StepOutcome::Done);
                 }
-                // No form block has bound a submit in this core yet (the form fixtures, §7).
-                failed("VIEW_ACTION_UNRESOLVED", false)
+                // The form block's own submit: `Done` once saved, `Stop` when a check or the save
+                // refused (`submitForm`, spec p2/29).
+                let node = str_of(action, "nodeId").unwrap_or_default().to_owned();
+                let mounted = self
+                    .node(&node)
+                    .and_then(|definition| str_of(definition, "type"))
+                    == Some(crate::models::record_form::KEY)
+                    && self.block_props(&node).is_some();
+                if !mounted {
+                    return failed("VIEW_ACTION_UNRESOLVED", false);
+                }
+                crate::models::record_form::submit(self, io, env, &node, Some(run))
             }
             Some("invoke") => {
                 if self.preview {
@@ -1883,6 +2785,20 @@ fn first_code(document: &Value) -> Value {
     code.filter(|_| valid).map_or(Value::Null, Value::from)
 }
 
+/// The read of a document's next page (`links.next`), workspace-relative.
+pub(crate) fn next_page_request(
+    document: &Value,
+    slug: &str,
+    timeout_ms: u64,
+) -> Option<crate::egress::Request> {
+    let (path, query) = split_link(&next_link(document)?);
+    Some(crate::egress::Request::get(
+        unslug(&path, slug),
+        query,
+        timeout_ms,
+    ))
+}
+
 /// A document's `links.next`: a string link, or a link object's `href`.
 fn next_link(document: &Value) -> Option<String> {
     let next = document
@@ -1957,7 +2873,7 @@ fn unslug(path: &str, slug: &str) -> String {
     }
 }
 
-fn encode_component(text: &str) -> String {
+pub(crate) fn encode_component(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         let keep = byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte);

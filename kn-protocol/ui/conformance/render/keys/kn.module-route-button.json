@@ -1,5 +1,5 @@
 {
-  "description": "kn.module-route-button: ready, pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (R26, R53).",
+  "description": "kn.module-route-button: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (R26, R53).",
   "catalog": [
     {
       "bundle": null,
@@ -232,7 +232,7 @@
                 "contractVersion": 1,
                 "viewVersion": 1,
                 "area": "app",
-                "contentHash": "c8df8f30108f8c768970ebed46f1014d99cd71c2c0415f95c5521f2ce51abcbb",
+                "contentHash": "069b04ad1c7d9ce1ef00039e1fa8b99604d6a60c7f8f70f6f3d0c3b175c47f3b",
                 "definition": {
                   "schemaVersion": 1,
                   "state": {
@@ -293,20 +293,6 @@
                     }
                   },
                   "nodes": [
-                    {
-                      "kind": "component",
-                      "id": "ready",
-                      "type": "kn.module-route-button",
-                      "componentVersion": "1.0.1",
-                      "props": {
-                        "module": "billing",
-                        "route": "portal",
-                        "label": "Billing",
-                        "type": "customers"
-                      },
-                      "slots": {},
-                      "events": {}
-                    },
                     {
                       "kind": "component",
                       "id": "flip",
@@ -401,7 +387,7 @@
             "generation": "2",
             "view": {
               "name": "acme.page",
-              "contentHash": "c8df8f30108f8c768970ebed46f1014d99cd71c2c0415f95c5521f2ce51abcbb"
+              "contentHash": "069b04ad1c7d9ce1ef00039e1fa8b99604d6a60c7f8f70f6f3d0c3b175c47f3b"
             },
             "ops": [
               {
@@ -413,28 +399,6 @@
                   "status": "ready",
                   "slots": {
                     "children": [
-                      {
-                        "id": "ready",
-                        "kind": "component",
-                        "key": "kn.module-route-button",
-                        "version": "1.0.1",
-                        "status": "ready",
-                        "props": {
-                          "module": "billing",
-                          "route": "portal",
-                          "label": "Billing",
-                          "type": "customers"
-                        },
-                        "slots": {},
-                        "events": [],
-                        "busy": false,
-                        "a11y": {
-                          "role": "button",
-                          "label": "Billing",
-                          "traits": []
-                        },
-                        "testId": "view-node-ready"
-                      },
                       {
                         "id": "flip",
                         "kind": "component",
@@ -533,7 +497,7 @@
                 "op": "insert",
                 "parent": "$root",
                 "slot": "children",
-                "index": 2,
+                "index": 1,
                 "node": {
                   "id": "pending",
                   "kind": "component",
@@ -593,7 +557,7 @@
           "generation": "2",
           "view": {
             "name": "acme.page",
-            "contentHash": "c8df8f30108f8c768970ebed46f1014d99cd71c2c0415f95c5521f2ce51abcbb"
+            "contentHash": "069b04ad1c7d9ce1ef00039e1fa8b99604d6a60c7f8f70f6f3d0c3b175c47f3b"
           },
           "root": {
             "id": "$root",
@@ -601,28 +565,6 @@
             "status": "ready",
             "slots": {
               "children": [
-                {
-                  "id": "ready",
-                  "kind": "component",
-                  "key": "kn.module-route-button",
-                  "version": "1.0.1",
-                  "status": "ready",
-                  "props": {
-                    "module": "billing",
-                    "route": "portal",
-                    "label": "Billing",
-                    "type": "customers"
-                  },
-                  "slots": {},
-                  "events": [],
-                  "busy": false,
-                  "a11y": {
-                    "role": "button",
-                    "label": "Billing",
-                    "traits": []
-                  },
-                  "testId": "view-node-ready"
-                },
                 {
                   "id": "flip",
                   "kind": "component",

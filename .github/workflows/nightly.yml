@@ -184,9 +184,38 @@ jobs:
         with:
           key: ${{ needs.plan.outputs.key_browser }}
 
+  # p2/46 R57/R58: the UI core's benches, release, thresholds enforced; no pass marker, since a
+  # runner's timing is the thing measured.
+  ui-core-bench:
+    name: UI core benches
+    needs: plan
+    runs-on: kelta-large
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - name: Benches
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          {
+            echo "| Case | ms | Limit (ms) |"
+            echo "|---|---|---|"
+          } > "$RUNNER_TEMP/bench.md"
+          status=0
+          KN_BENCH_REPORT="$RUNNER_TEMP/bench.md" cargo bench --locked -p kn-ui-core --bench core || status=$?
+          cat "$RUNNER_TEMP/bench.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
   quality-gate:
     name: Quality Gate
-    needs: [plan, rust, typescript, browser]
+    needs: [plan, rust, typescript, browser, ui-core-bench]
     if: always()
     runs-on: kelta-small
     timeout-minutes: 5

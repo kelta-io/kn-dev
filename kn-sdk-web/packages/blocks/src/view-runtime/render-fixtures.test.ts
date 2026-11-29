@@ -38,7 +38,7 @@ function files(dir: string, prefix = ''): string[] {
 }
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
-for (const name of ['render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture']) {
+for (const name of ['ui-theme-tokens', 'render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture']) {
   ajv.addSchema(JSON.parse(readFileSync(join(SCHEMAS, `${name}.v1.schema.json`), 'utf8')));
 }
 const schema = (name: string) => {

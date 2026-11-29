@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type CoreHandle, createDriver } from './driver.ts';
 import type { Host } from './host/index.ts';
-import type { AnswerResult, CoreOutput } from './types.ts';
+import type { AnswerResult, CoreOutput, HttpEffect } from './types.ts';
 
 /** A core that answers each input from a script and records what it was sent, as JSON text. */
 function scripted(outputs: CoreOutput[]): CoreHandle & { inputs: string[] } {
@@ -28,7 +28,7 @@ function host(overrides: Partial<Host> = {}): Host {
   };
 }
 
-const http = {
+const http: HttpEffect = {
   kind: 'http',
   id: 'e1',
   method: 'GET',
@@ -36,7 +36,7 @@ const http = {
   query: [],
   headers: {},
   timeoutMs: 30000,
-} as const;
+};
 
 describe('createDriver', () => {
   it('aborts on cancel', () => {
@@ -58,7 +58,7 @@ describe('createDriver', () => {
     });
     driver.send({ kind: 'open', target: { view: 'a.b' } });
     expect(signal?.aborted).toBe(false);
-    driver.send({ kind: 'event', session: 's1' });
+    driver.send({ kind: 'event', session: 's1', generation: '1', node: 'n', name: 'click' });
     expect(signal?.aborted).toBe(true);
   });
 
@@ -80,7 +80,7 @@ describe('createDriver', () => {
   });
 
   it('answers cross as JSON', async () => {
-    const core = scripted([{ patches: [{ session: 's1', ops: [] }], effects: [http] }]);
+    const core = scripted([{ patches: [{ session: 's1', generation: '1', ops: [] }], effects: [http] }]);
     const patches: unknown[] = [];
     const driver = createDriver({
       core,
@@ -89,7 +89,7 @@ describe('createDriver', () => {
       now: () => '2026-11-28T00:00:00Z',
     });
     driver.send({ kind: 'open', target: { view: 'a.b' } });
-    expect(patches).toEqual([{ session: 's1', ops: [] }]);
+    expect(patches).toEqual([{ session: 's1', generation: '1', ops: [] }]);
     await Promise.resolve();
     await Promise.resolve();
     expect(core.inputs.every((input) => typeof input === 'string')).toBe(true);

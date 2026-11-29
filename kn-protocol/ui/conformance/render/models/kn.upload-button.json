@@ -1,0 +1,2922 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "button"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.upload-button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "x-kn-bindable": true
+            },
+            "type": "object"
+          },
+          "complete": {
+            "pattern": "^[a-z][a-z0-9-]{0,55}$",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "module": {
+            "pattern": "^[a-z][a-z0-9-]{1,62}$",
+            "type": "string"
+          },
+          "route": {
+            "pattern": "^[a-z][a-z0-9-]{0,55}$",
+            "type": "string"
+          },
+          "type": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "route",
+          "complete",
+          "type",
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.upload-button (kn-dev spec p4/16 G7, p2/46 R25): pick asks for one file with its sha256 (the bytes never enter the core); the create POSTs the file's facts and the node's attributes with an Idempotency-Key; the answer's meta.upload link gets an upload effect with only its listed headers, HTTPS on an edge.connect-origins origin; then the complete route, done, and every source of the page reads again. A file over maxBytes and a link on another origin fail with no upload; a module error code words its failure from the catalog. A button whose routes the manifest does not list is not shown.",
+  "manifest": {
+    "messages": {
+      "blocks.upload.done": "Uploaded {name}",
+      "blocks.upload.failed": "Upload failed",
+      "blocks.upload.tooLarge": "Too large",
+      "module.files.error.QUOTA-EXCEEDED": "Quota exceeded"
+    },
+    "moduleRoutes": [
+      {
+        "key": "create",
+        "methods": [
+          "POST"
+        ],
+        "module": "files",
+        "path": "/attachments"
+      },
+      {
+        "key": "complete",
+        "methods": [
+          "POST"
+        ],
+        "module": "files",
+        "path": "/attachments/*/complete"
+      },
+      {
+        "key": "other",
+        "methods": [
+          "GET"
+        ],
+        "module": "files",
+        "path": "/other"
+      }
+    ],
+    "settings": {
+      "edge.connect-origins": [
+        "https://files.example.com"
+      ]
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/attachments/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "status"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Attach",
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "up",
+                        "key": "kn.upload-button",
+                        "kind": "component",
+                        "model": {
+                          "busy": false,
+                          "done": null,
+                          "failure": null,
+                          "shown": true
+                        },
+                        "props": {
+                          "accept": "text/plain",
+                          "attributes": {
+                            "folder": "inbox",
+                            "kind": "note"
+                          },
+                          "complete": "complete",
+                          "label": "Attach",
+                          "module": "files",
+                          "route": "create",
+                          "type": "attachments"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-up",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "unlisted",
+                        "key": "kn.upload-button",
+                        "kind": "component",
+                        "props": {},
+                        "slots": {},
+                        "status": "pending",
+                        "testId": "view-node-unlisted",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "pending",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "up",
+                      "kind": "component",
+                      "props": {
+                        "accept": "text/plain",
+                        "attributes": {
+                          "folder": {
+                            "$state": "folder"
+                          },
+                          "kind": "note"
+                        },
+                        "complete": "complete",
+                        "label": "Attach",
+                        "module": "files",
+                        "route": "create",
+                        "type": "attachments"
+                      },
+                      "slots": {},
+                      "type": "kn.upload-button"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "unlisted",
+                      "kind": "component",
+                      "props": {
+                        "attributes": {
+                          "seen": {
+                            "$source": "counts",
+                            "path": [
+                              "data",
+                              "attributes",
+                              "total"
+                            ]
+                          }
+                        },
+                        "complete": "complete",
+                        "label": "Attach",
+                        "module": "files",
+                        "route": "other",
+                        "type": "attachments"
+                      },
+                      "slots": {},
+                      "type": "kn.upload-button"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "counts": {
+                      "collection": "attachments",
+                      "groupBy": [
+                        "status"
+                      ],
+                      "kind": "aggregate"
+                    }
+                  },
+                  "state": {
+                    "folder": {
+                      "default": "inbox",
+                      "schema": {
+                        "maxLength": 20,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer: the source reads"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/a11y/label",
+                "value": "Attach"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/model",
+                "value": {
+                  "busy": false,
+                  "done": null,
+                  "failure": null,
+                  "shown": false
+                }
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/attributes",
+                "value": {
+                  "seen": 2
+                }
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/complete",
+                "value": "complete"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/label",
+                "value": "Attach"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/module",
+                "value": "files"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/route",
+                "value": "other"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/type",
+                "value": "attachments"
+              },
+              {
+                "id": "unlisted",
+                "op": "replace",
+                "path": "/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 2
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groupBy": [
+                  "status"
+                ],
+                "groups": [],
+                "total": 2
+              },
+              "id": "00000000000000000000000000000000",
+              "type": "record-aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the source answers: both buttons are ready; the one whose route the manifest does not list for POST is not shown"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accept": "text/plain",
+            "digest": "sha256",
+            "id": "e6",
+            "kind": "files.pick",
+            "multiple": false
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 2
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "pick",
+        "node": "up",
+        "session": "s1"
+      },
+      "note": "pick: one file, with its digest"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "declaredType": "text/plain",
+                  "folder": "inbox",
+                  "kind": "note",
+                  "name": "notes.txt",
+                  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "size": 3
+                },
+                "type": "attachments"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000002"
+            },
+            "id": "e7",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/files/attachments",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 2
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "files": [
+            {
+              "file": "f1",
+              "name": "notes.txt",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 3,
+              "type": "Text/Plain; charset=utf-8"
+            }
+          ]
+        }
+      },
+      "note": "the file: its facts go to the create route with an idempotency key"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "file": "f1",
+            "headers": {
+              "content-type": "text/plain",
+              "x-amz-checksum-sha256": "qqo="
+            },
+            "id": "e9",
+            "kind": "upload",
+            "timeoutMs": 600000,
+            "url": "https://files.example.com/b/a1?sig=1"
+          },
+          {
+            "afterMs": 600000,
+            "id": "e10",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 2
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "state": "pending"
+              },
+              "id": "a1",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "upload": {
+                "headers": {
+                  "Authorization": "dropped",
+                  "Content-Type": "text/plain",
+                  "x-amz-checksum-sha256": "qqo="
+                },
+                "maxBytes": 100,
+                "method": "PUT",
+                "url": "https://files.example.com/b/a1?sig=1"
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "the create answers its link: only the listed headers, to a connect origin"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000003"
+            },
+            "id": "e11",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/files/attachments/a1/complete",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e12",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 2
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e9",
+        "kind": "answer",
+        "result": {
+          "headers": {},
+          "status": 200
+        }
+      },
+      "note": "the store answers: the complete route"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e13",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/attachments/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "status"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e14",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/done",
+                "value": {
+                  "name": "notes.txt",
+                  "text": "Uploaded notes.txt"
+                }
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/a11y/label"
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/model"
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/props/attributes"
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/props/complete"
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/props/label"
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/props/module"
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/props/route"
+              },
+              {
+                "id": "unlisted",
+                "op": "remove",
+                "path": "/props/type"
+              },
+              {
+                "id": "unlisted",
+                "op": "replace",
+                "path": "/status",
+                "value": "pending"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": {
+                      "name": "notes.txt",
+                      "text": "Uploaded notes.txt"
+                    },
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "pending",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "id": "a1",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "completed: done, and the page's sources read again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/a11y/label",
+                "value": "Attach"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/model",
+                "value": {
+                  "busy": false,
+                  "done": null,
+                  "failure": null,
+                  "shown": false
+                }
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/attributes",
+                "value": {
+                  "seen": 3
+                }
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/complete",
+                "value": "complete"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/label",
+                "value": "Attach"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/module",
+                "value": "files"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/route",
+                "value": "other"
+              },
+              {
+                "id": "unlisted",
+                "op": "add",
+                "path": "/props/type",
+                "value": "attachments"
+              },
+              {
+                "id": "unlisted",
+                "op": "replace",
+                "path": "/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": {
+                      "name": "notes.txt",
+                      "text": "Uploaded notes.txt"
+                    },
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e13",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groupBy": [
+                  "status"
+                ],
+                "groups": [],
+                "total": 3
+              },
+              "id": "00000000000000000000000000000000",
+              "type": "record-aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the reread"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accept": "text/plain",
+            "digest": "sha256",
+            "id": "e15",
+            "kind": "files.pick",
+            "multiple": false
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": {
+                      "name": "notes.txt",
+                      "text": "Uploaded notes.txt"
+                    },
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "pick",
+        "node": "up",
+        "session": "s1"
+      },
+      "note": "a second pick"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "declaredType": "text/plain",
+                  "folder": "inbox",
+                  "kind": "note",
+                  "name": "notes.txt",
+                  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "size": 101
+                },
+                "type": "attachments"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000004"
+            },
+            "id": "e16",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/files/attachments",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/done",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e15",
+        "kind": "answer",
+        "result": {
+          "files": [
+            {
+              "file": "f2",
+              "name": "notes.txt",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 101,
+              "type": "Text/Plain; charset=utf-8"
+            }
+          ]
+        }
+      },
+      "note": "a larger file than the link takes"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/failure",
+                "value": {
+                  "key": "blocks.upload.tooLarge",
+                  "text": "Too large"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": {
+                      "key": "blocks.upload.tooLarge",
+                      "text": "Too large"
+                    },
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e16",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "state": "pending"
+              },
+              "id": "a1",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "upload": {
+                "headers": {
+                  "Authorization": "dropped",
+                  "Content-Type": "text/plain",
+                  "x-amz-checksum-sha256": "qqo="
+                },
+                "maxBytes": 100,
+                "method": "PUT",
+                "url": "https://files.example.com/b/a1?sig=2"
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "too large: refused before any byte is sent"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accept": "text/plain",
+            "digest": "sha256",
+            "id": "e18",
+            "kind": "files.pick",
+            "multiple": false
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": {
+                      "key": "blocks.upload.tooLarge",
+                      "text": "Too large"
+                    },
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "pick",
+        "node": "up",
+        "session": "s1"
+      },
+      "note": "a third pick"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "declaredType": "text/plain",
+                  "folder": "inbox",
+                  "kind": "note",
+                  "name": "notes.txt",
+                  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "size": 3
+                },
+                "type": "attachments"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000005"
+            },
+            "id": "e19",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/files/attachments",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e20",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/failure",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e18",
+        "kind": "answer",
+        "result": {
+          "files": [
+            {
+              "file": "f3",
+              "name": "notes.txt",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 3,
+              "type": "Text/Plain; charset=utf-8"
+            }
+          ]
+        }
+      },
+      "note": "a file"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/failure",
+                "value": {
+                  "key": "blocks.upload.failed",
+                  "text": "Upload failed"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": {
+                      "key": "blocks.upload.failed",
+                      "text": "Upload failed"
+                    },
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e19",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "state": "pending"
+              },
+              "id": "a1",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "upload": {
+                "headers": {
+                  "Authorization": "dropped",
+                  "Content-Type": "text/plain",
+                  "x-amz-checksum-sha256": "qqo="
+                },
+                "maxBytes": 100,
+                "method": "PUT",
+                "url": "https://elsewhere.example.com/b/a1"
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "a link outside edge.connect-origins: no upload"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accept": "text/plain",
+            "digest": "sha256",
+            "id": "e21",
+            "kind": "files.pick",
+            "multiple": false
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": {
+                      "key": "blocks.upload.failed",
+                      "text": "Upload failed"
+                    },
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "pick",
+        "node": "up",
+        "session": "s1"
+      },
+      "note": "a fourth pick"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "declaredType": "text/plain",
+                  "folder": "inbox",
+                  "kind": "note",
+                  "name": "notes.txt",
+                  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "size": 3
+                },
+                "type": "attachments"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000006"
+            },
+            "id": "e22",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/files/attachments",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e23",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/failure",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e21",
+        "kind": "answer",
+        "result": {
+          "files": [
+            {
+              "file": "f4",
+              "name": "notes.txt",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 3,
+              "type": "Text/Plain; charset=utf-8"
+            }
+          ]
+        }
+      },
+      "note": "a file"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "up",
+                "op": "replace",
+                "path": "/model/failure",
+                "value": {
+                  "key": "module.files.error.QUOTA-EXCEEDED",
+                  "text": "Quota exceeded"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": {
+                      "key": "module.files.error.QUOTA-EXCEEDED",
+                      "text": "Quota exceeded"
+                    },
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 3
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e22",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "QUOTA_EXCEEDED",
+                "detail": "over quota",
+                "status": "422"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 422
+        }
+      },
+      "note": "the module refuses with a code the catalog words"
+    }
+  ]
+}

@@ -95,6 +95,33 @@ pub(crate) fn js_float(float: f64) -> String {
     text
 }
 
+/// An `f64` as the JSON number JavaScript would write (`3`, not `3.0`); `null` when not finite.
+pub(crate) fn js_value(float: f64) -> Value {
+    if !float.is_finite() {
+        return Value::Null;
+    }
+    serde_json::from_str(&js_float(float)).unwrap_or(Value::Null)
+}
+
+/// A row path as `@kn/blocks`' `valueAt` walks it: an index (a number) into an array, an own
+/// member (a string) of an object; anything else, or a missing step, is `None`.
+pub(crate) fn path_value<'a>(value: &'a Value, path: &[Value]) -> Option<&'a Value> {
+    let mut current = value;
+    for segment in path {
+        current = match (current, segment) {
+            (Value::Array(items), Value::Number(index)) => {
+                let index = index
+                    .as_u64()
+                    .and_then(|index| usize::try_from(index).ok())?;
+                items.get(index)?
+            }
+            (Value::Object(map), Value::String(name)) if !is_forbidden(name) => map.get(name)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
 /// A number as `f64`, when it has one.
 pub(crate) fn as_f64(value: &Value) -> Option<f64> {
     value
@@ -134,10 +161,44 @@ pub(crate) fn same_json(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// JSON with sorted members at every level: the dedupe key of a read.
+/// JSON with sorted members at every level: the dedupe key of a read, and any document the core
+/// hands out as text. Written by hand, not by `Value::to_string`: serde_json's map keeps insertion
+/// order when another crate in the build turns on `preserve_order` (cedar-policy-core does, in the
+/// workspace), so its text is not canonical in every build.
 pub(crate) fn canonical(value: &Value) -> String {
-    // serde_json's map is ordered by key, so its text is already canonical.
-    value.to_string()
+    let mut out = String::new();
+    write_canonical(value, &mut out);
+    out
+}
+
+fn write_canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let mut members: Vec<(&String, &Value)> = map.iter().collect();
+            members.sort_by(|a, b| a.0.cmp(b.0));
+            out.push('{');
+            for (index, (name, member)) in members.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::from(name.as_str()).to_string());
+                out.push(':');
+                write_canonical(member, out);
+            }
+            out.push('}');
+        }
+        scalar => out.push_str(&scalar.to_string()),
+    }
 }
 
 pub(crate) fn object(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
@@ -166,6 +227,17 @@ pub(crate) fn members(value: Option<&Value>) -> impl Iterator<Item = (&String, &
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn canonical_text_sorts_members_whatever_the_map_order() {
+        let mut map = serde_json::Map::new();
+        map.insert("b".into(), serde_json::json!([{"z": 1, "a": "\"q\""}]));
+        map.insert("a".into(), serde_json::json!(null));
+        assert_eq!(
+            super::canonical(&serde_json::Value::Object(map)),
+            r#"{"a":null,"b":[{"a":"\"q\"","z":1}]}"#
+        );
+    }
+
     use super::*;
 
     #[test]
