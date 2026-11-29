@@ -475,12 +475,26 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         }
     }
     if key == "kn.chart" {
-        let chart = chart_model(
-            &props,
-            source_data(controller, props.get("source")),
-            context.env.time_zone,
-            context.env.locale,
-        );
+        let data = source_data(controller, props.get("source"));
+        let bucket = match &data {
+            SourceData::Ready(result) => result
+                .pointer("/data/attributes/timeBucket")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            _ => None,
+        };
+        let mut chart = chart_model(&props, data, context.env.time_zone, context.env.locale);
+        if chart["data"] == "ready" {
+            let hidden = crate::models::chart_axes::hidden_of(controller.local(&id, "hidden"));
+            crate::models::chart_axes::with_axes(
+                &mut chart,
+                &props,
+                bucket.as_deref(),
+                &hidden,
+                context.env.time_zone,
+                context.env.locale,
+            );
+        }
         if let Value::Object(chart) = chart {
             model.extend(chart);
         }

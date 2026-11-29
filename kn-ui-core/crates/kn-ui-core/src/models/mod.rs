@@ -3,6 +3,7 @@
 
 pub(crate) mod blocks;
 pub(crate) mod chart;
+pub(crate) mod chart_axes;
 pub(crate) mod data_table;
 pub(crate) mod date_range;
 pub(crate) mod favorites;

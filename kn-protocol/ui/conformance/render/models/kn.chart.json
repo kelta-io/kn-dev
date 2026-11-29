@@ -1019,6 +1019,12 @@
               {
                 "id": "ready",
                 "op": "add",
+                "path": "/model/hidden",
+                "value": []
+              },
+              {
+                "id": "ready",
+                "op": "add",
                 "path": "/model/series",
                 "value": [
                   {
@@ -1103,6 +1109,26 @@
               {
                 "id": "ready",
                 "op": "add",
+                "path": "/model/xAxis",
+                "value": {
+                  "bucket": null,
+                  "labels": [
+                    "Open",
+                    "Closed",
+                    null
+                  ],
+                  "steps": [
+                    [
+                      0,
+                      1,
+                      2
+                    ]
+                  ]
+                }
+              },
+              {
+                "id": "ready",
+                "op": "add",
                 "path": "/model/xValues",
                 "value": [
                   {
@@ -1125,6 +1151,206 @@
                     "label": null,
                     "text": null,
                     "time": null
+                  }
+                ]
+              },
+              {
+                "id": "ready",
+                "op": "add",
+                "path": "/model/yScales",
+                "value": [
+                  {
+                    "count": 2,
+                    "max": 20,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦number:0|digits=3⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦number:10|digits=3⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦number:20|digits=3⟧",
+                        "value": 20
+                      }
+                    ]
+                  },
+                  {
+                    "count": 3,
+                    "max": 15,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦number:0|digits=3⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦number:5|digits=3⟧",
+                        "value": 5
+                      },
+                      {
+                        "label": "⟦number:10|digits=3⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦number:15|digits=3⟧",
+                        "value": 15
+                      }
+                    ]
+                  },
+                  {
+                    "count": 4,
+                    "max": 15,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦number:0|digits=3⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦number:5|digits=3⟧",
+                        "value": 5
+                      },
+                      {
+                        "label": "⟦number:10|digits=3⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦number:15|digits=3⟧",
+                        "value": 15
+                      }
+                    ]
+                  },
+                  {
+                    "count": 5,
+                    "max": 15,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦number:0|digits=3⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦number:5|digits=3⟧",
+                        "value": 5
+                      },
+                      {
+                        "label": "⟦number:10|digits=3⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦number:15|digits=3⟧",
+                        "value": 15
+                      }
+                    ]
+                  },
+                  {
+                    "count": 6,
+                    "max": 12,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦number:0|digits=3⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦number:2|digits=3⟧",
+                        "value": 2
+                      },
+                      {
+                        "label": "⟦number:4|digits=3⟧",
+                        "value": 4
+                      },
+                      {
+                        "label": "⟦number:6|digits=3⟧",
+                        "value": 6
+                      },
+                      {
+                        "label": "⟦number:8|digits=3⟧",
+                        "value": 8
+                      },
+                      {
+                        "label": "⟦number:10|digits=3⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦number:12|digits=3⟧",
+                        "value": 12
+                      }
+                    ]
+                  },
+                  {
+                    "count": 7,
+                    "max": 12,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦number:0|digits=3⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦number:2|digits=3⟧",
+                        "value": 2
+                      },
+                      {
+                        "label": "⟦number:4|digits=3⟧",
+                        "value": 4
+                      },
+                      {
+                        "label": "⟦number:6|digits=3⟧",
+                        "value": 6
+                      },
+                      {
+                        "label": "⟦number:8|digits=3⟧",
+                        "value": 8
+                      },
+                      {
+                        "label": "⟦number:10|digits=3⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦number:12|digits=3⟧",
+                        "value": 12
+                      }
+                    ]
+                  },
+                  {
+                    "count": 8,
+                    "max": 12,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦number:0|digits=3⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦number:2|digits=3⟧",
+                        "value": 2
+                      },
+                      {
+                        "label": "⟦number:4|digits=3⟧",
+                        "value": 4
+                      },
+                      {
+                        "label": "⟦number:6|digits=3⟧",
+                        "value": 6
+                      },
+                      {
+                        "label": "⟦number:8|digits=3⟧",
+                        "value": 8
+                      },
+                      {
+                        "label": "⟦number:10|digits=3⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦number:12|digits=3⟧",
+                        "value": 12
+                      }
+                    ]
                   }
                 ]
               }
@@ -1157,6 +1383,7 @@
                   "model": {
                     "data": "ready",
                     "empty": false,
+                    "hidden": [],
                     "series": [
                       {
                         "empty": false,
@@ -1226,6 +1453,21 @@
                       ]
                     },
                     "truncated": null,
+                    "xAxis": {
+                      "bucket": null,
+                      "labels": [
+                        "Open",
+                        "Closed",
+                        null
+                      ],
+                      "steps": [
+                        [
+                          0,
+                          1,
+                          2
+                        ]
+                      ]
+                    },
                     "xValues": [
                       {
                         "empty": false,
@@ -1247,6 +1489,201 @@
                         "label": null,
                         "text": null,
                         "time": null
+                      }
+                    ],
+                    "yScales": [
+                      {
+                        "count": 2,
+                        "max": 20,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:20|digits=3⟧",
+                            "value": 20
+                          }
+                        ]
+                      },
+                      {
+                        "count": 3,
+                        "max": 15,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:5|digits=3⟧",
+                            "value": 5
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:15|digits=3⟧",
+                            "value": 15
+                          }
+                        ]
+                      },
+                      {
+                        "count": 4,
+                        "max": 15,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:5|digits=3⟧",
+                            "value": 5
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:15|digits=3⟧",
+                            "value": 15
+                          }
+                        ]
+                      },
+                      {
+                        "count": 5,
+                        "max": 15,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:5|digits=3⟧",
+                            "value": 5
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:15|digits=3⟧",
+                            "value": 15
+                          }
+                        ]
+                      },
+                      {
+                        "count": 6,
+                        "max": 12,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:2|digits=3⟧",
+                            "value": 2
+                          },
+                          {
+                            "label": "⟦number:4|digits=3⟧",
+                            "value": 4
+                          },
+                          {
+                            "label": "⟦number:6|digits=3⟧",
+                            "value": 6
+                          },
+                          {
+                            "label": "⟦number:8|digits=3⟧",
+                            "value": 8
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:12|digits=3⟧",
+                            "value": 12
+                          }
+                        ]
+                      },
+                      {
+                        "count": 7,
+                        "max": 12,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:2|digits=3⟧",
+                            "value": 2
+                          },
+                          {
+                            "label": "⟦number:4|digits=3⟧",
+                            "value": 4
+                          },
+                          {
+                            "label": "⟦number:6|digits=3⟧",
+                            "value": 6
+                          },
+                          {
+                            "label": "⟦number:8|digits=3⟧",
+                            "value": 8
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:12|digits=3⟧",
+                            "value": 12
+                          }
+                        ]
+                      },
+                      {
+                        "count": 8,
+                        "max": 12,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:2|digits=3⟧",
+                            "value": 2
+                          },
+                          {
+                            "label": "⟦number:4|digits=3⟧",
+                            "value": 4
+                          },
+                          {
+                            "label": "⟦number:6|digits=3⟧",
+                            "value": 6
+                          },
+                          {
+                            "label": "⟦number:8|digits=3⟧",
+                            "value": 8
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:12|digits=3⟧",
+                            "value": 12
+                          }
+                        ]
                       }
                     ]
                   },
@@ -1520,6 +1957,7 @@
                   "model": {
                     "data": "ready",
                     "empty": false,
+                    "hidden": [],
                     "series": [
                       {
                         "empty": false,
@@ -1589,6 +2027,21 @@
                       ]
                     },
                     "truncated": null,
+                    "xAxis": {
+                      "bucket": null,
+                      "labels": [
+                        "Open",
+                        "Closed",
+                        null
+                      ],
+                      "steps": [
+                        [
+                          0,
+                          1,
+                          2
+                        ]
+                      ]
+                    },
                     "xValues": [
                       {
                         "empty": false,
@@ -1610,6 +2063,201 @@
                         "label": null,
                         "text": null,
                         "time": null
+                      }
+                    ],
+                    "yScales": [
+                      {
+                        "count": 2,
+                        "max": 20,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:20|digits=3⟧",
+                            "value": 20
+                          }
+                        ]
+                      },
+                      {
+                        "count": 3,
+                        "max": 15,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:5|digits=3⟧",
+                            "value": 5
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:15|digits=3⟧",
+                            "value": 15
+                          }
+                        ]
+                      },
+                      {
+                        "count": 4,
+                        "max": 15,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:5|digits=3⟧",
+                            "value": 5
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:15|digits=3⟧",
+                            "value": 15
+                          }
+                        ]
+                      },
+                      {
+                        "count": 5,
+                        "max": 15,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:5|digits=3⟧",
+                            "value": 5
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:15|digits=3⟧",
+                            "value": 15
+                          }
+                        ]
+                      },
+                      {
+                        "count": 6,
+                        "max": 12,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:2|digits=3⟧",
+                            "value": 2
+                          },
+                          {
+                            "label": "⟦number:4|digits=3⟧",
+                            "value": 4
+                          },
+                          {
+                            "label": "⟦number:6|digits=3⟧",
+                            "value": 6
+                          },
+                          {
+                            "label": "⟦number:8|digits=3⟧",
+                            "value": 8
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:12|digits=3⟧",
+                            "value": 12
+                          }
+                        ]
+                      },
+                      {
+                        "count": 7,
+                        "max": 12,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:2|digits=3⟧",
+                            "value": 2
+                          },
+                          {
+                            "label": "⟦number:4|digits=3⟧",
+                            "value": 4
+                          },
+                          {
+                            "label": "⟦number:6|digits=3⟧",
+                            "value": 6
+                          },
+                          {
+                            "label": "⟦number:8|digits=3⟧",
+                            "value": 8
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:12|digits=3⟧",
+                            "value": 12
+                          }
+                        ]
+                      },
+                      {
+                        "count": 8,
+                        "max": 12,
+                        "min": 0,
+                        "ticks": [
+                          {
+                            "label": "⟦number:0|digits=3⟧",
+                            "value": 0
+                          },
+                          {
+                            "label": "⟦number:2|digits=3⟧",
+                            "value": 2
+                          },
+                          {
+                            "label": "⟦number:4|digits=3⟧",
+                            "value": 4
+                          },
+                          {
+                            "label": "⟦number:6|digits=3⟧",
+                            "value": 6
+                          },
+                          {
+                            "label": "⟦number:8|digits=3⟧",
+                            "value": 8
+                          },
+                          {
+                            "label": "⟦number:10|digits=3⟧",
+                            "value": 10
+                          },
+                          {
+                            "label": "⟦number:12|digits=3⟧",
+                            "value": 12
+                          }
+                        ]
                       }
                     ]
                   },

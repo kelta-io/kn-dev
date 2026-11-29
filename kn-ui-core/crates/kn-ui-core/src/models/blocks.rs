@@ -31,6 +31,7 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.record-input"
             | "kn.data-table"
             | "kn.module-route-button"
+            | "kn.chart"
     )
 }
 
@@ -235,6 +236,31 @@ pub(crate) fn event(
         "kn.record-input" => record_input::event(controller, io, node, props, name, payload),
         "kn.module-route-button" => {
             module_route_button::event(controller, io, env, node, props, name)
+        }
+        "kn.chart" if name == "toggleSeries" => {
+            let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
+            {
+                crate::models::chart::SourceData::Ready(result) => {
+                    crate::models::chart::chart_series(&result, &Value::Object(props.clone()))
+                        ["series"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|one| one["id"].as_str().map(str::to_owned))
+                        .collect()
+                }
+                _ => return true,
+            };
+            let hidden = crate::models::chart_axes::hidden_of(controller.local(node, "hidden"));
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Some(next) = crate::models::chart_axes::toggled(&hidden, &ids, id) {
+                let next = Value::Array(next.into_iter().map(Value::from).collect());
+                controller.set_local(io, node, "hidden", next);
+            }
+            true
         }
         "kn.data-table" => {
             let data = crate::project::source_data(controller, props.get("source"));
