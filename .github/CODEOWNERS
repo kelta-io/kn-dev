@@ -259,6 +259,8 @@
 /kn-shell/src/account/useWith.ts @cklinker
 # spec p5/22: the symlink to the MCP client catalog the snippet renders
 /kn-shell/src/account/mcp-clients.json @cklinker
+# spec p8/03: it revokes grants: a device session's sign-out, sign out everywhere else, and a device's approval
+/kn-shell/src/account/DeviceSessions.tsx @cklinker
 # spec ops/monorepo: the root manifest: its packageManager and scripts run in every TypeScript job
 /package.json @cklinker
 # spec ops/monorepo: onlyBuiltDependencies decides which install scripts run

@@ -427,6 +427,10 @@ export function testShell(options: ShellOptions = {}) {
     resetMfaFactor: vi.fn(async () => answer(500)),
     listAppConsents: vi.fn(async () => answer(500)),
     withdrawAppConsent: vi.fn(async () => answer(500)),
+    listDeviceSessions: vi.fn(async () => answer(500)),
+    deleteDeviceSession: vi.fn(async () => answer(500)),
+    signOutEverywhere: vi.fn(async () => answer(500)),
+    decideDevice: vi.fn(async () => answer(500)),
     ...options.issuer,
   };
   const api = fakeApi(options.api, ownSettingValues(options.ownValues));

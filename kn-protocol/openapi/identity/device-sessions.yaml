@@ -1,0 +1,454 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next device sessions
+  version: 1.0.0
+  description: |
+    kn-identity's device-session routes on the issuer base (kn-dev spec p8/03 R17, R20–R23):
+    where a user is signed in (each live refresh family of a first-party client: the web shell,
+    the CLI, the native app, the watch), the sign-out of one session or of every one, and the
+    approval of a device's code (RFC 8628). Connected apps' grants are not listed here
+    (`app-consents.yaml`, `connected-apps.yaml`). Only a user's code-flow access token (`amr`
+    `oidc`, no `act`) calls these routes; a PAT, a machine token, a connected app's user token
+    and a delegated token are `403`. The routes are tagged `credential-issuance`, so the edge
+    signs the token's `jti` and the answer can mark the caller's own session. Another user's
+    sessions need `MANAGE_USERS` (core's `DEVICE_SESSIONS` admission), else `404`. Every answer
+    is `Cache-Control: no-store`. Documents are `schemas/jsonapi/document.schema.json`; codes
+    are in `errors.yaml`.
+paths:
+  /{slug}/device-sessions:
+    get:
+      operationId: listDeviceSessions
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: |
+        The live sessions of the caller, or of `filter[user]`, latest use first
+        (`sort=-lastUsedAt`, the only sort; ties by `-id`). Pages by cursor: `page[after]` (the
+        cursor `links.next` carries) and `page[size]` (1–100, default 25).
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - name: filter[user]
+        in: query
+        description: Another user of the tenant; needs `MANAGE_USERS`, else the whole list is `404`.
+        schema:
+          type: string
+          format: uuid
+      - name: sort
+        in: query
+        schema:
+          const: -lastUsedAt
+      - name: page[after]
+        in: query
+        description: The cursor of the previous page's `links.next`; absent for the first page.
+        schema:
+          type: string
+      - name: page[size]
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - $ref: '#/components/parameters/fields'
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: One page of sessions, with `links` (`self`, `first`, and `next`, null on the last page) and `meta.page.size`.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DeviceSessionResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`INVALID_QUERY`: another sort, `include`, a malformed `filter[user]` or `page[after]`, or a `page[size]` out of range.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: '`filter[user]` names another user and the caller may not manage users.'
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database or core is unavailable.
+  /{slug}/device-sessions/{id}:
+    get:
+      operationId: getDeviceSession
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/fields'
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The session.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DeviceSessionResource'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such live session, another tenant's, or another user's without `MANAGE_USERS`.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database or core is unavailable.
+    delete:
+      operationId: endDeviceSession
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: |
+        Ends one session (R22). In one transaction under the owner's lock the grant is revoked
+        (reason `user-revoke`, or `admin-revoke` for another user's), so its refresh token is
+        `invalid_grant` and its access tokens stop at the edge within the marker bound; a web
+        grant's browser session is purged with it. `device-session.revoked` is audited. The
+        caller's own current session may be ended: that client is signed out.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '204':
+          description: Ended.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such live session (an ended one included), another tenant's, or another user's without `MANAGE_USERS`.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database, KV or core is unavailable; nothing was ended.
+  /{slug}/user-sign-outs:
+    post:
+      operationId: signOutEverywhere
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
+      description: |
+        "Sign out everywhere" (R23). Under the user's lock every grant of the user is revoked
+        (reason `signed-out-everywhere`) and every browser session purged. For the caller's own
+        id the caller's current grant is kept unless `includeCurrent` is true; another user's id
+        needs `MANAGE_USERS`, else `404`. `user.signed-out-everywhere` is audited.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+              - data
+              properties:
+                data:
+                  type: object
+                  required:
+                  - type
+                  - attributes
+                  properties:
+                    type:
+                      const: user-sign-outs
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - userId
+                      properties:
+                        userId:
+                          type: string
+                          format: uuid
+                        includeCurrent:
+                          type: boolean
+                          default: false
+      responses:
+        '201':
+          description: Done, with no `Location` (the resource has no read URL).
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/UserSignOutResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`INVALID_PAYLOAD`: a missing or malformed `userId`, a non-boolean `includeCurrent`, another attribute.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Another user, and the caller may not manage users.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database, KV or core is unavailable; nothing was ended.
+  /{slug}/device-approvals:
+    post:
+      operationId: approveDevice
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
+      description: |
+        A user's decision on a device's code (R17, RFC 8628 §3.3), from the web form at
+        `/{slug}/account/devices/approve` or the phone app. The caller is a code-flow access
+        token of a first-party client (the shell's or the native app's). The user code is
+        normalized (upper case, the dash and spaces dropped). An unknown, expired or already
+        decided code is `404` `DEVICE_CODE_NOT_FOUND`; more than
+        `identity.device-code.max-failed-approvals` such failures in
+        `identity.device-code.failure-window-seconds` answers `429` `RATE_LIMIT_EXCEEDED` with
+        `Retry-After`. An approval carries the caller's sign-in (`auth_time`, `amr`) to the
+        device's grant. `device-authorization.approved` or `.denied` is audited. The answer never
+        holds a code.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+              - data
+              properties:
+                data:
+                  type: object
+                  required:
+                  - type
+                  - attributes
+                  properties:
+                    type:
+                      const: device-approvals
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - userCode
+                      - decision
+                      properties:
+                        userCode:
+                          type: string
+                          description: The code the device shows, `XXXX-XXXX`, in any case, with or without the dash.
+                        decision:
+                          enum:
+                          - approve
+                          - deny
+      responses:
+        '201':
+          description: Decided, with no `Location`.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DeviceApprovalResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`INVALID_PAYLOAD`: a missing `userCode` or `decision`, another attribute.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller, or the caller's grant has ended.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a code-flow access token of a first-party client.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: '`DEVICE_CODE_NOT_FOUND`.'
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '429':
+          $ref: '#/components/responses/Error'
+          description: '`RATE_LIMIT_EXCEEDED`, with `Retry-After`.'
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database or KV is unavailable; nothing was decided.
+components:
+  parameters:
+    slug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    fields:
+      name: fields[device-sessions]
+      in: query
+      required: false
+      description: A sparse fieldset of `device-sessions`' attributes.
+      schema:
+        type: string
+  responses:
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema:
+            $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  schemas:
+    DeviceSessionResource:
+      type: object
+      required:
+      - type
+      - id
+      properties:
+        type:
+          const: device-sessions
+        id:
+          type: string
+          format: uuid
+          description: The grant's id.
+        attributes:
+          type: object
+          additionalProperties: false
+          properties:
+            clientId:
+              type: string
+            clientName:
+              type: string
+            userAgent:
+              type:
+              - string
+              - 'null'
+              maxLength: 256
+              description: The signing-in request's `User-Agent`, cut at 256 bytes, control characters replaced.
+            createdAt:
+              type: string
+              format: date-time
+            lastUsedAt:
+              type: string
+              format: date-time
+              description: The sign-in, then each refresh.
+            expiresAt:
+              type: string
+              format: date-time
+              description: The refresh family's end.
+            current:
+              type: boolean
+              description: The session of the caller's own token.
+        links:
+          type: object
+    UserSignOutResource:
+      type: object
+      required:
+      - type
+      - id
+      properties:
+        type:
+          const: user-sign-outs
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          additionalProperties: false
+          properties:
+            userId:
+              type: string
+              format: uuid
+            grantsRevoked:
+              type: integer
+              minimum: 0
+            sessionsEnded:
+              type: integer
+              minimum: 0
+    DeviceApprovalResource:
+      type: object
+      required:
+      - type
+      - id
+      properties:
+        type:
+          const: device-approvals
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          additionalProperties: false
+          properties:
+            clientName:
+              type: string
+            decision:
+              enum:
+              - approve
+              - deny
+            decidedAt:
+              type: string
+              format: date-time
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

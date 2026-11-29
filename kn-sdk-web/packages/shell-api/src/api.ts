@@ -123,6 +123,15 @@ export interface Issuer {
   /** Resets a user's second factor (kn-dev spec p5/05 C11): `204`, or `403 REAUTHENTICATION_REQUIRED`. */
   resetMfaFactor(factorId: string): Promise<IssuerAnswer>;
   /**
+   * One page of a user's device sessions (kn-dev spec p8/03 R21, R50: `filter[user]`, with
+   * `MANAGE_USERS`), newest use first; `after` is `links.next`'s cursor. Never a token.
+   */
+  listDeviceSessions(userId: string, after: string | undefined): Promise<IssuerAnswer>;
+  /** Ends one device session (kn-dev spec p8/03 R22): `204`. */
+  deleteDeviceSession(sessionId: string): Promise<IssuerAnswer>;
+  /** Signs a user out everywhere (kn-dev spec p8/03 R23, R50): `201` with `grantsRevoked`. */
+  signOutEverywhere(userId: string): Promise<IssuerAnswer>;
+  /**
    * Signs the caller in again with `prompt=login` and comes back to the current page (kn-dev spec
    * p5/05 C13: the step-up a reset asks for). The page is left; nothing is returned.
    */

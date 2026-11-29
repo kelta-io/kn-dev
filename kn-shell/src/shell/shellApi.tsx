@@ -83,6 +83,10 @@ export function createShellApi(shell: ShellValue): ShellApi {
       revokeConnectedAppGrant: (grantId) => issuer.revokeConnectedAppGrant(grantId),
       listMfaFactors: (userId) => issuer.listMfaFactors(userId),
       resetMfaFactor: (factorId) => issuer.resetMfaFactor(factorId),
+      listDeviceSessions: (userId, after) => issuer.listDeviceSessions(userId, after),
+      deleteDeviceSession: (sessionId) => issuer.deleteDeviceSession(sessionId),
+      // An admin's sign-out of a user: the caller's own current grant is not that user's to keep.
+      signOutEverywhere: (userId) => issuer.signOutEverywhere(userId, false),
       reauthenticate: () => shell.reauthenticate(),
     },
     addMessages: shell.addMessages,

@@ -22,6 +22,7 @@ import {
   audiences,
   changePassword,
   claimUrlOf,
+  codeFlow,
   cli,
   createTenant,
   decodeJwt,
@@ -58,6 +59,8 @@ import {
   spaFor,
   userinfo,
 } from '../support/sessions';
+import { forSlice } from '../support/slices';
+import { DpopKey, NATIVE_APP_SCHEME, NATIVE_CLIENT_ID, WAITS_P8, nativeRedeem, nativeRedirect, nativeRefresh, nextRefresh } from '../support/native';
 
 // 09b on top of 09a; 10 is not in the gate (the test edge stood in for it until it landed; 09a
 // review 2026-11-01, finding 11)
@@ -75,8 +78,10 @@ test('discovery advertises exactly the 09b additions', async ({ request }) => {
   const { document } = await getDiscovery(request);
   // X9: refresh and revocation, with the public-client method; nothing that is not served
   // Spec p5/08 C11 adds client_credentials from Phase 5.
+  // Kn-dev spec p8/03 R14 adds the device grant from Phase 8.
+  const grants = KN_PHASE >= 5 ? ['authorization_code', 'refresh_token', 'client_credentials'] : ['authorization_code', 'refresh_token'];
   expect(document.grant_types_supported).toEqual(
-    KN_PHASE >= 5 ? ['authorization_code', 'refresh_token', 'client_credentials'] : ['authorization_code', 'refresh_token'],
+    KN_PHASE >= 8 ? [...grants, 'urn:ietf:params:oauth:grant-type:device_code'] : grants,
   );
   expect(document.revocation_endpoint_auth_methods_supported).toEqual(['client_secret_basic', 'client_secret_post', 'none']);
   // R1: the paths under the issuer; the SPA reads end_session_endpoint from discovery
@@ -408,4 +413,63 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
   } finally {
     await browser.dispose();
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Kn-dev spec p8/03: the native client's DPoP-bound family
+// ---------------------------------------------------------------------------------------------
+
+/** A native sign-in bound to `key`: its first refresh token. */
+async function nativeFamily(playwright: Parameters<typeof Browser.open>[0], key: DpopKey): Promise<string> {
+  const scheme = need(NATIVE_APP_SCHEME, WAITS_P8.scheme);
+  const browser = await Browser.open(playwright);
+  try {
+    const flow = await codeFlow(browser, { clientId: NATIVE_CLIENT_ID, redirectUri: nativeRedirect(scheme), extra: [['dpop_jkt', key.jkt]] });
+    return nextRefresh(await nativeRedeem(browser.request, flow.code, flow.verifier, flow.params.redirectUri, key));
+  } finally {
+    await browser.dispose();
+  }
+}
+
+test.describe('P8.03 bound refresh families', forSlice('p8/03'), () => {
+  test('a bound family refuses a refresh without a proof and spends nothing', async ({ playwright, request }) => {
+    const key = new DpopKey();
+    const token = await nativeFamily(playwright, key);
+    const bare = await nativeRefresh(request, token, null);
+    expect(bare.status).toBe(400);
+    expect(oauthError(bare)).toBe('invalid_dpop_proof');
+    nextRefresh(await nativeRefresh(request, token, key));
+  });
+
+  test('a proof by another key revokes the family', async ({ playwright, request }) => {
+    const key = new DpopKey();
+    const token = await nativeFamily(playwright, key);
+    expectInvalidGrant(await nativeRefresh(request, token, new DpopKey()));
+    expectInvalidGrant(await nativeRefresh(request, token, key));
+  });
+
+  test("a spent token with the family's key is retried while its successor is unused", async ({ playwright, request }) => {
+    const key = new DpopKey();
+    const first = await nativeFamily(playwright, key);
+    nextRefresh(await nativeRefresh(request, first, key)); // the answer a device lost
+    const retried = nextRefresh(await nativeRefresh(request, first, key));
+    nextRefresh(await nativeRefresh(request, retried, key));
+  });
+
+  test('once the successor is used, the spent token is reuse and revokes', async ({ playwright, request }) => {
+    const key = new DpopKey();
+    const first = await nativeFamily(playwright, key);
+    const second = nextRefresh(await nativeRefresh(request, first, key));
+    const third = nextRefresh(await nativeRefresh(request, second, key));
+    expectInvalidGrant(await nativeRefresh(request, first, key));
+    expectInvalidGrant(await nativeRefresh(request, third, key));
+  });
+
+  test('without the key a spent token is reuse', async ({ playwright, request }) => {
+    const key = new DpopKey();
+    const first = await nativeFamily(playwright, key);
+    const second = nextRefresh(await nativeRefresh(request, first, key));
+    expectInvalidGrant(await nativeRefresh(request, first, new DpopKey()));
+    expectInvalidGrant(await nativeRefresh(request, second, key));
+  });
 });

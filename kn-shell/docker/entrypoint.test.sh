@@ -43,21 +43,21 @@ refuses() {
 }
 
 accepts 'https://example.com/auth' - 1.4.0 \
-  '{"issuerBase":"https://example.com/auth","clientId":"kelta-platform","version":"1.4.0"}'
+  '{"issuerBase":"https://example.com/auth","clientId":"kelta-platform","nativeClientId":"kelta-native","version":"1.4.0"}'
 accepts 'https://auth.example.com' custom-client 0.1.0 \
-  '{"issuerBase":"https://auth.example.com","clientId":"custom-client","version":"0.1.0"}'
+  '{"issuerBase":"https://auth.example.com","clientId":"custom-client","nativeClientId":"kelta-native","version":"0.1.0"}'
 accepts 'https://auth.example.com:8443/a/b' - 0.1.0-rc.1 \
-  '{"issuerBase":"https://auth.example.com:8443/a/b","clientId":"kelta-platform","version":"0.1.0-rc.1"}'
+  '{"issuerBase":"https://auth.example.com:8443/a/b","clientId":"kelta-platform","nativeClientId":"kelta-native","version":"0.1.0-rc.1"}'
 accepts 'http://localhost:8080/auth' - 0.1.0 \
-  '{"issuerBase":"http://localhost:8080/auth","clientId":"kelta-platform","version":"0.1.0"}'
+  '{"issuerBase":"http://localhost:8080/auth","clientId":"kelta-platform","nativeClientId":"kelta-native","version":"0.1.0"}'
 accepts 'http://LOCALHOST/auth' - 0.1.0 \
-  '{"issuerBase":"http://LOCALHOST/auth","clientId":"kelta-platform","version":"0.1.0"}'
+  '{"issuerBase":"http://LOCALHOST/auth","clientId":"kelta-platform","nativeClientId":"kelta-native","version":"0.1.0"}'
 accepts 'http://auth.app.localhost:8080' - 0.1.0 \
-  '{"issuerBase":"http://auth.app.localhost:8080","clientId":"kelta-platform","version":"0.1.0"}'
+  '{"issuerBase":"http://auth.app.localhost:8080","clientId":"kelta-platform","nativeClientId":"kelta-native","version":"0.1.0"}'
 accepts 'http://127.0.0.1:8080/auth' - 0.1.0 \
-  '{"issuerBase":"http://127.0.0.1:8080/auth","clientId":"kelta-platform","version":"0.1.0"}'
+  '{"issuerBase":"http://127.0.0.1:8080/auth","clientId":"kelta-platform","nativeClientId":"kelta-native","version":"0.1.0"}'
 accepts 'http://[::1]:8080/auth' - 0.1.0 \
-  '{"issuerBase":"http://[::1]:8080/auth","clientId":"kelta-platform","version":"0.1.0"}'
+  '{"issuerBase":"http://[::1]:8080/auth","clientId":"kelta-platform","nativeClientId":"kelta-native","version":"0.1.0"}'
 
 refuses '' - 0.1.0 'KELTA_AUTH_ISSUER_URI is required'
 refuses 'example.com/auth' - 0.1.0 'absolute http:// or https:// URL'
@@ -83,6 +83,24 @@ refuses 'https://example.com/auth' 'bad id' 0.1.0 'KN_SHELL_CLIENT_ID'
 refuses 'https://example.com/auth' 'a"b' 0.1.0 'KN_SHELL_CLIENT_ID'
 refuses 'https://example.com/auth' - '' 'image version'
 refuses 'https://example.com/auth' - '1.0"' 'image version'
+
+# Kn-dev spec p8/03 R1: the native apps' client, `kelta-native` unless set.
+if out=$(env -u KN_SHELL_CLIENT_ID KELTA_AUTH_ISSUER_URI=https://example.com/auth KN_SHELL_NATIVE_CLIENT_ID=kelta-native-beta sh "$entrypoint" --print 1.0.0 2>&1) \
+  && [ "$out" = '{"issuerBase":"https://example.com/auth","clientId":"kelta-platform","nativeClientId":"kelta-native-beta","version":"1.0.0"}' ]; then
+  echo 'ok   accepts KN_SHELL_NATIVE_CLIENT_ID'
+else
+  printf 'FAIL accepts KN_SHELL_NATIVE_CLIENT_ID: %s\n' "$out"
+  failures=$((failures + 1))
+fi
+if out=$(env -u KN_SHELL_CLIENT_ID KELTA_AUTH_ISSUER_URI=https://example.com/auth KN_SHELL_NATIVE_CLIENT_ID='bad id' sh "$entrypoint" --print 1.0.0 2>&1); then
+  printf 'FAIL refuses KN_SHELL_NATIVE_CLIENT_ID: it printed %s\n' "$out"
+  failures=$((failures + 1))
+else
+  case $out in
+    *KN_SHELL_NATIVE_CLIENT_ID*) echo 'ok   refuses KN_SHELL_NATIVE_CLIENT_ID' ;;
+    *) printf 'FAIL refuses KN_SHELL_NATIVE_CLIENT_ID: wrong message: %s\n' "$out"; failures=$((failures + 1)) ;;
+  esac
+fi
 
 if [ "$failures" -ne 0 ]; then
   printf '%s entrypoint check(s) failed\n' "$failures"

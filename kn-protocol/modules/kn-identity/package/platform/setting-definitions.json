@@ -4,7 +4,7 @@
     {
       "key": "identity.clients",
       "label": "OIDC clients",
-      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. Secrets are set with `kn identity-client-secret`, never here.",
+      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. The native app's client (kelta-native, kn-dev spec p8/03) redirects to the app schemes of native.apple.app-ids and native.android.app-ids and binds its refresh tokens with DPoP. Secrets are set with `kn identity-client-secret`, never here.",
       "category": "identity",
       "schema": {
         "type": "array",
@@ -51,7 +51,8 @@
               "enum": [
                 "exact",
                 "origin-tenant-callback",
-                "loopback-tenant-callback"
+                "loopback-tenant-callback",
+                "native-app-scheme"
               ]
             },
             "redirectUris": {
@@ -132,6 +133,15 @@
             },
             "firstParty": {
               "type": "boolean"
+            },
+            "requireDpop": {
+              "type": "boolean"
+            },
+            "deviceGrant": {
+              "type": "boolean"
+            },
+            "browserSessionBound": {
+              "type": "boolean"
             }
           }
         },
@@ -187,6 +197,28 @@
           "idTokenClaims": [],
           "refreshTokens": true,
           "firstParty": true
+        },
+        {
+          "clientId": "kelta-native",
+          "name": "Kelta app",
+          "type": "public",
+          "redirectRule": "native-app-scheme",
+          "redirectUris": [],
+          "scopes": [
+            "openid",
+            "profile",
+            "email"
+          ],
+          "requirePkce": true,
+          "accessTokenTtlSeconds": 900,
+          "idTokenTtlSeconds": 1800,
+          "apiAccess": true,
+          "idTokenClaims": [],
+          "refreshTokens": true,
+          "firstParty": true,
+          "requireDpop": true,
+          "deviceGrant": true,
+          "browserSessionBound": false
         }
       ],
       "allowedScopes": [
@@ -507,6 +539,106 @@
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
       "guard": true
+    },
+    {
+      "key": "identity.dpop.proof-max-age-seconds",
+      "label": "DPoP proof age",
+      "description": "How old a DPoP proof's iat may be at the token endpoint (kn-dev spec p8/03 R7); a proof's jti is remembered for twice this long.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 300
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.refresh.retry-window-seconds",
+      "label": "Refresh retry window",
+      "description": "How long after a rotation of a DPoP-bound refresh family the device that holds the key may present the spent token again, while its successor is unused (kn-dev spec p8/03 R9). 0 turns the retry off.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.device-code.ttl-seconds",
+      "label": "Device code lifetime",
+      "description": "How long a device authorization (RFC 8628) waits for its approval (kn-dev spec p8/03 R16). A tenant value may only shorten it.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 1800,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.device-code.interval-seconds",
+      "label": "Device code polling interval",
+      "description": "The least time between two polls of the token endpoint for one device code (kn-dev spec p8/03 R16, R18); polling sooner answers slow_down and adds 5 s.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.device-code.max-failed-approvals",
+      "label": "Device approval failures",
+      "description": "How many failed device approvals a user may make in the failure window before the next is refused with 429 (kn-dev spec p8/03 R17).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.device-code.failure-window-seconds",
+      "label": "Device approval failure window",
+      "description": "The window of identity.device-code.max-failed-approvals (kn-dev spec p8/03 R17).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     },
     {
       "key": "identity.password.lockout-threshold",

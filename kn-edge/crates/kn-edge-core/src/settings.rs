@@ -470,7 +470,12 @@ pub(crate) mod tests {
         let records = file["records"].as_array().unwrap().len();
         let defs = definitions();
         assert_eq!(defs.len(), records, "a record does not parse as a Definition");
-        assert!(defs.iter().all(|d| d.owner == OWNER && d.key.starts_with("edge.")));
+        // `native.*`: the native app builds the association file serves and kn-identity's native
+        // client redirects to (kn-dev spec p8/02 R51, p8/03 R3).
+        assert!(
+            defs.iter()
+                .all(|d| d.owner == OWNER && (d.key.starts_with("edge.") || d.key.starts_with("native.")))
+        );
         let package: Value = serde_json::from_str(PACKAGE_JSON).unwrap();
         assert_eq!(package["id"], "kn-edge");
     }

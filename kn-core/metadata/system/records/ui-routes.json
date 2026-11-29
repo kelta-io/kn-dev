@@ -323,6 +323,34 @@
       "sortOrder": 0
     },
     {
+      "name": "core.account.devices",
+      "path": "/account/devices",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.device-sessions"
+      },
+      "title": "Devices",
+      "icon": "key",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.account.devices.approve",
+      "path": "/account/devices/approve",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.device-approval"
+      },
+      "title": "Approve a device",
+      "icon": "key",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.account.tokens",
       "path": "/account/tokens",
       "area": "app",

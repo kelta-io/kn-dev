@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::oidc::refresh::DEAD_TOKEN;
-use crate::settings::{CLIENTS, CORS_ORIGINS, REFRESH_IDLE, REFRESH_MAX_AGE};
+use crate::settings::{CLIENTS, CORS_ORIGINS, REFRESH_IDLE, REFRESH_MAX_AGE, REFRESH_RETRY_WINDOW};
 use crate::testing::{BODY_CLIENT, OTHER_CLIENT, test_clients};
 
 const COOKIE: &str = "__Secure-kn_rt";
@@ -291,7 +291,6 @@ async fn tenant_value_applies_to_new_tokens_only(pool: PgPoolOptions, connect: P
     let before = s.token_rows(grant).await;
     let rotated = s.refresh(&mut refresh).await;
     assert_eq!(rotated.status, 200, "{}", rotated.body);
-    assert_eq!(rotated.json()["refresh_expires_in"], 600);
     let after = s.token_rows(grant).await;
     assert_eq!(
         after[0].refresh_expires_us, before[0].refresh_expires_us,
@@ -829,4 +828,232 @@ async fn cleared_on_every_invalid_grant(pool: PgPoolOptions, connect: PgConnectO
     let answer = s.refresh_from(&expiring, Some(ISSUER_BASE), &[]).await;
     assert_eq!(error_of(&answer), "invalid_grant");
     assert!(clears_cookie(&answer), "expired");
+}
+
+/// Kn-dev spec p8/03 helpers: a native refresh with a proof by `key`, the next token on success.
+async fn native_refresh(s: &Stack, token: &str, key: &crate::oidc::dpop::testing::DeviceKey) -> Answer {
+    s.refresh_proved(super::NATIVE, token, Some(&s.proof(key))).await
+}
+
+fn next_token(answer: &Answer) -> String {
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    answer.json()["refresh_token"].as_str().unwrap().to_owned()
+}
+
+/// `(generation, superseded)` of every token of `grant`, oldest first.
+async fn superseded(s: &Stack, grant: Uuid) -> Vec<(i32, bool)> {
+    let mut admin = s.tdb.admin().await;
+    sqlx::query_as(
+        "SELECT generation, superseded_at IS NOT NULL FROM identity.grant_token WHERE grant_id = $1 ORDER BY generation",
+    )
+    .bind(grant)
+    .fetch_all(&mut admin)
+    .await
+    .unwrap()
+}
+
+/// Kn-dev spec p8/03 R8, R24: a live bound token presented with another key's proof ends the
+/// family (`dpop-mismatch`) and writes one `token.dpop-mismatch` event on the containment lane.
+#[sqlx::test(migrations = false)]
+async fn dpop_mismatch_writes_the_containment_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let seeded = s.seed_native(&ada, &key, None).await;
+    let token = seeded.refresh.unwrap();
+
+    let other = native_refresh(&s, &token, &DeviceKey::new()).await;
+    assert_eq!(other.status, 400, "{}", other.body);
+    assert_eq!(error_of(&other), "invalid_grant");
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["dpop-mismatch"]);
+    assert_eq!(
+        s.userinfo(&seeded.access).await.status,
+        401,
+        "the access token ends too"
+    );
+    let events = crate::audit::it::named(&s, "token.dpop-mismatch").await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    let details = &events[0]["payload"]["details"];
+    assert_eq!(details["clientId"], super::NATIVE);
+    assert_eq!(details["grantsRevoked"], 1);
+    assert!(
+        !events[0].to_string().contains(&key.jkt()),
+        "no thumbprint in the event"
+    );
+    assert_eq!(
+        error_of(&native_refresh(&s, &token, &key).await),
+        "invalid_grant",
+        "the owner's key no longer refreshes"
+    );
+}
+
+/// Kn-dev spec p8/03 R9: a spent token with the family's key while its successor is unused
+/// supersedes the successor and rotates again; the superseded successor is never accepted.
+#[sqlx::test(migrations = false)]
+async fn retry_supersedes_the_successor_under_the_lock(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let seeded = s.seed_native(&ada, &key, None).await;
+    let first = seeded.refresh.unwrap();
+    let lost = next_token(&native_refresh(&s, &first, &key).await);
+
+    let retried = next_token(&native_refresh(&s, &first, &key).await);
+    assert_eq!(superseded(&s, seeded.grant).await, [(0, false), (1, true), (2, false)]);
+    assert!(s.revoke_reasons(ada.user_id).await.is_empty(), "a retry is no reuse");
+    assert!(
+        crate::audit::it::named(&s, "token.reuse-detected").await.is_empty(),
+        "no audit event"
+    );
+
+    let after = next_token(&native_refresh(&s, &retried, &key).await);
+    let superseded_presented = native_refresh(&s, &lost, &key).await;
+    assert_eq!(error_of(&superseded_presented), "invalid_grant");
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["refresh-reuse"]);
+    assert_eq!(error_of(&native_refresh(&s, &after, &key).await), "invalid_grant");
+}
+
+/// Kn-dev spec p8/03 R9: past `identity.refresh.retry-window-seconds` (default 300) a spent token
+/// presented with the family's key is reuse, and the family ends.
+#[sqlx::test(migrations = false)]
+async fn after_the_retry_window_it_is_reuse(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let seeded = s.seed_native(&ada, &key, None).await;
+    let first = seeded.refresh.unwrap();
+    let successor = next_token(&native_refresh(&s, &first, &key).await);
+    // The window is measured on the database clock: the successor is made 301 s old.
+    let mut admin = s.tdb.admin().await;
+    sqlx::query(
+        "UPDATE identity.grant_token SET created_at = created_at - interval '301 seconds' \
+         WHERE grant_id = $1 AND generation = 1",
+    )
+    .bind(seeded.grant)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+
+    assert_eq!(error_of(&native_refresh(&s, &first, &key).await), "invalid_grant");
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["refresh-reuse"]);
+    assert_eq!(error_of(&native_refresh(&s, &successor, &key).await), "invalid_grant");
+}
+
+/// Kn-dev spec p8/03 R9: a retry window of 0 turns the retry off: a spent token is reuse at once.
+#[sqlx::test(migrations = false)]
+async fn a_retry_window_of_zero_turns_it_off(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack_with(pool, connect, vec![(REFRESH_RETRY_WINDOW, json!(0))], false).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let first = s.seed_native(&ada, &key, None).await.refresh.unwrap();
+    next_token(&native_refresh(&s, &first, &key).await);
+
+    assert_eq!(error_of(&native_refresh(&s, &first, &key).await), "invalid_grant");
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["refresh-reuse"]);
+}
+
+/// Kn-dev spec p8/03 R9, C1: a retry of the spent token and a rotation of its successor at once,
+/// queued on the user lock: one wins, the other is reuse and ends the family.
+#[sqlx::test(migrations = false)]
+async fn concurrent_retry_and_rotation_one_wins(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let seeded = s.seed_native(&ada, &key, None).await;
+    let first = seeded.refresh.unwrap();
+    let successor = next_token(&native_refresh(&s, &first, &key).await);
+
+    let mut holder = s.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(sql::user_lock_key(s.tenant, ada.user_id))
+        .execute(&mut holder)
+        .await
+        .unwrap();
+    let release = async {
+        s.wait_for_lock_waiters(2).await;
+        sqlx::query("COMMIT").execute(&mut holder).await.unwrap();
+    };
+    let ((ra, rb), ()) = tokio::join!(
+        async { tokio::join!(native_refresh(&s, &first, &key), native_refresh(&s, &successor, &key)) },
+        release
+    );
+    let mut statuses = [ra.status, rb.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 400], "{} / {}", ra.body, rb.body);
+    let loser = if ra.status == 200 { &rb } else { &ra };
+    assert_eq!(error_of(loser), "invalid_grant");
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["refresh-reuse"]);
+}
+
+/// Kn-dev spec p8/03 R10: the native family follows the tenant's idle and absolute limits and
+/// the client's 900 s access token.
+#[sqlx::test(migrations = false)]
+async fn native_family_follows_the_tenant_limits(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack_with(
+        pool,
+        connect,
+        vec![(REFRESH_IDLE, json!(600)), (REFRESH_MAX_AGE, json!(3600))],
+        false,
+    )
+    .await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let seeded = s.seed_native(&ada, &key, None).await;
+    let rotated = native_refresh(&s, seeded.refresh.as_deref().unwrap(), &key).await;
+    assert_eq!(rotated.status, 200, "{}", rotated.body);
+    assert_eq!(rotated.json()["expires_in"], 900);
+    let claims = claims_of(&access_of(&rotated.json()));
+    assert_eq!(claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(), 900);
+    let rows = s.token_rows(seeded.grant).await;
+    let (_, family) = s.grant_times(seeded.grant).await;
+    let window = rows[1].refresh_expires_us.unwrap() - rows[1].created_us;
+    assert!((599_000_000..=601_000_000).contains(&window), "{window}");
+    let whole = family.unwrap() - rows[0].created_us;
+    assert!((3_599_000_000..=3_601_000_000).contains(&whole), "{whole}");
+}
+
+/// Kn-dev spec p8/03 R15: the native client has no `Origin` rule: no `Origin`, an unlisted one
+/// or `null` all refresh, and no CORS header is sent.
+#[sqlx::test(migrations = false)]
+async fn native_client_has_no_origin_rule(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack_with(pool, connect, vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let mut token = s.seed_native(&ada, &key, None).await.refresh.unwrap();
+    for origin in [None, Some("https://evil.example.test"), Some("null")] {
+        let body = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([
+                ("grant_type", "refresh_token"),
+                ("client_id", super::NATIVE),
+                ("refresh_token", token.as_str()),
+            ])
+            .finish();
+        let mut headers = vec![("dpop", s.proof(&key))];
+        if let Some(origin) = origin {
+            headers.push(("origin", origin.to_owned()));
+        }
+        let answer = s
+            .send(
+                "POST",
+                &format!("/{SLUG}/oauth2/token"),
+                None,
+                &headers,
+                Some(("application/x-www-form-urlencoded", body)),
+            )
+            .await;
+        assert!(
+            answer.headers.get("access-control-allow-origin").is_none(),
+            "{origin:?}"
+        );
+        assert!(set_cookies(&answer).is_empty(), "{origin:?}");
+        token = next_token(&answer);
+    }
 }

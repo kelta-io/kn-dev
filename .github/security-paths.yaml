@@ -390,6 +390,9 @@ paths:
   - path: /kn-shell/src/account/mcp-clients.json
     spec: p5/22
     reason: "the symlink to the MCP client catalog the snippet renders"
+  - path: /kn-shell/src/account/DeviceSessions.tsx
+    spec: p8/03
+    reason: "it revokes grants: a device session's sign-out, sign out everywhere else, and a device's approval"
   - path: /package.json
     spec: ops/monorepo
     reason: "the root manifest: its packageManager and scripts run in every TypeScript job"

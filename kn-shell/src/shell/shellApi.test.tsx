@@ -18,7 +18,7 @@ describe('shell api bridge', () => {
   it('gives a bundle the workspace and, of the issuer client, only explicit setup issuer commands', async () => {
     renderWithShell(<Probe />);
     expect(await screen.findByTestId('probe')).toHaveTextContent(
-      'acme-co mintClaimLink,inviteUser,resetUserPassword,unlockUser,listConnectedAppSecrets,mintConnectedAppSecret,deleteConnectedAppSecret,listConnectedAppGrants,revokeConnectedAppGrant,listMfaFactors,resetMfaFactor,reauthenticate',
+      'acme-co mintClaimLink,inviteUser,resetUserPassword,unlockUser,listConnectedAppSecrets,mintConnectedAppSecret,deleteConnectedAppSecret,listConnectedAppGrants,revokeConnectedAppGrant,listMfaFactors,resetMfaFactor,listDeviceSessions,deleteDeviceSession,signOutEverywhere,reauthenticate',
     );
   });
 });

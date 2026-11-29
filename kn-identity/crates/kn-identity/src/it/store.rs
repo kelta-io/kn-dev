@@ -137,3 +137,137 @@ async fn lock_of_another_transaction_is_refused(pool: PgPoolOptions, connect: Pg
     drop(second);
     assert_eq!(s.live_grants(ada.user_id).await, 1);
 }
+
+/// Kn-dev spec p8/03 R12: code redemption records the request's `User-Agent` on the grant, its
+/// control characters replaced and cut to 256 bytes at a character boundary.
+#[sqlx::test(migrations = false)]
+async fn grant_records_user_agent_cut_and_cleaned(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let mut jar = Jar::default();
+    let code = s.code(&mut jar, "ada@example.test").await;
+    let agent = format!("Kelta\t/1.0 {}", "é".repeat(200));
+    let body = form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", REDIRECT),
+            ("client_id", CLIENT),
+            ("code_verifier", VERIFIER),
+        ])
+        .finish();
+    let redeemed = s
+        .send(
+            "POST",
+            &format!("/{SLUG}/oauth2/token"),
+            None,
+            &[("origin", ISSUER_BASE.to_owned()), ("user-agent", agent)],
+            Some(("application/x-www-form-urlencoded", body)),
+        )
+        .await;
+    assert_eq!(redeemed.status, 200, "{}", redeemed.body);
+    let (stored, _, jkt) = s.grant_device(s.grant_of(ada.user_id).await).await;
+    let stored = stored.unwrap();
+    assert!(stored.len() <= sql::MAX_USER_AGENT_BYTES, "{}", stored.len());
+    assert!(
+        stored.len() > sql::MAX_USER_AGENT_BYTES - 2,
+        "cut at the last whole character"
+    );
+    assert!(stored.starts_with("Kelta\u{FFFD}/1.0 é"), "{stored}");
+    assert!(!stored.chars().any(char::is_control));
+    assert!(jkt.is_none(), "a browser grant is not bound");
+}
+
+/// Kn-dev spec p8/03 R12: `last_used_at` is the redemption's time, then each rotation's, on the
+/// database clock.
+#[sqlx::test(migrations = false)]
+async fn last_used_at_moves_at_rotation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::oidc::dpop::testing::DeviceKey;
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let key = DeviceKey::new();
+    let seeded = s.seed_native(&ada, &key, Some("Kelta/1.0")).await;
+    let (_, before, _) = s.grant_device(seeded.grant).await;
+    let created = s.token_rows(seeded.grant).await[0].created_us;
+    assert!((before - created).abs() < 1_000_000, "{before} vs {created}");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let rotated = s
+        .refresh_proved(NATIVE, seeded.refresh.as_deref().unwrap(), Some(&s.proof(&key)))
+        .await;
+    assert_eq!(rotated.status, 200, "{}", rotated.body);
+    let (agent, after, _) = s.grant_device(seeded.grant).await;
+    assert!(after > before, "{after} > {before}");
+    assert_eq!(
+        agent.as_deref(),
+        Some("Kelta/1.0"),
+        "a rotation keeps the redemption's agent"
+    );
+}
+
+/// Kn-dev spec p8/03 R12: migration 0016's backfill sets an existing grant's `last_used_at` to
+/// its newest generation's `created_at`, or the grant's own `created_at` when it has no token.
+/// Run on a grant table without the column.
+#[sqlx::test(migrations = false)]
+async fn migrate_0016_backfills_last_used_at(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const MIGRATION: &str = include_str!("../../migrations/0016_native_auth.sql");
+    let start = MIGRATION.find("-- R12: existing grants").unwrap();
+    let end = MIGRATION
+        .find("ALTER TABLE identity.grant DROP CONSTRAINT grant_grant_type_check")
+        .unwrap();
+    let backfill = &MIGRATION[start..end];
+
+    let s = stack_with(pool, connect, vec![(crate::settings::CLIENTS, test_clients())], false).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let with_tokens = s.seed_grant(&ada, BODY_CLIENT, None).await;
+    let without = s.seed_grant(&ada, BODY_CLIENT, None).await;
+    let mut db = s.tdb.admin().await;
+    sqlx::query(
+        "UPDATE identity.grant_token SET created_at = timestamptz '2026-01-02 03:04:05+00' WHERE grant_id = $1",
+    )
+    .bind(with_tokens.grant)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO identity.grant_token (id, tenant_id, grant_id, generation, access_jti, access_expires_at, created_at) \
+         SELECT $2, tenant_id, grant_id, 1, $3, access_expires_at, timestamptz '2026-03-04 05:06:07+00' \
+         FROM identity.grant_token WHERE grant_id = $1",
+    )
+    .bind(with_tokens.grant)
+    .bind(Uuid::now_v7())
+    .bind(Uuid::now_v7())
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM identity.grant_token WHERE grant_id = $1")
+        .bind(without.grant)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE identity.grant SET created_at = timestamptz '2025-12-31 00:00:00+00' WHERE id = $1")
+        .bind(without.grant)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "ALTER TABLE identity.grant DROP COLUMN last_used_at; \
+         ALTER TABLE identity.grant ADD COLUMN last_used_at timestamptz;",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::raw_sql(backfill).execute(&mut db).await.unwrap();
+    for (grant, expected) in [
+        (with_tokens.grant, "2026-03-04 05:06:07+00"),
+        (without.grant, "2025-12-31 00:00:00+00"),
+    ] {
+        let at: String = sqlx::query_scalar(
+            "SELECT to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') || '+00' FROM identity.grant WHERE id = $1",
+        )
+        .bind(grant)
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+        assert_eq!(at, expected, "{grant}");
+    }
+}

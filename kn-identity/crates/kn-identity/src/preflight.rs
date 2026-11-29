@@ -214,6 +214,23 @@ preflight_route!(
 );
 
 preflight_route!(
+    /// `OPTIONS /{slug}/device-sessions` (kn-dev spec p8/03 R21).
+    device_sessions => Preflight {
+        methods: "GET",
+        credentials: false,
+        portal: false,
+    }
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/user-sign-outs` (kn-dev spec p8/03 R23).
+    user_sign_outs => CLAIM_LINKS
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/device-approvals` (kn-dev spec p8/03 R17).
+    device_approvals => CLAIM_LINKS
+);
+
+preflight_route!(
     /// `OPTIONS /{slug}/mfa-factors` (kn-dev spec p5/05 C11).
     mfa_factors => Preflight {
         methods: "GET",

@@ -676,6 +676,9 @@ mod tests {
             post_logout_redirect_uris: Vec::new(),
             refresh_token_cookie: false,
             first_party: false,
+            require_dpop: false,
+            device_grant: false,
+            browser_session_bound: true,
             app: Some(AppLink {
                 app_id: Uuid::now_v7(),
                 tenant_id: Uuid::now_v7(),
@@ -770,6 +773,7 @@ mod tests {
                 nonce: None,
                 code_challenge: Some("c".repeat(43)),
                 acr_requested: false,
+                dpop_jkt: None,
             },
             approved: Vec::new(),
             prompted: false,

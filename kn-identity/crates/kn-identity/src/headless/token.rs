@@ -416,6 +416,7 @@ async fn redeem(
                 amr: &amr,
                 access_jti: tokens.access_jti,
                 access_expires_at: tokens.access_expires_at,
+                device: Default::default(),
                 refresh: refresh_token
                     .as_ref()
                     .map(|(token, expires_at, family_expires_at)| NewRefresh {

@@ -3,6 +3,8 @@
 
 pub mod authorize;
 pub mod claims;
+pub mod device;
+pub mod dpop;
 pub mod logout;
 pub mod refresh;
 pub mod revocation;
@@ -49,6 +51,10 @@ pub struct Grant {
     pub code_challenge: Option<String>,
     /// `acr_values` asked for `password` (the `claims` parameter is not supported).
     pub acr_requested: bool,
+    /// The DPoP key's thumbprint of a `requireDpop` client's request (kn-dev spec p8/03 R4): the
+    /// code redeems only with a proof by that key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpop_jkt: Option<String>,
 }
 
 /// A pending request in `KN_IDENTITY_PENDING` (`p.<sha256(id)>`).
@@ -155,7 +161,12 @@ pub fn discovery_document(issuer: &str) -> Value {
         "userinfo_endpoint": format!("{issuer}/userinfo"),
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code", "refresh_token", "client_credentials"],
+        "grant_types_supported": [
+            "authorization_code", "refresh_token", "client_credentials", device::DEVICE_CODE_GRANT
+        ],
+        // kn-dev spec p8/03 R14.
+        "device_authorization_endpoint": format!("{issuer}/oauth2/device_authorization"),
+        "dpop_signing_alg_values_supported": [dpop::ALG],
         "revocation_endpoint": format!("{issuer}/oauth2/revoke"),
         "revocation_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
         "end_session_endpoint": format!("{issuer}/connect/logout"),
@@ -312,7 +323,12 @@ mod tests {
         assert_eq!(doc["issuer"], "https://auth.test/acme");
         assert_eq!(
             doc["grant_types_supported"],
-            json!(["authorization_code", "refresh_token", "client_credentials"])
+            json!([
+                "authorization_code",
+                "refresh_token",
+                "client_credentials",
+                device::DEVICE_CODE_GRANT
+            ])
         );
         assert_eq!(doc["code_challenge_methods_supported"], json!(["S256"]));
         assert_eq!(doc["authorization_response_iss_parameter_supported"], json!(true));
@@ -340,5 +356,18 @@ mod tests {
         }
         assert_eq!(pending_key("x").len(), 2 + 64);
         assert!(code_key("x").starts_with("c."));
+    }
+
+    /// Kn-dev spec p8/03 R14: discovery names DPoP's one algorithm and the device endpoint.
+    #[test]
+    fn discovery_lists_dpop_and_the_device_endpoint() {
+        let doc = discovery_document("https://auth.test/acme");
+        assert_eq!(doc["dpop_signing_alg_values_supported"], json!(["ES256"]));
+        assert_eq!(
+            doc["device_authorization_endpoint"],
+            "https://auth.test/acme/oauth2/device_authorization"
+        );
+        let grants = doc["grant_types_supported"].as_array().unwrap();
+        assert!(grants.contains(&json!("urn:ietf:params:oauth:grant-type:device_code")));
     }
 }

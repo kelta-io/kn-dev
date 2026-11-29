@@ -13,6 +13,7 @@ kn-edge/crates/kn-edge-core/package
 kn-files/crates/kn-files/module
 kn-identity/crates/kn-identity-admin/tests/fixtures/modules/kn-notify
 kn-identity/crates/kn-identity/package
+kn-identity/crates/kn-identity/tests/fixtures/dpop-proof-vectors.json
 kn-mcp/crates/kn-mcp/module
 kn-mcp/crates/kn-mcp/schemas
 kn-notify/crates/kn-notify/module

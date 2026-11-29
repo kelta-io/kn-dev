@@ -43,6 +43,7 @@ lists the excluded cases with their reasons. The dated notes below record the ru
 | `tests/shell/routes.spec.ts` | Kelta Next suite | R1–R3, C1, C19 |
 | `tests/shell/users.spec.ts` | inventory row suite (`core.identity-data.users`) | C19 |
 | `tests/admin/user-delivery-actions.spec.ts` | Kelta Next suite (spec p2/17; tagged `@p2-17`, `forSlice('p2/17')`). All pass on a local all-in-one stack with a real Mailpit, 2026-11-06 | p2/17 R1, R16, C6 |
+| `tests/end-user/device-sessions.spec.ts` | Kelta Next suite (spec p8/03; tagged `forSlice('p8/03')`: skips until p8/03 lands). A device-grant session approved on the approve form and signed out on the devices page; not yet run on a stack | p8/03 R48, R49 |
 | `tests/shell/setup-hub.spec.ts` | inventory row suite | R26, C7 |
 | `tests/shell/resource-browser.spec.ts` | inventory row suite | R27 |
 | `tests/shell/security.spec.ts` | Kelta Next suite | C2, C3, C16, C25; p2/09a C4 (`script-src` and the inline import map, once p2/09a is built) |

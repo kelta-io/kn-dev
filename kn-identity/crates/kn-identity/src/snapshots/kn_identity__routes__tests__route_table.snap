@@ -1,5 +1,6 @@
 ---
 source: kn-identity/crates/kn-identity/src/routes.rs
+assertion_line: 433
 expression: "lines.join(\"\\n\")"
 ---
 GET /actuator/health
@@ -88,3 +89,13 @@ OPTIONS /{slug}/app-consents
 GET /{slug}/app-consents/{id}
 DELETE /{slug}/app-consents/{id}
 OPTIONS /{slug}/app-consents/{id}
+POST /{slug}/oauth2/device_authorization
+GET /{slug}/device-sessions
+OPTIONS /{slug}/device-sessions
+GET /{slug}/device-sessions/{id}
+DELETE /{slug}/device-sessions/{id}
+OPTIONS /{slug}/device-sessions/{id}
+POST /{slug}/user-sign-outs
+OPTIONS /{slug}/user-sign-outs
+POST /{slug}/device-approvals
+OPTIONS /{slug}/device-approvals

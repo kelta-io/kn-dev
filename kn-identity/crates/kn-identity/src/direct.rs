@@ -203,6 +203,7 @@ async fn attempt_login(
                 amr: done.amr(),
                 access_jti: tokens.access_jti,
                 access_expires_at: tokens.access_expires_at,
+                device: Default::default(),
                 refresh: None,
             },
         )

@@ -58,3 +58,8 @@ if the transaction does not commit.
 `/actuator/info` carries only `build` and `identity.directLogin` (`allowed`, `enabled`: two
 booleans, finding 24); `wiring::tests::info_shows_the_direct_login_switches` asserts the whole
 body, so a new key there is a reviewed test change.
+
+(spec p8/03) A DPoP proof (only its `jti` hash is stored, `p.<sha256>`), the `device_code` and
+the `user_code` (stored only as `dc.`/`uc.` + SHA-256 in `KN_IDENTITY_PENDING`), and a key's
+thumbprint `dpop_jkt` (stored on the grant; never in an event, a log or a JSON:API answer:
+`it::audit::no_event_holds_a_token_code_or_thumbprint`).

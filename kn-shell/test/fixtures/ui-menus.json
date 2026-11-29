@@ -59,6 +59,10 @@
           "route": "core.account.apps"
         },
         {
+          "key": "devices",
+          "route": "core.account.devices"
+        },
+        {
           "key": "setup",
           "route": "core.setup",
           "areas": ["app"]

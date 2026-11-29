@@ -3399,6 +3399,74 @@
     {
       "server": "{issuer}",
       "method": "POST",
+      "path": "/{slug}/device-approvals",
+      "operationId": "approveDevice",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/identity/device-sessions.yaml",
+      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation."
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/device-sessions",
+      "operationId": "listDeviceSessions",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[device-sessions]",
+        "filter[user]",
+        "page[after]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/device-sessions.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/device-sessions/{id}",
+      "operationId": "getDeviceSession",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[device-sessions]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/device-sessions.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/device-sessions/{id}",
+      "operationId": "endDeviceSession",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/device-sessions.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
       "path": "/{slug}/email-verifications",
       "operationId": "requestEmailVerification",
       "caller": "admin",
@@ -3525,6 +3593,20 @@
       "parameters": [],
       "success": 202,
       "file": "openapi/identity/admin.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/user-sign-outs",
+      "operationId": "signOutEverywhere",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/identity/device-sessions.yaml",
+      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation."
     }
   ]
 }

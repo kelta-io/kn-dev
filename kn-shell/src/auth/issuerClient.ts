@@ -1,7 +1,8 @@
 // The issuer client (spec p1/11 and p2/17): explicit authenticated password,
 // claim-link, delivery, unlock (kn-dev spec p5/04 C10) and email verification (kn-dev spec p5/03) commands, the connected-app secret and grant commands (kn-dev spec
 // p5/08 C6, C7, C20, C21), the MFA status read and reset (kn-dev spec p5/05 C11), and the caller's own app
-// consents, listed and withdrawn (kn-dev spec p5/09 C11, C12). Discovery, the token
+// consents, listed and withdrawn (kn-dev spec p5/09 C11, C12), and the device sessions, sign out
+// everywhere and device approvals (kn-dev spec p8/03 R17, R20–R23). Discovery, the token
 // and revocation endpoints and end-session go through oauth4webapi with `oidcFetch`, which
 // includes credentials only on the token and revocation endpoints.
 import type { ShellConfig } from '../boot/config.ts';
@@ -15,6 +16,9 @@ export const BEARER_ISSUER_PATHS = [
   '/admin-password-resets',
   '/account-unlocks',
   '/email-verifications',
+  // Kn-dev spec p8/03 R23, R17.
+  '/user-sign-outs',
+  '/device-approvals',
 ] as const;
 export type BearerIssuerPath = (typeof BEARER_ISSUER_PATHS)[number];
 
@@ -27,6 +31,7 @@ export const BEARER_ISSUER_RESOURCES = [
   '/connected-app-grants',
   '/mfa-factors',
   '/app-consents',
+  '/device-sessions',
 ] as const;
 export type BearerIssuerResource = (typeof BEARER_ISSUER_RESOURCES)[number];
 /** Each resource's collection query parameters; any other parameter gets no `Authorization`. */
@@ -35,6 +40,7 @@ const RESOURCE_QUERY: Readonly<Record<BearerIssuerResource, ReadonlySet<string>>
   '/connected-app-grants': new Set(['filter[connectedApp]', 'filter[active]', 'page[after]', 'page[size]']),
   '/mfa-factors': new Set(['filter[user]']),
   '/app-consents': new Set(['page[after]', 'page[size]']),
+  '/device-sessions': new Set(['filter[user]', 'page[after]', 'page[size]']),
 };
 const MEMBER_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -83,6 +89,21 @@ export interface IssuerClient {
   listAppConsents(after: string | undefined, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** `DELETE {issuer}/app-consents/{id}` (kn-dev spec p5/09 C12): the withdrawal; 204. */
   withdrawAppConsent(consentId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /**
+   * `GET {issuer}/device-sessions` (kn-dev spec p8/03 R21): the caller's own, or `userId`'s with
+   * `MANAGE_USERS` (`filter[user]`); newest use first, one cursor page.
+   */
+  listDeviceSessions(
+    userId: string | undefined,
+    after: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<IssuerAnswer>;
+  /** `DELETE {issuer}/device-sessions/{id}` (kn-dev spec p8/03 R22): the family ends; 204. */
+  deleteDeviceSession(sessionId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `POST {issuer}/user-sign-outs` (kn-dev spec p8/03 R23); 201 with the counts. */
+  signOutEverywhere(userId: string, includeCurrent: boolean, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `POST {issuer}/device-approvals` (kn-dev spec p8/03 R17); 201 with the client's name. */
+  decideDevice(userCode: string, decision: 'approve' | 'deny', signal?: AbortSignal): Promise<IssuerAnswer>;
 }
 
 /** One page of an app's grants: `filter[active]=true` when `active`, after the cursor `after`. */
@@ -218,5 +239,27 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
         signal,
       ),
     withdrawAppConsent: (consentId, signal) => send('DELETE', member('/app-consents', consentId), undefined, signal),
+    listDeviceSessions: (userId, after, signal) => {
+      const query: Record<string, string> = {
+        ...(userId === undefined ? {} : { 'filter[user]': userId }),
+        ...(after === undefined ? {} : { 'page[after]': after }),
+      };
+      return send(
+        'GET',
+        Object.keys(query).length === 0 ? `${issuer}/device-sessions` : collection('/device-sessions', query),
+        undefined,
+        signal,
+      );
+    },
+    deleteDeviceSession: (sessionId, signal) =>
+      send('DELETE', member('/device-sessions', sessionId), undefined, signal),
+    signOutEverywhere: (userId, includeCurrent, signal) =>
+      post(
+        '/user-sign-outs',
+        { data: { type: 'user-sign-outs', attributes: { userId, ...(includeCurrent ? { includeCurrent } : {}) } } },
+        signal,
+      ),
+    decideDevice: (userCode, decision, signal) =>
+      post('/device-approvals', { data: { type: 'device-approvals', attributes: { userCode, decision } } }, signal),
   };
 }

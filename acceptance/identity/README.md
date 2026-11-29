@@ -52,6 +52,10 @@ are stack findings, not test bugs (First-run notes). Every skip names what it wa
 | `tests/revocation.spec.ts` | Playwright `request` spec (09b) | 09b C9, C10 |
 | `tests/password-change.spec.ts` | Playwright `request` spec (09b) | 09b R13, R14, C15, C16, the user lock at code redemption |
 | `tests/refresh-cookie.spec.ts` | Playwright `request` spec (09b) | 09b C19 |
+| `support/native.ts` | slice p8/03: the native client, DPoP keys and proofs (node's crypto), the native redemption and refresh, the device grant's calls, kn-identity's JSON:API calls on the issuer base | — |
+| `tests/native-client.spec.ts` | Playwright `request` spec, tagged `forSlice('p8/03')` | p8/03 R3, R6, R11, R29 |
+| `tests/device-grant.spec.ts` | Playwright `request` spec, tagged `forSlice('p8/03')` | p8/03 R16–R19 |
+| `tests/device-sessions.spec.ts` | Playwright `request` spec, tagged `forSlice('p8/03')` | p8/03 R20–R23 |
 
 ## Inventory rows
 
@@ -81,6 +85,8 @@ the sign-in cases of `identity/`) are ported into `oidc.spec.ts`, `refresh.spec.
 | `tests/revocation.spec.ts` | `identity.sessions-signout`, `identity.refresh-rotation` |
 | `tests/password-change.spec.ts` | `identity.password-change` |
 | `tests/refresh-cookie.spec.ts` | `identity.refresh-rotation` |
+| `tests/native-client.spec.ts`, `tests/device-grant.spec.ts` | `identity.native-auth` |
+| `tests/device-sessions.spec.ts` | `identity.device-sessions` |
 
 ## Cases
 
@@ -370,6 +376,9 @@ against `REVOCATION_BOUND_MS`, and each edge check adds a `revocation-ms` annota
 | `FORCED_ISSUER`, `FORCED_USERNAME`, `FORCED_PASSWORD`, `FORCED_REDIRECT_URI` | a flagged bootstrap admin, made by `../platform/identity-sessions.sh` | the forced change |
 | `FORCED_LOCKOUT_ISSUER`, `FORCED_LOCKOUT_USERNAME`, `FORCED_LOCKOUT_REDIRECT_URI` | a second such account (same `FORCED_PASSWORD`) | the change form's lockout |
 | `LOCKOUT_THRESHOLD` | the stack's platform `identity.password.lockout-threshold` (default 5, the seeded value) | the change form's lockout |
+| `NATIVE_CLIENT_ID` | the native client (default `kelta-native`, kn-dev spec p8/03 R1) | the p8/03 cases |
+| `NATIVE_APP_SCHEME` | the app scheme of a bundle id the stack lists in `native.apple.app-ids` (the bundle id lower-cased, R3), e.g. `io.kelta.app` | `native-client.spec.ts`, `device-sessions.spec.ts` and the P8.03 cases of `refresh.spec.ts`, `revocation.spec.ts` |
+| `NATIVE_ANDROID_SCHEME` | a package name of `native.android.app-ids` (R29); optional | `native-client.spec.ts › a listed Android package signs in` |
 
 ### Fixtures
 

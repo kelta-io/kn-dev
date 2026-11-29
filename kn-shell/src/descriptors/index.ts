@@ -16,6 +16,7 @@ import {
   approvalSubmitDescriptor,
 } from './approvals.ts';
 import { changePasswordDescriptor } from './change-password.ts';
+import { deviceApprovalDescriptor, deviceSessionsDescriptor } from './device-sessions.ts';
 import { documentsDescriptor } from './documents.ts';
 import { fileInputDescriptor } from './file-input.ts';
 import { searchResultsDescriptor } from './search-results.ts';
@@ -25,6 +26,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   accessDeniedDescriptor,
   apiTokensDescriptor,
   appConsentsDescriptor,
+  deviceSessionsDescriptor,
+  deviceApprovalDescriptor,
   appHomeDescriptor,
   approvalApproveDescriptor,
   approvalCancelDescriptor,

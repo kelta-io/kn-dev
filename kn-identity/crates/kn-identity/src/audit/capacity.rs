@@ -119,11 +119,13 @@ mod tests {
         assert!(AuditEvent::builder("tenant.created").build().is_err());
     }
 
-    /// C15 (containment): the lane's one anonymous entry is reuse; every other containment entry
+    /// C15 (containment): the lane's anonymous entries are reuse and the DPoP mismatch; every other containment entry
     /// of this source is `password.changed` or `claim-link.revoked`, whose self-acted events draw
     /// on `ordinary`, or an admin's or the reconcile's end of a connected app's access (kn-dev spec
     /// p5/08 C22: `connected-app.secret-deleted`, `.grant-revoked`, `.grants-revoked`), or a user's
-    /// withdrawal of an app's consent (kn-dev spec p5/09 C13: `consent.withdrawn`).
+    /// withdrawal of an app's consent (kn-dev spec p5/09 C13: `consent.withdrawn`), or the end of
+    /// a bound family whose token left its device (kn-dev spec p8/03 R8: `token.dpop-mismatch`,
+    /// anonymous like reuse: the token endpoint has no signed-in actor).
     #[test]
     fn only_reuse_is_anonymous_in_containment() {
         let containment: Vec<&str> = kn_audit::catalog::ENTRIES
@@ -141,6 +143,7 @@ mod tests {
                 "consent.withdrawn",
                 "federated-identity.unlinked",
                 "password.changed",
+                "token.dpop-mismatch",
                 "token.reuse-detected"
             ]
             .into_iter()

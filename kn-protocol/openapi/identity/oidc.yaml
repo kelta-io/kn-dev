@@ -99,6 +99,7 @@ paths:
         - { name: max_age, in: query, schema: { type: integer, minimum: 0 } }
         - { name: claims, in: query, description: "Not supported (`claims_parameter_supported: false`): a JSON object is ignored, anything else is `invalid_request`.", schema: { type: string } }
         - { name: acr_values, in: query, description: "`password` puts `acr: password` in the ID token, the only way to ask for `acr`; other values are ignored.", schema: { type: string } }
+        - { name: dpop_jkt, in: query, description: "(kn-dev spec p8/03 R4, RFC 9449 §10) The RFC 7638 thumbprint of the DPoP key that will redeem the code: required for a client with `requireDpop` (else `invalid_request`), ignored for any other.", schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
       responses:
         '303': { description: 'To the sign-in form, or to `redirect_uri` with `code`, `state` and `iss` (or `error`, `state`, `iss`).' }
         '400': { description: "An unknown client or a redirect URI its rule refuses (HTML page)." }
@@ -215,10 +216,39 @@ paths:
         `identity.connected-apps.max-live-machine-grants` live grants the oldest is revoked
         (`grant-limit`). Core unreachable → `503` `temporarily_unavailable`.
 
+        **DPoP** (kn-dev spec p8/03 R6–R9, RFC 9449, `ES256` only). A client with `requireDpop`
+        (the native app `kelta-native`) sends a `DPoP` proof on every code redemption and every
+        refresh: `typ` `dpop+jwt`, `alg` `ES256`, a public P-256 `jwk`, `htm` `POST`, `htu` this
+        endpoint's URL without query or fragment, `iat` within
+        `identity.dpop.proof-max-age-seconds` (and at most 5 s ahead), a `jti` of 16–64
+        characters used once, no `ath`. A missing, invalid or replayed proof is `400`
+        `invalid_dpop_proof` and spends nothing; there is no server nonce. A code redeems only
+        with a proof by the key its authorization request named in `dpop_jkt`: another key's
+        proof is `invalid_grant` and spends the code. The grant's refresh family is bound to that
+        key: a refresh with another key's proof is `invalid_grant` and revokes the family
+        (`token.dpop-mismatch`). A spent refresh token presented again with the family's key,
+        while its successor is unused and within `identity.refresh.retry-window-seconds`, is a
+        retry of a lost answer: the successor is superseded and a new one issued; otherwise it is
+        reuse. Access tokens stay `Bearer` (`token_type: Bearer`). A native grant has no browser
+        session, so its tokens carry no `sid`.
+
+        **Device code** (kn-dev spec p8/03 R18, RFC 8628 §3.4–3.5). A client with `deviceGrant`
+        polls with `grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code` and a
+        proof by the authorization's `dpop_jkt`: `authorization_pending` while the user has not
+        decided, `slow_down` when polled sooner than `interval` after the last poll (the interval
+        then grows by 5 s), `access_denied` after a deny, `expired_token` after `expires_in`,
+        `invalid_grant` for an unknown code, another client's or another key's proof. After an
+        approval the code redeems once: a new grant (no browser session, bound to the key) and
+        the answer of a code redemption, refresh token included. A second redemption is
+        `invalid_grant` and revokes that grant (`device-code-reuse`). Another client is `400`
+        `unauthorized_client`.
+
         **CORS.** A listed origin (`identity.cors.allowed-origins`) gets
         `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Credentials: true` and
         `Vary: Origin`, preflights included.
-      parameters: [{ $ref: '#/components/parameters/slug' }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { name: DPoP, in: header, description: "(kn-dev spec p8/03 R7) An RFC 9449 proof JWT, required for a client with `requireDpop`. Never logged.", schema: { type: string, maxLength: 4096 } }
       requestBody:
         required: true
         content:
@@ -228,6 +258,7 @@ paths:
                 - { $ref: '#/components/schemas/AuthorizationCodeGrant' }
                 - { $ref: '#/components/schemas/RefreshTokenGrant' }
                 - { $ref: '#/components/schemas/ClientCredentialsGrant' }
+                - { $ref: '#/components/schemas/DeviceCodeGrant' }
       responses:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '200':
@@ -242,7 +273,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TokenResponse' }
         '400':
-          description: '`invalid_request`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`.'
+          description: '`invalid_request`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`; (kn-dev spec p8/03) `invalid_dpop_proof`, and for the device grant `authorization_pending`, `slow_down`, `access_denied`, `expired_token`.'
           headers:
             Set-Cookie:
               description: 'A refresh of a client with `refreshTokenCookie` answering `invalid_grant`: the refresh cookie cleared (`Max-Age=0`).'
@@ -259,6 +290,50 @@ paths:
           description: '`temporarily_unavailable`. On a refresh, with `Retry-After: 1`; nothing was spent.'
           headers:
             Retry-After: { schema: { const: '1' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+  /{slug}/oauth2/device_authorization:
+    post:
+      operationId: deviceAuthorization
+      description: |
+        RFC 8628 §3.1–3.2 (kn-dev spec p8/03 R16), not JSON:API (rule 2). A client with
+        `deviceGrant` (else `401` `invalid_client`) asks for a code pair with `client_id`,
+        `scope` (a subset of the client's, else `invalid_scope`; absent means the client's) and
+        `dpop_jkt` (the device's DPoP key, required). The `device_code` (32 random bytes,
+        base64url) is for the device only; the `user_code` (8 characters of
+        `BCDFGHJKLMNPQRSTVWXZ`, shown `XXXX-XXXX`) is what the user confirms at
+        `verification_uri` (`{platform.ui-base-url}/{slug}/account/devices/approve`) or in the
+        phone app, through `POST {I}/device-approvals` (`device-sessions.yaml`). Both are stored
+        only as SHA-256. `expires_in` is `identity.device-code.ttl-seconds` and `interval`
+        `identity.device-code.interval-seconds`. No CORS: the caller is a device.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/DeviceAuthorizationRequest' }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '200':
+          description: 'The code pair (`Cache-Control: no-store`).'
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceAuthorizationResponse' }
+        '400':
+          description: '`invalid_request` (a repeated parameter, a missing or malformed `dpop_jkt`), `invalid_scope`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+        '401':
+          description: '`invalid_client`: an unknown client or one without `deviceGrant`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+        '503':
+          description: '`temporarily_unavailable`.'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OAuthError' }
@@ -806,7 +881,9 @@ components:
         userinfo_endpoint: { type: string, format: uri }
         response_types_supported: { type: array, items: { const: code } }
         response_modes_supported: { type: array, items: { const: query } }
-        grant_types_supported: { type: array, description: "`[authorization_code, refresh_token, client_credentials]` (slice p1/09b adds `refresh_token`, kn-dev spec p5/08 `client_credentials`).", items: { enum: [authorization_code, refresh_token, client_credentials] } }
+        grant_types_supported: { type: array, description: "`[authorization_code, refresh_token, client_credentials, urn:ietf:params:oauth:grant-type:device_code]` (slice p1/09b adds `refresh_token`, kn-dev spec p5/08 `client_credentials`, kn-dev spec p8/03 the device code).", items: { enum: [authorization_code, refresh_token, client_credentials, 'urn:ietf:params:oauth:grant-type:device_code'] } }
+        device_authorization_endpoint: { type: string, format: uri, description: "`{I}/oauth2/device_authorization` (kn-dev spec p8/03 R14, RFC 8628 §4)." }
+        dpop_signing_alg_values_supported: { type: array, description: "`[ES256]` (kn-dev spec p8/03 R14, RFC 9449 §5.1).", items: { const: ES256 } }
         subject_types_supported: { type: array, items: { const: public } }
         id_token_signing_alg_values_supported: { type: array, items: { const: RS256 } }
         token_endpoint_auth_methods_supported: { type: array, items: { enum: [client_secret_basic, client_secret_post, none] } }
@@ -831,7 +908,9 @@ components:
           end_session_endpoint: https://auth.example.com/acme/connect/logout
           response_types_supported: [code]
           response_modes_supported: [query]
-          grant_types_supported: [authorization_code, refresh_token, client_credentials]
+          grant_types_supported: [authorization_code, refresh_token, client_credentials, 'urn:ietf:params:oauth:grant-type:device_code']
+          device_authorization_endpoint: https://auth.example.com/acme/oauth2/device_authorization
+          dpop_signing_alg_values_supported: [ES256]
           subject_types_supported: [public]
           id_token_signing_alg_values_supported: [RS256]
           token_endpoint_auth_methods_supported: [client_secret_basic, client_secret_post, none]
@@ -894,6 +973,39 @@ components:
         scope: { type: string, description: "Space-separated, a subset of the app's scopes without `openid`, `profile` or `email`. Absent means `api`." }
         client_id: { type: string }
         client_secret: { type: string, description: "`kcs_` and 43 base64url characters. A secret: never logged." }
+    DeviceCodeGrant:
+      type: object
+      description: RFC 8628 §3.4 (kn-dev spec p8/03 R18), a client with `deviceGrant` only, with a `DPoP` proof by the authorization's key.
+      required: [grant_type, device_code, client_id]
+      properties:
+        grant_type: { const: 'urn:ietf:params:oauth:grant-type:device_code' }
+        device_code: { type: string, description: "As issued by the device authorization endpoint. A secret: never logged." }
+        client_id: { type: string }
+    DeviceAuthorizationRequest:
+      type: object
+      required: [client_id, dpop_jkt]
+      properties:
+        client_id: { type: string }
+        scope: { type: string, description: "Space-separated, a subset of the client's scopes; absent means the client's." }
+        dpop_jkt: { type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: "The RFC 7638 thumbprint of the device's DPoP key." }
+    DeviceAuthorizationResponse:
+      type: object
+      required: [device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval]
+      additionalProperties: false
+      properties:
+        device_code: { type: string, description: "43 base64url characters. A secret: never logged." }
+        user_code: { type: string, pattern: '^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$' }
+        verification_uri: { type: string, format: uri }
+        verification_uri_complete: { type: string, format: uri, description: "`verification_uri` with `?code=<user_code>`." }
+        expires_in: { type: integer, minimum: 60, maximum: 1800 }
+        interval: { type: integer, minimum: 1, maximum: 60 }
+      examples:
+        - device_code: 4y0dKpRyH0bY6gM8u3Qx2nEoTz5wVt1sLqJ9aFcBkXe
+          user_code: BCDF-GHJK
+          verification_uri: https://app.example.com/acme/account/devices/approve
+          verification_uri_complete: https://app.example.com/acme/account/devices/approve?code=BCDF-GHJK
+          expires_in: 600
+          interval: 5
     TokenResponse:
       type: object
       description: |

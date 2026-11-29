@@ -736,6 +736,18 @@ impl Stack {
     /// under the user lock, `iat` on the transaction's clock), for a client the form flow of
     /// these tests does not reach.
     pub(crate) async fn seed_grant(&self, user: &Principal, client_id: &str, sid: Option<Uuid>) -> Seeded {
+        self.seed_grant_with(user, client_id, sid, sql::DeviceFields::default())
+            .await
+    }
+
+    /// [`Stack::seed_grant`] with a grant's device fields (kn-dev spec p8/03 R6, R12).
+    pub(crate) async fn seed_grant_with(
+        &self,
+        user: &Principal,
+        client_id: &str,
+        sid: Option<Uuid>,
+        device: sql::DeviceFields<'_>,
+    ) -> Seeded {
         let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
         // A platform client, or one of the tenant's connected apps (kn-dev spec p5/08).
         let client = values
@@ -797,6 +809,7 @@ impl Stack {
                 amr: &[],
                 access_jti: tokens.access_jti,
                 access_expires_at: tokens.access_expires_at,
+                device,
                 refresh: refresh.as_ref().map(|(token, expires_at, family)| sql::NewRefresh {
                     hash: Secret::new(*token.hash.expose()),
                     expires_at: *expires_at,
@@ -932,9 +945,12 @@ fn marker_subject(jti: Uuid) -> String {
     format!("$KV.KN_REVOCATIONS.j.{jti}")
 }
 
+mod audit;
 mod connected_apps;
 mod consent;
 pub(crate) mod delivery;
+mod device;
+mod dpop;
 mod federation;
 mod headless;
 mod logout;
@@ -2254,4 +2270,112 @@ async fn sweep_runs_at_start_and_inval_events_revoke(pool: PgPoolOptions, connec
     }
     cancel.cancel();
     task.await.unwrap().unwrap();
+}
+
+/// Kn-dev spec p8/03 helpers: the native client's bound families, DPoP proofs and the routes a
+/// code-flow token calls (`it/dpop.rs`, `it/device.rs`, `it/audit.rs`, `it/refresh.rs`).
+pub(crate) const NATIVE: &str = "kelta-native";
+
+impl Stack {
+    /// The token endpoint's public URL, a proof's `htu`.
+    pub(crate) fn token_htu() -> String {
+        format!("{ISSUER_BASE}/{SLUG}/oauth2/token")
+    }
+
+    /// A valid proof by `key` for the token endpoint, on the service clock.
+    pub(crate) fn proof(&self, key: &crate::oidc::dpop::testing::DeviceKey) -> String {
+        key.proof(&Self::token_htu(), self.h.state.clock.now())
+    }
+
+    /// A `kelta-native` grant bound to `key`, with `user_agent`.
+    pub(crate) async fn seed_native(
+        &self,
+        user: &Principal,
+        key: &crate::oidc::dpop::testing::DeviceKey,
+        user_agent: Option<&str>,
+    ) -> Seeded {
+        let jkt = key.jkt();
+        self.seed_grant_with(
+            user,
+            NATIVE,
+            None,
+            sql::DeviceFields {
+                dpop_jkt: Some(&jkt),
+                user_agent,
+                device_code: false,
+            },
+        )
+        .await
+    }
+
+    /// A refresh of `client_id` with `token` in the body and `proof` as the `DPoP` header.
+    pub(crate) async fn refresh_proved(&self, client_id: &str, token: &str, proof: Option<&str>) -> Answer {
+        let body = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([
+                ("grant_type", "refresh_token"),
+                ("client_id", client_id),
+                ("refresh_token", token),
+            ])
+            .finish();
+        let mut headers = vec![("user-agent", "Kelta/1.0 (test)".to_owned())];
+        if let Some(proof) = proof {
+            headers.push(("dpop", proof.to_owned()));
+        }
+        self.send(
+            "POST",
+            &format!("/{SLUG}/oauth2/token"),
+            None,
+            &headers,
+            Some(("application/x-www-form-urlencoded", body)),
+        )
+        .await
+    }
+
+    /// One request as `user` holding the access token `jti`: the edge's assertion carries
+    /// `cexp` and `cjti`, as on a route tagged `credential-issuance`.
+    pub(crate) async fn send_as(&self, method: &str, path: &str, user: Uuid, jti: Uuid, body: Option<Value>) -> Answer {
+        let now = Timestamp::now().as_second();
+        let assertion = self.h.signer.sign_claims(&json!({
+            "iss": kn_service::assertion::ISSUER,
+            "aud": crate::AUDIENCE,
+            "iat": now,
+            "exp": now + 30,
+            "tid": self.tenant.to_string(),
+            "htm": method,
+            "htu": path,
+            "sub": user.to_string(),
+            "amr": "oidc",
+            "cexp": now + 600,
+            "cjti": jti.to_string(),
+        }));
+        let url = format!("http://{}{path}", self.served.addr);
+        let mut request = self
+            .http
+            .request(method.parse().unwrap(), &url)
+            .header("kn-assertion", assertion)
+            .header("accept", "application/vnd.api+json");
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/vnd.api+json")
+                .body(body.to_string());
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = response.text().await.unwrap();
+        Answer { status, headers, body }
+    }
+
+    /// `(user_agent, last_used_at in epoch µs, dpop_jkt)` of a grant.
+    pub(crate) async fn grant_device(&self, grant: Uuid) -> (Option<String>, i64, Option<String>) {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_as(
+            "SELECT user_agent, (extract(epoch FROM last_used_at) * 1000000)::bigint, dpop_jkt \
+             FROM identity.grant WHERE id = $1",
+        )
+        .bind(grant)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    }
 }

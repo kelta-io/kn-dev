@@ -169,6 +169,7 @@ mod tests {
             containment,
             [
                 "token.reuse-detected",
+                "token.dpop-mismatch",
                 "password.changed",
                 "claim-link.revoked",
                 "pat.revoked",

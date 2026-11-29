@@ -42,6 +42,9 @@ enum Action {
     EmailVerification,
     /// Reset a user's second factor (kn-dev spec p5/05 C11): the same admission, on a user.
     MfaReset,
+    /// List or end another user's device sessions, or sign them out everywhere (kn-dev spec
+    /// p8/03 R21–R23): the same admission, on a user.
+    DeviceSessions,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]

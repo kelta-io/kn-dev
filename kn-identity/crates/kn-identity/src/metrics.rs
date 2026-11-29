@@ -45,6 +45,8 @@ struct Instruments {
     magic_link_floor_overruns: Counter<u64>,
     sign_in_links_deleted: Counter<u64>,
     bot_challenges: Counter<u64>,
+    dpop_proofs: Counter<u64>,
+    device_codes: Counter<u64>,
     signup_work_dropped: Counter<u64>,
     _core_keys_age: ObservableGauge<f64>,
 }
@@ -76,6 +78,14 @@ fn instruments() -> &'static Instruments {
             bot_challenges: meter
                 .u64_counter("identity_bot_challenge_total")
                 .with_description("Bot challenges issued and verified, by route and outcome (kn-dev spec p5/11)")
+                .build(),
+            dpop_proofs: meter
+                .u64_counter("identity_dpop_proofs_total")
+                .with_description("DPoP proofs checked at the token endpoint, by outcome (kn-dev spec p8/03 R25)")
+                .build(),
+            device_codes: meter
+                .u64_counter("identity_device_codes_total")
+                .with_description("Device codes issued, decided, expired and redeemed (kn-dev spec p8/03 R25)")
                 .build(),
             signup_work_dropped: meter
                 .u64_counter("identity_portal_signup_work_dropped_total")
@@ -187,6 +197,17 @@ pub fn sign_in_links_deleted(count: u64) {
 /// `invalid_request`, `invalid_scope`, `unauthorized_client` or `unavailable`.
 pub fn refresh(outcome: &'static str) {
     instruments().refresh.add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+/// One DPoP proof checked (kn-dev spec p8/03 R25): `ok`, `invalid` or `replayed`.
+pub fn dpop_proof(outcome: &'static str) {
+    instruments().dpop_proofs.add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+/// One device code event (kn-dev spec p8/03 R25): `issued`, `approved`, `denied`, `expired` or
+/// `redeemed`.
+pub fn device_code(outcome: &'static str) {
+    instruments().device_codes.add(1, &[KeyValue::new("outcome", outcome)]);
 }
 
 /// One revoked grant and the markers written for it.
@@ -318,5 +339,18 @@ mod tests {
         connected_app_secret_check("hmac-sha256", "ok");
         connected_apps_reload_failed();
         connected_app_revocation(Reason::GrantLimit.as_str());
+    }
+
+    /// kn-dev spec p8/03 R25: the native counters record their closed label sets.
+    #[test]
+    fn native_counters_record() {
+        for outcome in ["ok", "invalid", "replayed"] {
+            dpop_proof(outcome);
+        }
+        for outcome in ["issued", "approved", "denied", "expired", "redeemed"] {
+            device_code(outcome);
+        }
+        refresh("retried");
+        refresh("dpop_mismatch");
     }
 }

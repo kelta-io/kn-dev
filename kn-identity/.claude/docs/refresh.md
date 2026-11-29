@@ -165,3 +165,14 @@ counts the rest.
 | C19 `identity_settings::tests::cookie_flag_needs_refresh_tokens_and_a_public_client` | `clients::tests::cookie_flag_needs_refresh_tokens_and_a_public_client` |
 | C19 `identity_secrets::tests::refresh_cookie_is_not_logged` | `it::secrets::refresh_cookie_is_not_logged` |
 | `identity_refresh_total` outcome labels | `oidc::token::tests::refusal_outcomes_are_the_error_names` |
+
+## Bound families (kn-dev spec p8/03)
+
+A grant with `dpop_jkt` is a bound family (the native client, a device grant). At step 6 its
+refresh needs a DPoP proof by that key: none or another key revokes the family
+(`dpop-mismatch`). A spent token of a bound family presented again by its own key within
+`identity.refresh.retry-window-seconds`, while its successor was never presented, is a retry,
+not reuse: it rotates from the presented generation and marks the unused successor
+`superseded_at`, all under the user lock; a superseded token presented later is reuse. Each
+rotation moves `grant.last_used_at`. Native grants have no `session_sid` and ignore the cookie
+and its `Origin` rule. Details: `.claude/docs/native.md`.

@@ -165,6 +165,17 @@ details! {
     "session.ended" => SessionEnded { sessions: u32, grants_revoked: u32 }
     /// `token.reuse-detected`.
     "token.reuse-detected" => TokenReuseDetected { client_id: String, grants_revoked: u32 }
+    /// `token.dpop-mismatch` (kn-dev spec p8/03 R8): a bound family's live token with another
+    /// key's proof; its grant revoked.
+    "token.dpop-mismatch" => TokenDpopMismatch { client_id: String, grants_revoked: u32 }
+    /// `device-session.revoked` (kn-dev spec p8/03 R22): `reason` `user` or `admin`.
+    "device-session.revoked" => DeviceSessionRevoked { client_id: String, reason: String }
+    /// `user.signed-out-everywhere` (kn-dev spec p8/03 R23).
+    "user.signed-out-everywhere" => UserSignedOutEverywhere { grants_revoked: u32, sessions_ended: u32, by_admin: bool }
+    /// `device-authorization.approved` (kn-dev spec p8/03 R17).
+    "device-authorization.approved" => DeviceAuthorizationApproved { client_id: String }
+    /// `device-authorization.denied` (kn-dev spec p8/03 R17).
+    "device-authorization.denied" => DeviceAuthorizationDenied { client_id: String }
     /// `password.changed`.
     "password.changed" => PasswordChanged {
         forced: bool,
