@@ -108,7 +108,7 @@ REPOS = {
     "kn-observability", "kn-webhooks", "kn-billing", "kn-telehealth", "kn-alerting",
     "kn-support", "kn-campaigns", "kn-analytics", "kn-documents", "kn-scim",
     "kn-environments", "kn-dataops", "kn-external-data", "kn-shell", "kn-cli",
-    "kn-sdk-web", "kn-sdk-rust", "kn-protocol", "kn-acceptance", "kn-dev", "kn-apple",
+    "kn-sdk-web", "kn-sdk-rust", "kn-protocol", "kn-acceptance", "kn-dev", "kn-apple", "kn-ui-core",
 }
 DECISIONS = ["port", "change", "drop", "later"]
 STATUSES = ["complete", "partial", "stub", "planned"]
