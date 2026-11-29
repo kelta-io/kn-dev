@@ -3,6 +3,7 @@
 
 pub(crate) mod chart;
 pub(crate) mod data_table;
+pub(crate) mod property_list;
 pub(crate) mod stat;
 pub(crate) mod tree;
 
