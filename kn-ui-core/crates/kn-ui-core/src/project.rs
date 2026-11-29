@@ -515,6 +515,12 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
     {
         model.extend(range);
     }
+    if key == "kn.html-document"
+        && let Value::Object(document) =
+            crate::models::html_document::html_document_model(controller, &id, &props)
+    {
+        model.extend(document);
+    }
     if key == "kn.property-list"
         && let Value::Object(list) = property_list_model(props.get("value"))
     {

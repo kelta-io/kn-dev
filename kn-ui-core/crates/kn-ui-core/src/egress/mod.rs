@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use crate::io::{HttpCont, Io, Pending, PendingKind, TimerCont, effect_id};
 use crate::json::{object, str_of};
 
+pub(crate) mod frame;
 #[cfg(test)]
 mod tests;
 

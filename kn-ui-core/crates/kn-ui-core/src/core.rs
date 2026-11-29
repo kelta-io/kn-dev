@@ -710,6 +710,12 @@ impl UiCore {
             }
             return;
         }
+        if key == "kn.html-document"
+            && let Some(props) = shaped["props"].as_object()
+            && crate::models::html_document::html_document_event(controller, io, id, props, name)
+        {
+            return;
+        }
         if key == "kn.date-range-input"
             && let Some(props) = shaped["props"].as_object()
             && crate::models::date_range::date_range_event(
