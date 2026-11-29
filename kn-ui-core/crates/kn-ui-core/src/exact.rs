@@ -22,6 +22,28 @@ pub(crate) enum Rounding {
     HalfExpand,
 }
 
+/// `format/value.ts`'s `DECIMAL_TEXT`: `[+-]digits[.digits][e[+-]digits]`, with no limit on the
+/// exponent (a value `Decimal::parse` refuses can still be a numeric input).
+pub(crate) fn is_decimal_text(text: &str) -> bool {
+    let rest = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let (body, exponent) = match rest.find(['e', 'E']) {
+        Some(at) => (&rest[..at], Some(&rest[at + 1..])),
+        None => (rest, None),
+    };
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let body_ok = match body.split_once('.') {
+        Some((whole, fraction)) => {
+            digits(whole) && digits(fraction) && !(whole.is_empty() && fraction.is_empty())
+        }
+        None => !body.is_empty() && digits(body),
+    };
+    let exponent_ok = exponent.is_none_or(|exponent| {
+        let unsigned = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+        !unsigned.is_empty() && digits(unsigned)
+    });
+    body_ok && exponent_ok
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Decimal {
     coefficient: BigInt,

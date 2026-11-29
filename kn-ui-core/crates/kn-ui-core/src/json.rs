@@ -95,6 +95,33 @@ pub(crate) fn js_float(float: f64) -> String {
     text
 }
 
+/// An `f64` as the JSON number JavaScript would write (`3`, not `3.0`); `null` when not finite.
+pub(crate) fn js_value(float: f64) -> Value {
+    if !float.is_finite() {
+        return Value::Null;
+    }
+    serde_json::from_str(&js_float(float)).unwrap_or(Value::Null)
+}
+
+/// A row path as `@kn/blocks`' `valueAt` walks it: an index (a number) into an array, an own
+/// member (a string) of an object; anything else, or a missing step, is `None`.
+pub(crate) fn path_value<'a>(value: &'a Value, path: &[Value]) -> Option<&'a Value> {
+    let mut current = value;
+    for segment in path {
+        current = match (current, segment) {
+            (Value::Array(items), Value::Number(index)) => {
+                let index = index
+                    .as_u64()
+                    .and_then(|index| usize::try_from(index).ok())?;
+                items.get(index)?
+            }
+            (Value::Object(map), Value::String(name)) if !is_forbidden(name) => map.get(name)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
 /// A number as `f64`, when it has one.
 pub(crate) fn as_f64(value: &Value) -> Option<f64> {
     value

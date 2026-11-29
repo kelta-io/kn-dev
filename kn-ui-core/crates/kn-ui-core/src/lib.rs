@@ -20,6 +20,7 @@ mod io;
 mod json;
 mod models;
 mod project;
+mod query;
 mod values;
 
 pub use core::{Output, UiCore};

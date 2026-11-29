@@ -1,0 +1,383 @@
+//! `kn.chart`'s series model (kn-dev spec p2/43 R13–R18, p2/46 R48): paths into one source's
+//! result become series aligned on one list of x values. The port of `chart/model.ts`
+//! (`chartSeries`, `chartIsEmpty`, `chartSummary`), on kn-protocol `ui/conformance/chart/series.json`.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+
+use crate::exact::is_decimal_text;
+use crate::format::instant_of;
+use crate::json::{as_f64, js_number, js_value, path_value};
+
+pub(crate) const DEFAULT_MAX_SERIES: u64 = 8;
+pub(crate) const LIMIT_MAX_SERIES: u64 = 12;
+pub(crate) const DEFAULT_MAX_POINTS: u64 = 500;
+pub(crate) const LIMIT_MAX_POINTS: u64 = 1000;
+
+fn limit(value: Option<&Value>, fallback: u64, max: u64) -> usize {
+    let chosen = match value.and_then(as_f64) {
+        // Truncated, then clamped to 1..=max: a small whole number, so the casts are exact.
+        Some(float) if float.is_finite() => (float.trunc().max(1.0) as u64).min(max),
+        _ => fallback,
+    };
+    usize::try_from(chosen).unwrap_or(usize::MAX)
+}
+
+/// A chart key: a string, number, boolean or null; `None` for an object or a list.
+fn as_key(value: Option<&Value>) -> Option<Value> {
+    match value {
+        None | Some(Value::Null) => Some(Value::Null),
+        Some(value @ (Value::String(_) | Value::Bool(_))) => Some(value.clone()),
+        Some(Value::Number(number)) => Some(js_value(
+            js_number(number).parse::<f64>().unwrap_or(f64::NAN),
+        )),
+        Some(_) => None,
+    }
+}
+
+/// A key's identity, so `1` and `"1"` stay apart.
+fn identity(key: &Value) -> String {
+    match key {
+        Value::Null => "null".to_owned(),
+        Value::String(text) => format!("string:{text}"),
+        Value::Bool(flag) => format!("boolean:{flag}"),
+        Value::Number(number) => format!("number:{}", js_number(number)),
+        other => other.to_string(),
+    }
+}
+
+fn scalar_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(js_number(number)),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
+}
+
+fn label_of(item: &Value, path: Option<&[Value]>, key: &Value) -> Value {
+    if let Some(path) = path
+        && let Some(label) = path_value(item, path).and_then(scalar_text)
+    {
+        return Value::from(label);
+    }
+    scalar_text(key).map_or(Value::Null, Value::from)
+}
+
+/// `format/value.ts`'s `numericInput`: a JSON number, or a decimal string kept as given.
+fn numeric_input(value: Option<&Value>) -> Value {
+    match value {
+        Some(Value::Number(number)) => js_value(js_number(number).parse().unwrap_or(f64::NAN)),
+        Some(Value::String(text)) if is_decimal_text(text) => Value::from(text.clone()),
+        _ => Value::Null,
+    }
+}
+
+/// Epoch milliseconds of an x on a time axis: a number as given, an RFC 3339 instant parsed.
+fn instant_ms(key: &Value) -> Option<f64> {
+    match key {
+        Value::Number(_) => as_f64(key).filter(|ms| ms.is_finite()),
+        Value::String(_) => instant_of(key).map(|instant| {
+            // Milliseconds since the epoch fit an f64 exactly inside jiff's range.
+            instant.as_millisecond() as f64
+        }),
+        _ => None,
+    }
+}
+
+struct XEntry {
+    key: Value,
+    label: Value,
+    time: Option<f64>,
+    order: usize,
+}
+
+struct SeriesEntry {
+    id: String,
+    label: Value,
+    measure: usize,
+    key: Option<Value>,
+    cells: BTreeMap<String, Value>,
+}
+
+struct Axis<'a> {
+    x: &'a [Value],
+    x_label: Option<&'a [Value]>,
+    time: bool,
+    xs: BTreeMap<String, XEntry>,
+}
+
+impl Axis<'_> {
+    /// One observation: an x value of a series.
+    fn observe(&mut self, series: &mut SeriesEntry, item: &Value, measure: &Value) {
+        let Some(key) = as_key(path_value(item, self.x)) else {
+            return;
+        };
+        let (id, time) = if self.time {
+            // A time axis places only instants.
+            let Some(ms) = (!key.is_null()).then(|| instant_ms(&key)).flatten() else {
+                return;
+            };
+            (format!("t:{}", crate::json::js_float(ms)), Some(ms))
+        } else {
+            (identity(&key), None)
+        };
+        if !self.xs.contains_key(&id) {
+            let order = self.xs.len();
+            let label = label_of(item, self.x_label, &key);
+            self.xs.insert(
+                id.clone(),
+                XEntry {
+                    key,
+                    label,
+                    time,
+                    order,
+                },
+            );
+        }
+        series.cells.entry(id).or_insert_with(|| {
+            numeric_input(path_value(
+                item,
+                path_of(measure.get("value")).unwrap_or(&[]),
+            ))
+        });
+    }
+}
+
+fn path_of(value: Option<&Value>) -> Option<&[Value]> {
+    value.and_then(Value::as_array).map(Vec::as_slice)
+}
+
+fn text_member(value: &Value, name: &str) -> Value {
+    value
+        .get(name)
+        .and_then(Value::as_str)
+        .map_or(Value::Null, Value::from)
+}
+
+/// The series of `result` under `props` (R15): series in first-appearance order, x values in source
+/// order on a category axis and ascending on a time axis, at most `maxSeries` series and
+/// `maxPoints` x values (the first ones). The first value of a series at an x wins.
+pub(crate) fn chart_series(result: &Value, props: &Value) -> Value {
+    let rows: &[Value] = path_of(props.get("rows"))
+        .and_then(|path| path_value(result, path))
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice);
+    let measures: &[Value] = path_of(props.get("measures")).unwrap_or(&[]);
+    let mut axis = Axis {
+        x: path_of(props.get("x")).unwrap_or(&[]),
+        x_label: path_of(props.get("xLabel")),
+        time: props.get("xType").and_then(Value::as_str) == Some("time"),
+        xs: BTreeMap::new(),
+    };
+    let series_label = path_of(props.get("seriesLabel"));
+    let mut all: Vec<SeriesEntry> = Vec::new();
+
+    if let Some(points_path) = path_of(props.get("points")) {
+        for (index, row) in rows.iter().enumerate() {
+            let points = path_value(row, points_path);
+            let row_label = series_label
+                .map(|path| label_of(row, Some(path), &Value::Null))
+                .filter(|label| !label.is_null());
+            for (m, measure) in measures.iter().enumerate() {
+                let measure_label = text_member(measure, "label");
+                let label = match &row_label {
+                    None => measure_label,
+                    Some(row_label) if measures.len() > 1 => Value::from(format!(
+                        "{} · {}",
+                        row_label.as_str().unwrap_or_default(),
+                        measure_label.as_str().unwrap_or_default()
+                    )),
+                    Some(row_label) => row_label.clone(),
+                };
+                let mut entry = SeriesEntry {
+                    id: if measures.len() > 1 {
+                        format!("r{index}m{m}")
+                    } else {
+                        format!("r{index}")
+                    },
+                    label,
+                    measure: m,
+                    key: None,
+                    cells: BTreeMap::new(),
+                };
+                if let Some(Value::Array(points)) = points {
+                    for point in points {
+                        axis.observe(&mut entry, point, measure);
+                    }
+                }
+                all.push(entry);
+            }
+        }
+    } else if let (Some(by), [measure]) = (path_of(props.get("seriesBy")), measures) {
+        let mut by_key: BTreeMap<String, usize> = BTreeMap::new();
+        for row in rows {
+            let Some(key) = as_key(path_value(row, by)) else {
+                continue;
+            };
+            let id = identity(&key);
+            let index = match by_key.get(&id) {
+                Some(index) => *index,
+                None => {
+                    let index = all.len();
+                    all.push(SeriesEntry {
+                        id: format!("s{}", by_key.len()),
+                        label: label_of(row, series_label, &key),
+                        measure: 0,
+                        key: Some(key),
+                        cells: BTreeMap::new(),
+                    });
+                    by_key.insert(id, index);
+                    index
+                }
+            };
+            axis.observe(&mut all[index], row, measure);
+        }
+    } else {
+        all.extend(measures.iter().enumerate().map(|(m, measure)| SeriesEntry {
+            id: format!("m{m}"),
+            label: text_member(measure, "label"),
+            measure: m,
+            key: None,
+            cells: BTreeMap::new(),
+        }));
+        for row in rows {
+            for (m, measure) in measures.iter().enumerate() {
+                axis.observe(&mut all[m], row, measure);
+            }
+        }
+    }
+
+    let time = axis.time;
+    let mut ordered: Vec<(String, XEntry)> = axis.xs.into_iter().collect();
+    if time {
+        ordered.sort_by(|a, b| {
+            a.1.time
+                .unwrap_or(0.0)
+                .total_cmp(&b.1.time.unwrap_or(0.0))
+                .then(a.1.order.cmp(&b.1.order))
+        });
+    } else {
+        ordered.sort_by_key(|entry| entry.1.order);
+    }
+    let max_series = limit(props.get("maxSeries"), DEFAULT_MAX_SERIES, LIMIT_MAX_SERIES);
+    let max_points = limit(props.get("maxPoints"), DEFAULT_MAX_POINTS, LIMIT_MAX_POINTS);
+    let shown_x = &ordered[..ordered.len().min(max_points)];
+    let shown_series = &all[..all.len().min(max_series)];
+    let zero = props.get("nulls").and_then(Value::as_str) == Some("zero");
+
+    let x_values: Vec<Value> = shown_x
+        .iter()
+        .map(|(_, entry)| {
+            let mut x = Map::new();
+            x.insert("key".into(), entry.key.clone());
+            x.insert("label".into(), entry.label.clone());
+            x.insert("empty".into(), Value::from(entry.key.is_null()));
+            x.insert("time".into(), entry.time.map_or(Value::Null, js_value));
+            Value::Object(x)
+        })
+        .collect();
+    let series: Vec<Value> = shown_series
+        .iter()
+        .map(|entry| {
+            let raw: Vec<Value> = shown_x
+                .iter()
+                .map(|(id, _)| entry.cells.get(id).cloned().unwrap_or(Value::Null))
+                .collect();
+            let values: Vec<Value> = raw
+                .iter()
+                .map(|value| match value {
+                    Value::Null if zero => Value::from(0),
+                    Value::Null => Value::Null,
+                    Value::Number(_) => value.clone(),
+                    Value::String(text) => js_value(text.parse::<f64>().unwrap_or(f64::NAN)),
+                    _ => Value::Null,
+                })
+                .collect();
+            let mut out = Map::new();
+            out.insert("id".into(), Value::from(entry.id.clone()));
+            out.insert("label".into(), entry.label.clone());
+            out.insert("empty".into(), Value::from(entry.label.is_null()));
+            out.insert("measure".into(), Value::from(entry.measure));
+            if let Some(format) = measures.get(entry.measure).and_then(|m| m.get("format")) {
+                out.insert("format".into(), format.clone());
+            }
+            if let Some(key) = &entry.key {
+                out.insert("key".into(), key.clone());
+            }
+            out.insert("values".into(), Value::Array(values));
+            out.insert("raw".into(), Value::Array(raw));
+            Value::Object(out)
+        })
+        .collect();
+    let truncated = if all.len() > max_series || ordered.len() > max_points {
+        serde_json::json!({
+            "series": {"shown": shown_series.len(), "total": all.len()},
+            "points": {"shown": shown_x.len(), "total": ordered.len()},
+        })
+    } else {
+        Value::Null
+    };
+    serde_json::json!({"series": series, "xValues": x_values, "truncated": truncated})
+}
+
+/// R17: no x values, or no value that is a number (before `nulls: zero`), shows the empty state.
+pub(crate) fn chart_is_empty(model: &Value) -> bool {
+    let no_x = model["xValues"].as_array().is_none_or(Vec::is_empty);
+    no_x || model["series"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .all(|series| {
+            series["raw"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .all(Value::is_null)
+        })
+}
+
+/// The data the accessible name (`kn.chart.summary`, R18) is built from.
+pub(crate) fn chart_summary(model: &Value, kind: &str) -> Value {
+    let xs = model["xValues"].as_array().map_or(&[][..], Vec::as_slice);
+    serde_json::json!({
+        "kind": kind,
+        "series": model["series"].as_array().into_iter().flatten().map(|s| s["label"].clone()).collect::<Vec<_>>(),
+        "pointCount": xs.len(),
+        "first": xs.first().cloned().unwrap_or(Value::Null),
+        "last": xs.last().cloned().unwrap_or(Value::Null),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json::same_json;
+    use crate::models::tests::vectors;
+
+    #[test]
+    fn series_vectors() {
+        for case in vectors("chart/series.json") {
+            let model = chart_series(&case["result"], &case["props"]);
+            assert!(
+                same_json(&model, &case["expected"]),
+                "{}\n got: {model}\nwant: {}",
+                case["name"],
+                case["expected"]
+            );
+        }
+    }
+
+    #[test]
+    fn empty_and_summary() {
+        let model = chart_series(
+            &serde_json::json!({"rows": [{"k": "a", "v": null}]}),
+            &serde_json::json!({"rows": ["rows"], "x": ["k"], "measures": [{"value": ["v"], "label": "V"}], "nulls": "zero"}),
+        );
+        assert!(chart_is_empty(&model));
+        let summary = chart_summary(&model, "bar");
+        assert_eq!(summary["pointCount"], 1);
+        assert_eq!(summary["series"], serde_json::json!(["V"]));
+    }
+}
