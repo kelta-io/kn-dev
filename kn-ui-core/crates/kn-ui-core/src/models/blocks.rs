@@ -225,7 +225,9 @@ pub(crate) fn event(
         "kn.record-field" => {
             record_page::field_event(controller, io, env, node, props, name, payload)
         }
-        "kn.record-section" => record_page::section_event(controller, io, env, node, props, name),
+        "kn.record-section" => {
+            record_page::section_event(controller, io, env, node, props, name, payload)
+        }
         "kn.related-list" => {
             record_page::related_list_event(controller, io, env, node, props, name, payload)
         }

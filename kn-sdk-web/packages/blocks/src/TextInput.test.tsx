@@ -1,52 +1,69 @@
-import { act, render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { TextInput } from './TextInput.tsx';
-import { fakeStatePort, WithState } from './testing/statePort.tsx';
+import { TextInputNode } from './TextInput.tsx';
+import { component, renderCoreView, text } from './testing/coreView.tsx';
+import { createViewRegistry, type ViewRegistryEntry } from './view-runtime/registry.tsx';
 
-describe('TextInput (kn-dev spec p6/06 C17)', () => {
+const base = createViewRegistry();
+const registry = new Map([
+  ...base,
+  ['kn.text-input', { ...(base.get('kn.text-input') as ViewRegistryEntry), Component: TextInputNode as never }],
+]);
+
+describe('kn.text-input through the core (kn-dev spec p6/06 C17, p2/46 R25)', () => {
   it('is named by its label and writes each edit to its state entry', async () => {
     const user = userEvent.setup();
-    const port = fakeStatePort({ replyBody: { schema: { type: 'string', maxLength: 50 }, default: '' } });
-    render(
-      <WithState port={port}>
-        <TextInput state="replyBody" label="Reply" required />
-      </WithState>,
-    );
+    await renderCoreView({
+      registry,
+      definition: {
+        state: { replyBody: { schema: { type: 'string', maxLength: 50 }, default: '' } },
+        nodes: [
+          component('reply', 'kn.text-input', { state: 'replyBody', label: 'Reply', required: true, maxLength: 20 }),
+          text('echo', { $state: 'replyBody' }),
+        ],
+      },
+    });
     const box = screen.getByRole('textbox', { name: /Reply/ });
-    expect(box).toHaveAttribute('data-testid', 'text-input-control');
+    expect(box).toHaveAttribute('data-testid', 'view-node-reply-field-control');
     expect(box).toHaveAttribute('aria-required', 'true');
-    expect(box).toHaveAttribute('maxlength', '50');
+    expect(box).toHaveAttribute('maxlength', '20');
     await user.type(box, 'Hi');
-    expect(port.values().replyBody).toBe('Hi');
+    expect(screen.getByTestId('view-node-echo').textContent).toBe('Hi');
     expect(box).toHaveValue('Hi');
   });
 
-  it('shows what the entry holds, so a reset clears it', () => {
-    const port = fakeStatePort({ note: { schema: { type: ['string', 'null'], maxLength: 50 }, default: 'draft' } });
-    render(
-      <WithState port={port}>
-        <TextInput state="note" label="Note" multiline rows={6} maxLength={10} />
-      </WithState>,
-    );
+  it('shows what the entry holds, as a text area', async () => {
+    await renderCoreView({
+      registry,
+      definition: {
+        state: { note: { schema: { type: ['string', 'null'], maxLength: 50 }, default: 'draft' } },
+        nodes: [
+          component('note', 'kn.text-input', {
+            state: 'note',
+            label: 'Note',
+            multiline: true,
+            rows: 6,
+            placeholder: 'Type here',
+          }),
+        ],
+      },
+    });
     const area = screen.getByRole('textbox', { name: 'Note' });
     expect(area.tagName).toBe('TEXTAREA');
     expect(area).toHaveAttribute('rows', '6');
-    // The smaller of the prop and the entry's own limit.
-    expect(area).toHaveAttribute('maxlength', '10');
+    expect(area).toHaveAttribute('placeholder', 'Type here');
     expect(area).toHaveValue('draft');
-    act(() => {
-      port.write('note', null);
-    });
-    expect(area).toHaveValue('');
   });
 
-  it('keeps its own value outside a view', async () => {
-    const user = userEvent.setup();
-    render(<TextInput state="free" label="Free text" placeholder="Type here" />);
-    const box = screen.getByRole('textbox', { name: 'Free text' });
-    expect(box).toHaveAttribute('placeholder', 'Type here');
-    await user.type(box, 'abc');
-    expect(box).toHaveValue('abc');
+  it('caps the text at the entry schema when it is smaller than the prop', async () => {
+    await renderCoreView({
+      registry,
+      definition: {
+        state: { note: { schema: { type: 'string', maxLength: 8 }, default: '' } },
+        nodes: [component('note', 'kn.text-input', { state: 'note', label: 'Note', maxLength: 20 })],
+      },
+    });
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveAttribute('maxlength', '8');
   });
 });

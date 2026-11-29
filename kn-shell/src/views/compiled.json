@@ -1,5 +1,8 @@
 [
   {
+    "a11y": {
+      "pattern": "list"
+    },
     "events": [],
     "key": "kn.documents",
     "props": {
@@ -28,6 +31,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "events": [],
     "key": "kn.file-input",
     "props": {

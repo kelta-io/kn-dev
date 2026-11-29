@@ -102,6 +102,8 @@ export interface SignedInLoads {
    * with no message shows as the key.
    */
   readonly messages: Messages | null;
+  /** The manifest document as read: the shared core installs it whole (kn-dev spec p2/46 R36). */
+  readonly document: unknown;
   /** The caller may enter safe mode (kn-dev spec p2/41 → Safe mode). */
   readonly safeModeAvailable: boolean;
   /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
@@ -333,6 +335,8 @@ export function readUiManifest(document: unknown): {
   readonly managedByGit: ManagedByGit;
   readonly home: string | null;
   readonly moduleRoutes: readonly ModuleRouteRef[];
+  /** The document as read: the shared core installs it whole (kn-dev spec p2/46 R36). */
+  readonly document: unknown;
 } {
   const doc = record(document);
   const included = new Map<string, Resource>();
@@ -360,6 +364,7 @@ export function readUiManifest(document: unknown): {
   const theme = one('theme', 'ui-themes');
   const attributes = record(record(doc.data).attributes);
   return {
+    document,
     version: str(attributes.version) ?? '',
     routes: related('routes', 'ui-routes').map(toRouteRow).filter(notNull),
     setupCategories: related('setupCategories', 'ui-setup-categories').map(toCategoryRow).filter(notNull),

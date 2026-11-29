@@ -15,7 +15,15 @@ import { SetupDirectory } from './SetupDirectory.tsx';
 import { SetupStats } from './SetupStats.tsx';
 
 /** The seeded `core.setup` view's two blocks, as the runtime renders them. */
-const NODE = { testId: 'view-node-n', nodeId: 'n', storageKey: 'test/n', slots: {}, on: {}, pending: false, form: {} };
+const NODE = {
+  testId: 'view-node-n',
+  nodeId: 'n',
+  slotIds: {},
+  dispatch: () => undefined,
+  slots: {},
+  on: {},
+  pending: false,
+};
 const STAT_PROPS = {
   stats: [
     { label: 'shell.setup.stats.collections', collection: 'collections' },

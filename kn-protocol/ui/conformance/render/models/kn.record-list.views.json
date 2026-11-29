@@ -206,11 +206,12 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.record-list with views: true (kn-dev spec p2/28 → kn.record-list, p2/46 R25, R36): the collection's definition names its collection id; the shared views (every page of links.next) and the caller's own (a 404 is no views) read, and the default shared view sets the filters, sort and columns of the first read. A shift-sort adds a level; the filter builder applies a row after 300 ms; group by reads _aggregate totals; the board mode stores the caller's choice for the view through /api/me/setting-values and reads lane counts; a card move PATCHes with If-Match from updatedAt; saving the state as a personal view POSTs it with the collection relationship, toasts, and reads the views again; the calendar reads the visible weeks of the month in the context's zone.",
+  "description": "kn.record-list with views: true (kn-dev spec p2/28 → kn.record-list, p2/46 R25, R36): the collection's definition names its collection id; the shared views (every page of links.next) and the caller's own (a 404 is no views) read, and the default shared view sets the filters, sort and columns of the first read. A shift-sort adds a level; the filter builder applies a row after 300 ms; group by reads _aggregate totals; the board mode stores the caller's choice for the view through /api/me/setting-values and reads lane counts; a card move PATCHes with If-Match from updatedAt; saving the state as a personal view POSTs it with the collection relationship, toasts, and reads the views again; the calendar reads the visible weeks of the month in the context's zone. The list's `favorite` is its `routes.list` page; a heading takes the app's `tenant.record-list.<collection>.<field>` message unless the column layout labels it.",
   "manifest": {
     "messages": {
       "blocks.mode.kanban": "Board",
-      "blocks.views.saved": "View saved."
+      "blocks.views.saved": "View saved.",
+      "tenant.record-list.items.state": "Stage"
     },
     "principal": {
       "id": "u1",
@@ -250,6 +251,19 @@
             "collection": "items"
           },
           "ref": "kn.record-form"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.list",
+        "path": "/items",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-list"
         }
       }
     ]
@@ -824,6 +838,17 @@
               {
                 "id": "list",
                 "op": "add",
+                "path": "/model/favorite",
+                "value": {
+                  "params": {
+                    "collection": "items"
+                  },
+                  "route": "items.list"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
                 "path": "/model/filterBuilder",
                 "value": {
                   "fields": [
@@ -1200,6 +1225,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -1673,6 +1704,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -2089,6 +2126,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -2623,6 +2666,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -3007,7 +3056,7 @@
                   },
                   {
                     "field": "state",
-                    "label": "state",
+                    "label": "Stage",
                     "sort": null,
                     "sortLevel": null,
                     "sortable": true
@@ -3142,7 +3191,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -3238,6 +3287,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -3723,7 +3778,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -3819,6 +3874,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -4228,7 +4289,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -4324,6 +4385,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -4774,7 +4841,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -4870,6 +4937,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -5287,7 +5360,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -5383,6 +5456,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -5804,7 +5883,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -5900,6 +5979,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -6347,7 +6432,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -6443,6 +6528,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -6854,7 +6945,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -6950,6 +7041,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -7487,7 +7584,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -7595,6 +7692,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -8009,7 +8112,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -8117,6 +8220,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -8579,7 +8688,7 @@
                         },
                         {
                           "field": "state",
-                          "label": "state",
+                          "label": "Stage",
                           "sort": null,
                           "sortLevel": null,
                           "sortable": true
@@ -8692,6 +8801,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -9387,6 +9502,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -9857,6 +9978,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -10372,6 +10499,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -10876,6 +11009,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -11339,6 +11478,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -11897,6 +12042,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -12429,6 +12580,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -12913,6 +13070,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -13428,6 +13591,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -13956,6 +14125,12 @@
                       "submit": "blocks.views.saveSubmit",
                       "title": "blocks.views.saveTitle"
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -14445,6 +14620,12 @@
                       "nameLabel": "blocks.views.name",
                       "submit": "blocks.views.saveSubmit",
                       "title": "blocks.views.saveTitle"
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -15005,6 +15186,12 @@
                       "submit": "blocks.views.saveSubmit",
                       "title": "blocks.views.saveTitle"
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -15539,6 +15726,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -16050,6 +16243,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -16623,6 +16822,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -17179,6 +17384,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -17698,6 +17909,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -19057,6 +19274,12 @@
                         "route": "items.new"
                       }
                     },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
                     "filterBuilder": {
                       "fields": [
                         {
@@ -19926,6 +20149,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -20815,6 +21044,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [
@@ -22005,6 +22240,12 @@
                         },
                         "route": "items.new"
                       }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
                     },
                     "filterBuilder": {
                       "fields": [

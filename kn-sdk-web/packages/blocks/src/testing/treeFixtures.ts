@@ -100,15 +100,20 @@ export function hierarchyRecord(name: string, levels: readonly TreeLevel[], disp
   return record('ui-hierarchies', `h-${name}`, { name, displayName, levels });
 }
 
+type TreeServerOverrides = Partial<FakeServerOptions> & {
+  readonly folders?: readonly RecordResource[];
+  readonly documents?: readonly RecordResource[];
+};
+
 /** A fake server with the library tree; `folders` and `documents` override the records. */
-export function treeServer(
-  overrides: Partial<FakeServerOptions> & {
-    readonly folders?: readonly RecordResource[];
-    readonly documents?: readonly RecordResource[];
-  } = {},
-): FakeServer {
+export function treeServer(overrides: TreeServerOverrides = {}): FakeServer {
+  return createFakeServer(treeServerOptions(overrides));
+}
+
+/** `treeServer`'s options, for `renderCoreView`, which builds the server itself. */
+export function treeServerOptions(overrides: TreeServerOverrides = {}): FakeServerOptions {
   const { folders = FOLDER_RECORDS, documents = DOCUMENT_RECORDS, ...rest } = overrides;
-  return createFakeServer({
+  return {
     collections: [
       { schema: FOLDERS, records: folders },
       { schema: DOCUMENTS, records: documents },
@@ -116,7 +121,7 @@ export function treeServer(
     ],
     fieldTypes: FIELD_TYPES,
     ...rest,
-  });
+  };
 }
 
 /** `count` root folders named `Folder 00001`…, for the virtualization test and story. */

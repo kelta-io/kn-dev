@@ -1,3 +1,4 @@
+import type { RenderModelRecordForm } from '@kn/protocol';
 import {
   type CollectionSchema,
   type CollectionSchemaField,
@@ -13,6 +14,7 @@ import { Button, ErrorMessage, Page, PageHeader, Skeleton, toast, useT, Visually
 import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { BlockError } from './BlockError.tsx';
+import { CoreFieldControl, controlId as coreControlId } from './CoreFieldControl.tsx';
 import { failedClientRules } from './clientRules.ts';
 import { RouteLink, type RouteNames, useBlocks } from './context.tsx';
 import { FieldControl, KeepsWhenBlank } from './FieldControl.tsx';
@@ -33,6 +35,7 @@ import { useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 import { focusControl } from './web/focus.ts';
 
 /**
@@ -609,5 +612,149 @@ function RecordFormBody({
         onReload={() => void reloadLatest()}
       />
     </Page>
+  );
+}
+
+/**
+ * `kn.record-form` in a view (kn-dev spec p2/46 R46): the form drawn from the shared core's model.
+ * The core holds the values, runs the checks and the client rules, saves, maps the server's
+ * errors, opens the conflict and names the first invalid field (the `focus` effect, which the
+ * host moves to the control with id `record-field-<field>` under this node). The block reports
+ * `change {field, value}`, `search {field, text}`, `submit`, `keepEditing`, `reloadRecord` and
+ * `retry`. Same DOM as `RecordForm`: `record-form`, `form-fields`, `field-<name>`,
+ * `save-button`, `cancel-button`, the summary (`role="alert"`) and `record-conflict-dialog`.
+ */
+export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<RenderModelRecordForm>): ReactNode {
+  const page = useRecordPage();
+  const { fallbacks } = useBlocks();
+  const root = useRef<HTMLDivElement>(null);
+  if (model === undefined || model.status === 'loading') {
+    return (
+      <Page testId="record-form" aria-busy="true">
+        <VisuallyHidden>{model?.loadingText ?? ''}</VisuallyHidden>
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-64 w-full" />
+      </Page>
+    );
+  }
+  if (model.status === 'error') {
+    const error: NonNullable<RenderModelRecordForm['error']> = model.error ?? { what: 'collection' };
+    return (
+      <Page testId="record-form">
+        {error.status === 403 ? (
+          <fallbacks.Forbidden />
+        ) : error.status === 404 ? (
+          <fallbacks.NotFound what={error.what === 'collection' ? 'collection' : 'record'} />
+        ) : (
+          <NodeError error={error} onRetry={() => dispatch('retry')} />
+        )}
+      </Page>
+    );
+  }
+  function focusField(event: MouseEvent<HTMLAnchorElement>, field: string): void {
+    event.preventDefault();
+    focusControl(root.current, coreControlId(field));
+  }
+  const sections = slots.sections;
+  return (
+    <Page testId="record-form">
+      <PageHeader title={model.title ?? ''} />
+      {model.failure === undefined ? null : (
+        <ErrorMessage title={model.failure.title} detail={model.failure.detail} requestId={model.failure.requestId} />
+      )}
+      {model.summary === undefined ? null : (
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-danger p-4 text-fg text-sm">
+          <p className="m-0 font-medium">{model.summary.title}</p>
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
+            {model.summary.items.map(({ field, text }) => (
+              <li key={`${field ?? ''}:${text}`}>
+                {field === null ? (
+                  text
+                ) : (
+                  <a
+                    href={`#${coreControlId(field)}`}
+                    onClick={(event) => focusField(event, field)}
+                    className="text-danger underline"
+                  >
+                    {text}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          dispatch('submit');
+        }}
+        className="kn-record-form flex flex-col gap-4"
+      >
+        <div ref={root} className="contents">
+          <RecordPageChildren>
+            {sections === undefined ? (
+              <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
+                {(model.fields ?? []).map((control) => (
+                  <CoreFieldControl key={control.field} control={control} dispatch={dispatch} />
+                ))}
+              </div>
+            ) : (
+              <div data-testid="form-fields" className="flex flex-col gap-4">
+                {sections}
+              </div>
+            )}
+            {page.sections}
+          </RecordPageChildren>
+        </div>
+        <div className="kn-form-actions flex gap-2">
+          {model.saveLabel === undefined ? null : (
+            <Button
+              type="submit"
+              testId="save-button"
+              disabled={model.saving === true}
+              aria-busy={model.saving === true || undefined}
+            >
+              {model.saveLabel}
+            </Button>
+          )}
+          {model.cancel === undefined || model.cancel === null ? null : (
+            <Button asChild variant="secondary" testId="cancel-button">
+              <RouteLink route={model.cancel.link.route} params={model.cancel.link.params}>
+                {model.cancel.label}
+              </RouteLink>
+            </Button>
+          )}
+        </div>
+      </form>
+      <RecordConflictDialog
+        open={model.conflict !== undefined}
+        busy={model.conflict?.busy === true}
+        copy={model.conflict}
+        onKeepEditing={() => dispatch('keepEditing')}
+        onReload={() => dispatch('reloadRecord')}
+      />
+    </Page>
+  );
+}
+
+/** A failed read no fallback page explains: the busy or generic title, the detail and the request id. */
+function NodeError({
+  error,
+  onRetry,
+}: {
+  readonly error: NonNullable<RenderModelRecordForm['error']>;
+  readonly onRetry: () => void;
+}): ReactNode {
+  const t = useT();
+  const busy = error.status === 503;
+  return (
+    <ErrorMessage
+      title={busy ? t('blocks.error.busy') : t('blocks.error.title')}
+      detail={busy ? null : (error.detail ?? null)}
+      requestId={error.requestId ?? null}
+      onRetry={onRetry}
+    />
   );
 }

@@ -12,7 +12,8 @@
     "./sources.css": "./src/sources.css",
     "./view-runtime": "./src/view-runtime/index.ts",
     "./descriptors": "./src/descriptors/index.ts",
-    "./catalog.json": "./catalog.json"
+    "./catalog.json": "./catalog.json",
+    "./view-runtime/compiled.json": "./src/view-runtime/compiled.json"
   },
   "files": [
     "src",

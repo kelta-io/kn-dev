@@ -1,6 +1,7 @@
 import { Button, Icon } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { RouteLink, type RouteParams } from './context.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface ActionButtonProps {
   readonly label: string;
@@ -24,4 +25,9 @@ export function ActionButton({ label, icon, route, params, testId = 'action-butt
       </RouteLink>
     </Button>
   );
+}
+
+/** `kn.action-button` in a view: the core resolved its props (its `params` bindings); it has no model. */
+export function ActionButtonNode({ props }: ViewComponentProps): ReactNode {
+  return <ActionButton {...(props as unknown as ActionButtonProps)} />;
 }

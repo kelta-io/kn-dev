@@ -77,42 +77,41 @@ The client is the only code that holds a token. A change under `http/` is a secu
 
 ## Record pages (spec p2/34)
 
-`kn.record-detail` reads the record once and hands it down through `RecordContext`;
-`kn.record-form` hands its controls down through `RecordFormContext`, which a view block outside
-the package reads with the exported hook `useRecordForm()` (a hook, so K1 asks no descriptor).
-Whether a section or rail
-shows is decided from data (kn-dev spec ops/ui-portability R18): the view runtime hands it its
-children as `contents` (`view-runtime/sections.ts`: a field, a control, a related list, a nested
-section or another block, leaving out a node whose `visible` binding is false), and
-`sectionContent` reads them against the caller's permissions and the served schema. A section in
-code, with no `contents`, shows. The section stays mounted, `hidden`. Its collapse is the user's
-setting `ui.layout.collapsed` under `<view>/<node>` (`prefKey`, R20). `RecordPageProvider` carries the host route's names and slot items;
+The standalone `kn.record-detail` (kn-shell's route pages) reads the record once and hands it
+down through `RecordContext`; the standalone `kn.record-form` hands its controls down through
+`RecordFormContext`, which a block outside the package reads with the exported hook
+`useRecordForm()` (a hook, so K1 asks no descriptor). In a view, the record keys draw the core's
+models (`RecordDetailNode`, `RecordFormNode`, …): the core gives no `RecordFormContext` and no
+`RecordContext` to host blocks inside them (spec p2/46 → What PR 3 recorded). Whether a section
+or rail shows is the core's decision from data (kn-dev spec ops/ui-portability R18; the section
+model's `shows`). A section in code shows. The section stays mounted, `hidden`. Its collapse is
+the user's setting `ui.layout.collapsed` under `<view>/<node>` (`prefKey`, R20).
+`RecordPageProvider` carries the host route's names and slot items;
 `RecordPageChildren` clears the items under a record block, so a slot's view cannot nest itself.
 
-## The view runtime (spec p2/29)
+## The view runtime (spec p2/29, p2/46)
 
-`@kn/blocks/view-runtime` renders one admitted `view-renders` document. It is a subpath of
+`@kn/blocks/view-runtime` is the web renderer of the shared core's render tree. It is a subpath of
 `@kn/blocks`, so an application that shows no view loads none of it.
 
-- **Admission.** `readView` asks `GET /api/ui-views/{name}/render` through `@kn/sdk`'s client, and
-  `admittedView` refuses a document that fails `viewRenderProblems`, `structureProblems` or the
-  document's own `effectiveLimits`. The caller (kn-shell) owns the admission gate; the runtime
-  only renders what it is handed.
-- **Lifetime.** `ViewRuntime` remounts on `principalKey`, name or `contentHash`: one
-  `ViewController` per mount, so state, sources, dialogs and drafts of a previous principal end
-  in the same commit that removes them.
-- **Sources.** Control reads start at mount in dependency order; consumer reads start only for
-  mounted consumers. A changed input raises the source's generation and aborts the read; a late
-  answer of an old generation is dropped. Reads with one canonical input share one request, and
-  `maxSourceConcurrency` holds the rest.
-- **State.** Frozen, schema-checked, replaced whole. A value that fails its schema changes nothing.
-- **Actions.** One event runs its actions in order and stops at the first failure. A remote action
-  runs once; only the user's Retry sends it again. `invoke` reaches only the adapters the host
-  passes in.
-- **Faults.** A node's fault stays in the node: an error boundary per node, a visible placeholder
-  for an unknown major, key or a `bundle: setup` key off a setup route.
-- **Formula.** `$formula` runs on the shared `@kn/formula` engine, loaded on the first formula a
-  view evaluates.
+- **The core decides.** `@kn/ui-core` (kn-ui-core as WASM) reads the render, admits it, watches
+  it, re-admits it, and runs state, sources, bindings, visibility, dialogs, actions and the
+  `flow` and `module` adapters. Every read is an `http` effect the host carries out
+  (`web/host.ts`'s `clientHttp`, through `@kn/sdk`'s client); `@kn/ui-core`'s `src/host/`
+  re-checks each path and external URL first.
+- **One core per workspace.** The host (kn-shell's `CoreRuntimeProvider`) makes one
+  `CoreRuntime` and provides it through `CoreRuntimeContext`. `CoreView` opens one session per
+  target; a new target is a new session, so the state, reads and dialogs of an old one never
+  paint under the new one.
+- **Drawing.** The session's `TreeStore` holds the tree the patches update. `NodeView` reads one
+  node with `useSyncExternalStore`, so a patch redraws only the nodes it names, and draws it
+  through the registry: one Node component per key, given `ViewComponentProps<Model>`. A widget's
+  interaction is an event (`dispatch`); a Node reads nothing and decides nothing.
+- **Faults.** A node's fault stays in the node: an error boundary per node, the core's `pending`,
+  `error` and `unsupported` statuses drawn in place, an action's `failure` with Retry and Cancel.
+- **What stays on the web.** Host blocks (the shell's, a setup bundle's) are ordinary nodes with
+  resolved props and no model, and keep their own reads. A setup block's draft goes through the
+  host's draft port (`drafts.tsx`). A search's input debounce stays in the widget.
 
 ## Descriptors and the catalog (spec p2/09)
 

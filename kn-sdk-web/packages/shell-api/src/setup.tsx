@@ -119,7 +119,7 @@ export function SetupOutlet(): ReactNode {
 
 /**
  * A view a first-party bundle mounts with its module keys resolved by the shell (kn-dev spec p4/08
- * C10): `children` gets the registry for its `ViewRuntime`.
+ * C10): `children` gets the registry for its `CoreView`.
  */
 export function ViewBlocks(props: ViewBlocksProps): ReactNode {
   const { ViewBlocks: Part } = useShellApi('ViewBlocks').parts;

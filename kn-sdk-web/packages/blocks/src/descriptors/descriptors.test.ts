@@ -25,12 +25,11 @@ describeDescriptors({
       reorderableArrays: 'The builder inspector opts into reordering the arrays in its generated form.',
       renderField: 'A function: custom controls for setup code.',
     },
+    'kn.record-conflict-dialog': {
+      copy: "The prompt's words as the shared core resolved them, from a view node's model.",
+    },
     'kn.record-form': {
       controls: "A view host's submit and draft hooks: functions, never metadata.",
-    },
-    'kn.record-detail': {
-      relatedGroups: "The shell's grouped related lists, rendered: never metadata.",
-      railContents: "The rail's children as data, from the runtime.",
     },
     'kn.record-page-provider': {
       slotActions: "The shell's resolved `detail.actions` rows.",
@@ -38,8 +37,6 @@ describeDescriptors({
     },
     'kn.record-section': {
       name: "The view node's id, from the runtime.",
-      prefKey: "The `<view>/<node>` key of the user's collapse state, from the runtime.",
-      contents: "The section's children as data, from the runtime.",
     },
     'kn.tree': {
       onSelect:

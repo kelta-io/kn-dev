@@ -34,6 +34,8 @@ pub(crate) enum Resolved {
 pub(crate) struct Env<'a> {
     pub(crate) catalog: &'a BTreeMap<String, Value>,
     pub(crate) manifest: &'a Value,
+    /// The session's own messages over the manifest's (a definition target's, R37).
+    pub(crate) messages: Option<&'a Map<String, Value>>,
     pub(crate) now: &'a str,
     pub(crate) time_zone: &'a str,
     pub(crate) week_start: i64,
@@ -76,9 +78,13 @@ impl Env<'_> {
     /// The text of a `ui-messages` key with `{name}` filled; `None` when the manifest has none.
     pub(crate) fn message(&self, key: &str, values: &Map<String, Value>) -> Option<String> {
         let entry = self
-            .manifest
-            .get("messages")
-            .and_then(|messages| messages.get(key))?;
+            .messages
+            .and_then(|messages| messages.get(key))
+            .or_else(|| {
+                self.manifest
+                    .get("messages")
+                    .and_then(|messages| messages.get(key))
+            })?;
         // A plural message: the form of `count` by the host's plural rules (R11), else `other`.
         let text = match entry {
             Value::Object(forms) => {
@@ -260,6 +266,8 @@ pub(crate) struct Controller {
     pub(crate) query: Map<String, Value>,
     /// The view's name: a section's collapse state is kept under `<view>/<node>`.
     pub(crate) view: String,
+    /// The session's own messages over the manifest's (a definition target's, R37).
+    pub(crate) messages: Option<std::sync::Arc<Map<String, Value>>>,
     /// A collection's id by name, from its definition's `relationships.collection`.
     collection_ids: BTreeMap<String, String>,
     dialog_targets: BTreeSet<String>,
@@ -434,6 +442,7 @@ impl Controller {
             next_serial: 0,
             next_run: 0,
             preview,
+            messages: None,
             formulas: std::cell::RefCell::new(BTreeMap::new()),
         };
         controller.initialize(env);
@@ -2190,6 +2199,22 @@ impl Controller {
             }
         }
         Some(resolved)
+    }
+
+    /// A host-run record action of a block (`kn.record-detail`'s `action {key}`, R25): the host
+    /// opens its own dialog for the record; in a preview it is reported inert.
+    pub(crate) fn record_action(&self, io: &mut Io, node: &str, key: &str, record: Value) {
+        if self.preview {
+            self.inert(io, "invoke");
+            return;
+        }
+        io.push(object([
+            ("kind", Value::from("recordAction")),
+            ("session", Value::from(format!("s{}", self.session))),
+            ("node", Value::from(node)),
+            ("key", Value::from(key)),
+            ("record", record),
+        ]));
     }
 
     fn inert(&self, io: &mut Io, action: &str) {

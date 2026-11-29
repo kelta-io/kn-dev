@@ -1,10 +1,12 @@
+import type { RenderModelRecordHeader } from '@kn/protocol';
 import { fieldValue } from '@kn/sdk';
 import { Avatar, PageHeader } from '@kn/ui';
 import { type ReactNode, useContext } from 'react';
 import { FieldValue } from './FieldValue.tsx';
 import { displayValue } from './fields.ts';
 import { referenceOf } from './hooks.ts';
-import { RecordContext } from './record-page.tsx';
+import { ModelValue, RecordContext } from './record-page.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RecordHeaderProps {
   /** Joined by a space into the `h1`; without a value, the display value. */
@@ -67,6 +69,30 @@ export function RecordHeader({
                 </li>
               );
             })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** `kn.record-header` in a view (spec p2/34 R5): the core's title, avatar and meta of the nearest detail's record. */
+export function RecordHeaderNode({ model }: ViewComponentProps<RenderModelRecordHeader>): ReactNode {
+  if (model === undefined || model.status !== 'ready') {
+    return null;
+  }
+  return (
+    <div data-testid="record-header" className="flex min-w-0 items-center gap-3">
+      {model.avatar === null ? null : <Avatar name={model.title} src={model.avatar} className="size-12" />}
+      <div className="flex min-w-0 flex-col gap-1">
+        <PageHeader title={model.title} />
+        {model.meta.length === 0 ? null : (
+          <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-muted-fg text-sm">
+            {model.meta.map((entry) => (
+              <li key={entry.field}>
+                <ModelValue value={entry.value} />
+              </li>
+            ))}
           </ul>
         )}
       </div>

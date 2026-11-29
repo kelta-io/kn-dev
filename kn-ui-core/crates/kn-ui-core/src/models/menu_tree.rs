@@ -254,8 +254,21 @@ fn menu_id(props: &Map<String, Value>) -> Option<&str> {
         .filter(|id| !id.is_empty())
 }
 
+/// A failed row read as other models' errors are (`status`, `code`, `detail`, `requestId`, or
+/// `kind` without an answer), with `retryable`: no answer, `408`, `429` or a `5xx`.
+fn load_error(reply: &Reply) -> Value {
+    let mut error = crate::models::record_list::error_of(reply);
+    let retryable = match reply {
+        Reply::Answer { status, .. } => matches!(status, 408 | 429 | 500..),
+        Reply::Failed(_) => true,
+    };
+    error["retryable"] = Value::Bool(retryable);
+    error
+}
+
 /// Reads the row; `quiet` after a save, so the editor keeps showing while it reads again.
 fn read_row(controller: &mut Controller, io: &mut Io, node: &str, id: &str, quiet: bool) {
+    controller.set_local(io, node, "error", Value::Null);
     if !quiet {
         controller.set_local(io, node, "status", Value::from("pending"));
     }
@@ -344,6 +357,7 @@ pub(crate) fn answered(
     match step {
         "row" => {
             let (Some(body), Reply::Answer { headers, .. }) = (reply.ok_body(), reply) else {
+                controller.set_local(io, node, "error", load_error(reply));
                 controller.set_local(io, node, "status", Value::from("error"));
                 return;
             };
@@ -629,6 +643,14 @@ pub(crate) fn model(controller: &Controller, node: &str) -> Value {
         .local(node, "status")
         .cloned()
         .unwrap_or_else(|| Value::from("pending"));
+    if status == "error" {
+        let error = controller
+            .local(node, "error")
+            .filter(|error| error.is_object())
+            .cloned()
+            .unwrap_or_else(|| object([("retryable", Value::Bool(false))]));
+        return object([("data", status), ("error", error)]);
+    }
     if status != "ready" {
         return object([("data", status)]);
     }

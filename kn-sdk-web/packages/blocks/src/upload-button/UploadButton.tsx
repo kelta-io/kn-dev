@@ -1,14 +1,7 @@
-import { useApi } from '@kn/sdk/react';
-import { Button, useMessages, useT } from '@kn/ui';
-import { type ReactNode, useRef, useState } from 'react';
-import { useBlocks } from '../context.tsx';
-import { JSON_API, parseAnswer, routeFor, routePath } from '../module-route-button/call.ts';
-import { errorMessageKey, firstError } from '../module-route-button/redirect.ts';
-import { useViewSource } from '../view-runtime/sourcePort.ts';
-import { declaredType, putFile, sha256Hex, uploadLink } from './upload.ts';
-
-/** A create's or a completion's answer is one resource: small. */
-const MAX_ANSWER_BYTES = 65_536;
+import type { RenderModelUploadButton } from '@kn/protocol';
+import { Button, useT } from '@kn/ui';
+import { createContext, type ReactNode, useContext, useRef } from 'react';
+import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 export interface UploadButtonProps {
   readonly module: string;
@@ -23,137 +16,73 @@ export interface UploadButtonProps {
   readonly attributes?: Readonly<Record<string, string | number | boolean | null>> | undefined;
   /** The file chooser's `accept` list. */
   readonly accept?: string | undefined;
-  readonly testId?: string | undefined;
 }
 
-type Failure = { readonly message: string } | null;
+/**
+ * Where the block's own file chooser hands the files the user chose, so the host's `pickFiles`
+ * answers the core's `files.pick` with them. Absent, a click only sends `pick` and the host opens
+ * its own chooser.
+ */
+export const UploadPickContext = createContext<((files: readonly File[]) => void) | null>(null);
 
 /**
- * Uploads one file to a module's object storage (kn-dev spec p4/16 G7). The user picks a file; the
- * block hashes it, creates its row through the module's route as the user, `PUT`s the bytes
- * straight to the link the answer gives (`presigned-upload.v1`), then calls the complete route and
- * rereads the page's sources. A file over the answer's `maxBytes` is refused before any byte is
- * sent. Shown only when the UI manifest lists both routes for this user.
+ * `kn.upload-button` in a view (kn-dev spec p4/16 G7, p2/46 R25): the core runs the upload (the
+ * pick, the create with the host's hash, the presigned `upload`, the completion, the reread);
+ * this draws `render-models/kn.upload-button.v1` and sends `pick`. The browser's chooser is the
+ * block's hidden input: what the user chose goes to the host through `UploadPickContext`.
  */
-export function UploadButton({
-  module,
-  route,
-  complete,
-  type,
-  label,
-  attributes,
-  accept,
-  testId = 'upload-button',
-}: UploadButtonProps): ReactNode {
+export function UploadButtonNode({
+  testId,
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelUploadButton>): ReactNode {
   const t = useT();
-  const messages = useMessages();
-  const client = useApi();
-  const port = useViewSource();
-  const { moduleRoutes } = useBlocks();
+  const offer = useContext(UploadPickContext);
   const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const create = routeFor(moduleRoutes, module, route, 'POST');
-  const finish = routeFor(moduleRoutes, module, complete, 'POST');
-  const createPath = create === null ? null : routePath(client.slug, create, []);
-  if (create === null || finish === null || createPath === null) {
+  if (model === undefined || !model.shown) {
     return null;
   }
-  const finishRoute = finish;
-  const target = createPath;
-
-  const moduleMessage = (document: unknown): string | null => {
-    const { code, detail } = firstError(document);
-    const key = code === null ? null : errorMessageKey(module, code);
-    return key !== null && Object.hasOwn(messages, key) ? t(key) : detail;
-  };
-
-  async function upload(file: File): Promise<void> {
-    setBusy(true);
-    setFailure(null);
-    setDone(null);
-    try {
-      const facts = {
-        name: file.name,
-        size: file.size,
-        declaredType: declaredType(file),
-        sha256: await sha256Hex(file),
-      };
-      const created = await client.moduleRoute({
-        method: 'POST',
-        path: target,
-        headers: { 'content-type': JSON_API, accept: JSON_API, 'idempotency-key': crypto.randomUUID() },
-        body: JSON.stringify({ data: { type, attributes: { ...(attributes ?? {}), ...facts } } }),
-        maxBodyBytes: MAX_ANSWER_BYTES,
-      });
-      const document = parseAnswer(created.body);
-      if (created.status < 200 || created.status > 299) {
-        setFailure({ message: moduleMessage(document) ?? t('blocks.upload.failed') });
-        return;
-      }
-      const id = (document as { data?: { id?: unknown } } | null)?.data?.id;
-      const link = uploadLink(document);
-      const finishPath = routePath(client.slug, finishRoute, [id]);
-      if (link === null || finishPath === null) {
-        setFailure({ message: t('blocks.upload.failed') });
-        return;
-      }
-      if (link.maxBytes !== null && file.size > link.maxBytes) {
-        setFailure({ message: t('blocks.upload.tooLarge') });
-        return;
-      }
-      if (!(await putFile(link, file))) {
-        setFailure({ message: t('blocks.upload.failed') });
-        return;
-      }
-      const completed = await client.moduleRoute({
-        method: 'POST',
-        path: finishPath,
-        headers: { accept: JSON_API, 'idempotency-key': crypto.randomUUID() },
-        maxBodyBytes: MAX_ANSWER_BYTES,
-      });
-      if (completed.status < 200 || completed.status > 299) {
-        setFailure({ message: moduleMessage(parseAnswer(completed.body)) ?? t('blocks.upload.failed') });
-        return;
-      }
-      setDone(t('blocks.upload.done', { name: file.name }));
-      port?.reread();
-    } catch {
-      setFailure({ message: t('blocks.upload.failed') });
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const id = `${testId}-upload`;
+  const label = typeof props.label === 'string' ? props.label : '';
+  const accept = typeof props.accept === 'string' ? props.accept : undefined;
+  const failure =
+    model.failure === null ? null : (model.failure.text ?? t(model.failure.key ?? 'blocks.upload.failed'));
+  const done = model.done === null ? null : (model.done.text ?? t('blocks.upload.done', { name: model.done.name }));
   return (
     <div className="flex flex-col items-start gap-2">
       <input
         ref={input}
-        data-testid={`${testId}-input`}
+        data-testid={`${id}-input`}
         type="file"
         className="sr-only"
         tabIndex={-1}
         aria-hidden
         {...(accept === undefined ? {} : { accept })}
         onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
+          const files = Array.from(event.currentTarget.files ?? []).slice(0, 1);
           event.currentTarget.value = '';
-          if (file !== undefined) {
-            void upload(file);
+          if (files.length > 0 && offer !== null) {
+            offer(files);
+            dispatch('pick');
           }
         }}
       />
-      <Button testId={testId} disabled={busy} aria-busy={busy} onClick={() => input.current?.click()}>
-        {busy ? t('blocks.upload.uploading') : label}
+      <Button
+        testId={id}
+        disabled={model.busy}
+        aria-busy={model.busy}
+        onClick={() => (offer === null ? dispatch('pick') : input.current?.click())}
+      >
+        {model.busy ? t('blocks.upload.uploading') : label}
       </Button>
       {failure === null ? null : (
-        <p role="alert" data-testid={`${testId}-error`} className="text-danger text-sm">
-          {failure.message}
+        <p role="alert" data-testid={`${id}-error`} className="text-danger text-sm">
+          {failure}
         </p>
       )}
       {done === null ? null : (
-        <p role="status" data-testid={`${testId}-done`} className="text-muted-fg text-sm">
+        <p role="status" data-testid={`${id}-done`} className="text-muted-fg text-sm">
           {done}
         </p>
       )}

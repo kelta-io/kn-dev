@@ -118,9 +118,28 @@
             }
           },
           "description": "A reference control: the renderer sends `search {field, text}` and shows `options` (the target's display value); `selectedLabel` is the chosen record's."
+        },
+        "writeOnly": {
+          "type": "boolean",
+          "description": "A write-only text field (spec p2/21 R12): the renderer draws a masked input that the browser never fills (`new-password`)."
+        },
+        "keepsBlank": {
+          "type": "boolean",
+          "description": "On an edit, a blank write-only field keeps its stored value: `required` is false and `placeholder` says so (`blocks.form.keepBlank`)."
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "decimal": {
+          "type": "boolean",
+          "description": "A `number`, `percent`, `integer` or `currency` amount of a decimal-stored field: exact text (a text input with a decimal keypad), never a binary number input."
+        },
+        "hierarchical": {
+          "type": "boolean",
+          "description": "A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search."
         }
       },
-      "description": "One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted."
+      "description": "One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted. `writeOnly`, `keepsBlank` (with `placeholder`), `decimal` and `hierarchical` are present only when true."
     }
   },
   "properties": {
@@ -135,7 +154,26 @@
       "type": "string"
     },
     "error": {
-      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error"
+      "allOf": [
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error"
+        },
+        {
+          "type": "object",
+          "required": [
+            "what"
+          ],
+          "properties": {
+            "what": {
+              "enum": [
+                "record",
+                "collection"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "The failed read: `what` is `collection` when the collection's definition failed (or the form names none), `record` when the record's read failed."
     },
     "title": {
       "type": "string"

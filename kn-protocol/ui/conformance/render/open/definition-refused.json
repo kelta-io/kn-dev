@@ -1,0 +1,188 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "heading"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.page-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "titleTestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": false,
+          "name": "description"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A definition target that admission refuses (kn-dev spec p2/46 R37): a view-wide refusal (here two nodes with one id) draws the root's VIEW_UNAVAILABLE.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "error": {
+                    "code": "VIEW_UNAVAILABLE",
+                    "retryable": false
+                  },
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "error",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "error": {
+              "code": "VIEW_UNAVAILABLE",
+              "retryable": false
+            },
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "error",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "preview": true,
+        "target": {
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "draft",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "acme.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "kept",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "acme.other"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "route",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$route": "title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "draft",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "acme.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          }
+        }
+      },
+      "note": "open a refused draft"
+    }
+  ]
+}

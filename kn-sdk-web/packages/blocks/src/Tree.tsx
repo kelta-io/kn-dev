@@ -1,9 +1,16 @@
 /**
  * `kn.tree` (kn-dev spec p2/42 R1–R8, R17–R25): a tree a `ui-hierarchies` row defines, read a
- * level at a time and drawn as a flat, virtualized row list with the WAI-ARIA tree pattern. The
- * row model is `tree/model.ts` (pure, shared with the native renderers); the reads are
- * `tree/load.ts`; the loaded state is `tree/useTreeData.ts`.
+ * level at a time and drawn as a flat, virtualized row list with the WAI-ARIA tree pattern.
+ *
+ * In a view, `TreeNode` draws the shared core's `render-models/kn.tree.v1` (kn-dev spec p2/46
+ * R25, R51): the core reads, keeps expansion, focus, selection, search and the stored state, and
+ * decides each key; this keeps only the DOM scroll position of the 32 px row window.
+ *
+ * Outside a view (`kn.tree-select`, the hierarchy page, the "Move to…" picker), `Tree` reads
+ * itself: the row model is `tree/model.ts`, the reads `tree/load.ts`, the loaded state
+ * `tree/useTreeData.ts`. Both draw their rows with `TreeRowView`.
  */
+import type { RenderModelTree } from '@kn/protocol';
 import { fieldValue, type JsonApiListDocument, recordPath } from '@kn/sdk';
 import { recordKeys, useApi } from '@kn/sdk/react';
 import { Button, Checkbox, Dialog, ErrorMessage, Icon, Select, Skeleton, useT } from '@kn/ui';
@@ -38,7 +45,7 @@ import {
 } from './tree/model.ts';
 import { initialPreference, type TreePreference, writeTreePreference } from './tree/preferences.ts';
 import { moveField, useTreeData } from './tree/useTreeData.ts';
-import { useStateEntry } from './view-runtime/statePort.ts';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export type TreeSelection = 'none' | 'single' | 'multi' | 'checkbox';
 
@@ -63,11 +70,14 @@ export interface TreeProps {
   /** The `ui-hierarchies` row, by name. */
   readonly hierarchy: string;
   readonly selection?: TreeSelection | undefined;
-  /** The view state entry the selected id is written to (comma-joined ids with multi or checkbox). */
+  /**
+   * In a view, the state entry the core writes the selected id to (comma-joined ids with multi or
+   * checkbox). `Tree` outside a view writes no state: its host takes `onSelect`.
+   */
   readonly state?: string | undefined;
-  /** The view state entry the selected node's level key is written to. */
+  /** In a view, the state entry the core writes the selected node's level key to. */
   readonly levelState?: string | undefined;
-  /** The view state entry the selected node's collection is written to. */
+  /** In a view, the state entry the core writes the selected node's collection to. */
   readonly collectionState?: string | undefined;
   /** Each level's page size (R17), clamped to `query.page-size.max-http`. */
   readonly pageSize?: number | undefined;
@@ -214,9 +224,6 @@ function LoadedTree({
   levels,
   label,
   selection = 'single',
-  state = '',
-  levelState = '',
-  collectionState = '',
   pageSize = DEFAULT_PAGE,
   searchLimit = DEFAULT_PAGE,
   search = true,
@@ -262,9 +269,6 @@ function LoadedTree({
   const [dragging, setDragging] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const typed = useRef<{ text: string; at: number }>({ text: '', at: 0 });
-  const idEntry = useStateEntry(state);
-  const levelEntry = useStateEntry(levelState);
-  const collectionEntry = useStateEntry(collectionState);
 
   // R25: the expanded nodes, the selection and the scroll go to the user's own setting.
   useEffect(() => {
@@ -303,18 +307,9 @@ function LoadedTree({
 
   const levelOf = useCallback((key: string) => levels.find((each) => each.key === levelOfKey(key)), [levels]);
 
-  const emit = useCallback(
-    (payload: TreeSelectPayload | null) => {
-      if (state !== '')
-        idEntry.write(payload === null ? null : selection === 'single' ? payload.id : payload.ids.join(','));
-      if (levelState !== '') levelEntry.write(payload?.level ?? null);
-      if (collectionState !== '') collectionEntry.write(payload?.collection ?? null);
-      onSelect?.(payload);
-    },
-    [state, levelState, collectionState, idEntry, levelEntry, collectionEntry, onSelect, selection],
-  );
+  const emit = useCallback((payload: TreeSelectPayload | null) => onSelect?.(payload), [onSelect]);
 
-  // A restored single selection is announced once, so a host's scope and the view's state see it.
+  // A restored single selection is announced once, so a host's scope sees it.
   const announced = useRef(selectedKey === null);
   useEffect(() => {
     if (announced.current || selection !== 'single' || selectedKey === null) {
@@ -585,7 +580,7 @@ function LoadedTree({
               return (
                 <TreeRowView
                   key={row.key}
-                  row={row}
+                  row={drawn(row)}
                   index={index}
                   id={rowId(index)}
                   testId={testId}
@@ -639,8 +634,40 @@ function LoadedTree({
   );
 }
 
+/** What a row draws: a `tree/model.ts` row's, or a core model row's (`kn.tree.v1` `rows`). */
+interface DrawnRow {
+  readonly key: string;
+  readonly kind: 'node' | 'more' | 'loading' | 'error';
+  readonly depth: number;
+  readonly label?: string | undefined;
+  readonly badge?: string | null | undefined;
+  readonly expanded?: boolean | undefined;
+  readonly hasChildren?: boolean | undefined;
+  readonly loading?: boolean | undefined;
+  readonly setsize?: number | undefined;
+  readonly posinset?: number | undefined;
+}
+
+function drawn(row: TreeRow): DrawnRow {
+  return row.kind === 'node'
+    ? {
+        key: row.key,
+        kind: row.kind,
+        depth: row.depth,
+        label: row.node.label,
+        badge: row.node.badge,
+        expanded: row.expanded,
+        hasChildren: row.hasChildren,
+        loading: row.loading,
+        setsize: row.setsize,
+        posinset: row.posinset,
+      }
+    : { key: row.key, kind: row.kind, depth: row.depth };
+}
+
 interface TreeRowViewProps {
-  readonly row: TreeRow;
+  readonly row: DrawnRow;
+  readonly rowHeight?: number | undefined;
   readonly index: number;
   readonly id: string;
   readonly testId: string;
@@ -659,6 +686,7 @@ interface TreeRowViewProps {
 
 function TreeRowView({
   row,
+  rowHeight = ROW_HEIGHT,
   index,
   id,
   testId,
@@ -675,7 +703,7 @@ function TreeRowView({
   onDrop,
 }: TreeRowViewProps): ReactNode {
   const t = useT();
-  const position = { top: index * ROW_HEIGHT, height: ROW_HEIGHT, paddingInlineStart: (row.depth - 1) * INDENT + 4 };
+  const position = { top: index * rowHeight, height: rowHeight, paddingInlineStart: (row.depth - 1) * INDENT + 4 };
   const base = 'absolute inset-x-0 flex items-center gap-1 px-1 text-sm';
   if (row.kind !== 'node') {
     return (
@@ -764,9 +792,9 @@ function TreeRowView({
           }}
         />
       )}
-      <span className="truncate">{row.node.label}</span>
-      {row.node.badge !== undefined && (
-        <span className="rounded bg-muted px-1 text-xs text-fg-muted">{row.node.badge}</span>
+      <span className="truncate">{row.label}</span>
+      {row.badge !== undefined && row.badge !== null && (
+        <span className="rounded bg-muted px-1 text-xs text-fg-muted">{row.badge}</span>
       )}
       {row.loading && <Icon name="loader" className="size-3 animate-spin text-fg-muted" />}
     </div>
@@ -825,5 +853,242 @@ function MoveDialog({
         testId={`${testId}-tree`}
       />
     </Dialog>
+  );
+}
+
+type ReadyTree = Required<RenderModelTree>;
+type ModelRow = ReadyTree['rows'][number];
+
+/** The keys the tree pattern takes; a printable character is type-ahead (R19). */
+const TREE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' ', '*']);
+
+/**
+ * `kn.tree` in a view: draws `render-models/kn.tree.v1` and sends `key {key}`, `toggle {key}`,
+ * `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and
+ * `$retry`. The core's `scrollTop` moves the list only when the core moved it (focus by key, a
+ * restored state), never back over the user's own scroll.
+ */
+export function TreeNode({
+  testId: nodeTestId,
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelTree>): ReactNode {
+  const t = useT();
+  const testId = `${nodeTestId}-tree`;
+  const id = useId();
+  const list = useRef<HTMLDivElement>(null);
+  // The last scroll this list reported: the core's echo of it is not a move of its own.
+  const reported = useRef<number | null>(null);
+  const [dragging, setDragging] = useState<ModelRow | null>(null);
+  const [moving, setMoving] = useState<ModelRow | null>(null);
+  const hierarchy = typeof props.hierarchy === 'string' ? props.hierarchy : '';
+  const height = typeof props.height === 'number' ? props.height : DEFAULT_HEIGHT;
+  const searchLimit = typeof props.searchLimit === 'number' ? props.searchLimit : DEFAULT_PAGE;
+  const breadcrumbs = props.breadcrumbs === true;
+  const scrollTop = model?.scrollTop ?? 0;
+  const count = model?.count ?? 0;
+  const rowHeight = model?.rowHeight ?? ROW_HEIGHT;
+
+  useEffect(() => {
+    const element = list.current;
+    if (element === null || count * rowHeight < scrollTop) {
+      return;
+    }
+    if (reported.current !== null && Math.abs(reported.current - scrollTop) < 1) {
+      return;
+    }
+    reported.current = null;
+    if (Math.abs(element.scrollTop - scrollTop) >= 1) {
+      element.scrollTop = scrollTop;
+    }
+  }, [scrollTop, count, rowHeight]);
+
+  if (model === undefined || model.data === 'pending') {
+    return <Skeleton className="h-8 w-full" data-testid={`${testId}-loading`} />;
+  }
+  if (model.data === 'missing') {
+    return (
+      <p role="alert" data-testid={`${testId}-missing`}>
+        {t('blocks.tree.missing', { name: hierarchy })}
+      </p>
+    );
+  }
+  if (model.data === 'error') {
+    return (
+      <ErrorMessage
+        title={t('blocks.tree.loadError')}
+        onRetry={() => dispatch('$retry')}
+        retryLabel={t('blocks.tree.retry')}
+        testId={`${testId}-error`}
+      />
+    );
+  }
+  const ready = model as ReadyTree;
+  const { rows, search, label } = ready;
+  const searching = search !== null;
+  const searchPending = search?.status === 'pending';
+  const focused = rows.find((row) => row.focused);
+  const rowId = (index: number) => `${id}-row-${index}`;
+  const canDrop = (from: ModelRow, to: ModelRow) =>
+    from.key !== to.key && to.kind === 'node' && (from.moveLevels ?? []).includes(to.level ?? '');
+  const moveError = ready.moveError;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const printable = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (!TREE_KEYS.has(event.key) && !printable) {
+      return;
+    }
+    if (TREE_KEYS.has(event.key)) {
+      event.preventDefault();
+    }
+    dispatch('key', { key: event.key });
+  };
+
+  return (
+    <section className="flex min-w-0 flex-col gap-2" data-testid={testId} aria-label={label}>
+      {(ready.searchable || ready.presets.length > 0) && (
+        <div className="flex flex-wrap items-end gap-2">
+          {ready.searchable && (
+            <SearchBox
+              label={t('blocks.tree.search', { tree: label })}
+              onSearch={(term) => dispatch('search', { term })}
+              testId={`${testId}-search`}
+            />
+          )}
+          {ready.presets.length > 0 && (
+            <Select
+              aria-label={t('blocks.tree.preset')}
+              options={[
+                { value: '', label: t('blocks.tree.all') },
+                ...ready.presets.map((each) => ({ value: each.key, label: each.label })),
+              ]}
+              value={ready.presets.find((each) => each.chosen)?.key ?? ''}
+              onValueChange={(value) => dispatch('preset', { key: value === '' ? null : value })}
+              testId={`${testId}-preset`}
+            />
+          )}
+        </div>
+      )}
+      {breadcrumbs && ready.path.length > 0 && (
+        <nav aria-label={t('blocks.tree.path')} data-testid={`${testId}-breadcrumbs`}>
+          <ol className="flex flex-wrap items-center gap-1 text-sm">
+            {ready.path.map((crumb, index) => (
+              <li key={crumb.key} className="flex items-center gap-1">
+                {index > 0 && <Icon name="chevron-right" className="size-3 text-fg-muted" />}
+                {index === ready.path.length - 1 ? (
+                  <span aria-current="location">{crumb.label}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="underline"
+                    data-testid={`${testId}-crumb-${index}`}
+                    onClick={() => dispatch('activate', { key: crumb.key })}
+                  >
+                    {crumb.label}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      {search?.truncated === true && (
+        <p role="status" className="text-sm text-fg-muted" data-testid={`${testId}-truncated`}>
+          {t('blocks.tree.truncated', { count: searchLimit })}
+        </p>
+      )}
+      {moveError !== null && (
+        <p role="alert" className="text-sm text-danger" data-testid={`${testId}-move-error`}>
+          {moveError.code === 'HIERARCHY_CYCLE'
+            ? t('blocks.tree.cycle')
+            : moveError.text === ''
+              ? t('blocks.tree.moveError')
+              : moveError.text}
+        </p>
+      )}
+      {ready.reparent && focused?.kind === 'node' && focused.movable === true && (
+        <div>
+          <Button size="sm" variant="secondary" onClick={() => setMoving(focused)} testId={`${testId}-move`}>
+            {t('blocks.tree.moveTo', { label: focused.label ?? focused.key })}
+          </Button>
+        </div>
+      )}
+      {search?.status === 'error' ? (
+        <ErrorMessage
+          title={t('blocks.tree.loadError')}
+          onRetry={() => dispatch('$retry')}
+          retryLabel={t('blocks.tree.retry')}
+          testId={`${testId}-error`}
+        />
+      ) : searching && !searchPending && rows.every((row) => row.kind !== 'node') ? (
+        <p data-testid={`${testId}-no-matches`}>{t('blocks.tree.noMatches')}</p>
+      ) : !searching && ready.count === 0 ? (
+        <p data-testid={`${testId}-empty`}>{t('blocks.tree.empty')}</p>
+      ) : (
+        <div
+          ref={list}
+          role="tree"
+          aria-label={label}
+          aria-multiselectable={ready.selection === 'multi' || ready.selection === 'checkbox' ? true : undefined}
+          aria-activedescendant={focused === undefined ? undefined : rowId(focused.index)}
+          aria-busy={searchPending || undefined}
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onScroll={(event) => {
+            const top = event.currentTarget.scrollTop;
+            reported.current = top;
+            dispatch('scroll', { top });
+          }}
+          className="relative overflow-auto rounded-md border border-border focus-visible:outline-2 focus-visible:outline-ring"
+          style={{ height }}
+          data-testid={`${testId}-rows`}
+        >
+          <div className="relative" style={{ height: ready.count * rowHeight }}>
+            {rows.map((row) => (
+              <TreeRowView
+                key={row.key}
+                row={row}
+                rowHeight={rowHeight}
+                index={row.index}
+                id={rowId(row.index)}
+                testId={testId}
+                focused={row.focused}
+                selection={ready.selection}
+                selected={row.kind === 'node' && row.selected === true}
+                check={row.check ?? null}
+                draggable={row.movable === true}
+                dropTarget={dragging !== null && canDrop(dragging, row)}
+                onToggle={() => dispatch('toggle', { key: row.key })}
+                onActivate={() => dispatch('activate', { key: row.key })}
+                onDragStart={() => setDragging(row)}
+                onDragEnd={() => setDragging(null)}
+                onDrop={() => {
+                  if (dragging !== null && canDrop(dragging, row)) {
+                    dispatch('move', { key: dragging.key, target: row.key });
+                  }
+                  setDragging(null);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      {moving !== null && (
+        <MoveDialog
+          hierarchy={hierarchy}
+          node={moving.key}
+          label={moving.label ?? moving.key}
+          targets={moving.moveLevels ?? []}
+          onClose={() => setMoving(null)}
+          onMove={(target) => {
+            const key = moving.key;
+            setMoving(null);
+            dispatch('move', { key, target });
+          }}
+          testId={`${testId}-move-dialog`}
+        />
+      )}
+    </section>
   );
 }

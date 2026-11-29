@@ -1,79 +1,98 @@
-import { I18nProvider } from '@kn/ui';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { FakeBlocks, sampleServer } from '../testing/harness.tsx';
-import { MESSAGES } from '../testing/render.tsx';
-import { StaticSources } from '../testing/sources.tsx';
-import { IntervalTree } from './IntervalTree.tsx';
-import { layout, ticks } from './tree.ts';
+/** `kn.interval-tree` in a view, through the shared core (kn-dev spec p4/16 G6, p2/46 R25). */
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { apiAnswer, moduleAnswer, moduleHttp } from '../module-route-button/coreModules.ts';
+import { component, renderCoreView } from '../testing/coreView.tsx';
+import { createViewRegistry } from '../view-runtime/registry.tsx';
+import { IntervalTreeNode } from './IntervalTree.tsx';
 
-afterEach(cleanup);
-
-const PATHS = { id: ['id'], parent: ['parentId'], start: ['start'], duration: ['duration'], label: ['name'] };
 const SPANS = [
   { id: 'c', parentId: 'a', name: 'query', start: 100, duration: 200 },
   { id: 'a', name: 'request', start: 0, duration: 400 },
   { id: 'b', parentId: 'a', name: 'auth', start: 10, duration: 50 },
   { id: 'd', parentId: 'c', name: 'pool', start: 110, duration: 10 },
-];
+].map(({ id, ...attributes }) => ({ type: 'spans', id, attributes }));
 
-describe('kn.interval-tree (kn-dev spec p4/16 G6)', () => {
-  it('nesting', () => {
-    const { rows } = layout(SPANS, PATHS);
-    expect(rows.map((row) => [row.id, row.depth])).toEqual([
-      ['a', 0],
-      ['b', 1],
-      ['c', 1],
-      ['d', 2],
-    ]);
-    // An unknown parent is a root; a cycle is broken at the row; a row without a start is left out.
-    const odd = layout(
-      [
-        { id: 'x', parentId: 'gone', start: 0, duration: 10 },
-        { id: 'p', parentId: 'q', start: 1, duration: 1 },
-        { id: 'q', parentId: 'p', start: 2, duration: 1 },
-        { id: 'n', duration: 3 },
-      ],
-      PATHS,
-    );
-    expect(odd.rows.map((row) => row.id).sort()).toEqual(['p', 'q', 'x']);
-    expect(odd.rows.every((row) => Number.isFinite(row.left))).toBe(true);
-  });
+const PATHS = {
+  id: ['id'],
+  parent: ['attributes', 'parentId'],
+  start: ['attributes', 'start'],
+  duration: ['attributes', 'duration'],
+  label: ['attributes', 'name'],
+};
 
-  it('axis', () => {
-    const { rows, span } = layout(SPANS, PATHS);
-    expect(span).toBe(400);
-    expect(ticks(span)).toEqual([0, 100, 200, 300, 400]);
-    const query = rows.find((row) => row.id === 'c');
-    expect(query?.left).toBe(25);
-    expect(query?.width).toBe(50);
-    // Date-time starts read as milliseconds.
-    const timed = layout(
-      [
-        { id: 'a', start: '2026-11-27T10:00:00.000Z', duration: 1000 },
-        { id: 'b', parentId: 'a', start: '2026-11-27T10:00:00.500Z', duration: 500 },
-      ],
-      PATHS,
-    );
-    expect(timed.rows.map((row) => row.left)).toEqual([0, 50]);
-  });
+function registry() {
+  const base = createViewRegistry();
+  const entry = base.get('kn.interval-tree');
+  if (entry === undefined) throw new Error('kn.interval-tree is not compiled');
+  return new Map([...base, ['kn.interval-tree', { ...entry, Component: IntervalTreeNode as never }]]);
+}
 
-  it('select', () => {
-    render(
-      <I18nProvider messages={MESSAGES}>
-        <FakeBlocks server={sampleServer()}>
-          <StaticSources sources={{ spans: { data: SPANS, meta: null, error: null } }}>
-            <IntervalTree source="spans" select="span" title="Spans" />
-          </StaticSources>
-        </FakeBlocks>
-      </I18nProvider>,
-    );
-    const rows = screen.getAllByTestId('interval-tree-row');
+async function mount(rows: unknown[] | null, props: Record<string, unknown> = {}) {
+  const definition = {
+    state: { span: { default: null, schema: { type: ['string', 'null'], maxLength: 64 } } },
+    sources: {
+      spans: { kind: 'query', collection: 'spans', pageSize: 50, select: ['name', 'parentId', 'start', 'duration'] },
+    },
+    nodes: [component('trace', 'kn.interval-tree', { source: 'spans', title: 'Spans', ...PATHS, ...props })],
+  };
+  const http = moduleHttp(
+    definition,
+    () => moduleAnswer(404, undefined),
+    (effect) =>
+      effect.path === '/api/spans'
+        ? rows === null
+          ? apiAnswer(500, { errors: [{ status: '500' }] })
+          : apiAnswer(200, { data: rows, links: {} })
+        : undefined,
+  );
+  const harness = await renderCoreView({ definition, registry: registry(), host: { http: http.http } });
+  return { ...harness, reads: http.reads };
+}
+
+describe('kn.interval-tree (view)', () => {
+  it('draws the rows nested in tree order, with the axis and the durations', async () => {
+    await mount(SPANS, { select: 'span' });
+    const rows = await screen.findAllByTestId('view-node-trace-tree-row');
     expect(rows.map((row) => row.dataset.depth)).toEqual(['0', '1', '1', '2']);
+    const bars = screen.getAllByTestId('view-node-trace-tree-bar');
+    expect(bars[2]?.style.left).toBe('25%');
+    expect(bars[2]?.style.width).toBe('50%');
     const button = rows[2]?.querySelector('button') as HTMLButtonElement;
-    expect(button.getAttribute('aria-label')).toBe('query, 200 ms');
-    fireEvent.click(button);
+    // The core's duration text (the harness draws it in the fixture locale).
+    expect(button.getAttribute('aria-label')).toMatch(/^query, .*200.* ms$/);
+    expect(screen.getByTestId('view-node-trace-tree-axis').textContent).toMatch(/400.* ms/);
+    expect(screen.getByRole('list').getAttribute('aria-label')).toBe('Spans');
+  });
+
+  it('a click selects the row', async () => {
+    const harness = await mount(SPANS, { select: 'span' });
+    const rows = await screen.findAllByTestId('view-node-trace-tree-row');
+    const button = rows[2]?.querySelector('button') as HTMLButtonElement;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(button);
+    await harness.settle();
     expect(button.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('interval-tree-axis').textContent).toContain('400 ms');
+  });
+
+  it('without select the rows are not buttons one can press', async () => {
+    await mount(SPANS);
+    const rows = await screen.findAllByTestId('view-node-trace-tree-row');
+    expect(rows[0]?.querySelector('button')?.disabled).toBe(true);
+  });
+
+  it('says when there are no rows', async () => {
+    await mount([]);
+    expect(await screen.findByTestId('view-node-trace-tree-empty')).toBeTruthy();
+  });
+
+  it('a failed read retries', async () => {
+    const harness = await mount(null);
+    expect(await screen.findByTestId('view-node-trace-tree-error')).toBeTruthy();
+    const before = harness.reads.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await harness.settle();
+    expect(harness.reads.length).toBeGreaterThan(before);
   });
 });

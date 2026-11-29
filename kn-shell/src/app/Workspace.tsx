@@ -149,12 +149,15 @@ export function Workspace({
       addMessages: catalog.add,
       replaceMessages: catalog.replace,
       messageText: messageResolver(catalog.messages),
+      messages: catalog.messages,
+      messagesChanged: catalog.subscribe,
       messagesVersion: loads.messagesVersion,
       safeMode: loads.safeMode,
       safeModeAvailable: loads.safeModeAvailable,
       managedByGit: loads.managedByGit,
       home: loads.home,
       moduleRoutes: loads.moduleRoutes,
+      manifestDocument: loads.document,
       enterSafeMode: () => deps.navigation.assign(safeModeUrl(true)),
       exitSafeMode: () => {
         forgetSafeMode(deps.sessionStorage);

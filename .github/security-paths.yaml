@@ -327,6 +327,9 @@ paths:
   - path: /kn-shell/src/pages/viewBlocks.ts
     spec: rule 10
     reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/src/views/CoreRuntimeProvider.tsx
+    spec: p2/46
+    reason: "the shell's host of the shared UI core: which requests, external URLs and file saves the core's effects reach (R60)"
   - path: /kn-shell/src/router/recordActions.tsx
     spec: rule 10
     reason: "kn-shell security path (rule 10)"

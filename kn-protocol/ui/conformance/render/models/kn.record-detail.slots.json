@@ -268,7 +268,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.record-detail with its slots filled (kn-dev spec p2/34 R4–R9, p2/46 R25, R27): each block in the slots reads the detail's record, never its own. kn.record-header shows the title fields joined and the meta fields' display text; kn.record-section shows its fields, two columns, and collapses (written to ui.layout.collapsed under <view>/<node> by read-modify-write); kn.record-field takes the view's label, edits inline through the detail (PATCH with If-Match) and shows an unknown field as an error; kn.related-list reads its children by filter[item][eq] with its own sort and limit once the record is known. A section in the tabs slot is a tab; the rail shows because a field in it shows. The definition's own related lists stay out while the body slot is filled.",
+  "description": "kn.record-detail with its slots filled (kn-dev spec p2/34 R4–R9, p2/46 R25, R27): each block in the slots reads the detail's record, never its own. kn.record-header shows the title fields joined and the meta fields' display text; kn.record-section shows its fields, two columns, and collapses (written to ui.layout.collapsed under <view>/<node> by read-modify-write); kn.record-field takes the view's label, edits inline through the detail (PATCH with If-Match) and shows an unknown field as an error; kn.related-list reads its children by filter[item][eq] with its own sort and limit once the record is known. A section in the tabs slot is a tab; the rail shows because a field in it shows. The definition's own related lists stay out while the body slot is filled. A `tabs` section whose children are all sections is a group: the detail lists it in `relatedGroups` (not a tab), the group's model offers its sections as `groupTabs` (`groupTab {name}`), each a tab panel.",
   "manifest": {
     "messages": {
       "blocks.conflict.description": "Someone saved this record after you opened it.",
@@ -777,6 +777,100 @@
                               "status": "ready",
                               "testId": "view-node-more",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Related",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "related",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "collapsed": false,
+                                "columns": 2,
+                                "groupTab": "g-one",
+                                "groupTabs": [
+                                  {
+                                    "label": "One",
+                                    "name": "g-one"
+                                  },
+                                  {
+                                    "label": "Two",
+                                    "name": "g-two"
+                                  }
+                                ],
+                                "shows": false,
+                                "title": "Related",
+                                "toggleLabel": "Collapse Related"
+                              },
+                              "props": {
+                                "title": "Related"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "label": "One",
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "g-one",
+                                    "key": "kn.record-section",
+                                    "kind": "component",
+                                    "model": {
+                                      "columns": 2,
+                                      "shows": false,
+                                      "tab": "g-one",
+                                      "title": "One"
+                                    },
+                                    "props": {
+                                      "title": "One"
+                                    },
+                                    "slots": {
+                                      "children": []
+                                    },
+                                    "status": "ready",
+                                    "testId": "view-node-g-one",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "label": "Two",
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "g-two",
+                                    "key": "kn.record-section",
+                                    "kind": "component",
+                                    "model": {
+                                      "columns": 2,
+                                      "shows": false,
+                                      "tab": "g-two",
+                                      "title": "Two"
+                                    },
+                                    "props": {
+                                      "title": "Two"
+                                    },
+                                    "slots": {
+                                      "children": []
+                                    },
+                                    "status": "ready",
+                                    "testId": "view-node-g-two",
+                                    "version": "1.0.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-related",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -1040,6 +1134,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -1199,6 +1387,46 @@
                                   },
                                   "slots": {},
                                   "type": "kn.record-field"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "related",
+                            "kind": "component",
+                            "props": {
+                              "title": "Related"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "g-one",
+                                  "kind": "component",
+                                  "props": {
+                                    "title": "One"
+                                  },
+                                  "slots": {
+                                    "children": []
+                                  },
+                                  "type": "kn.record-section"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "g-two",
+                                  "kind": "component",
+                                  "props": {
+                                    "title": "Two"
+                                  },
+                                  "slots": {
+                                    "children": []
+                                  },
+                                  "type": "kn.record-section"
                                 }
                               ]
                             },
@@ -1496,6 +1724,100 @@
                         },
                         "status": "ready",
                         "testId": "view-node-more",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
                         "version": "1.0.0"
                       }
                     ]
@@ -1836,6 +2158,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -1953,6 +2369,18 @@
               {
                 "id": "detail",
                 "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "items"
+              },
+              {
+                "id": "detail",
+                "op": "add",
                 "path": "/model/edit",
                 "value": {
                   "label": "Edit",
@@ -1964,6 +2392,18 @@
                     "route": "items.edit"
                   }
                 }
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/etag",
+                "value": "W/\"1\""
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": null
               },
               {
                 "id": "detail",
@@ -2017,9 +2457,46 @@
               },
               {
                 "id": "detail",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "amount": 1234.5,
+                    "code": "A-1",
+                    "createdAt": "2026-11-01T09:30:00Z",
+                    "name": "Alpha"
+                  },
+                  "id": "r1",
+                  "relationships": {
+                    "owner": {
+                      "data": {
+                        "id": "u7",
+                        "type": "users"
+                      }
+                    }
+                  },
+                  "type": "items"
+                }
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/relatedGroups",
+                "value": [
+                  "related"
+                ]
+              },
+              {
+                "id": "detail",
                 "op": "replace",
                 "path": "/model/status",
                 "value": "ready"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
               },
               {
                 "id": "detail",
@@ -2038,6 +2515,12 @@
                 "op": "add",
                 "path": "/model/title",
                 "value": "Alpha"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
               },
               {
                 "id": "f-name",
@@ -2274,6 +2757,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -2284,6 +2769,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -2304,10 +2791,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "details",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -2584,6 +3094,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -2693,6 +3297,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -2703,6 +3309,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -2723,10 +3331,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "details",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -3003,6 +3634,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -3126,6 +3851,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -3136,6 +3863,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -3156,10 +3885,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "details",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -3437,6 +4189,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -3568,6 +4414,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -3578,6 +4426,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -3598,10 +4448,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "details",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -3901,6 +4774,100 @@
                         },
                         "status": "ready",
                         "testId": "view-node-more",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
                         "version": "1.0.0"
                       }
                     ]
@@ -3994,6 +4961,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -4004,6 +4973,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -4024,10 +4995,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -4328,6 +5322,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -4404,6 +5492,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -4414,6 +5504,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -4434,10 +5526,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -4745,6 +5860,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -4812,6 +6021,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -4822,6 +6033,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -4842,10 +6055,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -5153,6 +6389,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -5249,6 +6579,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -5259,6 +6591,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -5279,10 +6613,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -5590,6 +6947,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -5676,6 +7127,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -5686,6 +7139,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -5706,10 +7161,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha"
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -6010,6 +7488,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -6106,6 +7678,18 @@
               {
                 "id": "detail",
                 "op": "replace",
+                "path": "/model/etag",
+                "value": "W/\"2\""
+              },
+              {
+                "id": "detail",
+                "op": "replace",
+                "path": "/model/record/attributes/name",
+                "value": "Alpha 2"
+              },
+              {
+                "id": "detail",
+                "op": "replace",
                 "path": "/model/title",
                 "value": "Alpha 2"
               },
@@ -6147,6 +7731,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -6157,6 +7743,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -6177,10 +7765,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha 2"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha 2"
+                    "title": "Alpha 2",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -6480,6 +8091,100 @@
                         },
                         "status": "ready",
                         "testId": "view-node-more",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
                         "version": "1.0.0"
                       }
                     ]
@@ -6571,6 +8276,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -6581,6 +8288,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -6601,10 +8310,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha 2"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha 2"
+                    "title": "Alpha 2",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -6904,6 +8636,100 @@
                         },
                         "status": "ready",
                         "testId": "view-node-more",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
                         "version": "1.0.0"
                       }
                     ]
@@ -7023,6 +8849,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -7033,6 +8861,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -7053,10 +8883,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha 2"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha 2"
+                    "title": "Alpha 2",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -7356,6 +9209,100 @@
                         },
                         "status": "ready",
                         "testId": "view-node-more",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
                         "version": "1.0.0"
                       }
                     ]
@@ -7438,6 +9385,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -7448,6 +9397,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -7468,10 +9419,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha 2"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha 2"
+                    "title": "Alpha 2",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -7771,6 +9745,100 @@
                         },
                         "status": "ready",
                         "testId": "view-node-more",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
                         "version": "1.0.0"
                       }
                     ]
@@ -7846,6 +9914,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -7856,6 +9926,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "groups": [
                       {
                         "label": "Details",
@@ -7876,10 +9948,33 @@
                     "menuLabel": "More actions",
                     "rail": true,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha 2"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "relatedGroups": [
+                      "related"
+                    ],
                     "status": "ready",
+                    "systemCollection": false,
                     "tab": "more",
                     "tabsLabel": "blocks.detail.tabs",
-                    "title": "Alpha 2"
+                    "title": "Alpha 2",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -8180,6 +10275,100 @@
                         "status": "ready",
                         "testId": "view-node-more",
                         "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Related",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "related",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "groupTab": "g-one",
+                          "groupTabs": [
+                            {
+                              "label": "One",
+                              "name": "g-one"
+                            },
+                            {
+                              "label": "Two",
+                              "name": "g-two"
+                            }
+                          ],
+                          "shows": false,
+                          "title": "Related",
+                          "toggleLabel": "Collapse Related"
+                        },
+                        "props": {
+                          "title": "Related"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-one",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-one",
+                                "title": "One"
+                              },
+                              "props": {
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-one",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Two",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-two",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-two",
+                                "title": "Two"
+                              },
+                              "props": {
+                                "title": "Two"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-related",
+                        "version": "1.0.0"
                       }
                     ]
                   },
@@ -8226,6 +10415,36 @@
         }
       },
       "note": "the PATCH answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related",
+                "op": "replace",
+                "path": "/model/groupTab",
+                "value": "g-two"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "groupTab",
+        "node": "related",
+        "payload": {
+          "name": "g-two"
+        },
+        "session": "s1"
+      },
+      "note": "the group's second tab"
     }
   ]
 }

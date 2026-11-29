@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
+import { CORE_WASM } from './src/views/coreWasm.ts';
+
+// The shared core's committed WASM (kn-dev spec p2/46): jsdom cannot fetch the module's own URL.
+CORE_WASM.bytes = readFileSync(resolve(__dirname, '../kn-sdk-web/packages/ui-core/wasm/kn_ui_core_wasm_bg.wasm'));
 
 afterEach(() => {
   cleanup();

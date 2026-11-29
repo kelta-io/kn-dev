@@ -1,6 +1,6 @@
 // `kn.wizard` and `kn.wizard-step` (spec p2/41, were the collection wizard page; spec p1/11 →
 // Collection wizard, R18, C9). The wizard holds the draft in block context (`context.tsx`) and the
-// host's draft port (`form.draft`), so a close keeps what was typed; its `steps` slot holds
+// host's draft port (`useNodeDraft`), so a close keeps what was typed; its `steps` slot holds
 // `kn.wizard-step`s, each a `title` and one slot. A step whose `requiresCreate` collection the caller
 // cannot create is left out (the Authorization step, kn-dev spec p2/04 R15). Next is disabled only by
 // the current step's client checks; the last step runs the `submit` action. A refused create goes
@@ -8,7 +8,7 @@
 // (finding 16). Route names come from props: `cancelRoute`, `doneRoute` (opened with `{id}`), and
 // `relatedRoute` (a profile whose grant failed, with `{id}`).
 import { RouteLink } from '@kn/blocks';
-import type { ViewComponentProps } from '@kn/blocks/view-runtime';
+import { useNodeDraft, type ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi, useFieldTypes } from '@kn/sdk/react';
 import { useNavigation, usePermissions } from '@kn/shell-api';
 import { Button, buttonVariants, Section, Stepper, useT } from '@kn/ui';
@@ -27,8 +27,9 @@ interface Created {
   readonly failed: readonly { readonly id: string; readonly name: string }[];
 }
 
-export function Wizard({ props, slots, form }: ViewComponentProps): ReactNode {
+export function Wizard({ props, slots, nodeId }: ViewComponentProps): ReactNode {
   const t = useT();
+  const form = useNodeDraft(nodeId);
   const client = useApi();
   const types = useFieldTypes();
   const navigation = useNavigation();

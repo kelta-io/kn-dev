@@ -1,0 +1,167 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "heading"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.page-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "titleTestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": false,
+          "name": "description"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A component target whose props fail the key's contract (kn-dev spec p2/46 R37, R26): the node `page` draws VIEW_PROPS_INVALID, never a refused session.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "heading",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "error": {
+                          "code": "VIEW_PROPS_INVALID",
+                          "retryable": true
+                        },
+                        "events": [],
+                        "id": "page",
+                        "key": "kn.page-header",
+                        "kind": "component",
+                        "props": {},
+                        "slots": {},
+                        "status": "error",
+                        "testId": "view-node-page",
+                        "version": "1.1.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "heading",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "error": {
+                    "code": "VIEW_PROPS_INVALID",
+                    "retryable": true
+                  },
+                  "events": [],
+                  "id": "page",
+                  "key": "kn.page-header",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "error",
+                  "testId": "view-node-page",
+                  "version": "1.1.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "target": {
+          "component": {
+            "key": "kn.page-header",
+            "props": {
+              "title": 7
+            }
+          }
+        }
+      },
+      "note": "props that fail the contract: the node's status"
+    }
+  ]
+}

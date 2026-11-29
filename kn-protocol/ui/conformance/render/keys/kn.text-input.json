@@ -423,7 +423,8 @@
                           "label": "Name"
                         },
                         "model": {
-                          "value": null
+                          "value": null,
+                          "maxLength": 40
                         },
                         "slots": {},
                         "events": [],
@@ -612,7 +613,8 @@
                     "label": "Name"
                   },
                   "model": {
-                    "value": null
+                    "value": null,
+                    "maxLength": 40
                   },
                   "slots": {},
                   "events": [],

@@ -12,6 +12,11 @@ use crate::json::object;
 pub(crate) const REQUEST_TIMEOUT_MS: u64 = 30_000;
 /// An app view waits this long for its watch's ack.
 pub(crate) const ACK_TIMEOUT_MS: u64 = 5_000;
+/// How long a safe-mode view stays drawn while its re-admission is uncertain (kn-dev spec p2/41
+/// D10; kn-shell's `READMIT_BOUND_MS`).
+pub(crate) const READMIT_BOUND_MS: u64 = 10_000;
+/// The first wait before a re-admission that failed in passing reads again; each next one doubles.
+pub(crate) const READMIT_BACKOFF_MS: u64 = 500;
 /// An `upload`'s timeout: one file's `PUT` straight to the store, which takes longer than a read.
 pub(crate) const UPLOAD_TIMEOUT_MS: u64 = 600_000;
 
@@ -109,6 +114,11 @@ pub(crate) enum TimerCont {
     },
     Guard {
         http: u64,
+    },
+    /// A safe-mode view's re-admission (R37): its recheck tick, its backoff or its bound; the
+    /// session knows which by the timer's id.
+    Readmit {
+        session: u64,
     },
     /// A block's own delay (kn.tree's 800 ms before it stores its state).
     Block {

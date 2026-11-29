@@ -1,10 +1,13 @@
+import type { RenderModelRecordDetailField, RenderModelRecordField } from '@kn/protocol';
 import type { CollectionSchemaField } from '@kn/sdk';
-import { cn, ErrorMessage, useT } from '@kn/ui';
-import { type ReactNode, useContext } from 'react';
+import { Button, cn, ErrorMessage, Icon, useT, VisuallyHidden } from '@kn/ui';
+import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useContext, useEffect, useRef } from 'react';
+import { CoreFieldControl } from './CoreFieldControl.tsx';
 import { useBlocks } from './context.tsx';
 import { fieldLabel, fieldVisibility } from './fields.ts';
 import { RecordFieldBody } from './RecordDetail.tsx';
-import { RecordContext, spanClass } from './record-page.tsx';
+import { ModelValue, RecordContext, spanClass } from './record-page.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RecordFieldProps {
   /** The field's name in the record's collection. */
@@ -62,5 +65,156 @@ export function RecordField({
         {help === undefined ? null : <p className="m-0 text-muted-fg text-xs">{help}</p>}
       </dd>
     </dl>
+  );
+}
+
+/**
+ * `kn.record-field` in a view (kn-dev spec p2/46 R27): the core's model of one field of the
+ * nearest detail's record. The inline edit's events go to this node; the detail carries them out.
+ */
+export function RecordFieldNode({ model, dispatch }: ViewComponentProps<RenderModelRecordField>): ReactNode {
+  if (model?.status === 'unknown') {
+    return <ErrorMessage testId="record-field-unknown" title={model.errorText} />;
+  }
+  if (model?.status !== 'ready') {
+    return null;
+  }
+  return (
+    <dl
+      data-testid={`record-field-${model.field}`}
+      className={cn('kn-record-field m-0 flex min-w-0 flex-col gap-1', spanClass(model.span))}
+    >
+      <dt className="font-medium text-muted-fg text-xs">{model.label}</dt>
+      <dd className="m-0 min-w-0 text-fg">
+        <InlineFieldView field={model} dispatch={dispatch} />
+        {model.help === null ? null : <p className="m-0 text-muted-fg text-xs">{model.help}</p>}
+      </dd>
+    </dl>
+  );
+}
+
+/**
+ * One field's value and inline edit, from the core's field model (spec p1/11 → Record detail,
+ * C10). Display: a button with the value. Edit: the field's control; Enter (Ctrl+Enter in a
+ * multi-line control) or leaving it sends `commitField`, Escape `cancelField`. Every event names
+ * the field, so the detail's own list and a `kn.record-field` send the same.
+ */
+export function InlineFieldView({
+  field,
+  dispatch,
+}: {
+  readonly field: RenderModelRecordDetailField;
+  readonly dispatch: (name: string, payload?: unknown) => void;
+}): ReactNode {
+  const name = field.field;
+  const testId = `inline-field-${name}`;
+  const send = useCallback(
+    (event: string, payload: Record<string, unknown> = {}) => dispatch(event, { field: name, ...payload }),
+    [dispatch, name],
+  );
+  if (!field.editable) {
+    return (
+      <div className="min-[480px]:py-1">
+        <ModelValue value={field.value} />
+      </div>
+    );
+  }
+  const label = field.editLabel ?? field.label;
+  if (field.editing !== undefined) {
+    return <InlineEditor field={field} editing={field.editing} testId={testId} send={send} />;
+  }
+  if (field.value.link !== undefined) {
+    return (
+      <div data-testid={testId} className="flex items-center gap-2">
+        <ModelValue value={field.value} />
+        <Button variant="ghost" size="icon" aria-label={label} onClick={() => send('editField')}>
+          <Icon name="pencil" />
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div data-testid={testId}>
+      <button
+        type="button"
+        onClick={() => send('editField')}
+        className="group flex w-full items-start justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:-mx-2"
+      >
+        <ModelValue value={field.value} linked={false} />
+        <Icon
+          name="pencil"
+          className="size-4 shrink-0 text-muted-fg opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+        />
+        <VisuallyHidden>{label}</VisuallyHidden>
+      </button>
+    </div>
+  );
+}
+
+function InlineEditor({
+  field,
+  editing,
+  testId,
+  send,
+}: {
+  readonly field: RenderModelRecordDetailField;
+  readonly editing: NonNullable<RenderModelRecordDetailField['editing']>;
+  readonly testId: string;
+  readonly send: (event: string, payload?: Record<string, unknown>) => void;
+}): ReactNode {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    root.current?.querySelector<HTMLElement>('input, textarea, select, [contenteditable="true"], button')?.focus();
+  }, []);
+  const control = {
+    status: 'ready' as const,
+    field: field.field,
+    label: field.label,
+    renderer: editing.renderer,
+    value: editing.value,
+    error: editing.error,
+    required: false,
+    help: null,
+    disabled: editing.busy,
+    span: 1,
+    ...(editing.options === undefined ? {} : { options: editing.options }),
+    ...(editing.free === undefined ? {} : { free: editing.free }),
+    ...(editing.reference === undefined ? {} : { reference: editing.reference }),
+  };
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    // Keys from a portal (a dialog) bubble here through React; they are not the field's.
+    if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) {
+      return;
+    }
+    if (event.key === 'Enter' && (!editing.multiline || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      send('commitField');
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      send('cancelField');
+    }
+  }
+  function onBlur(event: FocusEvent<HTMLDivElement>): void {
+    const next = event.relatedTarget as Node | null;
+    if (next === null || !event.currentTarget.contains(next)) {
+      send('commitField');
+    }
+  }
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: keys bubble from the field's control
+    <div data-testid={testId} ref={root} onKeyDown={onKeyDown} onBlur={onBlur}>
+      <CoreFieldControl
+        control={control}
+        dispatch={(name, payload) => {
+          // The control's edit is the detail's `fieldChange`; a reference's typing is `search {field, text}`.
+          const sent = (payload ?? {}) as { value?: unknown; text?: unknown };
+          if (name === 'change') {
+            send('fieldChange', { value: sent.value ?? null });
+          } else if (name === 'search') {
+            send('search', { text: sent.text ?? '' });
+          }
+        }}
+      />
+    </div>
   );
 }

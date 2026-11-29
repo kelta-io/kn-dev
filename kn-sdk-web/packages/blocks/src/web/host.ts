@@ -42,7 +42,7 @@ async function moduleAnswer(client: ApiClient, effect: HttpEffect, signal: Abort
   const response = await client.moduleRoute({
     method: effect.method,
     path: `/${client.slug}${effect.path}`,
-    query: effect.query as ReadonlyArray<readonly [string, string]>,
+    query: effect.query as unknown as ReadonlyArray<readonly [string, string]>,
     headers: effect.headers as Readonly<Record<string, string>>,
     ...(body === undefined ? {} : { body }),
     signal,
@@ -69,7 +69,7 @@ export function clientHttp(client: ApiClient): Host['http'] {
   return async (effect, signal) => {
     if (effect.path.startsWith('/modules/')) return moduleAnswer(client, effect, signal);
     const path = effect.path as ApiPath;
-    const query = effect.query as ReadonlyArray<readonly [string, string]>;
+    const query = effect.query as unknown as ReadonlyArray<readonly [string, string]>;
     const ifMatch = effect.headers['If-Match'];
     const write = { query, signal, ...(ifMatch === undefined ? {} : { ifMatch }) };
     try {

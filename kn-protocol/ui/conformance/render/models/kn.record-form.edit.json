@@ -233,7 +233,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.record-form editing a record through its sections and a view's submitForm (kn-dev spec p1/11 → Record form, p2/29 submitForm, p2/34 R11, p2/46 R46): the record reads with include; each kn.record-control shows its form's control with the view's label and required, a readOnly one shows the value alone, an unknown field an error. A button's submitForm runs the form's submit and waits: a failed check or save stops the run (its next action does not run), a save lets it go on. The PATCH sends only the changed fields with If-Match. A 400 with field pointers shows at the field (prefixed with its label in the summary) and the rest in the summary; a 409 STALE_WRITE opens the conflict, and Reload reads the record again and resets the values.",
+  "description": "kn.record-form editing a record through its sections and a view's submitForm (kn-dev spec p1/11 → Record form, p2/29 submitForm, p2/34 R11, p2/46 R46): the record reads with include; each kn.record-control shows its form's control with the view's label and required, a readOnly one shows the value alone, an unknown field an error. A button's submitForm runs the form's submit and waits: a failed check or save stops the run (its next action does not run), a save lets it go on. The PATCH sends only the changed fields with If-Match. A 400 with field pointers shows at the field (prefixed with its label in the summary) and the rest in the summary; a 409 STALE_WRITE opens the conflict, and Reload reads the record again and resets the values. A required write-only text on an edit is masked and `keepsBlank`: not required, with the keep-blank placeholder.",
   "manifest": {
     "messages": {
       "blocks.check.required": "{field} is required.",
@@ -595,6 +595,27 @@
                                     "status": "ready",
                                     "testId": "view-node-c-nope",
                                     "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "role": "form",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "c-secret",
+                                    "key": "kn.record-control",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "secret"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-c-secret",
+                                    "version": "1.0.0"
                                   }
                                 ]
                               },
@@ -774,6 +795,27 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -906,6 +948,17 @@
                                   "kind": "component",
                                   "props": {
                                     "field": "nope"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-control"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "c-secret",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "secret"
                                   },
                                   "slots": {},
                                   "type": "kn.record-control"
@@ -1110,6 +1163,27 @@
                               "slots": {},
                               "status": "ready",
                               "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
                               "version": "1.0.0"
                             }
                           ]
@@ -1380,6 +1454,27 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -1484,6 +1579,12 @@
                     "name": "createdAt",
                     "systemMaintained": true,
                     "type": "datetime"
+                  },
+                  {
+                    "name": "secret",
+                    "required": true,
+                    "type": "string",
+                    "writeOnly": true
                   }
                 ],
                 "formulaTimeZone": "UTC",
@@ -1665,6 +1766,84 @@
                 "op": "replace",
                 "path": "/model/status",
                 "value": "unknown"
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/error",
+                "value": null
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/field",
+                "value": "secret"
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/keepsBlank",
+                "value": true
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/label",
+                "value": "secret"
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/placeholder",
+                "value": "blocks.form.keepBlank"
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/renderer",
+                "value": "text"
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/required",
+                "value": false
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "c-secret",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/value",
+                "value": ""
+              },
+              {
+                "id": "c-secret",
+                "op": "add",
+                "path": "/model/writeOnly",
+                "value": true
               }
             ],
             "session": "s1"
@@ -1811,6 +1990,39 @@
                               "slots": {},
                               "status": "ready",
                               "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
                               "version": "1.0.0"
                             }
                           ]
@@ -2069,6 +2281,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -2322,6 +2567,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -2554,6 +2832,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -2660,6 +2971,12 @@
               },
               {
                 "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": true
+              },
+              {
+                "id": "c-secret",
                 "op": "replace",
                 "path": "/model/disabled",
                 "value": true
@@ -2816,6 +3133,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": true,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -2926,6 +3276,12 @@
                 "op": "replace",
                 "path": "/model/error",
                 "value": "Too similar to another item."
+              },
+              {
+                "id": "c-secret",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": false
               },
               {
                 "id": "save",
@@ -3091,6 +3447,39 @@
                               "slots": {},
                               "status": "ready",
                               "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
                               "version": "1.0.0"
                             }
                           ]
@@ -3362,6 +3751,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -3473,6 +3895,12 @@
               },
               {
                 "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": true
+              },
+              {
+                "id": "c-secret",
                 "op": "replace",
                 "path": "/model/disabled",
                 "value": true
@@ -3629,6 +4057,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": true,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -3718,6 +4179,12 @@
               },
               {
                 "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "c-secret",
                 "op": "replace",
                 "path": "/model/disabled",
                 "value": false
@@ -3880,6 +4347,39 @@
                               "slots": {},
                               "status": "ready",
                               "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
                               "version": "1.0.0"
                             }
                           ]
@@ -4132,6 +4632,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -4358,6 +4891,39 @@
                               "slots": {},
                               "status": "ready",
                               "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
                               "version": "1.0.0"
                             }
                           ]
@@ -4616,6 +5182,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -4722,6 +5321,12 @@
               },
               {
                 "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": true
+              },
+              {
+                "id": "c-secret",
                 "op": "replace",
                 "path": "/model/disabled",
                 "value": true
@@ -4878,6 +5483,39 @@
                               "status": "ready",
                               "testId": "view-node-c-nope",
                               "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": true,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
+                              "version": "1.0.0"
                             }
                           ]
                         },
@@ -4966,6 +5604,12 @@
               },
               {
                 "id": "c-name",
+                "op": "replace",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "c-secret",
                 "op": "replace",
                 "path": "/model/disabled",
                 "value": false
@@ -5121,6 +5765,39 @@
                               "slots": {},
                               "status": "ready",
                               "testId": "view-node-c-nope",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "form",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "c-secret",
+                              "key": "kn.record-control",
+                              "kind": "component",
+                              "model": {
+                                "disabled": false,
+                                "error": null,
+                                "field": "secret",
+                                "help": null,
+                                "keepsBlank": true,
+                                "label": "secret",
+                                "placeholder": "blocks.form.keepBlank",
+                                "renderer": "text",
+                                "required": false,
+                                "span": 1,
+                                "status": "ready",
+                                "value": "",
+                                "writeOnly": true
+                              },
+                              "props": {
+                                "field": "secret"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-c-secret",
                               "version": "1.0.0"
                             }
                           ]

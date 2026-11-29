@@ -42,8 +42,17 @@
 
 ## View runtime
 
-`packages/blocks/src/view-runtime/ViewRuntime.test.tsx` runs the real client over a scripted
-`fetch` whose calls the test answers one by one, so it can land a late response after an abort.
+A view test renders through the shared core: `testing/coreView.tsx`'s `renderCoreView` loads the
+committed WASM (`packages/ui-core/wasm/`), draws the real `CoreView`, sends the core's `http`
+effects through `clientHttp` over the fake server's client and grants every watch on a fake
+socket; a test asserts on the DOM and on `server.requests`. It passes no `locale`, so the core's
+texts are the fixture locale's (`⟦number:…⟧`): match them loosely. The fake server's client has
+no session, so `client.moduleRoute` refuses every call: a module call goes through
+`module-route-button/coreModules.ts` (a recording `moduleRoute` under the real `clientHttp`).
+`CoreView.test.tsx` covers the root and node states, `registry.test.ts` the registry against
+`compiled.json`, and the `*.node.test.tsx` and `*.core.test.tsx` files the record keys. The render
+fixtures (kn-protocol `ui/conformance/render/`) run on the Rust core and on the WASM
+(`@kn/ui-core`'s `conformance.test.ts`); the TS stand-in core of p2/46 §7 PR 1 is gone.
 `corpus.test.ts` runs kn-protocol's `view-corpus.v1.json` (a symlink in `packages/sdk/src/schemas/`)
 on the client's structural checks. Formula tests load the shipped WASM through
 `formula/src/transport.ts`, since `@kn/formula`'s Node entry cannot read its file URL under jsdom.

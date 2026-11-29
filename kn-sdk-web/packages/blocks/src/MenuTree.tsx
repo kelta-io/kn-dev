@@ -1,137 +1,33 @@
-import { isApiError, type JsonApiResource, type UiMenuItems, type UiMenuItemsItem } from '@kn/sdk';
-import { useRecord, useRecords, useUpdateRecord } from '@kn/sdk/react';
-import { Button, Icon, Input, NativeSelect, Skeleton, Stack, toast, useT } from '@kn/ui';
-import { type ReactNode, useMemo, useState } from 'react';
-import { BlockError } from './BlockError.tsx';
-import {
-  ACTIONS,
-  canIndent,
-  errorPlace,
-  type ItemKind,
-  type ItemPath,
-  indent,
-  itemAt,
-  kindOf,
-  move,
-  newItem,
-  outdent,
-  removeAt,
-  replaceAt,
-  routeParams,
-  SOURCES,
-} from './menuTree.ts';
+import type { RenderModelMenuTree } from '@kn/protocol';
+import { classifyError } from '@kn/sdk';
+import { Button, ErrorMessage, Icon, Input, NativeSelect, Skeleton, Stack, useT } from '@kn/ui';
+import type { ReactNode } from 'react';
+import { useBlocks } from './context.tsx';
+import { apiErrorOf } from './list/ModelBodies.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
-export interface MenuTreeProps {
-  /** The `ui-menus` row to edit. */
-  readonly id: string;
-  /** Called after a save. */
-  readonly onSaved?: (() => void) | undefined;
-  readonly testId?: string | undefined;
-}
+type ModelRow = NonNullable<RenderModelMenuTree['rows']>[number];
+type ReadyModel = Required<RenderModelMenuTree>;
+type Send = (name: string, payload?: unknown) => void;
 
-const KINDS: readonly ItemKind[] = ['link', 'group', 'source', 'action'];
-const PAGE = { number: 1, size: 200 } as const;
-
-type Errors = Readonly<Record<string, readonly string[]>>;
-
-interface Catalog {
-  readonly routes: readonly JsonApiResource[];
-  readonly collections: readonly JsonApiResource[];
-}
-
-function errorsOf(error: unknown): Errors {
-  if (!isApiError(error)) {
-    return {};
-  }
-  const errors: Record<string, string[]> = {};
-  for (const entry of error.errors) {
-    const place = errorPlace(entry.source?.pointer) ?? '';
-    errors[place] = [...(errors[place] ?? []), entry.detail ?? entry.title ?? ''];
-  }
-  return errors;
-}
-
-function RouteFields({
-  item,
-  catalog,
-  testId,
-  onChange,
-}: {
-  readonly item: UiMenuItemsItem;
-  readonly catalog: Catalog;
-  readonly testId: string;
-  readonly onChange: (item: UiMenuItemsItem) => void;
-}): ReactNode {
-  const t = useT();
-  const row = catalog.routes.find((route) => route.attributes?.name === item.route);
-  const names = routeParams(String(row?.attributes?.path ?? ''));
-  const setParam = (name: string, value: string) => onChange({ ...item, params: { ...item.params, [name]: value } });
-  return (
-    <>
-      <Input
-        aria-label={t('blocks.menu.route')}
-        testId={`${testId}-route`}
-        list={`${testId}-routes`}
-        value={item.route ?? ''}
-        onChange={(event) => {
-          const { params: _dropped, ...rest } = item;
-          onChange({ ...rest, route: event.target.value });
-        }}
-      />
-      <datalist id={`${testId}-routes`}>
-        {catalog.routes.map((route) => (
-          <option key={route.id} value={String(route.attributes?.name)}>
-            {String(route.attributes?.title ?? route.attributes?.name)}
-          </option>
-        ))}
-      </datalist>
-      {names.map((name) => (
-        <Input
-          key={name}
-          aria-label={name}
-          testId={`${testId}-param-${name}`}
-          list={`${testId}-collections`}
-          value={item.params?.[name] ?? ''}
-          onChange={(event) => setParam(name, event.target.value)}
-        />
-      ))}
-      {names.length === 0 ? null : (
-        <datalist id={`${testId}-collections`}>
-          {catalog.collections.map((collection) => (
-            <option key={collection.id} value={String(collection.attributes?.name)}>
-              {String(collection.attributes?.displayName ?? collection.attributes?.name)}
-            </option>
-          ))}
-        </datalist>
-      )}
-    </>
-  );
-}
-
-function Row({
-  items,
-  path,
-  catalog,
-  errors,
-  onChange,
+function NodeRow({
+  row,
+  members,
+  model,
+  send,
   root,
 }: {
-  readonly items: UiMenuItems;
-  readonly path: ItemPath;
-  readonly catalog: Catalog;
-  readonly errors: Errors;
-  readonly onChange: (items: UiMenuItems) => void;
+  readonly row: ModelRow;
+  /** A group's rows. */
+  readonly members: readonly ModelRow[];
+  readonly model: ReadyModel;
+  readonly send: Send;
   readonly root: string;
 }): ReactNode {
   const t = useT();
-  const item = itemAt(items, path);
-  if (item === undefined) {
-    return null;
-  }
-  const kind = kindOf(item);
-  const testId = `${root}-item-${item.key}`;
-  const put = (next: UiMenuItemsItem) => onChange(replaceAt(items, path, next));
-  const button = (name: string, icon: string, label: string, disabled: boolean, run: () => UiMenuItems): ReactNode => (
+  const testId = `${root}-item-${row.key}`;
+  const key = row.key;
+  const button = (name: string, icon: string, label: string, disabled: boolean, event: string): ReactNode => (
     <Button
       variant="ghost"
       size="icon"
@@ -139,19 +35,16 @@ function Row({
       aria-label={t(label)}
       title={t(label)}
       disabled={disabled}
-      onClick={() => onChange(run())}
+      onClick={() => send(event, { key })}
     >
       <Icon name={icon} />
     </Button>
   );
-  const messages = errors[path.join('.')] ?? [];
-  const last = path.length === 1 ? items.length - 1 : (items[path[0]]?.children?.length ?? 0) - 1;
-  const index = path[path.length - 1] as number;
   return (
     <div
       role="treeitem"
       tabIndex={-1}
-      aria-level={path.length}
+      aria-level={row.level}
       aria-selected={false}
       data-testid={testId}
       className="flex flex-col gap-1"
@@ -160,83 +53,104 @@ function Row({
         <NativeSelect
           aria-label={t('blocks.menu.kind')}
           testId={`${testId}-kind`}
-          value={kind}
-          onChange={(event) => put(newItem(items, event.target.value as ItemKind, item.key))}
+          value={row.kind}
+          onChange={(event) => send('setKind', { key, kind: event.target.value })}
         >
-          {KINDS.map((option) => (
+          {model.kinds.map((option) => (
             <option key={option} value={option}>
               {t(`blocks.menu.kind.${option}`)}
             </option>
           ))}
         </NativeSelect>
-        {kind === 'source' ? null : (
+        {row.kind === 'source' ? null : (
           <Input
             aria-label={t('blocks.menu.label')}
             testId={`${testId}-label`}
-            value={item.label ?? ''}
-            onChange={(event) => {
-              const { label: _dropped, ...rest } = item;
-              put(event.target.value === '' ? rest : { ...rest, label: event.target.value });
-            }}
+            value={row.label ?? ''}
+            onChange={(event) => send('setLabel', { key, label: event.target.value })}
           />
         )}
-        {kind === 'link' ? <RouteFields item={item} catalog={catalog} testId={testId} onChange={put} /> : null}
-        {kind === 'source' ? (
+        {row.kind === 'link' ? (
+          <>
+            <Input
+              aria-label={t('blocks.menu.route')}
+              testId={`${testId}-route`}
+              list={`${testId}-routes`}
+              value={row.route ?? ''}
+              onChange={(event) => send('setRoute', { key, route: event.target.value })}
+            />
+            <datalist id={`${testId}-routes`}>
+              {model.routes.map((route) => (
+                <option key={route.name} value={route.name}>
+                  {route.title}
+                </option>
+              ))}
+            </datalist>
+            {row.params.map((param) => (
+              <Input
+                key={param.name}
+                aria-label={param.name}
+                testId={`${testId}-param-${param.name}`}
+                list={`${testId}-collections`}
+                value={param.value}
+                onChange={(event) => send('setParam', { key, name: param.name, value: event.target.value })}
+              />
+            ))}
+            {row.params.length === 0 ? null : (
+              <datalist id={`${testId}-collections`}>
+                {model.collections.map((collection) => (
+                  <option key={collection.name} value={collection.name}>
+                    {collection.title}
+                  </option>
+                ))}
+              </datalist>
+            )}
+          </>
+        ) : null}
+        {row.kind === 'source' ? (
           <NativeSelect
             aria-label={t('blocks.menu.source')}
             testId={`${testId}-source`}
-            value={item.source ?? ''}
-            onChange={(event) => put({ ...item, source: event.target.value as (typeof SOURCES)[number] })}
+            value={row.source ?? ''}
+            onChange={(event) => send('setSource', { key, source: event.target.value })}
           >
-            {SOURCES.map((source) => (
+            {model.sources.map((source) => (
               <option key={source} value={source}>
                 {t(`blocks.menu.source.${source}`)}
               </option>
             ))}
           </NativeSelect>
         ) : null}
-        {kind === 'action' ? (
+        {row.kind === 'action' ? (
           <NativeSelect
             aria-label={t('blocks.menu.action')}
             testId={`${testId}-action`}
-            value={item.action ?? ''}
-            onChange={(event) => put({ ...item, action: event.target.value as (typeof ACTIONS)[number] })}
+            value={row.action ?? ''}
+            onChange={(event) => send('setAction', { key, action: event.target.value })}
           >
-            {ACTIONS.map((action) => (
+            {model.actions.map((action) => (
               <option key={action} value={action}>
                 {t(`blocks.menu.action.${action}`)}
               </option>
             ))}
           </NativeSelect>
         ) : null}
-        {button('up', 'arrow-up', 'blocks.menu.up', index === 0, () => move(items, path, -1))}
-        {button('down', 'arrow-down', 'blocks.menu.down', index === last, () => move(items, path, 1))}
-        {canIndent(items, path)
-          ? button('indent', 'chevron-right', 'blocks.menu.indent', false, () => indent(items, path))
-          : null}
-        {path.length === 2
-          ? button('outdent', 'chevron-left', 'blocks.menu.outdent', false, () => outdent(items, path))
-          : null}
-        {button('remove', 'trash', 'blocks.menu.remove', false, () => removeAt(items, path))}
+        {button('up', 'arrow-up', 'blocks.menu.up', !row.canMoveUp, 'moveUp')}
+        {button('down', 'arrow-down', 'blocks.menu.down', !row.canMoveDown, 'moveDown')}
+        {row.canIndent ? button('indent', 'chevron-right', 'blocks.menu.indent', false, 'indent') : null}
+        {row.canOutdent ? button('outdent', 'chevron-left', 'blocks.menu.outdent', false, 'outdent') : null}
+        {button('remove', 'trash', 'blocks.menu.remove', false, 'remove')}
       </div>
-      {messages.map((message) => (
+      {row.errors.map((message) => (
         <p key={message} role="alert" data-testid={`${testId}-error`} className="text-danger text-sm">
           {message}
         </p>
       ))}
-      {kind === 'group' ? (
+      {row.kind === 'group' ? (
         // biome-ignore lint/a11y/useSemanticElements: the tree pattern's nested list, not a fieldset
         <div role="group" className="ml-6 flex flex-col gap-2">
-          {(item.children ?? []).map((child, at) => (
-            <Row
-              key={child.key}
-              items={items}
-              path={[path[0], at]}
-              catalog={catalog}
-              errors={errors}
-              onChange={onChange}
-              root={root}
-            />
+          {members.map((member) => (
+            <NodeRow key={member.key} row={member} members={[]} model={model} send={send} root={root} />
           ))}
         </div>
       ) : null}
@@ -244,88 +158,83 @@ function Row({
   );
 }
 
-/**
- * Edits one menu's `items` by keyboard (spec p2/22 → Editor): add, rename, indent, outdent, move,
- * with a route picker and an input per route parameter that offers the collections. It
- * reads and writes `/api/ui-menus` like any record, and shows each refusal at its item.
- */
-export function MenuTree({ id, onSaved, testId = 'menu-tree' }: MenuTreeProps): ReactNode {
-  const t = useT();
-  const menu = useRecord('ui-menus', id);
-  const routes = useRecords('ui-routes', { page: PAGE, sort: ['name'] });
-  const collections = useRecords('collections', { page: PAGE, sort: ['name'] });
-  const save = useUpdateRecord('ui-menus');
-  const [draft, setDraft] = useState<UiMenuItems | null>(null);
-  const [errors, setErrors] = useState<Errors>({});
-
-  const catalog = useMemo<Catalog>(
-    () => ({
-      routes: (routes.data?.data ?? []) as unknown as readonly JsonApiResource[],
-      collections: (collections.data?.data ?? []) as unknown as readonly JsonApiResource[],
-    }),
-    [routes.data, collections.data],
-  );
-
-  if (menu.isError) {
-    return <BlockError error={menu.error} onRetry={() => void menu.refetch()} what="record" />;
+/** The model's flat rows as top-level rows, each with the level-2 rows that follow it. */
+function grouped(rows: readonly ModelRow[]): readonly { readonly row: ModelRow; readonly members: ModelRow[] }[] {
+  const out: { row: ModelRow; members: ModelRow[] }[] = [];
+  for (const row of rows) {
+    const last = out[out.length - 1];
+    if (row.level === 2 && last !== undefined) {
+      last.members.push(row);
+    } else {
+      out.push({ row, members: [] });
+    }
   }
-  if (menu.data === undefined) {
+  return out;
+}
+
+/**
+ * The failed row read as `BlockError` draws one (spec p1/11 §Errors): `403` the access-denied page,
+ * `404` the not-found page, busy "The service is busy. Try again.", else the detail and the request
+ * id. Retry only when the core says the read may be tried again.
+ */
+function MenuError({ error, onRetry }: { readonly error: RenderModelMenuTree['error']; onRetry(): void }): ReactNode {
+  const t = useT();
+  const { fallbacks } = useBlocks();
+  const failure = apiErrorOf(error);
+  const kind = classifyError(failure);
+  if (kind === 'forbidden') {
+    return <fallbacks.Forbidden />;
+  }
+  if (kind === 'not-found') {
+    return <fallbacks.NotFound what="record" />;
+  }
+  return (
+    <ErrorMessage
+      title={kind === 'busy' ? t('blocks.error.busy') : t('blocks.error.title')}
+      detail={kind === 'busy' ? null : failure.detail}
+      requestId={failure.requestId}
+      {...(error?.retryable === true ? { onRetry } : {})}
+    />
+  );
+}
+
+/**
+ * `kn.menu-tree` in a view (spec p2/22 → Editor, kn-dev spec p2/46 R25): the core reads the row,
+ * the routes and the collections and keeps the draft; this draws `render-models/kn.menu-tree.v1`
+ * and sends each edit with its item's `{key}`, `add {kind}` and `save`. The core says "Saved".
+ */
+export function MenuTreeNode({ model, dispatch }: ViewComponentProps<RenderModelMenuTree>): ReactNode {
+  const t = useT();
+  const testId = 'menu-tree';
+  if (model === undefined || model.data === 'pending') {
     return <Skeleton testId={`${testId}-loading`} className="h-40 w-full" />;
   }
-  const items = draft ?? (menu.data.record.attributes as { items?: UiMenuItems }).items ?? [];
-  const summary = errors[''] ?? [];
+  if (model.data === 'error') {
+    return <MenuError error={model.error} onRetry={() => dispatch('$retry')} />;
+  }
+  const ready = model as ReadyModel;
   return (
     <Stack data-testid={testId}>
       <div role="tree" aria-label={t('blocks.menu.tree')} className="flex flex-col gap-2">
-        {items.map((item, at) => (
-          <Row
-            key={item.key}
-            items={items}
-            path={[at]}
-            catalog={catalog}
-            errors={errors}
-            onChange={setDraft}
-            root={testId}
-          />
+        {grouped(ready.rows).map(({ row, members }) => (
+          <NodeRow key={row.key} row={row} members={members} model={ready} send={dispatch} root={testId} />
         ))}
       </div>
-      {summary.map((message) => (
+      {ready.summary.map((message) => (
         <p key={message} role="alert" data-testid={`${testId}-error`} className="text-danger text-sm">
           {message}
         </p>
       ))}
       <div className="flex gap-2">
-        <Button
-          variant="secondary"
-          testId={`${testId}-add`}
-          onClick={() => setDraft([...items, newItem(items, 'link')])}
-        >
+        <Button variant="secondary" testId={`${testId}-add`} onClick={() => dispatch('add', { kind: 'link' })}>
           <Icon name="plus" />
           {t('blocks.menu.addLink')}
         </Button>
-        <Button
-          variant="secondary"
-          testId={`${testId}-add-group`}
-          onClick={() => setDraft([...items, newItem(items, 'group')])}
-        >
+        <Button variant="secondary" testId={`${testId}-add-group`} onClick={() => dispatch('add', { kind: 'group' })}>
           <Icon name="plus" />
           {t('blocks.menu.addGroup')}
         </Button>
-        <Button
-          testId={`${testId}-save`}
-          disabled={draft === null || save.isPending}
-          onClick={() => {
-            setErrors({});
-            save.mutate({ id, ifMatch: menu.data.etag, attributes: { items } } as never, {
-              onSuccess: () => {
-                setDraft(null);
-                toast(t('blocks.menu.saved'), 'success');
-                onSaved?.();
-              },
-              onError: (error) => setErrors(errorsOf(error)),
-            });
-          }}
-        >
+        <Button testId={`${testId}-save`} disabled={!ready.dirty || ready.saving} onClick={() => dispatch('save')}>
           {t('blocks.menu.save')}
         </Button>
       </div>

@@ -1,0 +1,306 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "listbox"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.choice-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "options": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "maxLength": 200,
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "value": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "state",
+          "label",
+          "options"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "UTC",
+    "weekStart": 1
+  },
+  "description": "kn.choice-input's \"no choice\" (`change {value: null}`): an entry whose schema takes null is written null; one that does not is written the empty string, as today's web did, never refused.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "strict",
+                          "role": "listbox",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "strict",
+                        "key": "kn.choice-input",
+                        "kind": "component",
+                        "model": {
+                          "value": "a"
+                        },
+                        "props": {
+                          "label": "strict",
+                          "options": [
+                            {
+                              "label": "A",
+                              "value": "a"
+                            }
+                          ],
+                          "state": "kind"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-strict",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "loose",
+                          "role": "listbox",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "loose",
+                        "key": "kn.choice-input",
+                        "kind": "component",
+                        "model": {
+                          "value": "a"
+                        },
+                        "props": {
+                          "label": "loose",
+                          "options": [
+                            {
+                              "label": "A",
+                              "value": "a"
+                            }
+                          ],
+                          "state": "pick"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-loose",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "target": {
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "strict",
+                "kind": "component",
+                "props": {
+                  "label": "strict",
+                  "options": [
+                    {
+                      "label": "A",
+                      "value": "a"
+                    }
+                  ],
+                  "state": "kind"
+                },
+                "slots": {},
+                "type": "kn.choice-input"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "loose",
+                "kind": "component",
+                "props": {
+                  "label": "loose",
+                  "options": [
+                    {
+                      "label": "A",
+                      "value": "a"
+                    }
+                  ],
+                  "state": "pick"
+                },
+                "slots": {},
+                "type": "kn.choice-input"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {
+              "kind": {
+                "default": "a",
+                "schema": {
+                  "maxLength": 10,
+                  "type": "string"
+                }
+              },
+              "pick": {
+                "default": "a",
+                "schema": {
+                  "maxLength": 10,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "name": "acme.page"
+        }
+      },
+      "note": "open a definition with a string entry and a nullable one"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "strict",
+                "op": "replace",
+                "path": "/model/value",
+                "value": ""
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "strict",
+        "payload": {
+          "value": null
+        },
+        "session": "s1"
+      },
+      "note": "no choice on the string entry writes ''"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "loose",
+                "op": "replace",
+                "path": "/model/value",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "loose",
+        "payload": {
+          "value": null
+        },
+        "session": "s1"
+      },
+      "note": "no choice on the nullable entry writes null"
+    }
+  ]
+}

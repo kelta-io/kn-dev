@@ -43,6 +43,7 @@ import { ShellProvider, type ShellValue } from '../shell/context.tsx';
 import { ShellApiBridge } from '../shell/shellApi.tsx';
 import type { UiTheme } from '../theme/apply.ts';
 import { ThemeProvider } from '../theme/provider.tsx';
+import { CoreRuntimeProvider } from '../views/CoreRuntimeProvider.tsx';
 import { CONFIG, MemoryStorage, ORIGIN, recordingNavigation, SLUG } from './fakes.ts';
 
 const notNull = <T,>(value: T | null): value is T => value !== null;
@@ -473,12 +474,23 @@ export function testShell(options: ShellOptions = {}) {
     addMessages: catalog.add,
     replaceMessages: catalog.replace,
     messageText: messageResolver(catalog.messages),
+    messages: catalog.messages,
+    messagesChanged: catalog.subscribe,
     messagesVersion: options.messagesVersion ?? null,
     safeMode: options.safeMode ?? false,
     safeModeAvailable: options.safeModeAvailable ?? false,
     managedByGit: options.managedByGit ?? 'off',
     home: options.home === undefined ? 'core.app' : options.home,
     moduleRoutes: options.moduleRoutes ?? [],
+    // The shared core's manifest (kn-dev spec p2/46): the flat form, as the core installs it.
+    manifestDocument: {
+      routes: options.rows ?? SEED_ROUTES,
+      slotAssignments: options.slotAssignments ?? [],
+      moduleRoutes: options.moduleRoutes ?? [],
+      safeModeAvailable: options.safeModeAvailable ?? false,
+      home: options.home === undefined ? 'core.app' : options.home,
+      theme: options.theme ?? null,
+    },
     enterSafeMode: vi.fn(),
     exitSafeMode: vi.fn(),
     now: () => Date.now(),
@@ -597,7 +609,7 @@ export function renderWithShell(
             userId={harness.shell.principal.userId}
             files={options.files ?? NO_FILES}
           >
-            {ui}
+            <CoreRuntimeProvider>{ui}</CoreRuntimeProvider>
           </BlocksProvider>
         ),
       },

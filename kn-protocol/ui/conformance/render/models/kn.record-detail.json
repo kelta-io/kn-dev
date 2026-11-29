@@ -807,6 +807,18 @@
               {
                 "id": "detail",
                 "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "items"
+              },
+              {
+                "id": "detail",
+                "op": "add",
                 "path": "/model/edit",
                 "value": {
                   "label": "Edit",
@@ -818,6 +830,18 @@
                     "route": "items.edit"
                   }
                 }
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/etag",
+                "value": "W/\"1\""
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": null
               },
               {
                 "id": "detail",
@@ -906,6 +930,28 @@
               {
                 "id": "detail",
                 "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "amount": 1234.5,
+                    "createdAt": "2026-11-01T09:30:00Z",
+                    "name": "Alpha"
+                  },
+                  "id": "r1",
+                  "relationships": {
+                    "owner": {
+                      "data": {
+                        "id": "u7",
+                        "type": "users"
+                      }
+                    }
+                  },
+                  "type": "items"
+                }
+              },
+              {
+                "id": "detail",
+                "op": "add",
                 "path": "/model/relatedLists",
                 "value": [
                   {
@@ -923,8 +969,20 @@
               {
                 "id": "detail",
                 "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
                 "path": "/model/title",
                 "value": "Alpha"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
               }
             ],
             "session": "s1"
@@ -952,6 +1010,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -962,6 +1022,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -1016,6 +1078,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "list": 0,
@@ -1023,7 +1102,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -1133,6 +1214,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -1143,6 +1226,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -1197,6 +1282,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "list": 0,
@@ -1204,7 +1306,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -1331,6 +1435,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -1341,6 +1447,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -1395,6 +1503,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "list": 0,
@@ -1403,7 +1528,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -1582,6 +1709,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -1592,6 +1721,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -1646,6 +1777,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -1707,7 +1855,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -1845,6 +1995,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -1855,6 +2007,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -1909,6 +2063,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -1970,7 +2141,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -2071,6 +2244,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -2081,6 +2256,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -2135,6 +2312,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -2181,7 +2375,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -2295,6 +2491,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -2305,6 +2503,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -2366,6 +2566,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -2412,7 +2629,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -2490,6 +2709,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -2500,6 +2721,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -2561,6 +2784,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -2607,7 +2847,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -2712,6 +2954,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -2722,6 +2966,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -2783,6 +3029,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -2829,7 +3092,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -2918,6 +3183,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "conflict": {
                       "description": "Someone saved this record after you opened it.",
                       "keepEditing": "Keep editing",
@@ -2934,6 +3201,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -2995,6 +3264,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -3041,7 +3327,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -3151,6 +3439,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -3161,6 +3451,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -3215,6 +3507,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -3261,7 +3570,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha"
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -3335,7 +3646,19 @@
               {
                 "id": "detail",
                 "op": "replace",
+                "path": "/model/etag",
+                "value": "W/\"2\""
+              },
+              {
+                "id": "detail",
+                "op": "replace",
                 "path": "/model/fields/0/value/text",
+                "value": "Alpha (theirs)"
+              },
+              {
+                "id": "detail",
+                "op": "replace",
+                "path": "/model/record/attributes/name",
                 "value": "Alpha (theirs)"
               },
               {
@@ -3370,6 +3693,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -3380,6 +3705,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -3434,6 +3761,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha (theirs)"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -3480,7 +3824,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha (theirs)"
+                    "systemCollection": false,
+                    "title": "Alpha (theirs)",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -3577,6 +3923,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -3587,6 +3935,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -3641,6 +3991,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha (theirs)"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -3687,7 +4054,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha (theirs)"
+                    "systemCollection": false,
+                    "title": "Alpha (theirs)",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -3803,6 +4172,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "deleting": {
                       "busy": false,
                       "confirmLabel": "Delete",
@@ -3822,6 +4193,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -3876,6 +4249,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha (theirs)"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -3922,7 +4312,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha (theirs)"
+                    "systemCollection": false,
+                    "title": "Alpha (theirs)",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -4014,6 +4406,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "deleting": {
                       "busy": true,
                       "confirmLabel": "Delete",
@@ -4033,6 +4427,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -4087,6 +4483,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha (theirs)"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -4133,7 +4546,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha (theirs)"
+                    "systemCollection": false,
+                    "title": "Alpha (theirs)",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",
@@ -4221,6 +4636,8 @@
                   "key": "kn.record-detail",
                   "kind": "component",
                   "model": {
+                    "actions": [],
+                    "collection": "items",
                     "edit": {
                       "label": "Edit",
                       "link": {
@@ -4231,6 +4648,8 @@
                         "route": "items.edit"
                       }
                     },
+                    "etag": "W/\"2\"",
+                    "favorite": null,
                     "fields": [
                       {
                         "editLabel": "Edit name",
@@ -4285,6 +4704,23 @@
                     "menuLabel": "More actions",
                     "rail": false,
                     "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha (theirs)"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
                     "relatedLists": [
                       {
                         "columns": [
@@ -4331,7 +4767,9 @@
                       }
                     ],
                     "status": "ready",
-                    "title": "Alpha (theirs)"
+                    "systemCollection": false,
+                    "title": "Alpha (theirs)",
+                    "trackHistory": false
                   },
                   "props": {
                     "collection": "items",

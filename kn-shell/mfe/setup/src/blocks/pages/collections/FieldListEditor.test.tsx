@@ -6,7 +6,15 @@ import { renderPart } from '../../../testing.tsx';
 import { CollectionHeader } from './CollectionHeader.tsx';
 import { FieldListEditor } from './FieldListEditor.tsx';
 
-const NODE = { testId: 'view-node-n', nodeId: 'n', storageKey: 'test/n', slots: {}, on: {}, pending: false, form: {} };
+const NODE = {
+  testId: 'view-node-n',
+  nodeId: 'n',
+  slotIds: {},
+  dispatch: () => undefined,
+  slots: {},
+  on: {},
+  pending: false,
+};
 
 const ID = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
 const FIELD_TYPES = () =>

@@ -42,6 +42,11 @@ export interface Host {
   applyTheme?(resolved: unknown): void;
   /** A preview session's action that did not run (p2/35 R15). */
   inert?(session: string, action: string): void;
+  /**
+   * A record action the host runs itself (`kn.record-detail`'s `action {key}`, R25): its own dialog
+   * for the record as read. The web's detail opens its actions in the block, so the web omits it.
+   */
+  recordAction?(session: string, node: string, key: string, record: Readonly<Record<string, unknown>>): void;
 }
 
 /** A `files.save` effect (p4/16 G9). */
@@ -265,6 +270,11 @@ export function execute(
     case 'inert': {
       const inert = effect as { session: string; action: string };
       host.inert?.(inert.session, inert.action);
+      return null;
+    }
+    case 'recordAction': {
+      const run = effect as { session: string; node: string; key: string; record: Readonly<Record<string, unknown>> };
+      host.recordAction?.(run.session, run.node, run.key, run.record);
       return null;
     }
     case 'confirm': {

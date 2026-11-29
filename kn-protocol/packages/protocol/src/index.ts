@@ -455,11 +455,11 @@ export type RenderPatch = {
 /**
  * UI core input v1
  *
- * What a host hands the shared UI core in one `handle` call (kn-dev spec p2/46 R8, R10, R36–R43): an open, an answer to an effect, a renderer's event, a realtime frame, a context change, a manifest, a resize or a close. The core answers each with at most one patch per session and a list of effects (`core-effect.v1`). `now` (a UTC instant) is passed with every call, never read by the core.
+ * What a host hands the shared UI core in one `handle` call (kn-dev spec p2/46 R8, R10, R36–R43): an open, an answer to an effect, a renderer's event, a realtime frame, a context change, a manifest, a message catalog, a resize or a close. The core answers each with at most one patch per session and a list of effects (`core-effect.v1`). `now` (a UTC instant) is passed with every call, never read by the core.
  *
  * Source: `schemas/ui/core-input.v1.schema.json`.
  */
-export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | CoreInputClose | CoreInputResize | CoreInputContext | CoreInputManifest | CoreInputRealtime);
+export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | CoreInputClose | CoreInputResize | CoreInputContext | CoreInputManifest | CoreInputMessages | CoreInputRealtime);
 
 /**
  * UI core effect v1
@@ -468,7 +468,7 @@ export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | Core
  *
  * Source: `schemas/ui/core-effect.v1.schema.json`.
  */
-export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectFiles | CoreEffectDevice | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
+export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
 
 /**
  * CLI manifest v1
@@ -1865,12 +1865,17 @@ export type RenderModelIntervalTree = {
 /**
  * kn.menu-tree render model v1
  *
- * The `model` of a `kn.menu-tree` node (kn-dev spec p2/22 → Editor, p2/46 R25): the core reads the `ui-menus` row (with its ETag), the routes and the collections, and keeps the draft. `data` is the row read's status (`error`: the renderer offers `$retry`). When ready, `rows` are the items in display order, each with its `key`, `level` (1, or 2 in a group: the tree pattern), `kind`, `label`, `route` and its `params` (the route's `:parameters`, each with its value), `source`, `action`, which moves it can make, and the `errors` a refused save put at it; `summary` holds the rest. `dirty` when the draft differs from the row; `saving` while a save runs. `routes` and `collections` offer the pickers (`name`, `title`); `kinds`, `sources` and `actions` the choices. The renderer sends `add {kind}`, `setKind`, `setLabel`, `setRoute`, `setParam {name, value}`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent` and `remove`, each with the item's `{key}`, and `save`. Its words are the `blocks.menu.*` messages.
+ * The `model` of a `kn.menu-tree` node (kn-dev spec p2/22 → Editor, p2/46 R25): the core reads the `ui-menus` row (with its ETag), the routes and the collections, and keeps the draft. `data` is the row read's status (`error`, with the read's `error`: the renderer offers `$retry`). When ready, `rows` are the items in display order, each with its `key`, `level` (1, or 2 in a group: the tree pattern), `kind`, `label`, `route` and its `params` (the route's `:parameters`, each with its value), `source`, `action`, which moves it can make, and the `errors` a refused save put at it; `summary` holds the rest. `dirty` when the draft differs from the row; `saving` while a save runs. `routes` and `collections` offer the pickers (`name`, `title`); `kinds`, `sources` and `actions` the choices. The renderer sends `add {kind}`, `setKind`, `setLabel`, `setRoute`, `setParam {name, value}`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent` and `remove`, each with the item's `{key}`, and `save`. Its words are the `blocks.menu.*` messages.
  *
  * Source: `schemas/ui/render-models/kn.menu-tree.v1.schema.json`.
  */
 export type RenderModelMenuTree = {
   data: "pending" | "error" | "ready";
+  /** With `data: error`: the failed row read, as other models' errors are (`status`, `code`, `detail`, `requestId`, or `kind` without an answer); `retryable` when no answer came or it was a `408`, `429` or `5xx`. */
+  error?: RenderModelRecordListError & {
+    retryable: boolean;
+    [key: string]: unknown;
+  };
   rows?: ({
     key: string;
     level: 1 | 2;
@@ -1967,12 +1972,17 @@ export type RenderModelRecordControl = ({
   };
   status: "ready";
   span: number;
+  writeOnly?: boolean;
+  keepsBlank?: boolean;
+  placeholder?: string;
+  decimal?: boolean;
+  hierarchical?: boolean;
 });
 
 /**
  * kn.record-detail render model v1
  *
- * The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}`. Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's. `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).
+ * The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's. `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).
  *
  * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json`.
  */
@@ -1995,6 +2005,22 @@ export type RenderModelRecordDetail = {
     label: string;
     tone?: "danger";
   }[];
+  /** The route's record actions alone (`props.actions`, else the record page's), which the host runs as `recordAction`; it decides each one's visibility from `record`. */
+  actions?: {
+    key: string;
+    label: string;
+  }[];
+  /** The record resource as read (JSON:API, `meta.approval` included): what a host's record action dialog reads. */
+  record?: Record<string, unknown>;
+  /** The record read's `ETag`, null without one: a host block in a slot that writes the record sends it as `If-Match`. */
+  etag?: string | null;
+  collection?: string;
+  /** The definition's `systemCollection`: the host's activity panel shows only when false. */
+  systemCollection?: boolean;
+  /** The definition's `trackHistory`: the activity panel's and the History tab's timeline (read by the host's own `RecordActivity`/`RecordHistory`, with `?version=N`). */
+  trackHistory?: boolean;
+  /** The header's favorite: the record's own page by the `detail` route, or null. */
+  favorite?: (RenderModelRecordListLink | null);
   menuLabel?: string;
   fields?: RenderModelRecordDetailField[];
   relatedLists?: RenderModelRecordDetailRelatedList[];
@@ -2004,6 +2030,8 @@ export type RenderModelRecordDetail = {
     name: string;
     label: string;
   }[];
+  /** The `tabs` slot's groups (a section whose children are all sections), by node id: drawn below the fields as collapsible groups of their own tabs, not in `groups`. */
+  relatedGroups?: string[];
   rail?: boolean;
   railLabel?: string;
   conflict?: {
@@ -2045,13 +2073,21 @@ export type RenderModelRecordField = ({
   value: RenderModelRecordListDisplay;
   editable: boolean;
   editLabel?: string;
-  /** The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. */
   editing?: {
     renderer: string;
     value: unknown;
     error: string | null;
     busy: boolean;
     multiline: boolean;
+    options?: RenderModelRecordFormOption[];
+    free?: boolean;
+    reference?: {
+      collection: string;
+      selectedLabel: string | null;
+      placeholder: string;
+      status: "idle" | "loading" | "ready" | "error";
+      options: RenderModelRecordFormOption[];
+    };
   };
   status: "ready";
   span: number;
@@ -2068,7 +2104,11 @@ export type RenderModelRecordField = ({
 export type RenderModelRecordForm = {
   status: "loading" | "ready" | "error";
   loadingText?: string;
-  error?: RenderModelRecordListError;
+  /** The failed read: `what` is `collection` when the collection's definition failed (or the form names none), `record` when the record's read failed. */
+  error?: RenderModelRecordListError & ({
+    what: "record" | "collection";
+    [key: string]: unknown;
+  });
   title?: string;
   fields?: RenderModelRecordFormControl[];
   summary?: {
@@ -2139,7 +2179,7 @@ export type RenderModelRecordInput = {
 /**
  * kn.record-list render model v1
  *
- * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`: the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top.
+ * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`: the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json`.
  */
@@ -2154,6 +2194,8 @@ export type RenderModelRecordList = {
     link: RenderModelRecordListLink;
     label: string;
   } | null);
+  /** When ready, the list's own page for the header's favorite toggle (`kn.favorite-toggle` with this `route` and `params`): `routes.list` with the `collection`; null when the manifest does not list it. */
+  favorite?: (RenderModelRecordListLink | null);
   search?: ({
     label: string;
     placeholder: string;
@@ -2405,7 +2447,7 @@ export type RenderModelRecordList = {
 /**
  * kn.record-section render model v1
  *
- * The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`.
+ * The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`. A section of sections in the detail's `tabs` slot is a group (the detail lists it in `relatedGroups`): a collapsible section (`collapsed`, `toggle`) whose shown child sections are its `groupTabs`, `groupTab` the shown one (`groupTab {name}`); each child is the tab named `tab`.
  *
  * Source: `schemas/ui/render-models/kn.record-section.v1.schema.json`.
  */
@@ -2416,6 +2458,11 @@ export type RenderModelRecordSection = {
   tab?: string;
   collapsed?: boolean;
   toggleLabel?: string;
+  groupTabs?: {
+    name: string;
+    label: string;
+  }[];
+  groupTab?: string | null;
 };
 
 /**
@@ -2463,12 +2510,14 @@ export type RenderModelStat = {
 /**
  * kn.text-input render model v1
  *
- * The `model` of a `kn.text-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the text the input shows; `null` while the entry has none. The renderer shows it and sends `change {value}`; it never keeps a value of its own.
+ * The `model` of a `kn.text-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the text the input shows; `null` while the entry has none. `maxLength` caps what the input takes. The renderer shows it and sends `change {value}`; it never keeps a value of its own.
  *
  * Source: `schemas/ui/render-models/kn.text-input.v1.schema.json`.
  */
 export type RenderModelTextInput = {
   value: string | null;
+  /** At most this many characters: the smaller of the `maxLength` prop and the state entry schema's `maxLength`; absent when neither sets one. */
+  maxLength?: number;
 };
 
 /**
@@ -3731,6 +3780,19 @@ export type CoreInputOpen = {
     route: string;
     params?: CoreInputParams;
     query?: CoreInputQuery;
+  } | {
+    component: {
+      key: string;
+      props: Record<string, unknown>;
+    };
+    params?: CoreInputParams;
+  } | {
+    /** A `view.v1` definition; admission checks it, as it checks a render's. */
+    definition: Record<string, unknown>;
+    name?: string;
+    area?: "app" | "setup";
+    params?: CoreInputParams;
+    messages?: CoreInputMessageTexts;
   });
   sizeClass?: CoreInputSizeClass;
   area?: "app" | "setup";
@@ -3774,7 +3836,7 @@ export type CoreInputAnswer = {
 };
 
 /**
- * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
+ * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/event`.
  */
@@ -3788,7 +3850,7 @@ export type CoreInputEvent = {
 };
 
 /**
- * Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent.
+ * Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent when it has a watch.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/close`.
  */
@@ -3825,6 +3887,23 @@ export type CoreInputManifest = {
 };
 
 /**
+ * `ui-messages` texts by key: a text, or plural forms by plural category.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/messageTexts`.
+ */
+export type CoreInputMessageTexts = { [key: string]: (string | { [key: string]: string }) };
+
+/**
+ * The host's message catalog (R36: `GET /api/ui/messages`, or the setup host's): it replaces the installed `messages`, every open session re-resolves its `$message` copy, and a later `manifest` input keeps it.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/messages`.
+ */
+export type CoreInputMessages = {
+  kind: "messages";
+  messages: CoreInputMessageTexts;
+};
+
+/**
  * A frame the host's socket received (`realtime.v1`), or a host event: `{type: "disconnected"}`, `{type: "credentialsLost"}` (R40).
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/realtime`.
@@ -3835,7 +3914,7 @@ export type CoreInputRealtime = {
 };
 
 /**
- * R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), and the appearance theme resolution reads (R50).
+ * R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), the appearance theme resolution reads (R50), and safe mode (kn-dev spec p2/41).
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/hostContext`.
  */
@@ -3847,6 +3926,8 @@ export type CoreInputHostContext = {
   renderer: string;
   capabilities?: ("capture" | "share" | "scanner" | "location" | "ink")[];
   slug?: string;
+  /** Safe mode (kn-dev spec p2/41): a view opened while true reads `GET /api/ui/safe/views/{name}` with no watch, and is re-read and re-admitted every `ui.manifest.recheck-seconds` (R37). */
+  safeMode?: boolean;
   /** What theme resolution reads besides the manifest's theme (R50, kn-dev spec p2/23 R1, R2, R7): the caller's own `ui.theme.mode` and `ui.density` values, which the host reads and writes, and whether the platform prefers dark. An unknown value is no value. */
   appearance?: {
     mode?: string;
@@ -3979,6 +4060,19 @@ export type CoreEffectInert = {
   kind: "inert";
   session: RenderTreeSessionId;
   action: "navigate" | "submitForm" | "invoke";
+};
+
+/**
+ * A route's record action the host runs itself (spec p2/46 R25: `kn.record-detail`'s `action {key}` of a key its model lists): the host's own dialog for the record as read. It has no answer; a write it makes reaches the page through realtime. In a preview it is `inert` (`invoke`) instead.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/recordAction`.
+ */
+export type CoreEffectRecordAction = {
+  kind: "recordAction";
+  session: RenderTreeSessionId;
+  node: RenderTreeNodeId;
+  key: string;
+  record: Record<string, unknown>;
 };
 
 /**
@@ -7392,7 +7486,7 @@ export type RenderModelModuleRouteButtonConfirm = (null | {
 });
 
 /**
- * One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it.
+ * One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it; `search {field, text}` searches a reference's target.
  *
  * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/field`.
  */
@@ -7402,13 +7496,22 @@ export type RenderModelRecordDetailField = {
   value: RenderModelRecordListDisplay;
   editable: boolean;
   editLabel?: string;
-  /** The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. */
+  /** The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) and a reference's `reference` (its search: the renderer sends `search {field, text}`), as a form's control has them. */
   editing?: {
     renderer: string;
     value: unknown;
     error: string | null;
     busy: boolean;
     multiline: boolean;
+    options?: RenderModelRecordFormOption[];
+    free?: boolean;
+    reference?: {
+      collection: string;
+      selectedLabel: string | null;
+      placeholder: string;
+      status: "idle" | "loading" | "ready" | "error";
+      options: RenderModelRecordFormOption[];
+    };
   };
 };
 
@@ -7462,7 +7565,7 @@ export type RenderModelRecordFormOption = {
 };
 
 /**
- * One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted.
+ * One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted. `writeOnly`, `keepsBlank` (with `placeholder`), `decimal` and `hierarchical` are present only when true.
  *
  * Source: `schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control`.
  */
@@ -7485,6 +7588,15 @@ export type RenderModelRecordFormControl = {
     status: "idle" | "loading" | "ready" | "error";
     options: RenderModelRecordFormOption[];
   };
+  /** A write-only text field (spec p2/21 R12): the renderer draws a masked input that the browser never fills (`new-password`). */
+  writeOnly?: boolean;
+  /** On an edit, a blank write-only field keeps its stored value: `required` is false and `placeholder` says so (`blocks.form.keepBlank`). */
+  keepsBlank?: boolean;
+  placeholder?: string;
+  /** A `number`, `percent`, `integer` or `currency` amount of a decimal-stored field: exact text (a text input with a decimal keypad), never a binary number input. */
+  decimal?: boolean;
+  /** A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search. */
+  hierarchical?: boolean;
 };
 
 /**

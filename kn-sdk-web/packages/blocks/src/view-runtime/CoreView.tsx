@@ -17,13 +17,20 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import { createViewRegistry, type TableContext, type TableRole, type ViewRegistry } from './registry.tsx';
 import { ViewError, ViewLoading, ViewNotFound } from './states.tsx';
 
-const DEFAULT_REGISTRY = createViewRegistry();
+// Built on first use: blocks such as `kn.record-detail` import `NodeView` from here, and the
+// registry imports them, so building it at module load would read the table before it exists.
+let defaultRegistry: ViewRegistry | undefined;
+function defaultViewRegistry(): ViewRegistry {
+  defaultRegistry ??= createViewRegistry();
+  return defaultRegistry;
+}
 
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   VIEW_STATE_INVALID: 'blocks.view.stateInvalid',
@@ -290,13 +297,44 @@ function ControlErrors({ errors }: { readonly errors: readonly string[] }): Reac
   ));
 }
 
-function RootView({ notFound }: { readonly notFound?: ReactNode }): ReactNode {
+/** Why the root drew no view: its error's code, and whether a retry may help. */
+export interface RootFailure {
+  readonly code: string | undefined;
+  readonly retryable: boolean;
+}
+
+function RootView({
+  notFound,
+  refused,
+  failed,
+}: {
+  readonly notFound?: ReactNode;
+  readonly refused?: ReactNode;
+  readonly failed?: ((failure: RootFailure) => ReactNode) | undefined;
+}): ReactNode {
   const { dispatch } = useSession();
   const root = useNode('$root');
   if (root === undefined || root.status === 'pending') return <ViewLoading />;
   if (root.status === 'error') {
-    if (root.error?.code === 'VIEW_NOT_FOUND') return notFound ?? <ViewNotFound />;
-    return <ViewError {...(root.error?.retryable === true ? { onRetry: () => dispatch('$root', '$retry') } : {})} />;
+    if (failed !== undefined) {
+      return failed({ code: root.error?.code, retryable: root.error?.retryable === true });
+    }
+    if (root.error?.code === 'VIEW_NOT_FOUND') {
+      return (
+        notFound ?? (
+          <>
+            <ViewNotFound />
+            {refused}
+          </>
+        )
+      );
+    }
+    return (
+      <>
+        <ViewError {...(root.error?.retryable === true ? { onRetry: () => dispatch('$root', '$retry') } : {})} />
+        {refused}
+      </>
+    );
   }
   const controlErrors = (root.model?.controlErrors as readonly string[] | undefined) ?? [];
   return (
@@ -317,38 +355,67 @@ export interface CoreViewProps {
   readonly registry?: ViewRegistry | undefined;
   /** Shown in place of a view the caller cannot open; default the not-found page. */
   readonly notFound?: ReactNode;
+  /** Shown under the default not-found page and the unavailable page (the shell's safe-mode link). */
+  readonly refused?: ReactNode;
+  /** A preview's action that did not run (`options.preview`, p2/35 R15). */
+  readonly onInert?: ((action: string) => void) | undefined;
+  /** The open session's store, for a host that reads across nodes (`null` once it closes). */
+  readonly onStore?: ((store: TreeStore | null) => void) | undefined;
+  /** Drawn in place of every root failure (the setup chrome's fallback frame); `notFound` and `refused` then go unused. */
+  readonly failed?: ((failure: RootFailure) => ReactNode) | undefined;
 }
 
 /**
  * Opens one session for `target` and draws it. A new target is a new session: mount it with a
  * `key` of the target, so the old tree never paints under the new one.
  */
-export function CoreView({ target, options, registry, notFound }: CoreViewProps): ReactNode {
+export function CoreView({
+  target,
+  options,
+  registry,
+  notFound,
+  refused,
+  onInert,
+  onStore,
+  failed,
+}: CoreViewProps): ReactNode {
   const runtime = useContext(CoreRuntimeContext);
-  if (runtime === null) throw new Error('CoreView: no CoreRuntimeContext above this view');
   // Opened in an effect, so a remount (React's strict mode) opens a fresh session for the one it closed.
   const [opened, setOpened] = useState<{ readonly session: string; readonly store: TreeStore } | null>(null);
+  const inert = useRef(onInert);
+  inert.current = onInert;
+  const storeListener = useRef(onStore);
+  storeListener.current = onStore;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new target is a new mount (the caller's key)
   useLayoutEffect(() => {
+    if (runtime === null) return;
     const next = runtime.open(target, options);
+    const stop = runtime.onInert(next.session, (action) => inert.current?.(action));
     setOpened(next);
-    return () => runtime.close(next.session);
+    storeListener.current?.(next.store);
+    return () => {
+      storeListener.current?.(null);
+      stop();
+      runtime.close(next.session);
+      setOpened(null);
+    };
   }, [runtime]);
   const session = useMemo<Session | null>(
     () =>
-      opened === null
+      opened === null || runtime === null
         ? null
         : {
             store: opened.store,
-            registry: registry ?? DEFAULT_REGISTRY,
+            registry: registry ?? defaultViewRegistry(),
             dispatch: (node, name, payload) => runtime.event(opened.session, node, name, payload),
           },
     [opened, registry, runtime],
   );
+  // The core is still compiling (R57), or the session opens with the next commit.
   if (session === null) return <ViewLoading />;
   return (
     <SessionContext.Provider value={session}>
-      <RootView notFound={notFound} />
+      <RootView notFound={notFound} refused={refused} failed={failed} />
     </SessionContext.Provider>
   );
 }

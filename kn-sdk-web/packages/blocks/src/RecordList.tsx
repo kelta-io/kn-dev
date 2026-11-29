@@ -33,6 +33,8 @@ import { useReferenceLabels, useRenderers } from './hooks.ts';
 import { type FixedFilter, fixedCriteria, routeFilters, userFilters } from './list/fixed.ts';
 
 export type { FixedFilter, RouteToken } from './list/fixed.ts';
+/** The view path's `kn.record-list` (kn-dev spec p2/46): the core's model, drawn. */
+export { RecordListNode } from './list/RecordListNode.tsx';
 
 import { rowLinkParams } from './list/links.ts';
 import { Pagination } from './list/Pagination.tsx';

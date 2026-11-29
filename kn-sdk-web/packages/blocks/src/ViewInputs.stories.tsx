@@ -1,46 +1,82 @@
 import type { Story, StoryDefault } from '@ladle/react';
-import { ChoiceInput } from './ChoiceInput.tsx';
-import { RecordInput } from './RecordInput.tsx';
-import { TextInput } from './TextInput.tsx';
+import type { ReactNode } from 'react';
+import { ChoiceInputNode } from './ChoiceInput.tsx';
+import { RecordInputNode } from './RecordInput.tsx';
+import { TextInputNode } from './TextInput.tsx';
 import { FakeBlocks, sampleServer } from './testing/harness.tsx';
-import { fakeStatePort, WithState } from './testing/statePort.tsx';
 
 /** Keyboard and ARIA notes: each component's descriptor `a11y` (Ladle's descriptor panel, spec p2/09 K6). */
 export default {
   title: 'blocks/ViewInputs',
-  meta: { components: ['kn.text-input', 'kn.choice-input', 'kn.record-input'] },
+  meta: {
+    components: ['kn.text-input', 'kn.choice-input', 'kn.record-input'],
+    nodes: ['kn.text-input', 'kn.choice-input', 'kn.record-input'],
+  },
 } satisfies StoryDefault;
 
-const port = () =>
-  fakeStatePort({
-    replyBody: { schema: { type: 'string', maxLength: 4000 }, default: '' },
-    priority: { schema: { type: ['string', 'null'], maxLength: 20 }, default: null },
-    assignee: { schema: { type: ['string', 'null'], maxLength: 64 }, default: null },
-  });
+/** What every node gets besides its props and model; a story sends no event anywhere. */
+const node = (id: string) => ({
+  testId: `view-node-${id}`,
+  nodeId: id,
+  slots: {},
+  slotIds: {},
+  on: {},
+  dispatch: () => {},
+  pending: false,
+});
 
-export const Default: Story = () => (
+const frame = (children: ReactNode) => (
   <FakeBlocks server={sampleServer()}>
-    <WithState port={port()}>
-      <div className="flex max-w-md flex-col gap-4">
-        <TextInput state="replyBody" label="Reply" multiline required />
-        <ChoiceInput
-          state="priority"
-          label="Priority"
-          options={[
+    <div className="flex max-w-md flex-col gap-4">{children}</div>
+  </FakeBlocks>
+);
+
+export const Default: Story = () =>
+  frame(
+    <>
+      <TextInputNode
+        {...node('reply')}
+        props={{ state: 'replyBody', label: 'Reply', multiline: true, required: true }}
+        model={{ value: 'Thanks, looking into it.' }}
+      />
+      <ChoiceInputNode
+        {...node('priority')}
+        props={{
+          state: 'priority',
+          label: 'Priority',
+          options: [
             { value: 'LOW', label: 'Low' },
             { value: 'HIGH', label: 'High' },
-          ]}
-        />
-        <RecordInput state="assignee" label="Assignee" collection="people" displayFields={['name', 'email']} />
-      </div>
-    </WithState>
-  </FakeBlocks>
-);
+          ],
+        }}
+        model={{ value: 'HIGH' }}
+      />
+      <RecordInputNode
+        {...node('assignee')}
+        props={{ state: 'assignee', label: 'Assignee', collection: 'people', displayFields: ['name', 'email'] }}
+        model={{
+          value: 'p1',
+          selectedLabel: 'Sam Rivera sam@example.com',
+          options: [{ value: 'p1', label: 'Sam Rivera sam@example.com' }],
+          status: 'ready',
+          placeholder: 'Search records',
+        }}
+      />
+    </>,
+  );
 
-export const OneLine: Story = () => (
-  <FakeBlocks server={sampleServer()}>
-    <WithState port={port()}>
-      <TextInput state="replyBody" label="Subject" placeholder="A short subject" maxLength={120} />
-    </WithState>
-  </FakeBlocks>
-);
+export const Empty: Story = () =>
+  frame(
+    <>
+      <TextInputNode
+        {...node('subject')}
+        props={{ state: 'subject', label: 'Subject', placeholder: 'A short subject', maxLength: 120 }}
+        model={{ value: null }}
+      />
+      <RecordInputNode
+        {...node('assignee')}
+        props={{ state: 'assignee', label: 'Assignee', collection: 'people', displayFields: ['name'] }}
+        model={{ value: null, selectedLabel: null, options: [], status: 'idle', placeholder: 'Search records' }}
+      />
+    </>,
+  );

@@ -2,15 +2,16 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { Tree } from './Tree.tsx';
+import { Tree, TreeNode } from './Tree.tsx';
+import { component, renderCoreView } from './testing/coreView.tsx';
 import { renderBlock } from './testing/render.tsx';
-import { fakeStatePort, WithState } from './testing/statePort.tsx';
-import { manyFolders, treeServer } from './testing/treeFixtures.ts';
+import { manyFolders, treeServer, treeServerOptions } from './testing/treeFixtures.ts';
+import { createViewRegistry } from './view-runtime/registry.tsx';
 
 const lists = (server: ReturnType<typeof treeServer>, collection: string) =>
   server.requests.filter((request) => request.method === 'GET' && request.path === `/api/${collection}`);
 
-describe('kn.tree', () => {
+describe('Tree, outside a view', () => {
   it('reads the root level, then a node only when expanded, with counts (R1, R2, R16, R17)', async () => {
     const user = userEvent.setup();
     const server = treeServer();
@@ -71,29 +72,11 @@ describe('kn.tree', () => {
     expect(active()).toHaveTextContent('Projects');
   });
 
-  it('writes the selection to view state (R4, R21)', async () => {
+  it('reports the selection to its host (R21)', async () => {
     const user = userEvent.setup();
-    const port = fakeStatePort({
-      node: { schema: { type: ['string', 'null'], maxLength: 64 }, default: null },
-      level: { schema: { type: ['string', 'null'], maxLength: 64 }, default: null },
-      collection: { schema: { type: ['string', 'null'], maxLength: 64 }, default: null },
-    });
     const onSelect = vi.fn();
-    renderBlock(
-      <WithState port={port}>
-        <Tree
-          hierarchy="library"
-          persistKey=""
-          state="node"
-          levelState="level"
-          collectionState="collection"
-          onSelect={onSelect}
-        />
-      </WithState>,
-      { server: treeServer() },
-    );
+    renderBlock(<Tree hierarchy="library" persistKey="" onSelect={onSelect} />, { server: treeServer() });
     await user.click(await screen.findByRole('treeitem', { name: /Projects/ }));
-    expect(port.values()).toMatchObject({ node: 'f2', level: 'folder', collection: 'folders' });
     expect(onSelect).toHaveBeenLastCalledWith({
       level: 'folder',
       collection: 'folders',
@@ -331,5 +314,206 @@ describe('kn.tree', () => {
   it('names a missing tree', async () => {
     renderBlock(<Tree hierarchy="nope" />, { server: treeServer() });
     expect(await screen.findByTestId('tree-missing')).toHaveTextContent('No tree is named nope');
+  });
+});
+
+function registry() {
+  const base = createViewRegistry();
+  const entry = base.get('kn.tree');
+  if (entry === undefined) throw new Error('kn.tree is not compiled');
+  return new Map([...base, ['kn.tree', { ...entry, Component: TreeNode as never }]]);
+}
+
+const PRINCIPAL = {
+  id: 'u1',
+  permissions: { objectPermissions: { folders: { canEdit: true }, documents: { canEdit: true } } },
+};
+
+async function renderTree(
+  props: Record<string, unknown>,
+  options: { server?: Parameters<typeof treeServerOptions>[0]; settings?: Record<string, unknown> } = {},
+) {
+  return renderCoreView({
+    definition: { nodes: [component('tree', 'kn.tree', { hierarchy: 'library', ...props })] },
+    server: treeServerOptions(options.server),
+    manifest: { principal: PRINCIPAL, settings: options.settings ?? {} },
+    registry: registry(),
+  });
+}
+
+const coreLists = (
+  harness: { server: { requests: { method: string; path: string; url: URL }[] } },
+  collection: string,
+) => harness.server.requests.filter((request) => request.method === 'GET' && request.path === `/api/${collection}`);
+
+describe('kn.tree', () => {
+  it('draws the core rows: the root level, then a node only when expanded (R1, R2, R16, R17)', async () => {
+    const user = userEvent.setup();
+    const harness = await renderTree({ persistKey: '' });
+    const tree = await screen.findByRole('tree', { name: 'Library' });
+    expect(screen.getByTestId('view-node-tree-tree')).toBeInTheDocument();
+    const projects = await within(tree).findByRole('treeitem', { name: /Projects/ });
+    expect(within(tree).getByRole('treeitem', { name: /Archive/ })).not.toHaveAttribute('aria-expanded');
+    expect(projects).toHaveAttribute('aria-expanded', 'false');
+    expect(projects).toHaveAttribute('aria-level', '1');
+    expect(projects).toHaveAttribute('aria-setsize', '2');
+    expect(projects).toHaveAttribute('aria-posinset', '2');
+    expect(coreLists(harness, 'documents')).toHaveLength(0);
+    await user.click(screen.getByTestId('view-node-tree-tree-toggle-folder/f2'));
+    await harness.settle();
+    expect(await within(tree).findByRole('treeitem', { name: /Alpha/ })).toHaveAttribute('aria-level', '2');
+    expect(coreLists(harness, 'documents').at(-1)?.url.searchParams.get('filter[folder][eq]')).toBe('f2');
+  });
+
+  it('sends each key to the core, which moves the focus (R19, R51)', async () => {
+    const user = userEvent.setup();
+    const harness = await renderTree({ persistKey: '', search: false });
+    const tree = await screen.findByRole('tree');
+    await within(tree).findByRole('treeitem', { name: /Projects/ });
+    const active = () => document.getElementById(tree.getAttribute('aria-activedescendant') ?? '');
+    tree.focus();
+    expect(active()).toHaveTextContent('Archive');
+    await user.keyboard('{ArrowDown}');
+    expect(active()).toHaveTextContent('Projects');
+    await user.keyboard('{ArrowRight}');
+    await harness.settle();
+    await within(tree).findByRole('treeitem', { name: /Alpha/ });
+    await user.keyboard('{ArrowRight}');
+    expect(active()).toHaveTextContent('Alpha');
+    await user.keyboard('{Home}');
+    expect(active()).toHaveTextContent('Archive');
+    await user.keyboard('p');
+    expect(active()).toHaveTextContent('Projects');
+    await user.keyboard('{Enter}');
+    expect(screen.getByTestId('view-node-tree-tree-node-folder/f2')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('checkbox selection draws the core check state', async () => {
+    const user = userEvent.setup();
+    await renderTree({ persistKey: '', selection: 'checkbox' });
+    const projects = await screen.findByRole('treeitem', { name: /Projects/ });
+    await user.click(projects);
+    expect(projects).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('tree')).toHaveAttribute('aria-multiselectable', 'true');
+  });
+
+  it('sends the search term; the hits show under their paths and a cut-off says so (R20)', async () => {
+    const user = userEvent.setup();
+    const harness = await renderTree({ persistKey: '', searchLimit: 1 });
+    await screen.findByRole('treeitem', { name: /Projects/ });
+    await user.type(screen.getByRole('searchbox'), 'bud');
+    await waitFor(() => expect(screen.queryByRole('treeitem', { name: /Budget/ })).not.toBeNull());
+    await harness.settle();
+    expect(screen.getByRole('treeitem', { name: /Budget/ })).toHaveAttribute('aria-level', '4');
+    expect(screen.queryByRole('treeitem', { name: /Archive/ })).toBeNull();
+    await user.clear(screen.getByRole('searchbox'));
+    await user.type(screen.getByRole('searchbox'), 'a');
+    expect(await screen.findByTestId('view-node-tree-tree-truncated')).toHaveTextContent('Showing the first 1 matches');
+  });
+
+  it('draws the window the core gives and reports the scroll (R18)', async () => {
+    const user = userEvent.setup();
+    const harness = await renderTree(
+      { persistKey: '', height: 320 },
+      { server: { folders: manyFolders(120), documents: [] } },
+    );
+    await screen.findByRole('treeitem', { name: /Folder 00001/ });
+    expect(screen.getByTestId('view-node-tree-tree-node-folder/m1')).toHaveAttribute('aria-setsize', '120');
+    expect(screen.getAllByRole('treeitem').length).toBeLessThanOrEqual(30);
+    const rows = screen.getByTestId('view-node-tree-tree-rows');
+    rows.scrollTop = 50 * 32;
+    fireEvent.scroll(rows);
+    await user.click(await screen.findByTestId('view-node-tree-tree-more'));
+    await harness.settle();
+    expect(coreLists(harness, 'folders').some((request) => request.url.searchParams.get('page[number]') === '2')).toBe(
+      true,
+    );
+  });
+
+  it('a drop sends the move; a refused cycle says why (R22)', async () => {
+    const user = userEvent.setup();
+    const harness = await renderTree(
+      { persistKey: '', reparent: true },
+      {
+        server: {
+          intercept: (request) =>
+            request.method === 'PATCH' && request.path === '/api/folders/f3'
+              ? new Response(
+                  JSON.stringify({
+                    errors: [
+                      {
+                        status: '422',
+                        code: 'HIERARCHY_CYCLE',
+                        detail: 'cycle',
+                        source: { pointer: '/data/relationships/parentFolder' },
+                      },
+                    ],
+                  }),
+                  { status: 422, headers: { 'Content-Type': 'application/vnd.api+json' } },
+                )
+              : undefined,
+        },
+      },
+    );
+    await user.click(await screen.findByTestId('view-node-tree-tree-toggle-folder/f2'));
+    await harness.settle();
+    const alpha = await screen.findByTestId('view-node-tree-tree-node-folder/f3');
+    const transfer = { setData: () => {}, effectAllowed: '' };
+    fireEvent.dragStart(alpha, { dataTransfer: transfer });
+    const target = screen.getByTestId('view-node-tree-tree-node-folder/f1');
+    fireEvent.dragOver(target, { dataTransfer: transfer });
+    fireEvent.drop(target, { dataTransfer: transfer });
+    await harness.settle();
+    const patch = harness.server.requests.find((request) => request.method === 'PATCH');
+    expect(patch?.body).toMatchObject({
+      data: { type: 'folders', id: 'f3', relationships: { parentFolder: { data: { type: 'folders', id: 'f1' } } } },
+    });
+    expect(await screen.findByTestId('view-node-tree-tree-move-error')).toHaveTextContent(
+      'cannot be moved under itself',
+    );
+    expect(screen.getByTestId('view-node-tree-tree-node-folder/f3')).toHaveAttribute('aria-level', '2');
+  });
+
+  it('starts from the stored state and a crumb chooses an ancestor (R5, R25)', async () => {
+    const user = userEvent.setup();
+    const harness = await renderTree(
+      { breadcrumbs: true },
+      {
+        settings: {
+          'ui.tree.state': { library: { expanded: ['folder/f2', 'folder/f3'], selected: 'folder/f4', scroll: 0 } },
+        },
+      },
+    );
+    await harness.settle();
+    expect(await screen.findByRole('treeitem', { name: /Beta/ })).toHaveAttribute('aria-selected', 'true');
+    const crumbs = screen.getByTestId('view-node-tree-tree-breadcrumbs');
+    expect(
+      within(crumbs)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Projects', 'Alpha', 'Beta']);
+    await user.click(within(crumbs).getByRole('button', { name: 'Alpha' }));
+    expect(screen.getByRole('treeitem', { name: /Alpha/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('a preset sends its key (R8)', async () => {
+    const user = userEvent.setup();
+    const harness = await renderTree({
+      persistKey: '',
+      presets: [{ key: 'closed', label: 'Closed', level: 'folder', statuses: ['closed'] }],
+    });
+    await screen.findByRole('treeitem', { name: /Projects/ });
+    await user.click(screen.getByTestId('view-node-tree-tree-preset'));
+    await user.click(await screen.findByRole('option', { name: 'Closed' }));
+    await harness.settle();
+    expect(await screen.findByRole('treeitem', { name: /Beta/ })).toBeInTheDocument();
+    expect(
+      harness.server.requests.some((request) => request.url.searchParams.get('filter[state][in]') === 'closed'),
+    ).toBe(true);
+  });
+
+  it('names a missing tree', async () => {
+    await renderTree({ hierarchy: 'nope' });
+    expect(await screen.findByTestId('view-node-tree-tree-missing')).toHaveTextContent('No tree is named nope');
   });
 });

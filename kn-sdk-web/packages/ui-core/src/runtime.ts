@@ -22,6 +22,15 @@ export type OpenTarget =
   | {
       readonly component: { readonly key: string; readonly props: Readonly<Record<string, unknown>> };
       readonly params?: Readonly<Record<string, string>>;
+    }
+  | {
+      /** An unsaved draft (the builder's preview, kn-dev spec p2/35 R15): a `view.v1` definition. */
+      readonly definition: Readonly<Record<string, unknown>>;
+      readonly name?: string;
+      readonly area?: 'app' | 'setup';
+      readonly params?: Readonly<Record<string, string>>;
+      /** The author's unsaved copy, over the manifest's messages for this session only. */
+      readonly messages?: Readonly<Record<string, string | Readonly<Record<string, string>>>>;
     };
 
 export interface OpenOptions {
@@ -39,6 +48,7 @@ export interface CoreRuntimeOptions {
 export class CoreRuntime {
   private readonly driver: Driver;
   private readonly stores = new Map<string, TreeStore>();
+  private readonly inertListeners = new Map<string, (action: string) => void>();
   private readonly core: CoreRuntimeOptions['core'];
 
   constructor(options: CoreRuntimeOptions) {
@@ -81,7 +91,21 @@ export class CoreRuntime {
     } as unknown as CoreInput);
   }
 
+  /** Hears a preview session's actions that did not run (p2/35 R15); the returned function stops it. */
+  onInert(session: string, listener: (action: string) => void): () => void {
+    this.inertListeners.set(session, listener);
+    return () => {
+      if (this.inertListeners.get(session) === listener) this.inertListeners.delete(session);
+    };
+  }
+
+  /** The host's `inert` effect, handed to the session's listener. */
+  inert(session: string, action: string): void {
+    this.inertListeners.get(session)?.(action);
+  }
+
   close(session: string): void {
+    this.inertListeners.delete(session);
     if (!this.stores.has(session)) return;
     this.driver.send({ kind: 'close', session } as unknown as CoreInput);
     this.stores.delete(session);

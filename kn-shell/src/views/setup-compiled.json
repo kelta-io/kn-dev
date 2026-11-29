@@ -1,0 +1,1698 @@
+[
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "core.auth-methods.mfa-rule",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "default": "mfa",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.admin-changes",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "sets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "configType": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["configType"],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": ["sets"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.audit-column",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": ["changedAt", "configType", "recordId", "operation", "actorId", "changedFields"],
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["field"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.audit-filter",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": ["configType", "recordId", "actorId", "since", "until"],
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["field"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "link"
+    },
+    "events": [],
+    "key": "kn.brand",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.builder-canvas",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.builder-diagnostics",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.builder-inspector",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.builder-palette",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.collection-basics",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.collection-cards",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "recordsRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["recordsRoute"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.collection-header",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "editRoute": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["id"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.collection-review",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "combobox"
+    },
+    "events": [],
+    "key": "kn.command-palette",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "region": {
+          "default": "setup",
+          "enum": ["setup", "user", "app"],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.component-spec",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "section": {
+          "default": "summary",
+          "enum": ["summary", "props", "events", "slots", "testIds", "a11y"],
+          "type": "string"
+        }
+      },
+      "required": ["id"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.config-audit",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "pageSize": {
+          "default": 25,
+          "enum": [1, 10, 25, 50, 100],
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "columns"
+      },
+      {
+        "multiple": true,
+        "name": "filters"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.config-dictionary",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "editorRoute": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.config-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "configType": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "fieldEditors": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "newRoute": {
+          "type": "string"
+        },
+        "readOnlyFields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "recordRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["configType", "listRoute", "recordRoute"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.2.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.config-git",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "scheduledJobRoute": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.credential-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "recordRoute": {
+          "type": "string"
+        },
+        "resource": {
+          "default": "credentials",
+          "enum": ["credentials", "platform-credentials"],
+          "type": "string"
+        }
+      },
+      "required": ["resource"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.dependants-list",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "configType": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "key": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "recordsRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["configType"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "events": [],
+    "key": "kn.document-template-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "listRoute": {
+          "type": "string"
+        },
+        "template": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["template"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.email-test-send",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "templateKey": {
+          "default": "notify.relay_test",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.field-list-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "mode": {
+          "default": "record",
+          "enum": ["record", "draft"],
+          "type": "string"
+        },
+        "rules": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "events": [],
+    "key": "kn.flow-designer",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "flow": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "flowRoute": {
+          "type": "string"
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": ["edit", "new"],
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "runRoute": {
+          "type": "string"
+        },
+        "runsRoute": {
+          "type": "string"
+        },
+        "scheduledJobRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["flowRoute"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "events": [],
+    "key": "kn.flow-run",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "flowRoute": {
+          "type": "string"
+        },
+        "pollSeconds": {
+          "default": 2,
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "run": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "runRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["run"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.grant-matrix",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "record",
+          "enum": ["record", "draft"],
+          "type": "string"
+        },
+        "profile": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "scope": {
+          "default": "system",
+          "enum": ["system", "object", "field"],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.job-runs",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "flowRunRoute": {
+          "type": "string"
+        },
+        "pageSize": {
+          "default": 10,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "pollSeconds": {
+          "default": 2,
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "runNow": {
+          "default": true,
+          "type": "boolean"
+        },
+        "scheduledJob": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["scheduledJob"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.module-contents",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "scope": {
+          "default": "tenant",
+          "enum": ["tenant", "platform"],
+          "type": "string"
+        },
+        "section": {
+          "enum": [
+            "access",
+            "actions",
+            "jobs",
+            "subscriptions",
+            "events",
+            "routes",
+            "ports",
+            "extensions",
+            "ui",
+            "files"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["section"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.module-header",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "list": {
+              "type": "string"
+            },
+            "uninstall": {
+              "type": "string"
+            },
+            "upgrade": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": ["install"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "dialog"
+    },
+    "events": [],
+    "key": "kn.module-plan",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "operation": {
+          "enum": ["install", "upgrade", "uninstall"],
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "done": {
+              "type": "string"
+            },
+            "list": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "version": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["operation"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.module-resources",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "item": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": ["install"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.module-settings",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["install"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.module-versions",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "install": {
+              "type": "string"
+            },
+            "upgrade": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "scope": {
+          "enum": ["tenant", "platform"],
+          "type": "string"
+        }
+      },
+      "required": ["scope"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "events": [],
+    "key": "kn.outlet",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.packages",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.platform-credentials",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.profile-header",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["profile"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.quota-action",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "enum": ["set", "reset"],
+          "type": "string"
+        }
+      },
+      "required": ["operation"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.quota-column",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": ["quota", "used", "limit", "status", "source", "actions"],
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["field"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "actions"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.quotas",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "columns"
+      },
+      {
+        "multiple": false,
+        "name": "heading"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.record-page-start",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "editRoute": {
+          "type": "string"
+        },
+        "slot": {
+          "default": "detail.page",
+          "enum": ["detail.page", "form.page"],
+          "type": "string"
+        }
+      },
+      "required": ["collection", "editRoute"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.route-form",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "listRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["listRoute"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.sandboxes",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.search-settings",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.settings",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "columnLayout": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": ["setting", "effective", "source", "override", "actions"],
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": ["field"],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "filters": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "enum": ["search", "category", "source"],
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": ["field"],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "navigation"
+    },
+    "events": [],
+    "key": "kn.setup-breadcrumb",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "homeLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "homeRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["homeRoute"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.setup-directory",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "events": [],
+    "key": "kn.setup-frame",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "navigationLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "header"
+      },
+      {
+        "multiple": true,
+        "name": "main"
+      },
+      {
+        "multiple": true,
+        "name": "sidebar"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "navigation"
+    },
+    "events": [],
+    "key": "kn.setup-menu",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "layout": {
+          "default": "sidebar",
+          "enum": ["sidebar", "bar"],
+          "type": "string"
+        },
+        "region": {
+          "default": "setup",
+          "enum": ["setup", "user", "app"],
+          "type": "string"
+        }
+      },
+      "required": ["region"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.setup-stats",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "stats": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "type": "string"
+              },
+              "filter": {
+                "additionalProperties": {
+                  "type": ["string", "number", "boolean"]
+                },
+                "type": "object"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": ["label", "collection"],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": ["stats"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "tabs"
+    },
+    "events": [],
+    "key": "kn.setup-tabs",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "tabs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": ["label", "value"],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": ["label", "tabs"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "tab1"
+      },
+      {
+        "multiple": true,
+        "name": "tab2"
+      },
+      {
+        "multiple": true,
+        "name": "tab3"
+      },
+      {
+        "multiple": true,
+        "name": "tab4"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.shell-slot",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "default": "shell.header",
+          "enum": ["shell.header", "shell.overlay"],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.tenants",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.theme-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "recordRoute": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "menu"
+    },
+    "events": [],
+    "key": "kn.user-menu",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
+    "key": "kn.user-tokens",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "defaultExpiry": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "expiryChoices": {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "user": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["user"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.view-builder",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "addRouteRoute": {
+          "type": "string"
+        },
+        "openRoute": {
+          "type": "string"
+        },
+        "view": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["view"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.view-new",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "editRoute": {
+          "type": "string"
+        }
+      },
+      "required": ["editRoute"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.wizard",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelRoute": {
+          "type": "string"
+        },
+        "doneRoute": {
+          "type": "string"
+        },
+        "relatedRoute": {
+          "type": "string"
+        },
+        "submit": {
+          "enum": ["core.collections.create"],
+          "type": "string"
+        }
+      },
+      "required": ["submit"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "steps"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.wizard-step",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "requiresCreate": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": ["title"],
+      "type": "object"
+    },
+    "renderers": ["web"],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  }
+]

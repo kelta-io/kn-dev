@@ -1,8 +1,12 @@
+import type { RenderModelRecordListDisplay, RenderModelRecordListError } from '@kn/protocol';
 import type { CollectionSchema, CollectionSchemaField, JsonApiResource } from '@kn/sdk';
+import { cn, ErrorMessage, useT } from '@kn/ui';
 import { createContext, type ReactNode, useContext, useMemo } from 'react';
-import type { RouteNames, RouteParams } from './context.tsx';
+import { RouteLink, type RouteNames, type RouteParams, useBlocks } from './context.tsx';
 import type { ReferenceLabels } from './hooks.ts';
 import type { FieldEditor } from './RecordForm.tsx';
+import { RichTextView } from './RichTextView.tsx';
+import type { RichTextDocument } from './richText.ts';
 
 /** An item of "More actions" that a slot assignment adds: a route to open, nothing else. */
 export interface RecordSlotAction {
@@ -155,4 +159,119 @@ export function sectionGrid(columns: number): string {
 
 export function spanClass(span: number | undefined): string {
   return SPAN[span ?? 1] ?? '';
+}
+
+// ---- the shared core's models, drawn (kn-dev spec p2/46 R25, R27): presentational only ----
+
+/**
+ * One value as the core's model gives it (`render-models/kn.record-list.v1#/$defs/display`): its
+ * text, and the link, href, rich text or diagnostic the core decided. `linked` false draws a link
+ * as text (inside a button or another link).
+ */
+export function ModelValue({
+  value,
+  linked = true,
+  testId,
+  className,
+}: {
+  readonly value: RenderModelRecordListDisplay;
+  readonly linked?: boolean | undefined;
+  readonly testId?: string | undefined;
+  readonly className?: string | undefined;
+}): ReactNode {
+  if (value.error !== undefined) {
+    return (
+      <span data-testid={testId} className={cn('inline-flex flex-col', className)}>
+        <span>{value.text}</span>
+        <span role="status" className="block whitespace-normal text-danger">
+          {value.error}
+        </span>
+      </span>
+    );
+  }
+  if (value.unavailable !== undefined) {
+    return (
+      <span data-testid={testId} title={value.unavailable} className={cn('text-muted-fg', className)}>
+        <span aria-hidden="true">{value.text}</span>
+        <span className="sr-only">{value.unavailable}</span>
+      </span>
+    );
+  }
+  if (value.link !== undefined && linked) {
+    return (
+      <RouteLink
+        route={value.link.route}
+        params={value.link.params}
+        testId={testId}
+        className={cn('text-primary underline-offset-4 hover:underline', className)}
+      >
+        {value.text}
+      </RouteLink>
+    );
+  }
+  if (value.href !== undefined && linked) {
+    const external = /^(https?|ftp):/i.test(value.href);
+    return (
+      <a
+        data-testid={testId}
+        href={value.href}
+        {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+        className={cn('break-all text-primary underline-offset-4 hover:underline', className)}
+      >
+        {value.text}
+      </a>
+    );
+  }
+  if (value.richText !== undefined) {
+    return (
+      <RichTextView
+        document={value.richText as unknown as RichTextDocument}
+        links={linked}
+        testId={testId}
+        className={className}
+      />
+    );
+  }
+  if (value.code === true) {
+    return (
+      <pre data-testid={testId} className={cn('m-0 whitespace-pre-wrap font-mono text-xs', className)}>
+        {value.text}
+      </pre>
+    );
+  }
+  return (
+    <span data-testid={testId} className={cn(value.multiline === true && 'whitespace-pre-line', className)}>
+      {value.text}
+    </span>
+  );
+}
+
+/** A failed read in a model (`$defs/error`), as `BlockError` draws a thrown one. */
+export function ModelError({
+  error,
+  what,
+  onRetry,
+}: {
+  readonly error: RenderModelRecordListError | undefined;
+  readonly what: 'record' | 'collection';
+  readonly onRetry: () => void;
+}): ReactNode {
+  const t = useT();
+  const { fallbacks } = useBlocks();
+  const status = error?.status ?? null;
+  if (status === 403) {
+    return <fallbacks.Forbidden />;
+  }
+  if (status === 404) {
+    return <fallbacks.NotFound what={what} />;
+  }
+  const busy = status === 429 || status === 503;
+  return (
+    <ErrorMessage
+      title={busy ? t('blocks.error.busy') : t('blocks.error.title')}
+      detail={busy ? null : (error?.detail ?? null)}
+      requestId={error?.requestId ?? null}
+      onRetry={onRetry}
+    />
+  );
 }

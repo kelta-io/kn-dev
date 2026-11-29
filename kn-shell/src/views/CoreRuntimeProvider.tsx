@@ -1,0 +1,286 @@
+// The workspace's shared core (kn-dev spec p2/46 R16, R36, R57): one `UiCore` per signed-in
+// workspace, compiled as soon as the shell is ready, with its web host. Every view, route page and
+// slot view of the workspace opens its session here. The host is the shell's: the workspace's
+// client for `http`, the router for `navigate`, the toaster, one confirm dialog at a time, and the
+// tab's realtime socket through `realtime/coreBridge.ts`.
+import { clientHttp, UploadPickContext, useBlocks } from '@kn/blocks';
+import { CoreRuntimeContext } from '@kn/blocks/view-runtime';
+import blocksCompiled from '@kn/blocks/view-runtime/compiled.json' with { type: 'json' };
+import { useApi } from '@kn/sdk/react';
+import { Button, Dialog, type ToastTone, toast } from '@kn/ui';
+import { type AnswerResult, CoreRuntime, type FilesSaveEffect, type Host, intlLocale, loadUiCore } from '@kn/ui-core';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { bridgeCoreRealtime } from '../realtime/coreBridge.ts';
+import { useRealtimeRegistry, useViewWatch } from '../realtime/provider.tsx';
+import { useShell } from '../shell/context.tsx';
+import shellCompiled from './compiled.json' with { type: 'json' };
+import { CORE_WASM } from './coreWasm.ts';
+
+const TONES: Readonly<Record<string, ToastTone>> = {
+  info: 'neutral',
+  success: 'success',
+  warning: 'neutral',
+  error: 'danger',
+};
+
+/** `calendar.week-start` (kn-dev spec p2/43 R8), 1–7; anything else is Monday. */
+function weekStart(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 7 ? value : 1;
+}
+
+function deviceZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+interface Prompt {
+  readonly testId: string;
+  readonly title: string;
+  readonly name: string;
+  readonly confirm: string;
+  readonly cancel: string;
+}
+
+interface Asked {
+  readonly prompt: Prompt;
+  answer(yes: boolean): void;
+}
+
+/** The browser's file chooser, from a detached input (the click that asked is the gesture). */
+function chooseFiles(accept: string | undefined, multiple: boolean, signal: AbortSignal): Promise<readonly File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    if (accept !== undefined && accept !== '') input.accept = accept;
+    input.multiple = multiple;
+    signal.addEventListener('abort', () => resolve([]), { once: true });
+    input.addEventListener('change', () => resolve(Array.from(input.files ?? [])), { once: true });
+    input.addEventListener('cancel', () => resolve([]), { once: true });
+    input.click();
+  });
+}
+
+function fileNameOf(disposition: string | null, fallback: string): string {
+  const star = disposition?.match(/filename\*=(?:UTF-8'')?([^;]+)/i)?.[1];
+  const plain = disposition?.match(/filename="?([^";]+)"?/i)?.[1];
+  const raw = star === undefined ? plain : decodeURIComponent(star);
+  // Separators and control characters never name a saved file.
+  const name = raw?.replace(/[\\/\p{Cc}]/gu, '').trim();
+  return name === undefined || name === '' ? fallback : name;
+}
+
+function saveBytes(bytes: ArrayBuffer, type: string, name: string): void {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.rel = 'noopener';
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+}
+
+function ConfirmPrompt({
+  prompt,
+  copy,
+  onAnswer,
+}: {
+  readonly prompt: Prompt;
+  readonly copy: (key: string) => string;
+  readonly onAnswer: (yes: boolean) => void;
+}): ReactNode {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onAnswer(false);
+      }}
+      title={copy(prompt.title)}
+      testId={`${prompt.testId}-dialog`}
+      footer={
+        <>
+          <Button variant="secondary" testId={`${prompt.testId}-cancel`} onClick={() => onAnswer(false)}>
+            {copy(prompt.cancel)}
+          </Button>
+          <Button testId={`${prompt.testId}-confirm`} onClick={() => onAnswer(true)}>
+            {copy(prompt.confirm)}
+          </Button>
+        </>
+      }
+    >
+      <p data-testid={`${prompt.testId}-name`} className="m-0 font-medium">
+        {prompt.name}
+      </p>
+    </Dialog>
+  );
+}
+
+export function CoreRuntimeProvider({ children }: { readonly children: ReactNode }): ReactNode {
+  const client = useApi();
+  const shell = useShell();
+  const { navigation } = useBlocks();
+  const registry = useRealtimeRegistry();
+  const watches = useViewWatch();
+  const [runtime, setRuntime] = useState<CoreRuntime | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  // The host reads the latest shell values; the core is made once per workspace mount.
+  // Files an upload block's own input chose (its click is the gesture): the next pick takes them.
+  const offered = useRef<readonly File[]>([]);
+  const offer = useCallback((files: readonly File[]) => {
+    offered.current = files;
+  }, []);
+  const latest = useRef({ navigation, shell });
+  latest.current = { navigation, shell };
+
+  useEffect(() => {
+    let live = true;
+    let made: CoreRuntime | null = null;
+    const deliver = (frame: unknown) =>
+      // Never inside the core's own call: a frame is the next input.
+      queueMicrotask(() => made?.send({ kind: 'realtime', frame } as never));
+    const realtime = bridgeCoreRealtime(registry, watches, deliver);
+    const host: Host = {
+      http: clientHttp(client),
+      navigate: (route, params, replace) => latest.current.navigation.navigate(route, params, { replace }),
+      openExternal: (url, newTab, replace) => latest.current.navigation.openExternal({ url, newTab, replace }),
+      toast: (severity, text) => toast(text, TONES[severity] ?? 'neutral'),
+      confirm: (prompt, signal) =>
+        new Promise<boolean>((resolve) => {
+          if (!live) {
+            resolve(false);
+            return;
+          }
+          signal.addEventListener('abort', () => {
+            setAsked(null);
+            resolve(false);
+          });
+          setAsked({ prompt: prompt as Prompt, answer: resolve });
+        }),
+      realtimeSend: (frame) => realtime.send(frame),
+      // The client's own `401` handling already ends the session.
+      signedOut: () => {},
+      pickFiles: (accept, multiple, signal) => {
+        const files = offered.current;
+        offered.current = [];
+        return files.length > 0
+          ? Promise.resolve(multiple ? files : files.slice(0, 1))
+          : chooseFiles(accept, multiple, signal);
+      },
+      saveFile: async (effect: FilesSaveEffect, signal): Promise<AnswerResult> => {
+        const response = await client.moduleRoute({
+          method: 'GET',
+          path: `/${client.slug}${effect.path}`,
+          signal,
+          maxBodyBytes: effect.maxBytes,
+        });
+        if (response.status >= 200 && response.status < 300) {
+          const type = response.headers.get('Content-Type') ?? 'application/octet-stream';
+          saveBytes(response.body, type, fileNameOf(response.headers.get('Content-Disposition'), effect.name));
+          return { status: response.status, headers: {} } as AnswerResult;
+        }
+        let body: unknown;
+        try {
+          body = JSON.parse(new TextDecoder().decode(response.body));
+        } catch {
+          body = undefined;
+        }
+        return { status: response.status, headers: {}, ...(body === undefined ? {} : { body }) } as AnswerResult;
+      },
+      focus: (node, field) => {
+        const root = document.querySelector<HTMLElement>(`[data-testid="view-node-${CSS.escape(node)}"]`);
+        const byField = field === undefined ? null : root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`);
+        const target =
+          byField ??
+          root?.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]:not([tabindex="-1"])');
+        target?.focus();
+      },
+      // The shell's `ThemeProvider` draws the workspace's look; the core's copy is for native hosts.
+      applyTheme: () => {},
+      inert: (session, action) => made?.inert(session, action),
+    };
+    const { settings, principal, workspace, manifestDocument, safeMode } = latest.current.shell;
+    const locale = typeof navigator === 'undefined' ? 'en' : navigator.language;
+    // The setup bundle's contracts are their own chunk, read beside the WASM: a setup view is
+    // admitted against them, and its code still loads only on a setup row (`pages/viewBlocks.ts`).
+    void import('./setup-compiled.json', { with: { type: 'json' } })
+      .then((setup) =>
+        loadUiCore(
+          [...(blocksCompiled as unknown[]), ...(shellCompiled as unknown[]), ...(setup.default as unknown[])],
+          manifestDocument ?? {},
+          {
+            now: new Date().toISOString(),
+            timeZone: principal.timeZone ?? deviceZone(),
+            locale,
+            weekStart: weekStart(settings['calendar.week-start']),
+            renderer: 'web',
+            capabilities: [],
+            slug: workspace.slug,
+            safeMode,
+          },
+          CORE_WASM.bytes,
+          intlLocale(locale),
+        ),
+      )
+      .then((core) => {
+        if (!live) {
+          core.free?.();
+          return;
+        }
+        made = new CoreRuntime({ core, host });
+        setRuntime(made);
+      });
+    return () => {
+      live = false;
+      realtime.stop();
+      made?.dispose();
+      made = null;
+    };
+  }, [client, registry, watches]);
+
+  // The app's copy, at the start and after every catalog change (data replaces, bundles add).
+  const { messages, messagesChanged } = shell;
+  useEffect(() => {
+    if (runtime === null || messages === undefined) return undefined;
+    const send = (): void => runtime.send({ kind: 'messages', messages: { ...messages } } as never);
+    // Changes in one task (a bundle's add, then the data's replace) reach the core once.
+    let queued = false;
+    const later = (): void => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        send();
+      });
+    };
+    send();
+    return messagesChanged?.(later);
+  }, [runtime, messages, messagesChanged]);
+
+  // A changed manifest reaches every open session (R36).
+  const manifest = shell.manifestDocument;
+  useEffect(() => {
+    if (runtime !== null && manifest !== undefined) runtime.send({ kind: 'manifest', document: manifest } as never);
+  }, [runtime, manifest]);
+
+  const copy = (key: string): string => shell.messageText(key, {}) ?? key;
+  return (
+    <CoreRuntimeContext.Provider value={runtime}>
+      <UploadPickContext.Provider value={offer}>
+        {children}
+        {asked === null ? null : (
+          <ConfirmPrompt
+            prompt={asked.prompt}
+            copy={copy}
+            onAnswer={(yes) => {
+              setAsked(null);
+              asked.answer(yes);
+            }}
+          />
+        )}
+      </UploadPickContext.Provider>
+    </CoreRuntimeContext.Provider>
+  );
+}

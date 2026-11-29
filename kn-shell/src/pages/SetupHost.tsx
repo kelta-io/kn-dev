@@ -6,39 +6,27 @@
 //
 // - The catalog replaces the shell's copy (data wins); a moved `messagesVersion` re-reads it. A
 //   failed first read shows `view-error` with Retry, never a blank screen.
-// - The chrome view runs behind a `ViewGate` of a setup route: it paints on a fresh admission and
-//   re-admits at each `ui.manifest.recheck-seconds` tick (R11), so a moved `contentHash` swaps the
-//   tree. A 503, timeout, network failure or unusable document mounts the fallback frame, with the
-//   page gated on its own tick (R24); a 404 after the view was open shows not-found. A view that
-//   is missing at the first read, or commits without exactly one outlet, mounts the fallback frame.
-// - Safe mode reads the package's catalog and view, with no watch.
-import { type AdmittedView, ViewError, ViewLoading, type ViewRegistry, ViewRuntime } from '@kn/blocks/view-runtime';
+// - The chrome view is a setup session of the shared core (kn-dev spec p2/46): the core reads,
+//   admits and re-admits it at each `ui.manifest.recheck-seconds` tick (R11), so a moved
+//   `contentHash` swaps the tree. A failure the core cannot draw a view for mounts the fallback
+//   frame, which opens the view again at each tick (R24); a 404 after the view was open shows
+//   not-found. A view that is missing at the first read, or commits without exactly one outlet,
+//   mounts the fallback frame.
+// - Safe mode reads the package's catalog and view, with no watch (the core's `safeMode` context).
+import { CoreView, type RootFailure, ViewError, ViewLoading } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
-import {
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
-import { flushSync } from 'react-dom';
+import type { TreeStore } from '@kn/ui-core';
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { uiPaths } from '../boot/safeMode.ts';
 import { BareChromeFrame } from '../chrome/parts.tsx';
 import { SetupFallbackFrame } from '../chrome/SetupFallbackFrame.tsx';
 import { SafeModeLink } from '../chrome/safeMode.tsx';
 import { createOutletRegistry, OutletRegistryContext } from '../chrome/setupOutlet.tsx';
 import { readMessageCatalog } from '../i18n/catalog.ts';
-import { useViewWatch } from '../realtime/provider.tsx';
-import { recheckMs, ViewGate, type ViewGateState } from '../realtime/viewGate.ts';
 import { BundleKeysContext } from '../router/build.tsx';
 import { useShell } from '../shell/context.tsx';
-import { VIEW_ADAPTERS } from '../views/adapters.ts';
 import { NotFound } from './status.tsx';
-import { useViewBlocks } from './viewBlocks.ts';
-import { readUiView } from './viewReads.ts';
+import { setupRegistry } from './viewBlocks.ts';
 
 /** The seeded chrome view's name: the arrangement is the row, the name is the mechanism. */
 export const SETUP_CHROME_VIEW = 'core.chrome.setup';
@@ -89,160 +77,100 @@ function useMessageCatalog(): { readonly state: CatalogState; readonly version: 
   return { state, version, retry };
 }
 
-type Mode = 'loading' | 'view' | 'fallback' | 'not-found';
-
-/**
- * What the chrome shows for the gate's state. A first read that answers 404 is a missing view: the
- * fallback frame. A 404 after the view was open closes the screen, as a revocation must. While the
- * gate re-admits, the last frame stays, except that a closed view is not shown again before its
- * fresh admission: the fallback frame stands in.
- */
-function modeOf(state: ViewGateState, opened: boolean, last: Mode): Mode {
-  switch (state.kind) {
-    case 'open':
-      return 'view';
-    case 'error':
-      return 'fallback';
-    case 'not-found':
-      return opened ? 'not-found' : 'fallback';
-    case 'loading':
-      return last === 'view' ? 'fallback' : last;
-  }
+/** `ui.manifest.recheck-seconds` as milliseconds: default 60, ceiling 300 (spec p2/29). */
+function recheckMs(value: unknown): number {
+  const seconds = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(value, 300) : 60;
+  return seconds * 1000;
 }
 
-/** The admitted chrome view, its blocks loaded, around the outlet. */
-function ChromeView({
-  view,
-  version,
+/** The root's status in an open session's store: `pending` until it opens. */
+function useRootStatus(store: TreeStore | null): string {
+  const [status, setStatus] = useState('pending');
+  useEffect(() => {
+    if (store === null) {
+      setStatus('pending');
+      return undefined;
+    }
+    const read = (): void => setStatus(store.node('$root')?.status ?? 'pending');
+    read();
+    return store.subscribe('$root', read);
+  }, [store]);
+  return status;
+}
+
+/** One open of the chrome view, around the outlet. */
+function ChromeSession({
+  opened,
+  onOpened,
   onBroken,
 }: {
-  readonly view: AdmittedView;
-  /** The catalog's version: a re-read repaints the copy. */
-  readonly version: number;
-  readonly onBroken: (contentHash: string) => void;
+  /** The view was open before: a 404 now closes the screen, as a revocation must. */
+  readonly opened: boolean;
+  readonly onOpened: () => void;
+  readonly onBroken: () => void;
 }): ReactNode {
   const bundles = useContext(BundleKeysContext);
-  const { principal, workspace, messageText } = useShell();
-  const blocks = useViewBlocks(view, bundles);
-  useEffect(() => {
-    if (blocks.state === 'failed') {
-      onBroken(view.contentHash);
-    }
-  }, [blocks.state, onBroken, view.contentHash]);
-  if (blocks.state !== 'ready') {
-    return (
-      <BareChromeFrame>
-        <ViewLoading />
-      </BareChromeFrame>
-    );
-  }
-  return (
-    <MountedChrome
-      key={view.contentHash}
-      view={view}
-      registry={blocks.registry}
-      principalKey={`${workspace.slug}:${principal.userId ?? ''}`}
-      message={messageText}
-      version={version}
-      onBroken={onBroken}
-    />
-  );
-}
-
-const NO_PARAMS: Readonly<Record<string, string>> = {};
-
-function MountedChrome({
-  view,
-  registry,
-  principalKey,
-  message,
-  version,
-  onBroken,
-}: {
-  readonly view: AdmittedView;
-  readonly registry: ViewRegistry;
-  readonly principalKey: string;
-  readonly message: (key: string, values: Readonly<Record<string, unknown>>) => string | undefined;
-  readonly version: number;
-  readonly onBroken: (contentHash: string) => void;
-}): ReactNode {
+  const { addMessages } = useShell();
+  const registry = useMemo(() => setupRegistry(bundles, addMessages), [bundles, addMessages]);
   const [outlets] = useState(createOutletRegistry);
-  // A new identity per catalog version, so a re-read catalog repaints the copy in place.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the catalog's change.
-  const resolve = useMemo(
-    () => (key: string, values: Readonly<Record<string, unknown>>) => message(key, values),
-    [message, version],
-  );
-  // After the first commit every rendered outlet has registered (layout effects run first).
+  const [store, setStore] = useState<TreeStore | null>(null);
+  const status = useRootStatus(store);
+  // After the ready tree's commit every rendered outlet has registered (layout effects run first).
   useEffect(() => {
-    if (outlets.count() !== 1) {
-      onBroken(view.contentHash);
-    }
-  }, [outlets, onBroken, view.contentHash]);
+    if (status !== 'ready') return;
+    onOpened();
+    if (outlets.count() !== 1) onBroken();
+  }, [status, outlets, onOpened, onBroken]);
+  const failed = useCallback(
+    (failure: RootFailure): ReactNode =>
+      failure.code === 'VIEW_NOT_FOUND' && opened ? (
+        <BareChromeFrame>
+          <NotFound />
+        </BareChromeFrame>
+      ) : (
+        <FailedChrome onFailed={onBroken} />
+      ),
+    [opened, onBroken],
+  );
   return (
     <OutletRegistryContext.Provider value={outlets}>
-      <ViewRuntime
-        view={view}
-        routeParams={NO_PARAMS}
-        principalKey={principalKey}
-        setupRoute
-        message={resolve}
+      <CoreView
+        target={{ view: SETUP_CHROME_VIEW }}
+        options={{ area: 'setup' }}
         registry={registry}
-        adapters={VIEW_ADAPTERS}
+        failed={failed}
+        onStore={setStore}
       />
     </OutletRegistryContext.Provider>
   );
 }
 
-export function SetupHost(): ReactNode {
-  const api = useApi();
-  const watch = useViewWatch();
-  const { settings, safeMode } = useShell();
-  const catalog = useMessageCatalog();
-  const [gate] = useState(
-    () =>
-      new ViewGate({
-        view: SETUP_CHROME_VIEW,
-        read: (signal) => readUiView(api, SETUP_CHROME_VIEW, safeMode, signal),
-        watch: safeMode ? null : watch,
-        setupRoute: true,
-        refuseSetup: false,
-        recheckMs: recheckMs(settings[RECHECK_SETTING]),
-        setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
-        clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
-        random: Math.random,
-        flush: flushSync,
-        onDenied: () => undefined,
-      }),
-  );
-  useEffect(() => {
-    gate.start();
-    return () => gate.stop();
-  }, [gate]);
-  const state = useSyncExternalStore(gate.subscribe, gate.snapshot);
-  const opened = useRef(false);
-  const last = useRef<Mode>('loading');
-  const [broken, setBroken] = useState<string | null>(null);
-  const onBroken = useCallback((contentHash: string) => setBroken(contentHash), []);
-  if (state.kind === 'open') {
-    opened.current = true;
-  }
-  let mode = modeOf(state, opened.current, last.current);
-  if (mode === 'view' && state.kind === 'open' && state.view.contentHash === broken) {
-    mode = 'fallback';
-  }
-  last.current = mode;
+/** The fallback frame for a view that failed, which tells the host to open it again later. */
+function FailedChrome({ onFailed }: { readonly onFailed: () => void }): ReactNode {
+  useEffect(() => onFailed(), [onFailed]);
+  return <SetupFallbackFrame />;
+}
 
+export function SetupHost(): ReactNode {
+  const { settings } = useShell();
+  const catalog = useMessageCatalog();
+  const opened = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [broken, setBroken] = useState(false);
+  const onOpened = useCallback(() => {
+    opened.current = true;
+  }, []);
+  const onBroken = useCallback(() => setBroken(true), []);
   // The fallback frame tries the view again at each tick: a reset or a fix brings the chrome back.
   const interval = recheckMs(settings[RECHECK_SETTING]);
-  const gateFailed = state.kind === 'error' || (state.kind === 'not-found' && !opened.current);
   useEffect(() => {
-    if (!gateFailed) {
-      return undefined;
-    }
-    const timer = globalThis.setTimeout(() => gate.retry(), interval);
+    if (!broken) return undefined;
+    const timer = globalThis.setTimeout(() => {
+      setBroken(false);
+      setAttempt((value) => value + 1);
+    }, interval);
     return () => globalThis.clearTimeout(timer);
-  }, [gate, gateFailed, interval]);
+  }, [broken, interval]);
 
   if (catalog.state === 'failed') {
     return (
@@ -252,22 +180,24 @@ export function SetupHost(): ReactNode {
       </BareChromeFrame>
     );
   }
-  if (catalog.state === 'loading' || mode === 'loading') {
+  if (catalog.state === 'loading') {
     return (
       <BareChromeFrame>
         <ViewLoading />
       </BareChromeFrame>
     );
   }
-  if (mode === 'not-found') {
-    return (
-      <BareChromeFrame>
-        <NotFound />
-      </BareChromeFrame>
-    );
-  }
-  if (mode === 'fallback' || state.kind !== 'open') {
-    return <SetupFallbackFrame />;
-  }
-  return <ChromeView view={state.view} version={catalog.version} onBroken={onBroken} />;
+  return (
+    <>
+      {broken ? <SetupFallbackFrame /> : null}
+      <div hidden={broken} className="contents">
+        <ChromeSession
+          key={`${attempt}:${catalog.version}`}
+          opened={opened.current}
+          onOpened={onOpened}
+          onBroken={onBroken}
+        />
+      </div>
+    </>
+  );
 }

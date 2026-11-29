@@ -92,6 +92,7 @@ export class TreeStore {
   private records = new Map<string, NodeRecord>();
   private places = new Map<string, Place>();
   private listeners = new Map<string, Set<() => void>>();
+  private everyListeners = new Set<() => void>();
   private changed = new Set<string>();
   private currentGeneration = '0';
   private currentView: { name: string | null; contentHash: string | null } = { name: null, contentHash: null };
@@ -122,6 +123,14 @@ export class TreeStore {
     return () => {
       set.delete(listener);
       if (set.size === 0) this.listeners.delete(id);
+    };
+  }
+
+  /** Hears every applied patch (a host that reads across nodes: which keys a setup view draws). */
+  subscribeAll(listener: () => void): () => void {
+    this.everyListeners.add(listener);
+    return () => {
+      this.everyListeners.delete(listener);
     };
   }
 
@@ -297,5 +306,6 @@ export class TreeStore {
     const changed = [...this.changed];
     this.changed.clear();
     for (const id of changed) for (const listener of [...(this.listeners.get(id) ?? [])]) listener();
+    if (changed.length > 0) for (const listener of [...this.everyListeners]) listener();
   }
 }

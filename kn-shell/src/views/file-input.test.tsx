@@ -194,12 +194,12 @@ describe('kn.file-input', () => {
           <FileInputBlock
             testId="view-node-file"
             nodeId="file"
-            storageKey="t:v:file"
+            slotIds={{}}
+            dispatch={() => undefined}
             props={{ field: 'file', accept: ['text/csv'], maxBytes: 100, maxBytesSetting: 'bulk.max-file-bytes' }}
             slots={{}}
             on={{}}
             pending={false}
-            form={{}}
           />
         }
       />,

@@ -1,11 +1,14 @@
+import type { RenderModelRecordControl } from '@kn/protocol';
 import { type CollectionSchemaField, fieldValue } from '@kn/sdk';
 import { cn, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useContext } from 'react';
+import { CoreFieldControl } from './CoreFieldControl.tsx';
 import { useBlocks } from './context.tsx';
 import { FieldValue } from './FieldValue.tsx';
 import { fieldLabel, fieldVisibility } from './fields.ts';
 import { referenceOf } from './hooks.ts';
-import { RecordFormContext, spanClass } from './record-page.tsx';
+import { ModelValue, RecordFormContext, spanClass } from './record-page.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RecordControlProps {
   /** The field's name in the form's collection. */
@@ -76,5 +79,38 @@ export function RecordControl({
         />
       </dd>
     </dl>
+  );
+}
+
+/**
+ * `kn.record-control` in a view (spec p2/34 R11, p2/46 R46): one control of the nearest
+ * `kn.record-form`, from the core's model. Its edits are this node's `change {value}` and
+ * `search {text}`; the form carries them out.
+ */
+export function RecordControlNode({ model, dispatch }: ViewComponentProps<RenderModelRecordControl>): ReactNode {
+  if (model?.status === 'unknown') {
+    return <ErrorMessage testId="record-control-unknown" title={model.errorText} />;
+  }
+  if (model === undefined || (model.status !== 'readOnly' && model.status !== 'ready')) {
+    return null;
+  }
+  const id = `record-control-${model.field}`;
+  if (model.status === 'readOnly') {
+    return (
+      <dl data-testid={id} className={cn('m-0 flex min-w-0 flex-col gap-1', spanClass(model.span))}>
+        <dt className="font-medium text-muted-fg text-xs">{model.label}</dt>
+        <dd className="m-0 min-w-0 text-fg">
+          <ModelValue value={model.value} />
+        </dd>
+      </dl>
+    );
+  }
+  if (model.status !== 'ready') {
+    return null;
+  }
+  return (
+    <div data-testid={id} className={cn('min-w-0', spanClass(model.span))}>
+      <CoreFieldControl control={model} dispatch={dispatch} />
+    </div>
   );
 }

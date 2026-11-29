@@ -5,7 +5,7 @@
 //
 // No token, refresh or session object is reachable from here: a bundle calls the API through
 // `@kn/sdk`'s `useApi()` and the issuer only through `useIssuer()`'s explicit commands.
-import type { AdmittedView, ViewRegistry } from '@kn/blocks/view-runtime';
+import type { ViewRegistry } from '@kn/blocks/view-runtime';
 import type { PrincipalPermissions, UiMenuItems } from '@kn/sdk';
 import type { Messages } from '@kn/ui';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -145,12 +145,12 @@ export interface ChromeSlotsProps {
 
 /** The chrome parts a bundle's chrome reuses, so it looks like the shell's. */
 /**
- * A view's module keys resolved by the shell (kn-dev spec p4/08 C10): `children` gets the registry
- * to hand its `ViewRuntime`, and the module record actions the view's props name join the blocks
- * provider. `base` is the registry the view starts from (default: the compiled table).
+ * The registry the shell gives a view a first-party bundle mounts (kn-dev spec p4/08 C10, p2/46):
+ * `children` gets it for its `CoreView`. A view of area `setup` under a setup route gets the setup
+ * bundle's blocks. `base` is the registry the view starts from (default: the compiled table).
  */
 export interface ViewBlocksProps {
-  readonly view: AdmittedView;
+  readonly area: string;
   readonly base?: ViewRegistry | undefined;
   readonly children: (registry: ViewRegistry) => ReactNode;
 }

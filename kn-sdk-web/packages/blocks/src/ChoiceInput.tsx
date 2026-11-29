@@ -1,6 +1,7 @@
+import type { RenderModelChoiceInput } from '@kn/protocol';
 import { Field, NativeSelect, useT } from '@kn/ui';
 import { type ReactNode, useId } from 'react';
-import { useStateEntry } from './view-runtime/statePort.ts';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface ChoiceOption {
   /** What the input writes to the state entry. */
@@ -16,32 +17,31 @@ export interface ChoiceInputProps {
   readonly options: readonly ChoiceOption[];
   /** Marks the field required, in text; the action that reads it decides what empty means. */
   readonly required?: boolean;
-  readonly testId?: string;
 }
 
 /**
- * A labelled native select that writes the chosen option's `value` to one view state entry
- * (kn-dev spec p6/06 C17). Its first option is "no choice": choosing it clears the entry.
+ * `kn.choice-input` (kn-dev spec p6/06 C17, p2/46 R25): a labelled native select that shows its
+ * state entry's value from the core's model and sends the chosen option's `value` as
+ * `change {value}`. Its first option is "no choice": choosing it sends `null`.
  */
-export function ChoiceInput({
-  state,
-  label,
-  options,
-  required = false,
-  testId = 'choice-input',
-}: ChoiceInputProps): ReactNode {
+export function ChoiceInputNode({
+  testId,
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelChoiceInput>): ReactNode {
   const t = useT();
   const id = useId();
-  const entry = useStateEntry(state);
-  const value = entry.value ?? '';
+  const { label, options, required = false } = props as unknown as ChoiceInputProps;
+  const fieldId = `${testId}-field`;
   return (
-    <Field id={id} label={label} required={required} testId={testId}>
+    <Field id={id} label={label} required={required} testId={fieldId}>
       {(aria) => (
         <NativeSelect
           {...aria}
-          testId={`${testId}-control`}
-          value={value}
-          onChange={(event) => entry.write(event.target.value === '' ? null : event.target.value)}
+          testId={`${fieldId}-control`}
+          value={model?.value ?? ''}
+          onChange={(event) => dispatch('change', { value: event.target.value === '' ? null : event.target.value })}
         >
           <option value="">{t('blocks.choiceInput.none')}</option>
           {options.map((option) => (
@@ -54,3 +54,6 @@ export function ChoiceInput({
     </Field>
   );
 }
+
+/** The descriptor's `codeExport` name (`@kn/blocks` `ChoiceInput`): the view path is the only one. */
+export { ChoiceInputNode as ChoiceInput };

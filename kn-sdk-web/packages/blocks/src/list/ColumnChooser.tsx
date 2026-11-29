@@ -26,17 +26,47 @@ export function ColumnChooser({
   onChange,
   testId = 'column-chooser',
 }: ColumnChooserProps): ReactNode {
-  const t = useT();
   const schema = useCollectionDefinition(collection);
   const { permissions } = useBlocks();
   const readable = schema.data === undefined ? [] : readableFields(schema.data, permissions);
   const shown =
     schema.data === undefined ? [] : listColumns(schema.data, permissions, value).map((field) => field.name);
-  const hidden = readable.filter((field) => !shown.includes(field.name));
-  const ordered: CollectionSchemaField[] = [
-    ...shown.flatMap((name) => readable.filter((field) => field.name === name)),
-    ...hidden,
-  ];
+  const option = (field: CollectionSchemaField): ColumnOption => ({ value: field.name, label: fieldLabel(field) });
+  return (
+    <ColumnChooserPanel
+      shown={shown.flatMap((name) => readable.filter((field) => field.name === name)).map(option)}
+      hidden={readable.filter((field) => !shown.includes(field.name)).map(option)}
+      onChange={onChange}
+      testId={testId}
+    />
+  );
+}
+
+/** A column: its field name and label. */
+export interface ColumnOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+export interface ColumnChooserPanelProps {
+  /** The shown columns, in order. */
+  readonly shown: readonly ColumnOption[];
+  /** The other readable columns. */
+  readonly hidden: readonly ColumnOption[];
+  readonly onChange?: ((value: string[]) => void) | undefined;
+  readonly testId?: string | undefined;
+}
+
+/** The chooser itself, from its columns: `ColumnChooser`'s and a record list model's (`columnChooser`). */
+export function ColumnChooserPanel({
+  shown: shownColumns,
+  hidden,
+  onChange,
+  testId = 'column-chooser',
+}: ColumnChooserPanelProps): ReactNode {
+  const t = useT();
+  const shown = shownColumns.map((column) => column.value);
+  const ordered: readonly ColumnOption[] = [...shownColumns, ...hidden];
   const focus = useRef<string | null>(null);
   const list = useRef<HTMLUListElement | null>(null);
 
@@ -72,10 +102,11 @@ export function ColumnChooser({
     >
       <p className="m-0 mb-2 font-medium text-sm">{t('blocks.columns.title')}</p>
       <ul ref={list} className="m-0 flex max-h-80 list-none flex-col gap-1 overflow-auto p-0">
-        {ordered.map((field) => {
+        {ordered.map((column) => {
+          const field = { name: column.value };
           const on = shown.includes(field.name);
           const at = shown.indexOf(field.name);
-          const label = fieldLabel(field);
+          const label = column.label;
           return (
             <li key={field.name} className="flex items-center gap-2">
               <label className="flex flex-1 items-center gap-2 text-sm">

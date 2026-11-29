@@ -15,6 +15,7 @@ import {
   kebab,
   propsAgreement,
   storyComponents,
+  storyNodes,
 } from './descriptor-checks.ts';
 
 export interface DescriptorSuiteOptions {
@@ -126,10 +127,12 @@ export function describeDescriptors(options: DescriptorSuiteOptions): void {
 
     describe('default test ids match testIds', () => {
       // K4: blocks render without a testId prop; every id a story renders is the root, a part, or
-      // one the story (or its providers) passes
+      // one the story (or its providers) passes. A view node (`meta.nodes`) takes the view's
+      // `view-node-<id>` and derives its ids from it, so those are passed and it has no default root.
       const providers = (options.providerSources ?? []).map(literalIds);
       for (const [path, story] of Object.entries(options.stories)) {
         const keys = storyComponents(story) ?? [];
+        const nodes = new Set(storyNodes(story));
         if (keys.length === 0) {
           continue;
         }
@@ -144,6 +147,7 @@ export function describeDescriptors(options: DescriptorSuiteOptions): void {
           ]);
           const literals = [literalIds(options.storySources[path] ?? ''), ...providers];
           const passed = (id: string): boolean =>
+            (nodes.size > 0 && id.startsWith('view-node-')) ||
             literals.some(({ exact, prefixes }) => exact.has(id) || prefixes.some((prefix) => id.startsWith(prefix)));
           const seen = new Set<string>();
           for (const [name, value] of Object.entries(story)) {
@@ -168,7 +172,7 @@ export function describeDescriptors(options: DescriptorSuiteOptions): void {
             cleanup();
           }
           for (const descriptor of listed) {
-            if (descriptor.testIds.root !== null) {
+            if (descriptor.testIds.root !== null && !nodes.has(descriptor.key)) {
               expect(seen.has(descriptor.testIds.root), `${descriptor.key} renders its root`).toBe(true);
             }
           }

@@ -11,6 +11,7 @@ import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { BarePage, NewVersion, NotFound } from '../pages/status.tsx';
 import { useRealtimeRegistry } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
+import { CoreRuntimeProvider } from '../views/CoreRuntimeProvider.tsx';
 import { useRouteEffects } from './effects.ts';
 import { useManifestWatcher } from './manifest.ts';
 import { useCurrentRow, useShellNavigation } from './navigation.ts';
@@ -47,9 +48,11 @@ export function ShellRoot({
       moduleRoutes={moduleRoutes}
       files={webFiles}
     >
-      <MenuCountContext.Provider value={countSlots}>
-        <Outlet />
-      </MenuCountContext.Provider>
+      <CoreRuntimeProvider>
+        <MenuCountContext.Provider value={countSlots}>
+          <Outlet />
+        </MenuCountContext.Provider>
+      </CoreRuntimeProvider>
       <LiveRegion message={announcement} testId="route-announcer" />
     </BlocksProvider>
   );

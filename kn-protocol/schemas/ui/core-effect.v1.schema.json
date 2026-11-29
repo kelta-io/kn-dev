@@ -14,6 +14,7 @@
     { "$ref": "#/$defs/confirm" },
     { "$ref": "#/$defs/focus" },
     { "$ref": "#/$defs/inert" },
+    { "$ref": "#/$defs/recordAction" },
     { "$ref": "#/$defs/files" },
     { "$ref": "#/$defs/device" },
     { "$ref": "#/$defs/realtimeSend" },
@@ -154,6 +155,19 @@
         "kind": { "const": "inert" },
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
         "action": { "enum": ["navigate", "submitForm", "invoke"] }
+      }
+    },
+    "recordAction": {
+      "type": "object",
+      "required": ["kind", "session", "node", "key", "record"],
+      "additionalProperties": false,
+      "description": "A route's record action the host runs itself (spec p2/46 R25: `kn.record-detail`'s `action {key}` of a key its model lists): the host's own dialog for the record as read. It has no answer; a write it makes reaches the page through realtime. In a preview it is `inert` (`invoke`) instead.",
+      "properties": {
+        "kind": { "const": "recordAction" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "node": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },
+        "key": { "type": "string" },
+        "record": { "type": "object" }
       }
     },
     "files": {

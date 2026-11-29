@@ -185,7 +185,7 @@ parent's record, never their own:
 
 | Key | What it does |
 | --- | --- |
-| `kn.record-section` | A titled, collapsible grid (`columns` 1 to 4). It shows nothing when no child shows, decided from the view's data (`sectionContent`); in `tabs` it is a tab. Collapse is the user's setting `ui.layout.collapsed`, by view and node id, on every device |
+| `kn.record-section` | A titled, collapsible grid (`columns` 1 to 4). It shows nothing when no child shows, decided by the core from the view's data (the section model's content flag); in `tabs` it is a tab. Collapse is the user's setting `ui.layout.collapsed`, by view and node id, on every device |
 | `kn.record-field` | One field with its formatter and inline edit. `label`, `help`, `span`, `readOnly`, `required` |
 | `kn.record-control` | One field's control in a form view; the same props |
 | `kn.record-header` | The `h1` from `titleFields`, `avatarField`, `metaFields` |
@@ -206,38 +206,28 @@ nest itself.
 
 ## View runtime (p2/29)
 
-`@kn/blocks/view-runtime` renders a declarative view. The host reads and admits the document, then
-hands it over:
+`@kn/blocks/view-runtime` draws a declarative view that the shared core (`@kn/ui-core`, kn-dev
+spec p2/46) reads, admits, watches and runs. The host makes one `CoreRuntime` per signed-in
+workspace and provides it; `CoreView` opens one session and draws its tree:
 
 ```tsx
-const read = await readView(client, name, { signal });
-if (read.kind === 'view') {
-  return <ViewRuntime view={read.view} routeParams={params} principalKey={principal} />;
-}
+<CoreRuntimeContext.Provider value={runtime}>
+  <CoreView key={name} target={{ view: name, params }} options={{ area: 'app' }} />
+</CoreRuntimeContext.Provider>
 ```
 
-`routeParams` feeds `$route`. `principalKey` must change with the signed-in principal: a change
-clears the tree, its state and its reads before the next paint. Optional props: `message` resolves
-`$message` (without it the key shows), `adapters` installs `invoke` operations, `drafts` keeps form
-drafts outside the tree, `setupRoute` allows `bundle: setup` components, and `registry` adds
-components with `createViewRegistry`.
+A target is `{view, params}`, `{route, params}`, `{component: {key, props}, params}` or
+`{definition, name?, area?, params?, messages?}` (a builder's unsaved draft, with
+`options.preview`). A new target is a new session: give `CoreView` a `key` of the target, so the
+old tree never paints under the new one. Optional props: `registry` (the compiled table plus the
+host's blocks, `createViewRegistry(extra)`), `notFound`, `refused`, `failed` (the host's own
+fallback for a root failure), `onInert` (a preview's action that did not run) and `onStore` (the
+session's `TreeStore`, for a host that reads across nodes).
 
-An adapter is `(input, context) => Promise<unknown>`: `context.client` is the view's client and
-`context.confirm(prompt)` asks the user in the runtime's own dialog (`<testId>-dialog`, the title
-and buttons as message keys, the server's `name` as text in `<testId>-name`, outside any message).
-A rejection is the action's failure (Retry and Cancel, never resubmitted); resolving with
-`ADAPTER_CANCELLED` ends the event's action list with no error.
-
-**The `flow` adapter** (kn-dev spec p3/12 C13): `adapters={{ flow: createFlowAdapter() }}` installs
-`flow.launch`, input `{flow, collection?, id?, input?}`. `flow` is a flow's name and must be a
-literal (`check.ts`: missing or bound is `VIEW_ACTION_INVALID` at `/actions/<id>/input/flow`);
-`collection` and `id` name a record together (literals or bindings such as `$route`); `input` is
-the run input (an object, default `{}`). It reads
-`GET /api/flows?filter[name][eq]=<flow>&fields[flows]=displayName` (a member's `403` fails here,
-before any dialog), confirms in `flow-launch-dialog` (copy `core.flows.launch.title`, `.run` on
-`flow-launch-confirm`, `.cancel` on `flow-launch-cancel`; the `displayName` in `flow-launch-name`),
-then `POST /api/flow-runs` with the relationships `flow` and, with a record, `record`. It resolves
-on the launch's answer and never waits for the run.
+State, sources, bindings, actions and the `flow` and `module` adapters are the core's: an
+`invoke`'s confirm is the host's `confirm` effect, and a failed action is the node's `failure`,
+drawn with Retry and Cancel. A setup block's draft goes through `ViewDraftContext`
+(`useNodeDraft`, `memoryDrafts`); the core keeps no draft.
 
 `previewViewUpgrade` runs pure component upgraders over a definition; `applyViewUpgrade` saves the
 result with `If-Match`, and a concurrent edit reaches the caller as `412`.

@@ -1,5 +1,8 @@
 [
   {
+    "a11y": {
+      "pattern": "link"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.action-button",
@@ -38,6 +41,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "button"
+    },
     "bundle": null,
     "events": [
       "click"
@@ -89,6 +95,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "figure"
+    },
     "bundle": null,
     "events": [
       "select"
@@ -320,6 +329,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "listbox"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.choice-input",
@@ -382,6 +394,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.data-table",
@@ -599,6 +614,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "group"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.date-range-input",
@@ -727,6 +745,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.empty-state",
@@ -763,6 +784,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "button"
+    },
     "bundle": null,
     "events": [
       "change"
@@ -792,6 +816,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.grid",
@@ -813,6 +840,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.html-document",
@@ -851,6 +881,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "list"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.interval-tree",
@@ -958,6 +991,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "tree"
+    },
     "bundle": null,
     "events": [
       "saved"
@@ -984,6 +1020,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "button"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.module-route-button",
@@ -1039,6 +1078,9 @@
     "version": "1.0.1"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.page",
@@ -1060,6 +1102,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "heading"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.page-header",
@@ -1096,6 +1141,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.property-list",
@@ -1125,6 +1173,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-control",
@@ -1168,6 +1219,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-detail",
@@ -1244,6 +1298,9 @@
     "version": "1.4.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-field",
@@ -1287,6 +1344,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "form"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-form",
@@ -1367,6 +1427,9 @@
     "version": "1.3.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-header",
@@ -1400,6 +1463,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "combobox"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-input",
@@ -1458,6 +1524,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-list",
@@ -1651,6 +1720,9 @@
     "version": "1.8.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.record-section",
@@ -1688,6 +1760,9 @@
     "version": "1.0.1"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.related-list",
@@ -1742,6 +1817,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "region"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.section",
@@ -1772,6 +1850,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "none"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.stack",
@@ -1812,6 +1893,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "region"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.stat",
@@ -1919,6 +2003,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "table"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.table",
@@ -1940,6 +2027,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "rowgroup"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.table-body",
@@ -1961,6 +2051,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "cell"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.table-cell",
@@ -1982,6 +2075,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "rowgroup"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.table-head",
@@ -2003,6 +2099,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "columnheader"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.table-header-cell",
@@ -2024,6 +2123,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "row"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.table-row",
@@ -2045,6 +2147,9 @@
     "version": "1.1.0"
   },
   {
+    "a11y": {
+      "pattern": "textbox"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.text-input",
@@ -2101,6 +2206,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "tree"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.tree",
@@ -2228,6 +2336,9 @@
     "version": "1.0.0"
   },
   {
+    "a11y": {
+      "pattern": "button"
+    },
     "bundle": null,
     "events": [],
     "key": "kn.upload-button",

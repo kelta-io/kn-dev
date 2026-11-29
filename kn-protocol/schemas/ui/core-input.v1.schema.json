@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/core-input.v1.schema.json",
   "title": "UI core input v1",
-  "description": "What a host hands the shared UI core in one `handle` call (kn-dev spec p2/46 R8, R10, R36–R43): an open, an answer to an effect, a renderer's event, a realtime frame, a context change, a manifest, a resize or a close. The core answers each with at most one patch per session and a list of effects (`core-effect.v1`). `now` (a UTC instant) is passed with every call, never read by the core.",
+  "description": "What a host hands the shared UI core in one `handle` call (kn-dev spec p2/46 R8, R10, R36–R43): an open, an answer to an effect, a renderer's event, a realtime frame, a context change, a manifest, a message catalog, a resize or a close. The core answers each with at most one patch per session and a list of effects (`core-effect.v1`). `now` (a UTC instant) is passed with every call, never read by the core.",
   "oneOf": [
     { "$ref": "#/$defs/open" },
     { "$ref": "#/$defs/answer" },
@@ -11,6 +11,7 @@
     { "$ref": "#/$defs/resize" },
     { "$ref": "#/$defs/context" },
     { "$ref": "#/$defs/manifest" },
+    { "$ref": "#/$defs/messages" },
     { "$ref": "#/$defs/realtime" }
   ],
   "$defs": {
@@ -38,6 +39,34 @@
               "required": ["route"],
               "additionalProperties": false,
               "properties": { "route": { "type": "string" }, "params": { "$ref": "#/$defs/params" }, "query": { "$ref": "#/$defs/query" } }
+            },
+            {
+              "type": "object",
+              "required": ["component"],
+              "additionalProperties": false,
+              "description": "A route row's component page (R37): one top-level node `page` of `key` with the literal `props`, admitted against the served catalog like any node, with no render read and no watch (the manifest already authorized the row). `params` are its `$route` values; `view.name` and `contentHash` stay null.",
+              "properties": {
+                "component": {
+                  "type": "object",
+                  "required": ["key", "props"],
+                  "additionalProperties": false,
+                  "properties": { "key": { "type": "string" }, "props": { "type": "object" } }
+                },
+                "params": { "$ref": "#/$defs/params" }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["definition"],
+              "additionalProperties": false,
+              "description": "A local definition (R37; the view builder's preview of an unsaved draft, kn-dev spec p2/35 R15, with `preview: true`): admitted as a render's definition is, against the served catalog with the default `ui.views.*` limits; a refusal is the root's `VIEW_UNAVAILABLE`. No render read and no watch. `area` is the target's (else the open's, default `app`); `name` is the draft's view name (a section's collapse key), and `view.name` and `contentHash` stay null. `messages` (`ui-messages` texts or plural forms by key) lie over the manifest's for this session only: the author's unsaved copy.",
+              "properties": {
+                "definition": { "type": "object", "description": "A `view.v1` definition; admission checks it, as it checks a render's." },
+                "name": { "type": "string" },
+                "area": { "enum": ["app", "setup"] },
+                "params": { "$ref": "#/$defs/params" },
+                "messages": { "$ref": "#/$defs/messageTexts" }
+              }
             }
           ]
         },
@@ -131,7 +160,7 @@
       "type": "object",
       "required": ["kind", "session", "generation", "node", "name"],
       "additionalProperties": false,
-      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
+      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
       "properties": {
         "kind": { "const": "event" },
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
@@ -145,7 +174,7 @@
       "type": "object",
       "required": ["kind", "session"],
       "additionalProperties": false,
-      "description": "Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent.",
+      "description": "Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent when it has a watch.",
       "properties": { "kind": { "const": "close" }, "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" } }
     },
     "resize": {
@@ -172,6 +201,23 @@
       "description": "A `GET /api/ui/manifest` answer installed (R36).",
       "properties": { "kind": { "const": "manifest" }, "document": { "type": "object" } }
     },
+    "messageTexts": {
+      "type": "object",
+      "description": "`ui-messages` texts by key: a text, or plural forms by plural category.",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string" },
+          { "type": "object", "additionalProperties": { "type": "string" } }
+        ]
+      }
+    },
+    "messages": {
+      "type": "object",
+      "required": ["kind", "messages"],
+      "additionalProperties": false,
+      "description": "The host's message catalog (R36: `GET /api/ui/messages`, or the setup host's): it replaces the installed `messages`, every open session re-resolves its `$message` copy, and a later `manifest` input keeps it.",
+      "properties": { "kind": { "const": "messages" }, "messages": { "$ref": "#/$defs/messageTexts" } }
+    },
     "realtime": {
       "type": "object",
       "required": ["kind", "frame"],
@@ -183,7 +229,7 @@
       "type": "object",
       "required": ["now", "timeZone", "locale", "renderer"],
       "additionalProperties": false,
-      "description": "R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), and the appearance theme resolution reads (R50).",
+      "description": "R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), the appearance theme resolution reads (R50), and safe mode (kn-dev spec p2/41).",
       "properties": {
         "now": { "type": "string", "format": "date-time" },
         "timeZone": { "type": "string" },
@@ -196,6 +242,10 @@
           "uniqueItems": true
         },
         "slug": { "type": "string" },
+        "safeMode": {
+          "type": "boolean",
+          "description": "Safe mode (kn-dev spec p2/41): a view opened while true reads `GET /api/ui/safe/views/{name}` with no watch, and is re-read and re-admitted every `ui.manifest.recheck-seconds` (R37)."
+        },
         "appearance": {
           "type": "object",
           "additionalProperties": false,

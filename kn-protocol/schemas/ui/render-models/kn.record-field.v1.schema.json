@@ -65,34 +65,7 @@
           "type": "string"
         },
         "editing": {
-          "type": "object",
-          "required": [
-            "renderer",
-            "value",
-            "error",
-            "busy",
-            "multiline"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "renderer": {
-              "type": "string"
-            },
-            "value": {},
-            "error": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "busy": {
-              "type": "boolean"
-            },
-            "multiline": {
-              "type": "boolean"
-            }
-          },
-          "description": "The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs."
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/field/properties/editing"
         },
         "status": {
           "const": "ready"

@@ -7,7 +7,7 @@ import { SetupTabs } from '../../routes/SetupTabs.tsx';
 import { ProfileHeader } from './actions.tsx';
 import { GrantMatrix } from './GrantMatrix.tsx';
 
-const NODE = { testId: 'view-node-n', nodeId: 'n', storageKey: 'test/n', on: {}, pending: false, form: {} };
+const NODE = { testId: 'view-node-n', nodeId: 'n', slotIds: {}, dispatch: () => undefined, on: {}, pending: false };
 
 /** The seeded profile detail: the header, then a tab per grant scope, the route's `id` bound. */
 function SeededDetail({ id }: { readonly id: string }): ReactNode {

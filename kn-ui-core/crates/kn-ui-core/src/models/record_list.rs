@@ -756,6 +756,35 @@ pub(crate) fn link_params(
     params
 }
 
+/// A column's heading: the `columnLayout` label, else the app's message
+/// `tenant.record-list.<collection>.<column>`, else the field's label.
+pub(crate) fn column_label(
+    env: &Env<'_>,
+    collection: &str,
+    column: &str,
+    field: &Value,
+    heading: Option<&str>,
+) -> String {
+    heading
+        .map(str::to_owned)
+        .or_else(|| {
+            env.message(
+                &format!("tenant.record-list.{collection}.{column}"),
+                &Map::new(),
+            )
+        })
+        .unwrap_or_else(|| field_label(field))
+}
+
+/// The list's own page for the header's favorite toggle: `routes.list` with the collection.
+pub(crate) fn favorite_of(env: &Env<'_>, props: &Map<String, Value>, collection: &str) -> Value {
+    link(
+        env,
+        route_name(props, "list"),
+        Map::from_iter([("collection".to_owned(), Value::from(collection))]),
+    )
+}
+
 pub(crate) fn route_name<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     props
         .get("routes")
@@ -854,6 +883,7 @@ pub(crate) fn model(
     let Some(schema) = schema else {
         return model;
     };
+    model["favorite"] = favorite_of(env, props, collection);
     if views_on(props) {
         return record_list_views::model(controller, node, props, env, schema, model);
     }
@@ -1046,12 +1076,13 @@ pub(crate) fn model(
                     ("field", Value::from(name.clone())),
                     (
                         "label",
-                        Value::from(
-                            headings
-                                .get(name)
-                                .cloned()
-                                .unwrap_or_else(|| field_label(field)),
-                        ),
+                        Value::from(column_label(
+                            env,
+                            collection,
+                            name,
+                            field,
+                            headings.get(name).map(String::as_str),
+                        )),
                     ),
                     ("sortable", Value::Bool(is_sortable(Some(field)))),
                     ("sort", direction),

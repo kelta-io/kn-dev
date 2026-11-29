@@ -1,10 +1,11 @@
 import type { CollectionSchemaField, JsonApiResource } from '@kn/sdk';
-import { recordKeys, useApi } from '@kn/sdk/react';
+import { recordKeys, useApi, useCollectionDefinition } from '@kn/sdk/react';
 import { Badge, Button, ErrorMessage, Icon, Skeleton, useT } from '@kn/ui';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useContext, useMemo } from 'react';
+import { useBlocks } from './context.tsx';
 import { FieldValue } from './FieldValue.tsx';
-import { fieldLabel } from './fields.ts';
+import { fieldLabel, readableFields } from './fields.ts';
 import { RecordContext } from './record-page.tsx';
 import { RecordVersion, useUserLabels } from './record-version.ts';
 
@@ -34,21 +35,57 @@ function summary(version: JsonApiResource, t: ReturnType<typeof useT>): string {
 /** The record's versions, newest first (R17, R18), or the open one (R19, R20). Read-only. */
 export function RecordHistory(): ReactNode {
   const context = useContext(RecordContext);
-  const selection = useContext(RecordVersion);
-  if (context === null || selection === null) {
+  if (context === null) {
     return null;
   }
-  return selection.version === null ? (
-    <VersionRows collection={context.collection} id={context.record.id} open={selection.open} />
+  return <RecordHistoryPanel collection={context.collection} id={context.record.id} fields={context.fields} />;
+}
+
+/**
+ * The History tab of one record, given its collection and id (a view's `kn.record-detail` gives
+ * the core's model's). Without `fields` the open version is labelled from the collection's
+ * definition, read here.
+ */
+export function RecordHistoryPanel({
+  collection,
+  id,
+  fields,
+}: {
+  readonly collection: string;
+  readonly id: string;
+  /** The fields the caller may see; default the definition's readable fields. */
+  readonly fields?: readonly CollectionSchemaField[] | undefined;
+}): ReactNode {
+  const selection = useContext(RecordVersion);
+  if (selection === null) {
+    return null;
+  }
+  if (selection.version === null) {
+    return <VersionRows collection={collection} id={id} open={selection.open} />;
+  }
+  return fields === undefined ? (
+    <ReadVersionDetail collection={collection} id={id} version={selection.version} back={selection.back} />
   ) : (
-    <VersionDetail
-      collection={context.collection}
-      id={context.record.id}
-      version={selection.version}
-      fields={context.fields}
-      back={selection.back}
-    />
+    <VersionDetail collection={collection} id={id} version={selection.version} fields={fields} back={selection.back} />
   );
+}
+
+function ReadVersionDetail(props: {
+  readonly collection: string;
+  readonly id: string;
+  readonly version: number;
+  readonly back: () => void;
+}): ReactNode {
+  const schema = useCollectionDefinition(props.collection);
+  const { permissions } = useBlocks();
+  const fields = useMemo(
+    () => (schema.data === undefined ? undefined : readableFields(schema.data, permissions)),
+    [schema.data, permissions],
+  );
+  if (fields === undefined) {
+    return schema.isError ? null : <Skeleton className="h-24 w-full" />;
+  }
+  return <VersionDetail {...props} fields={fields} />;
 }
 
 function VersionRows({

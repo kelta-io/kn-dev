@@ -1,39 +1,31 @@
-// Preview (spec p2/35 R15, Q1): the real runtime over the draft, as the signed-in author. Inert
-// actions come from the runtime's own preview mode, so there is no second renderer. It never goes
+// Preview (spec p2/35 R15, Q1): the shared core over the draft (a `definition` target, kn-dev spec
+// p2/46 R37), as the signed-in author. Inert actions come from the core's preview mode, so there is
+// no second renderer. It never goes
 // through `shell.view`, and nothing renders to any other user. A record page asks for a record to
 // show (R16), from the first records the author may read, and binds its id as the route's.
 import { displayValue } from '@kn/blocks';
-import { type AdmittedView, readView, type ViewPreview, ViewRuntime } from '@kn/blocks/view-runtime';
+import { CoreView } from '@kn/blocks/view-runtime';
 import { type ApiClient, type CollectionSchema, records } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
-import { useRouteTable, useWorkspace } from '@kn/shell-api';
+import { useWorkspace } from '@kn/shell-api';
 import { ViewBlocks } from '@kn/shell-api/setup';
-import { cn, createTranslate, Input, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
+import { cn, Input, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import { locate } from './model.ts';
 import type { MessageCatalog } from './store.ts';
 
-type MessageOf = (key: string, values: Readonly<Record<string, unknown>>) => string | undefined;
+type Messages = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
 
-/** `$message` text for the runtime: the catalog with the author's unsaved copy over it. */
-function messageOf(catalog: MessageCatalog | null, copy: Readonly<Record<string, string>>): MessageOf {
-  const messages = { ...catalog?.messages };
+/** The draft's `$message` copy: the catalog with the author's unsaved copy over it. */
+function draftMessages(catalog: MessageCatalog | null, copy: Readonly<Record<string, string>>): Messages {
+  const messages: Record<string, string | Readonly<Record<string, string>>> = { ...catalog?.messages };
   for (const [key, text] of Object.entries(copy)) {
     const old = messages[key];
     messages[key] = typeof old === 'object' ? { ...old, other: text } : text;
   }
-  const translate = createTranslate(messages, catalog?.locale ?? 'en');
-  return (key, values) =>
-    Object.hasOwn(messages, key)
-      ? translate(
-          key,
-          Object.fromEntries(
-            Object.entries(values).map(([name, value]) => [name, typeof value === 'number' ? value : String(value)]),
-          ),
-        )
-      : undefined;
+  return messages;
 }
 
 const WIDTHS = { phone: 'max-w-sm', tablet: 'max-w-3xl', desktop: 'max-w-none' } as const;
@@ -127,7 +119,6 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const selected = useBuilder((state) => state.selected);
   const t = useT();
   const api = useApi();
-  const table = useRouteTable();
   const workspace = useWorkspace();
   const [width, setWidth] = useState<Width>('desktop');
   const [record, setRecord] = useState('');
@@ -152,19 +143,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const noRecord = choices.data !== undefined && choices.data.length === 0;
   const catalog = useBuilder((state) => state.messages);
   const copy = useBuilder((state) => state.copy);
-  const message = useMemo(() => messageOf(catalog, copy), [catalog, copy]);
-  // The tenant's effective limits come with a render; the builder's own view has one.
-  const own = (table.current?.target as { readonly ref?: string } | null)?.ref ?? '';
-  const limits = useQuery({
-    queryKey: ['builder-view-limits', own],
-    queryFn: async ({ signal }) => {
-      const read = await readView(api, own, { signal });
-      if (read.kind !== 'view') {
-        throw new Error('the builder cannot read its own view');
-      }
-      return read.view.limits;
-    },
-  });
+  const messages = useMemo(() => draftMessages(catalog, copy), [catalog, copy]);
   useEffect(() => {
     const root = surface.current;
     if (!designing || selected === null || root === null) return;
@@ -187,24 +166,16 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
     store.setStageBlank(designing && missing);
   }, [store, designing, missing]);
   useEffect(() => () => store.setStageBlank(false), [store]);
-  const preview = useMemo<ViewPreview>(() => ({ onInert: () => toast(t('blocks.view.previewInert'), 'neutral') }), [t]);
-  // A new draft is a new runtime, as a new content hash is for a stored view.
-  const revision = useRef({ definition, count: 0 });
-  if (revision.current.definition !== definition) {
-    revision.current = { definition, count: revision.current.count + 1 };
+  const onInert = useCallback(() => toast(t('blocks.view.previewInert'), 'neutral'), [t]);
+  // A new draft is a new session, as a new content hash is for a stored view.
+  const revision = useRef({ definition, messages, count: 0 });
+  if (revision.current.definition !== definition || revision.current.messages !== messages) {
+    revision.current = { definition, messages, count: revision.current.count + 1 };
   }
-  if (limits.data === undefined || row === null) {
+  if (row === null) {
     return <Skeleton />;
   }
-  const view: AdmittedView = {
-    name: row.name,
-    area: row.area,
-    contentHash: revision.current.count.toString(16).padStart(64, '0'),
-    definition,
-    limits: limits.data,
-    subjectId: '',
-    tenantId: '',
-  };
+  const area = row.area === 'setup' ? 'setup' : 'app';
   return (
     <section aria-label={t('core.builder.previewRegion')} className="layout-stage grid gap-2">
       <div className="layout-stage-tools">
@@ -252,16 +223,20 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
         {/* The shell resolves the draft's module keys and module record actions, as on the page
             (kn-dev spec p4/08 C10). */}
         {params.every((name) => samples[name]?.trim()) && (collection === null || record !== '') && (
-          <ViewBlocks view={view}>
+          <ViewBlocks area={area}>
             {(registry) => (
-              <ViewRuntime
-                view={view}
-                routeParams={collection === null ? samples : { ...samples, id: record }}
-                principalKey={`preview:${workspace.slug}`}
-                setupRoute={row.area === 'setup'}
-                preview={preview}
-                message={message}
+              <CoreView
+                key={revision.current.count}
+                target={{
+                  definition: definition as unknown as Readonly<Record<string, unknown>>,
+                  name: row.name,
+                  area,
+                  params: collection === null ? samples : { ...samples, id: record },
+                  messages,
+                }}
+                options={{ area, preview: true }}
                 registry={registry}
+                onInert={onInert}
               />
             )}
           </ViewBlocks>
