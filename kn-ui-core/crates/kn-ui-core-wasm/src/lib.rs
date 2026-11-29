@@ -151,4 +151,10 @@ impl UiCore {
     pub fn theme(&self) -> String {
         self.core.theme().to_string()
     }
+
+    /// A web path to `{route, params}` or `{notFound: true}`, as JSON (R36).
+    #[wasm_bindgen(js_name = matchRoute)]
+    pub fn match_route(&self, path: &str) -> String {
+        self.core.match_route(path).to_string()
+    }
 }

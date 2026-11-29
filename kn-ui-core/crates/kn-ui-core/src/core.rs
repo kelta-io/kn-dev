@@ -192,6 +192,16 @@ impl UiCore {
         &self.theme
     }
 
+    /// A web path (`/{slug}/…`) to `{route, params}` by the manifest's route table, or
+    /// `{notFound: true}` (R36, p8/02 R50; kn-shell's router rules, `ui/conformance/routes/`).
+    pub fn match_route(&self, path: &str) -> Value {
+        crate::routes::match_route(
+            &self.manifest,
+            str_of(&self.context, "slug").unwrap_or_default(),
+            path,
+        )
+    }
+
     /// The session's current tree (`render-tree.v1`), as last sent.
     pub fn tree(&self, session: &str) -> Option<&Value> {
         self.sessions

@@ -117,6 +117,12 @@ impl UiCore {
         let core = self.core.lock().map_err(|_| CoreError::Poisoned)?;
         Ok(core.theme().to_string())
     }
+
+    /// A web path to `{route, params}` or `{notFound: true}`, as JSON (R36, p8/02 R50).
+    pub fn match_route(&self, path: String) -> Result<String, CoreError> {
+        let core = self.core.lock().map_err(|_| CoreError::Poisoned)?;
+        Ok(core.match_route(&path).to_string())
+    }
 }
 
 #[cfg(test)]

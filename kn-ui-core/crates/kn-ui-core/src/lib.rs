@@ -23,6 +23,7 @@ mod json;
 mod models;
 mod project;
 mod query;
+mod routes;
 mod theme;
 mod values;
 
