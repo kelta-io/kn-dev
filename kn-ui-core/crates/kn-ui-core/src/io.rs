@@ -119,7 +119,8 @@ pub(crate) enum TimerCont {
 #[derive(Debug, Clone)]
 pub(crate) enum PendingKind {
     Http(HttpCont),
-    /// An `upload`: answered like a request, but its `401` is the store's, not a sign-out.
+    /// An `upload`, or a `files.save` of a module route's file: answered like a request, but its
+    /// `401` is not a sign-out (the store's, or a module route's, which never signs out).
     Upload(HttpCont),
     /// A `files.pick` of a block.
     Pick {

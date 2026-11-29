@@ -1,0 +1,2318 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "button"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.module-route-button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "x-kn-bindable": true
+            },
+            "type": "object"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "module": {
+            "pattern": "^[a-z][a-z0-9-]{1,62}$",
+            "type": "string"
+          },
+          "route": {
+            "pattern": "^[a-z][a-z0-9-]{0,55}$",
+            "type": "string"
+          },
+          "type": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "route",
+          "label",
+          "type"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.1"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.module-route-button ready (kn-dev spec p4/12 C20, p2/46 R25, R44): shown only when the manifest lists the route's POST for the caller (the unlisted one's model says shown: false). click asks first when confirm names a message key; confirm POSTs {data: {type, attributes: body}} with Accept, Content-Type and an Idempotency-Key, busy while it runs. A module error shows the module's message for its code, else the detail; a 200 whose url's host the route does not declare shows the generic failure; a declared https host opens (openExternal) and the button stays busy.",
+  "manifest": {
+    "messages": {
+      "billing.portal.confirm": "Open the billing portal?",
+      "blocks.moduleRoute.failed": "The action failed.",
+      "module.billing.error.NO-CUSTOMER": "No billing account yet."
+    },
+    "moduleRoutes": [
+      {
+        "answer": {
+          "hosts": [
+            "billing.example.com"
+          ],
+          "kind": "redirect"
+        },
+        "key": "portal",
+        "methods": [
+          "POST"
+        ],
+        "module": "billing",
+        "path": "/portal-sessions"
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "1",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "pending",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Billing",
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "pay",
+                        "key": "kn.module-route-button",
+                        "kind": "component",
+                        "model": {
+                          "busy": false,
+                          "confirm": null,
+                          "error": null,
+                          "shown": true
+                        },
+                        "props": {
+                          "body": {
+                            "plan": "pro"
+                          },
+                          "confirm": "billing.portal.confirm",
+                          "label": "Billing",
+                          "module": "billing",
+                          "route": "portal",
+                          "type": "portal-sessions"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-pay",
+                        "version": "1.0.1"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Refund",
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "hidden",
+                        "key": "kn.module-route-button",
+                        "kind": "component",
+                        "model": {
+                          "shown": false
+                        },
+                        "props": {
+                          "label": "Refund",
+                          "module": "billing",
+                          "route": "refund",
+                          "type": "refunds"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-hidden",
+                        "version": "1.0.1"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.1",
+                      "events": {},
+                      "id": "pay",
+                      "kind": "component",
+                      "props": {
+                        "body": {
+                          "plan": "pro"
+                        },
+                        "confirm": "billing.portal.confirm",
+                        "label": "Billing",
+                        "module": "billing",
+                        "route": "portal",
+                        "type": "portal-sessions"
+                      },
+                      "slots": {},
+                      "type": "kn.module-route-button"
+                    },
+                    {
+                      "componentVersion": "1.0.1",
+                      "events": {},
+                      "id": "hidden",
+                      "kind": "component",
+                      "props": {
+                        "label": "Refund",
+                        "module": "billing",
+                        "route": "refund",
+                        "type": "refunds"
+                      },
+                      "slots": {},
+                      "type": "kn.module-route-button"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": {
+                  "confirmLabel": "Billing",
+                  "description": "Open the billing portal?",
+                  "title": "Billing"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": {
+                      "confirmLabel": "Billing",
+                      "description": "Open the billing portal?",
+                      "title": "Billing"
+                    },
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "click: asked first"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cancel",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "cancel: no call"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": {
+                  "confirmLabel": "Billing",
+                  "description": "Open the billing portal?",
+                  "title": "Billing"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": {
+                      "confirmLabel": "Billing",
+                      "description": "Open the billing portal?",
+                      "title": "Billing"
+                    },
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "click again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "plan": "pro"
+                },
+                "type": "portal-sessions"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000002"
+            },
+            "id": "e4",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/billing/portal-sessions",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "confirm",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "confirm: the POST, busy"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/error",
+                "value": "No billing account yet."
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": null,
+                    "error": "No billing account yet.",
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "NO_CUSTOMER",
+                "detail": "none",
+                "status": "422"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 422
+        }
+      },
+      "note": "a module error: its message for the code"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": {
+                  "confirmLabel": "Billing",
+                  "description": "Open the billing portal?",
+                  "title": "Billing"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": {
+                      "confirmLabel": "Billing",
+                      "description": "Open the billing portal?",
+                      "title": "Billing"
+                    },
+                    "error": "No billing account yet.",
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "click and confirm"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "plan": "pro"
+                },
+                "type": "portal-sessions"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000003"
+            },
+            "id": "e6",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/billing/portal-sessions",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": null
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/error",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "confirm",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "confirm"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/error",
+                "value": "Stripe is down."
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": null,
+                    "error": "Stripe is down.",
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "detail": "Stripe is down.",
+                "status": "500"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 500
+        }
+      },
+      "note": "an error with only a detail: the detail"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": {
+                  "confirmLabel": "Billing",
+                  "description": "Open the billing portal?",
+                  "title": "Billing"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": {
+                      "confirmLabel": "Billing",
+                      "description": "Open the billing portal?",
+                      "title": "Billing"
+                    },
+                    "error": "Stripe is down.",
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "click and confirm again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "plan": "pro"
+                },
+                "type": "portal-sessions"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000004"
+            },
+            "id": "e8",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/billing/portal-sessions",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": null
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/error",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "confirm",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "confirm"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/error",
+                "value": "The action failed."
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": null,
+                    "error": "The action failed.",
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "url": "https://evil.example.com/"
+              },
+              "id": "p1",
+              "type": "portal-sessions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "a 200 to an undeclared host: the generic failure"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": {
+                  "confirmLabel": "Billing",
+                  "description": "Open the billing portal?",
+                  "title": "Billing"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "confirm": {
+                      "confirmLabel": "Billing",
+                      "description": "Open the billing portal?",
+                      "title": "Billing"
+                    },
+                    "error": "The action failed.",
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "click and confirm once more"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "plan": "pro"
+                },
+                "type": "portal-sessions"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000005"
+            },
+            "id": "e10",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/billing/portal-sessions",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/confirm",
+                "value": null
+              },
+              {
+                "id": "pay",
+                "op": "replace",
+                "path": "/model/error",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "confirm",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "confirm"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "openExternal",
+            "newTab": false,
+            "replace": true,
+            "url": "https://billing.example.com/s/2"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "url": "https://billing.example.com/s/2"
+              },
+              "id": "p2",
+              "type": "portal-sessions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "a declared host: it opens and the button stays busy"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Billing",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pay",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "confirm": null,
+                    "error": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "body": {
+                      "plan": "pro"
+                    },
+                    "confirm": "billing.portal.confirm",
+                    "label": "Billing",
+                    "module": "billing",
+                    "route": "portal",
+                    "type": "portal-sessions"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-pay",
+                  "version": "1.0.1"
+                },
+                {
+                  "a11y": {
+                    "label": "Refund",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "hidden",
+                  "key": "kn.module-route-button",
+                  "kind": "component",
+                  "model": {
+                    "shown": false
+                  },
+                  "props": {
+                    "label": "Refund",
+                    "module": "billing",
+                    "route": "refund",
+                    "type": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-hidden",
+                  "version": "1.0.1"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "pay",
+        "session": "s1"
+      },
+      "note": "a click while it leaves: nothing"
+    }
+  ]
+}

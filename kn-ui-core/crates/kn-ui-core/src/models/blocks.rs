@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    favorites, menu_tree, record_detail, record_form, record_input, record_list, record_page,
-    tree_block, upload_button,
+    favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
+    record_list, record_page, row_actions, tree_block, upload_button,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -29,6 +29,8 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.record-form"
             | "kn.record-control"
             | "kn.record-input"
+            | "kn.data-table"
+            | "kn.module-route-button"
     )
 }
 
@@ -54,6 +56,8 @@ pub(crate) fn block_model(
         "kn.record-form" => record_form::model(controller, node, props, env),
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
+        "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
 }
@@ -119,6 +123,10 @@ pub(crate) fn answered(
         }
         "kn.record-form" => record_form::answered(controller, io, env, node, step, reply),
         "kn.record-input" => record_input::answered(controller, io, node, step, reply),
+        "kn.data-table" => row_actions::answered(controller, io, env, node, step, reply),
+        "kn.module-route-button" => {
+            module_route_button::answered(controller, io, env, node, step, reply);
+        }
         _ => {}
     }
 }
@@ -225,6 +233,17 @@ pub(crate) fn event(
             record_form::control_event(controller, io, env, node, props, name, payload)
         }
         "kn.record-input" => record_input::event(controller, io, node, props, name, payload),
+        "kn.module-route-button" => {
+            module_route_button::event(controller, io, env, node, props, name)
+        }
+        "kn.data-table" => {
+            let data = crate::project::source_data(controller, props.get("source"));
+            let crate::models::chart::SourceData::Ready(result) = data else {
+                return false;
+            };
+            let rows = crate::models::data_table::rows_of(&result).to_vec();
+            row_actions::event(controller, io, env, node, props, &rows, name, payload)
+        }
         _ => false,
     }
 }

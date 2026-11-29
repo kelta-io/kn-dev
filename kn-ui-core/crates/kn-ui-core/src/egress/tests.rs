@@ -208,3 +208,36 @@ fn http_paths_stay_in_the_workspace() {
     assert_eq!(io.http(1, request, cont), None);
     assert!(io.effects.is_empty());
 }
+
+#[test]
+fn a_download_names_only_a_module_path() {
+    let cont = || crate::io::HttpCont::Block {
+        controller: 1,
+        node: "table".into(),
+        step: "action:j1/2".into(),
+    };
+    for refused in [
+        "/api/records/x",
+        "/modules/../api/x",
+        "/modules/a/%2e%2e/b",
+        "/modules/a%2fb",
+        "//evil.example/modules/a",
+        "https://evil.example/modules/a",
+        "/modules/a?x=1",
+        "/modules/a\\b",
+        "modules/a",
+    ] {
+        let mut io = Io::default();
+        assert_eq!(io.download(1, refused, "f.log", cont()), None, "{refused}");
+        assert!(io.effects.is_empty(), "{refused}");
+    }
+    let mut io = Io::default();
+    assert!(
+        io.download(1, "/modules/ops/jobs/j1/log", "f.log", cont())
+            .is_some()
+    );
+    assert_eq!(io.effects[0]["kind"], "files.save");
+    assert_eq!(io.effects[0]["path"], "/modules/ops/jobs/j1/log");
+    assert_eq!(io.effects[0]["maxBytes"], super::MAX_SAVE_BYTES);
+    assert_eq!(io.effects[1]["kind"], "timer");
+}

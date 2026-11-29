@@ -159,14 +159,17 @@
     "files": {
       "type": "object",
       "required": ["kind"],
-      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: \"sha256\"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {name, type, data: {file} | {url}}` and `files.share {…}` are one-way.",
+      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: \"sha256\"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9): the host `GET`s the workspace-relative `/modules/…` `path` through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.",
       "properties": {
         "kind": { "enum": ["files.pick", "files.capture", "files.save", "files.share"] },
         "id": { "$ref": "#/$defs/effectId" },
         "accept": { "type": "string" },
         "maxBytes": { "type": "integer", "minimum": 0 },
         "multiple": { "type": "boolean" },
-        "digest": { "const": "sha256" }
+        "digest": { "const": "sha256" },
+        "path": { "type": "string", "pattern": "^/modules(/[^?#]*)?$" },
+        "name": { "type": "string" },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
       }
     },
     "device": {

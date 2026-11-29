@@ -364,7 +364,7 @@ fn failure_of(failure: &Value, env: &Env<'_>) -> Value {
 }
 
 /// A block's own source (an `x-kn-source` prop) as its model sees it.
-fn source_data(controller: &Controller, name: Option<&Value>) -> SourceData {
+pub(crate) fn source_data(controller: &Controller, name: Option<&Value>) -> SourceData {
     match name
         .and_then(Value::as_str)
         .map(|name| controller.source_status(name))
@@ -526,6 +526,14 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         if let Value::Object(table) = table {
             model.extend(table);
         }
+        crate::models::row_actions::with_row_actions(
+            controller,
+            &id,
+            &props,
+            context.env,
+            source_data(controller, props.get("source")),
+            &mut model,
+        );
     }
     if key == "kn.date-range-input"
         && let Value::Object(range) = date_range_model(controller, &id, &props, context.env)

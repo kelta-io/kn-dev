@@ -1455,6 +1455,36 @@ impl Controller {
         true
     }
 
+    /// A block's `files.save` of a module route's file through egress (R44); false (nothing
+    /// emitted) for a refused path. One of the same step in flight is withdrawn first.
+    pub(crate) fn block_download(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        path: &str,
+        name: &str,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let cont = HttpCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        match io.download(self.session, path, name, cont) {
+            Some(id) => {
+                calls.insert(step.to_owned(), id);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// A block's `upload` through egress (R44): the link's URL on one of the client setting
     /// `edge.connect-origins`; false (nothing emitted) for a refused one.
     pub(crate) fn block_upload(

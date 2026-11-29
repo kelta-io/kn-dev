@@ -726,6 +726,12 @@
               },
               {
                 "id": "table",
+                "op": "add",
+                "path": "/model/confirm",
+                "value": null
+              },
+              {
+                "id": "table",
                 "op": "replace",
                 "path": "/model/data",
                 "value": "ready"
@@ -746,6 +752,14 @@
                 "path": "/model/rows",
                 "value": [
                   {
+                    "actions": [
+                      {
+                        "action": 0,
+                        "busy": false,
+                        "error": null,
+                        "label": "Open"
+                      }
+                    ],
                     "cells": [
                       {
                         "raw": "Import",
@@ -777,6 +791,14 @@
                     "selected": false
                   },
                   {
+                    "actions": [
+                      {
+                        "action": 0,
+                        "busy": false,
+                        "error": null,
+                        "label": "Open"
+                      }
+                    ],
                     "cells": [
                       {
                         "raw": "Export",
@@ -848,6 +870,7 @@
                         "label": "Open"
                       }
                     ],
+                    "confirm": null,
                     "data": "ready",
                     "paging": {
                       "failed": false,
@@ -856,6 +879,14 @@
                     },
                     "rows": [
                       {
+                        "actions": [
+                          {
+                            "action": 0,
+                            "busy": false,
+                            "error": null,
+                            "label": "Open"
+                          }
+                        ],
                         "cells": [
                           {
                             "raw": "Import",
@@ -887,6 +918,14 @@
                         "selected": false
                       },
                       {
+                        "actions": [
+                          {
+                            "action": 0,
+                            "busy": false,
+                            "error": null,
+                            "label": "Open"
+                          }
+                        ],
                         "cells": [
                           {
                             "raw": "Export",
@@ -1102,6 +1141,7 @@
                         "label": "Open"
                       }
                     ],
+                    "confirm": null,
                     "data": "ready",
                     "paging": {
                       "failed": false,
@@ -1110,6 +1150,14 @@
                     },
                     "rows": [
                       {
+                        "actions": [
+                          {
+                            "action": 0,
+                            "busy": false,
+                            "error": null,
+                            "label": "Open"
+                          }
+                        ],
                         "cells": [
                           {
                             "raw": "Import",
@@ -1141,6 +1189,14 @@
                         "selected": false
                       },
                       {
+                        "actions": [
+                          {
+                            "action": 0,
+                            "busy": false,
+                            "error": null,
+                            "label": "Open"
+                          }
+                        ],
                         "cells": [
                           {
                             "raw": "Export",
@@ -1337,6 +1393,14 @@
                 "op": "add",
                 "path": "/model/rows/-",
                 "value": {
+                  "actions": [
+                    {
+                      "action": 0,
+                      "busy": false,
+                      "error": null,
+                      "label": "Open"
+                    }
+                  ],
                   "cells": [
                     {
                       "raw": "Sync",
@@ -1401,6 +1465,7 @@
                         "label": "Open"
                       }
                     ],
+                    "confirm": null,
                     "data": "ready",
                     "paging": {
                       "failed": false,
@@ -1409,6 +1474,14 @@
                     },
                     "rows": [
                       {
+                        "actions": [
+                          {
+                            "action": 0,
+                            "busy": false,
+                            "error": null,
+                            "label": "Open"
+                          }
+                        ],
                         "cells": [
                           {
                             "raw": "Import",
@@ -1440,6 +1513,14 @@
                         "selected": false
                       },
                       {
+                        "actions": [
+                          {
+                            "action": 0,
+                            "busy": false,
+                            "error": null,
+                            "label": "Open"
+                          }
+                        ],
                         "cells": [
                           {
                             "raw": "Export",
@@ -1471,6 +1552,14 @@
                         "selected": true
                       },
                       {
+                        "actions": [
+                          {
+                            "action": 0,
+                            "busy": false,
+                            "error": null,
+                            "label": "Open"
+                          }
+                        ],
                         "cells": [
                           {
                             "raw": "Sync",

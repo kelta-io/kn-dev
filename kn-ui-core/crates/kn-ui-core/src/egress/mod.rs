@@ -55,6 +55,9 @@ impl Request {
     }
 }
 
+/// The largest file a `files.save` download reads (256 MiB), as the web's data table did.
+pub(crate) const MAX_SAVE_BYTES: u64 = 268_435_456;
+
 /// The headers a request may carry (R9): a closed set. `Idempotency-Key` is a module route's
 /// create or completion (kn-dev spec p4/16 G1), a counter-derived UUID.
 const HEADERS: [&str; 4] = ["If-Match", "Content-Type", "Accept", "Idempotency-Key"];
@@ -176,6 +179,42 @@ impl Io {
         Some(id)
     }
 
+    /// A `files.save` of a module route's file (kn-dev spec p4/16 G9) and its guard `timer`: the
+    /// host `GET`s the workspace-relative `/modules/…` `path` through its client, at most
+    /// [`MAX_SAVE_BYTES`], and saves the bytes on the user's device, named by the answer's
+    /// `Content-Disposition`, else `name`. The bytes never enter the core: the host answers as a
+    /// request, with the error document of a non-`2xx`. `None` (nothing emitted) for a path the
+    /// policy refuses.
+    pub(crate) fn download(
+        &mut self,
+        session: u64,
+        path: &str,
+        name: &str,
+        cont: HttpCont,
+    ) -> Option<u64> {
+        if !path.starts_with("/modules/") || !request_path_allowed(path) {
+            return None;
+        }
+        let id = self.next_effect();
+        self.effects.push(object([
+            ("kind", Value::from("files.save")),
+            ("id", Value::from(effect_id(id))),
+            ("path", Value::from(path)),
+            ("name", Value::from(name)),
+            ("maxBytes", Value::from(MAX_SAVE_BYTES)),
+            ("timeoutMs", Value::from(UPLOAD_TIMEOUT_MS)),
+        ]));
+        self.timer(session, UPLOAD_TIMEOUT_MS, TimerCont::Guard { http: id });
+        self.pending.insert(
+            id,
+            Pending {
+                session,
+                kind: PendingKind::Upload(cont),
+            },
+        );
+        Some(id)
+    }
+
     /// A `navigate` effect to a route the manifest lists; false (nothing emitted) otherwise.
     pub(crate) fn navigate(
         &mut self,
@@ -196,7 +235,6 @@ impl Io {
         true
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     /// An `openExternal` effect for a URL that passes [`external_url`]; false otherwise.
     pub(crate) fn open_external(&mut self, url: &str, new_tab: bool) -> bool {
         let Some(url) = external_url(url) else {
@@ -274,7 +312,6 @@ pub(crate) fn external_url(url: &str) -> Option<&str> {
     ok.then_some(url)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 /// A module route's redirect answer (kn-dev spec p4/12 C19, C20): an absolute `https` URL with no
 /// userinfo and no explicit port whose host is one the route's `redirect` answer declares.
 pub(crate) fn redirect_target<'u>(url: &'u str, route: &Value) -> Option<&'u str> {
