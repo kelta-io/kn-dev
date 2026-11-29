@@ -71,6 +71,8 @@ struct Session {
     shown: bool,
     holds: BTreeMap<String, Vec<String>>,
     tree: Option<Value>,
+    /// The session's size class (R39, p2/44 R2): `compact`, `regular` or `wide`.
+    size_class: String,
 }
 
 impl Session {
@@ -298,6 +300,18 @@ impl UiCore {
                     self.sessions.remove(index);
                 }
             }
+            Some("resize") => {
+                // No node lays out by size class yet (p2/44's layout controls are not built), so
+                // a resize moves nothing and patches nothing; the class is kept for them (R39).
+                let target = str_of(input, "session").unwrap_or_default();
+                let class = str_of(input, "sizeClass")
+                    .filter(|class| matches!(*class, "compact" | "regular" | "wide"));
+                if let (Some(session), Some(class)) =
+                    (self.sessions.iter_mut().find(|s| s.id() == target), class)
+                {
+                    session.size_class = class.to_owned();
+                }
+            }
             Some("context") => {
                 if let Some(context) = input.get("context").filter(|c| c.is_object()) {
                     self.set_context(context.clone());
@@ -357,6 +371,7 @@ impl UiCore {
             shown: false,
             holds: BTreeMap::new(),
             tree: None,
+            size_class: str_of(input, "sizeClass").unwrap_or("regular").to_owned(),
         };
         self.sessions.push(session);
         if view.is_some() {
