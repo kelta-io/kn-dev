@@ -21,9 +21,9 @@ pub(crate) fn control(value: &Value) -> Value {
         _ => return value.clone(),
     };
     match kn_rich_text::check(&document) {
-        Ok(checked) => {
-            Value::from(kn_rich_text::to_value(&kn_rich_text::canonicalize(checked)).to_string())
-        }
+        Ok(checked) => Value::from(crate::json::canonical(&kn_rich_text::to_value(
+            &kn_rich_text::canonicalize(checked),
+        ))),
         Err(_) => value.clone(),
     }
 }

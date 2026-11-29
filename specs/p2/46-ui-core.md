@@ -425,9 +425,12 @@ after each):
      the core's. `filterText` is debounced by the core (300 ms); `search` is debounced by the
      renderer. Chart ticks are width-free, because the core knows no pixels (R51). Hiding a legend
      entry is a core event (`toggleSeries`), so the y domain follows it.
-   - **Order.** serde_json maps are sorted, so trims past a cap (`ui.tree.state` past 200 trees,
-     `ui.layout.collapsed`) drop entries by key, not the oldest as the web did. Route ties go to
-     manifest order; the shell breaks ties by chrome group, then row.
+   - **Order.** A serde_json map's order depends on the build: cedar-policy-core turns on
+     `preserve_order` in the workspace. So the core never relies on it. JSON it hands out as text
+     (a read's dedupe key, the rich-text control) is written with sorted members
+     (`json::canonical`). Trims past a cap (`ui.tree.state` past 200 trees, `ui.layout.collapsed`)
+     drop the smallest keys, not the oldest as the web did. Route ties go to manifest order; the
+     shell breaks ties by chrome group, then row.
    - **$formula** runs on core-formula, each input typed as admission types it. The compile cache
      holds 256 formulas per view, and a null input leaves the binding missing. There is no
      compile-error fixture because admission refuses such a view.

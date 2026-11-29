@@ -161,10 +161,44 @@ pub(crate) fn same_json(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// JSON with sorted members at every level: the dedupe key of a read.
+/// JSON with sorted members at every level: the dedupe key of a read, and any document the core
+/// hands out as text. Written by hand, not by `Value::to_string`: serde_json's map keeps insertion
+/// order when another crate in the build turns on `preserve_order` (cedar-policy-core does, in the
+/// workspace), so its text is not canonical in every build.
 pub(crate) fn canonical(value: &Value) -> String {
-    // serde_json's map is ordered by key, so its text is already canonical.
-    value.to_string()
+    let mut out = String::new();
+    write_canonical(value, &mut out);
+    out
+}
+
+fn write_canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let mut members: Vec<(&String, &Value)> = map.iter().collect();
+            members.sort_by(|a, b| a.0.cmp(b.0));
+            out.push('{');
+            for (index, (name, member)) in members.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::from(name.as_str()).to_string());
+                out.push(':');
+                write_canonical(member, out);
+            }
+            out.push('}');
+        }
+        scalar => out.push_str(&scalar.to_string()),
+    }
 }
 
 pub(crate) fn object(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
@@ -193,6 +227,17 @@ pub(crate) fn members(value: Option<&Value>) -> impl Iterator<Item = (&String, &
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn canonical_text_sorts_members_whatever_the_map_order() {
+        let mut map = serde_json::Map::new();
+        map.insert("b".into(), serde_json::json!([{"z": 1, "a": "\"q\""}]));
+        map.insert("a".into(), serde_json::json!(null));
+        assert_eq!(
+            super::canonical(&serde_json::Value::Object(map)),
+            r#"{"a":null,"b":[{"a":"\"q\"","z":1}]}"#
+        );
+    }
+
     use super::*;
 
     #[test]

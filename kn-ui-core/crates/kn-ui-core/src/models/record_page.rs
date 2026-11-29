@@ -413,6 +413,8 @@ fn with_collapsed(stored: &Value, key: &str, collapsed: bool) -> Value {
         .filter(|(each, value)| *each != key && value.is_boolean())
         .map(|(each, value)| (each.clone(), value.clone()))
         .collect();
+    // By key, named: a map's order depends on the build's serde_json features.
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
     entries.push((key.to_owned(), Value::Bool(collapsed)));
     let skip = entries.len().saturating_sub(MAX_COLLAPSED);
     Value::Object(entries.into_iter().skip(skip).collect())

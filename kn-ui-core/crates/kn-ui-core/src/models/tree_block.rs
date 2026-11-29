@@ -1320,7 +1320,8 @@ fn with_preference(all: &Value, key: &str, preference: &Value) -> Value {
         .filter_map(|(name, each)| Some((name.clone(), preference_of(each)?)))
         .collect();
     while out.len() >= MAX_TREES {
-        let Some(first) = out.keys().next().cloned() else {
+        // The smallest key, named: a map's order depends on the build's serde_json features.
+        let Some(first) = out.keys().min().cloned() else {
             break;
         };
         out.remove(&first);
