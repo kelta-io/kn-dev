@@ -7456,16 +7456,23 @@
   decisionSource: reviewed
   why: "Craig 2026-11-27 and 2026-11-28: fully native renderers over one shared Rust UI core; the web view runtime's logic moves out of TypeScript so every renderer runs one implementation, proven by shared render fixtures"
   target: { repo: kn-ui-core, phase: 6 }
-  status: planned
+  status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/charts.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/portability.spec.ts"
   notes: |
+    partial (2026-11-29): all three PRs of slice p2/46 are merged (PR 3, #891: the web draws every view through the core). The unit, fixture and WASM tests pass in CI; complete once the unchanged black-box suites `acceptance/ui-runtime` and `acceptance/ui` pass on both topologies at the gate (spec C2, C6). The open gaps of PR 3 are in the spec's §7 → What PR 3 recorded.
     planned: slice p2/46
     Spec specs/p2/46-ui-core.md (plan W3; §5 answered by Craig 2026-11-28, each as recommended).
     Kelta Next only: today's Kelta has no shared UI logic and no native client. It replaces kn-sdk-web's TS view runtime (ops/ui-portability H3) and unblocks spec p8/02 (shell.native-apple).
-    Built so far: §7 PR 1, the contracts (kn-protocol schemas/ui/render-tree, render-patch, core-input, core-effect, render-fixture, render-models/) and the shared fixtures (ui/conformance/render/, query/list.json), passing on today's TS controller (kn-sdk-web view-runtime/render-fixtures.test.ts, list/query-vectors.test.ts; kn-protocol scripts/ui-core-contract.test.mjs). §7 PR 2: kn-ui-core (the sans-I/O core, admission through core-views, the egress module), kn-ui-core-wasm (committed in kn-sdk-web packages/ui-core/wasm with @kn/ui-core's driver) and kn-ui-core-ffi (uniffi), every render fixture passing in Rust and WASM; CI's UI core WASM job, the ui-core shard and the deps guard. §7 PR 2b: the models of the 20 keys (READY_WITH_THE_CORE is empty) with core-only fixtures, forms with R46's client rules, the host Locale on WASM and FFI (R11, R33), $formula bindings, theme.apply (R50), rich text (R49), route matching (R36, ui/conformance/routes/match.json, also run through React Router in kn-shell), manifest.changed, resize and context, the FFI Host and ViewSession (R15), generated TS types (@kn/protocol), the fuzz test (tests/fuzz_handle.rs) and the benches (benches/core.rs, nightly; reports/p2-46-ui-core-performance.md). §7 PR 3 (implemented, awaiting Craig's review): the web draws every view through the core (@kn/ui-core CoreRuntime and TreeStore, @kn/blocks/view-runtime CoreView and one Node per key; kn-shell views/CoreRuntimeProvider.tsx and realtime/coreBridge.ts), the core's component and definition targets, messages input, safeMode and recordAction effect; the TS controller, the view gate and the TS stand-in core deleted. The shell's route pages (pages/blocks.tsx, HierarchyPage.tsx) stay standalone blocks; the open gaps are in the spec's §7 → What PR 3 recorded.
+    Built so far: §7 PR 1, the contracts (kn-protocol schemas/ui/render-tree, render-patch, core-input, core-effect, render-fixture, render-models/) and the shared fixtures (ui/conformance/render/, query/list.json), passing on today's TS controller (kn-sdk-web view-runtime/render-fixtures.test.ts, list/query-vectors.test.ts; kn-protocol scripts/ui-core-contract.test.mjs). §7 PR 2: kn-ui-core (the sans-I/O core, admission through core-views, the egress module), kn-ui-core-wasm (committed in kn-sdk-web packages/ui-core/wasm with @kn/ui-core's driver) and kn-ui-core-ffi (uniffi), every render fixture passing in Rust and WASM; CI's UI core WASM job, the ui-core shard and the deps guard. §7 PR 2b: the models of the 20 keys (READY_WITH_THE_CORE is empty) with core-only fixtures, forms with R46's client rules, the host Locale on WASM and FFI (R11, R33), $formula bindings, theme.apply (R50), rich text (R49), route matching (R36, ui/conformance/routes/match.json, also run through React Router in kn-shell), manifest.changed, resize and context, the FFI Host and ViewSession (R15), generated TS types (@kn/protocol), the fuzz test (tests/fuzz_handle.rs) and the benches (benches/core.rs, nightly; reports/p2-46-ui-core-performance.md). §7 PR 3 (merged): the web draws every view through the core (@kn/ui-core CoreRuntime and TreeStore, @kn/blocks/view-runtime CoreView and one Node per key; kn-shell views/CoreRuntimeProvider.tsx and realtime/coreBridge.ts), the core's component and definition targets, messages input, safeMode and recordAction effect; the TS controller, the view gate and the TS stand-in core deleted. The shell's route pages (pages/blocks.tsx, HierarchyPage.tsx) stay standalone blocks; the open gaps are in the spec's §7 → What PR 3 recorded.
 
 - id: shell.chart
   name: "Chart block kn.chart (bar, line, area over any source's series)"
