@@ -4342,6 +4342,8 @@ dependencies = [
 name = "kn-ui-core-ffi"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "futures",
  "kn-ui-core",
  "serde_json",
  "uniffi",

@@ -11,6 +11,8 @@ description = "The UI core's native boundary, uniffi in proc-macro mode (kn-dev 
 crate-type = ["staticlib", "cdylib", "lib"]
 
 [dependencies]
+async-trait.workspace = true
+futures = { workspace = true, default-features = false, features = ["std", "async-await", "executor"] }
 kn-ui-core = { path = "../kn-ui-core" }
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 uniffi.workspace = true

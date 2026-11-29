@@ -4,10 +4,15 @@
 //! `panic = "unwind"`, so uniffi turns a panic at the boundary into a `CoreError` instead of
 //! aborting the app (p8/02 R13); the core holds no token and calls no host (R43).
 //!
-//! The one call into the host is R11's `Locale`: the foreign trait [`HostLocale`], synchronous,
-//! given to the constructor.
+//! The host's calls: R11's `Locale`, the foreign trait [`HostLocale`], synchronous, given to the
+//! constructor; and R15's effect loop (`driver`): the foreign traits `Host` and `PatchSink`
+//! given to `attach`, the async `run`, and a `ViewSession` per open view.
+
+mod driver;
 
 use std::sync::{Arc, Mutex};
+
+pub use driver::{Host, PatchSink, ViewSession};
 
 use serde_json::Value;
 
@@ -23,6 +28,10 @@ pub enum CoreError {
     },
     /// A previous call panicked inside the core: its state is unknown, so it answers nothing.
     Poisoned,
+    /// The driver's calls need a host: `attach` first.
+    NotAttached,
+    /// `run` is already running for this host.
+    Running,
 }
 
 impl std::fmt::Display for CoreError {
@@ -30,6 +39,8 @@ impl std::fmt::Display for CoreError {
         match self {
             Self::Json { what } => write!(out, "{what} is not JSON"),
             Self::Poisoned => out.write_str("the core is unusable after a failure"),
+            Self::NotAttached => out.write_str("no host is attached"),
+            Self::Running => out.write_str("the effect loop is already running"),
         }
     }
 }
@@ -68,6 +79,7 @@ impl kn_ui_core::Locale for Foreign {
 #[derive(uniffi::Object)]
 pub struct UiCore {
     core: Mutex<kn_ui_core::UiCore>,
+    driver: Mutex<Option<driver::Attached>>,
 }
 
 #[uniffi::export]
@@ -95,6 +107,7 @@ impl UiCore {
         };
         Ok(Self {
             core: Mutex::new(core),
+            driver: Mutex::new(None),
         })
     }
 
