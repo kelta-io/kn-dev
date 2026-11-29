@@ -12,8 +12,13 @@
 //! - `percent {value, digits}`: `value` is the fraction, rounded so `value × 100` has `digits`.
 //! - `currency {value, currency, digits?}`: an ISO 4217 code; with `digits`, `value` is rounded and
 //!   drawn with exactly that many, else the currency's own digits (the host's CLDR).
-//! - `datetime {value, timeZone}`: a UTC instant, drawn as a medium date and short time in the zone.
-//! - `date {value}`: a calendar date (`YYYY-MM-DD`), drawn as a medium date with no zone.
+//! - `datetime {value, timeZone, style?}`: a UTC instant, drawn as a medium date and short time in
+//!   the zone.
+//! - `date {value, style?}`: a calendar date (`YYYY-MM-DD`), drawn as a medium date with no zone.
+//!
+//! A date's or a datetime's `style` asks for less: `time` (hour and minute), `monthDay`,
+//! `monthYear`, `year`, `weekday` (short) or `full` (the full date). kn-protocol
+//! `ui/conformance/format/specs.json` fixes what each host draws for each spec.
 
 use jiff::Timestamp;
 use serde_json::{Map, Value};

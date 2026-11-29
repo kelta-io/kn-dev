@@ -4,10 +4,10 @@
 //! `panic = "unwind"`, so uniffi turns a panic at the boundary into a `CoreError` instead of
 //! aborting the app (p8/02 R13); the core holds no token and calls no host (R43).
 //!
-//! This is the minimal boundary of PR 2: `new`, `handle` and `tree`. The `Host` foreign trait and
-//! the async session loop of R15 come with the Apple runner.
+//! The one call into the host is R11's `Locale`: the foreign trait [`HostLocale`], synchronous,
+//! given to the constructor.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
@@ -40,6 +40,30 @@ fn parse(json: &str, what: &str) -> Result<Value, CoreError> {
     })
 }
 
+/// The host's `Locale` (R11, R33): Swift's `NumberFormatter` and `Date.FormatStyle`, Kotlin's ICU.
+/// Both calls are pure lookups needed mid-render, so they are synchronous.
+#[uniffi::export(with_foreign)]
+pub trait HostLocale: Send + Sync {
+    /// The display text of a format spec (`{kind, value, …}` as JSON; kn-protocol
+    /// `ui/conformance/format/specs.json`).
+    fn format(&self, spec: String) -> String;
+    /// The CLDR plural category of `n` (decimal text).
+    fn plural(&self, n: String) -> String;
+}
+
+/// The core's `Locale` over the host's.
+struct Foreign(Arc<dyn HostLocale>);
+
+impl kn_ui_core::Locale for Foreign {
+    fn format(&self, spec: &Value) -> String {
+        self.0.format(spec.to_string())
+    }
+
+    fn plural(&self, n: &str) -> String {
+        self.0.plural(n.to_owned())
+    }
+}
+
 /// One workspace's core (R36).
 #[derive(uniffi::Object)]
 pub struct UiCore {
@@ -48,15 +72,29 @@ pub struct UiCore {
 
 #[uniffi::export]
 impl UiCore {
-    /// A core for the compiled catalog (an array of entries), the UI manifest and R10's context.
-    #[uniffi::constructor]
-    pub fn new(catalog: String, manifest: String, context: String) -> Result<Self, CoreError> {
+    /// A core for the compiled catalog (an array of entries), the UI manifest and R10's context,
+    /// formatting through `locale` (R11); without one, the fixture locale (R52).
+    #[uniffi::constructor(default(locale = None))]
+    pub fn new(
+        catalog: String,
+        manifest: String,
+        context: String,
+        locale: Option<Arc<dyn HostLocale>>,
+    ) -> Result<Self, CoreError> {
+        let catalog = parse(&catalog, "the catalog")?;
+        let manifest = parse(&manifest, "the manifest")?;
+        let context = parse(&context, "the context")?;
+        let core = match locale {
+            Some(locale) => kn_ui_core::UiCore::with_locale(
+                &catalog,
+                manifest,
+                context,
+                Box::new(Foreign(locale)),
+            ),
+            None => kn_ui_core::UiCore::new(&catalog, manifest, context),
+        };
         Ok(Self {
-            core: Mutex::new(kn_ui_core::UiCore::new(
-                &parse(&catalog, "the catalog")?,
-                parse(&manifest, "the manifest")?,
-                parse(&context, "the context")?,
-            )),
+            core: Mutex::new(core),
         })
     }
 
@@ -77,12 +115,39 @@ impl UiCore {
 
 #[cfg(test)]
 mod tests {
-    use super::{CoreError, UiCore};
+    use std::sync::Arc;
+
+    use super::{CoreError, HostLocale, UiCore};
+
+    struct Upper;
+
+    impl HostLocale for Upper {
+        fn format(&self, spec: String) -> String {
+            let spec: serde_json::Value = serde_json::from_str(&spec).unwrap();
+            format!("<{}>", spec["value"].as_str().unwrap_or_default())
+        }
+
+        fn plural(&self, _n: String) -> String {
+            "other".into()
+        }
+    }
+
+    #[test]
+    fn a_host_locale_draws_the_texts() {
+        let core = UiCore::new(
+            "[]".into(),
+            "{}".into(),
+            r#"{"now":"2026-11-28T00:00:00Z","timeZone":"UTC","locale":"en","renderer":"apple"}"#
+                .into(),
+            Some(Arc::new(Upper)),
+        );
+        assert!(core.is_ok());
+    }
 
     #[test]
     fn a_document_that_is_not_json_is_an_error() {
         assert!(matches!(
-            UiCore::new("[".into(), "{}".into(), "{}".into()),
+            UiCore::new("[".into(), "{}".into(), "{}".into(), None),
             Err(CoreError::Json { .. })
         ));
         let core = UiCore::new(
@@ -90,6 +155,7 @@ mod tests {
             "{}".into(),
             r#"{"now":"2026-11-28T00:00:00Z","timeZone":"UTC","locale":"en","renderer":"apple"}"#
                 .into(),
+            None,
         )
         .unwrap();
         assert!(matches!(
