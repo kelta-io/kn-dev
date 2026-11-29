@@ -1,0 +1,73 @@
+# kn-ui-core — agent guide
+
+Shared rules: the root [`CLAUDE.md`](../CLAUDE.md) of kn-dev. Read it first. This directory is the
+shared UI core of spec [p2/46](../specs/p2/46-ui-core.md): one Rust crate that turns a view's
+metadata and its data into a platform-neutral render tree, for every renderer (the web through
+WASM, Apple through uniffi). Paths below are relative to `kn-ui-core/`; run cargo from the kn-dev
+root.
+
+**Security paths** (rule 10, `.github/security-paths.yaml`): `crates/kn-ui-core-ffi/`,
+`crates/kn-ui-core-wasm/` and `crates/kn-ui-core/src/egress/` (R60). The rest of the core decides
+what a page shows from data the server already authorized; it is not one.
+
+## Crates
+
+| Crate | Owns |
+|---|---|
+| `crates/kn-ui-core` | The core, sans-I/O (R2). `UiCore::new(catalog, manifest, context)`, `handle(input, now) -> Output {patches, effects}`, `tree(session)`. `core` (sessions: open, the watch and its ack, the render read, admission, close, `401` sign-out; the settle loop), `controller` (the port of today's `ViewController`: bindings, state, sources, holds, actions, adapters), `project` (the render tree), `diff` (render-patch.v1's diff), `io` (effect ids, the pending table, the job queue), `egress` (**security path**: the only builder of `http` effects, `navigate`, `openExternal`; R44's URL policy: workspace-relative `/api/` or `/modules/` paths, the closed header set, `http`/`https`/`mailto`/`tel` external URLs, module redirect hosts, upload origins, manifest routes), `admission` (R3: `core_views::validate` over the served catalog, published; a node-local code draws one node as an error, every other error refuses the view), `check` (what the runtime reads of a definition: refs, source order, the node walk, per-node contract checks, the effective limits), `daterange` (the `date-range` presets and zone arithmetic on jiff), `values` (the JSON Schema subset state writes check), `json` (JS-compatible value helpers) |
+| `crates/kn-ui-core-wasm` | **Security path.** The web boundary (R4, R11): `UiCore` with `new(catalogJson, manifestJson, contextJson)`, `handle(inputJson, now?) -> outputJson`, `tree(session)`. Synchronous; no host import, no future |
+| `crates/kn-ui-core-ffi` | **Security path.** The native boundary (R5): uniffi `=0.32.2` in proc-macro mode (no UDL), the object `UiCore` with the same three calls and `CoreError`. Built with `panic = "unwind"` (the workspace's release profile does not abort), so a panic is an error at the boundary. The `Host` foreign trait and R15's async `ViewSession` come with the Apple runner |
+
+## The effect loop
+
+The core never does I/O. An input (`kn-protocol/schemas/ui/core-input.v1`) goes in; patches
+(`render-patch.v1`, at most one per session) and effects (`core-effect.v1`) come out. The host
+carries out each effect and sends its answer back as `{kind: "answer", id, result}`. Ids are
+counters (`e<n>`, `s<n>`, UUIDs `00000000-0000-4000-8000-<n>`); time comes in with each input.
+Every `http` effect is followed by its guard `timer`; a guard that fires first cancels the
+request and fails it as a timeout. What the web ran as microtasks is the `io::Job` queue, drained
+in the settle loop until quiet.
+
+## Fixtures and tests
+
+- `tests/render_fixtures.rs`: every `kn-protocol/ui/conformance/render/**` file replayed, each
+  step's patches and effects compared, and the tree the patches build compared with
+  `UiCore::tree`. The same files run on the WASM (`scripts/ui-core-wasm-proof.mjs`, and
+  `@kn/ui-core`'s `conformance.test.ts`) and, later, Swift.
+- `admission::tests::view_corpus`: kn-protocol's `view-corpus.v1.json` through admission.
+- `egress::tests`: R44's policy, negative on purpose.
+- `daterange` tests run `ui/conformance/date-range/`.
+- `scripts/ui_core_deps.py` (kn-dev root, R2): `cargo tree -e normal` of `kn-ui-core` and
+  `kn-ui-core-wasm` names no `tokio`, `mio`, `socket2`, `hyper`, `reqwest`, `ring`, `openssl*`,
+  `rustls`, `getrandom` or `uuid`.
+
+## Commands
+
+```bash
+cargo nextest run -p kn-ui-core -p kn-ui-core-ffi -p kn-ui-core-wasm
+cargo clippy -p kn-ui-core -p kn-ui-core-ffi -p kn-ui-core-wasm --all-targets
+python3 scripts/ui_core_deps.py
+```
+
+## The WASM rebuild
+
+`@kn/ui-core` commits the build (`kn-sdk-web/packages/ui-core/wasm/`), and the committed build is
+CI's: Cargo hashes rustc's verbose version, host triple included, into every crate's symbols, so
+only a Linux x86_64 build has CI's bytes. A local build is for trying a change:
+
+```bash
+kn-ui-core/scripts/build-wasm.sh target/ui-core-wasm      # wasm-bindgen 0.2.130 on PATH
+node kn-ui-core/scripts/ui-core-wasm-proof.mjs target/ui-core-wasm "$(git rev-parse HEAD)"
+```
+
+After any change to the core or what it depends on, push, let CI's `UI core WASM` job fail on the
+stale files, and commit its artifact:
+
+```bash
+gh run download <run> -n ui-core-wasm-<sha> -D kn-sdk-web/packages/ui-core/wasm/
+```
+
+`build-wasm.sh` uses the profile `ui-wasm` (opt-level `z`, fat LTO, one codegen unit) and remaps
+the cargo registry path, so no home directory reaches the module. The proof replays the render
+fixtures and checks R56's budget (3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue). CI's `UI core WASM`
+job fails unless the committed files equal its build.

@@ -1,0 +1,19 @@
+[package]
+name = "kn-ui-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "The shared UI core (kn-dev spec p2/46): metadata plus data in, a platform-neutral render tree out"
+
+[dependencies]
+core-formula = { path = "../../../kn-core/crates/core-formula" }
+core-views = { path = "../../../kn-core/crates/core-views" }
+jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
+jiff-tzdb = "=0.1.9"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+
+[lints]
+workspace = true

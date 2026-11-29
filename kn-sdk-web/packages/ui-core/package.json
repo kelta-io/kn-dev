@@ -1,0 +1,19 @@
+{
+  "name": "@kn/ui-core",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "The shared UI core (kn-dev spec p2/46) for the web: the committed WASM and its TS driver.",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "wasm",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  }
+}

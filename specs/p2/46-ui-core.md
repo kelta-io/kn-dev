@@ -3,7 +3,8 @@
 > **Status:** 🟡 Spec reviewed (2026-11-28). §5 answered by Craig (2026-11-28): "Yes to all", each as
 > recommended (Q1 no fallback switch, Q2 the WASM budget of R56, Q3 the host's ICU, R33). Ready
 > for an implementer session (§7's three PRs). **Building:** §7 PR 1 (contracts and fixtures
-> against today's TS) built; PR 2 (the Rust core) and PR 3 (the web switch) to come.
+> against today's TS) merged; PR 2 (the Rust core) built, awaiting Craig's review, with PR 2b (the
+> key models and the core-only fixtures, §7 → What PR 2 recorded) next; PR 3 (the web switch) to come.
 > **Repos:** kn-dev (new `kn-ui-core/`, `kn-protocol/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`
 > as the first native consumer, `scripts/`, `monorepo/`, `.github/`) ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W3) ·
@@ -372,6 +373,35 @@ after each):
    its driver, the `UI core WASM` job, the `ui-core` shard, the deps guard, the benches. *Proves:*
    the Rust core equals the TS behaviour, fixture by fixture, and the WASM equals the native core.
    *Web:* unchanged (nothing imports `@kn/ui-core` yet). p8/02 PR 1b can start here.
+
+   **What PR 2 recorded** (implementer, 2026-11-28):
+   - The core replays all 71 render fixtures in Rust (`tests/render_fixtures.rs`) and on the WASM
+     (`kn-ui-core/scripts/ui-core-wasm-proof.mjs`: 71 files, 325 steps; `@kn/ui-core`'s
+     `conformance.test.ts`). Admission (R3) is `core_views::validate`, published, over the served
+     catalog (`admission.rs`): tenant facts answer "may exist", field types and collection fields
+     are unknown, and a node-local code draws the node as an error. On `view-corpus.v1.json` it
+     refuses exactly what `check.ts` refuses; the four cases still marked `serverOnly` (two
+     aggregate field types, two record actions) need server facts.
+   - Egress (R44, R60) is `src/egress/`: the only builder of `http`, `navigate` and
+     `openExternal` effects. `navigate` needs a route the manifest lists, so the runtime's
+     flattened manifest gains `routes` (names or `{name}`); `actions/navigate.json` lists its one.
+   - The WASM is 2,950,041 bytes raw, 502,944 brotli (R56). The committed build is CI's (Linux
+     x86_64): Cargo hashes rustc's verbose version, host triple included, into every crate's
+     symbols, so a build on another host differs in its bytes, though not in what it does.
+     `build-wasm.sh` remaps the cargo registry path so no home directory reaches the module. uniffi is pinned at `=0.32.2`
+     (0.33.0 was under the 7-day release age); its MPL-2.0 crates are `deny.toml` exceptions.
+   - The deps guard (`scripts/ui_core_deps.py`) reads `cargo tree -e normal`, not `Cargo.lock`
+     (the lock unifies features across the workspace and over-reports). It needs cargo, so it runs
+     in the `UI core WASM` job; its unit tests run in Guards.
+   - Smaller than R4–R15 ask, for PR 2b: `handle` takes `now` as RFC 3339 text; the FFI has the
+     three calls and `CoreError` only (no `Host` foreign trait, no async `ViewSession`); the TS
+     types are hand-written; the `Apple` job does not build the core yet.
+   - **PR 2b** (security): the models and `runners: ["core"]` fixtures of the 20 keys
+     `ui-core-contract.test.mjs` lists (`READY_WITH_THE_CORE` shrinks as each lands), forms with
+     client rules and companions, `loadMore`, tree, chart, stat, a DST date range, a record-change
+     refetch, `manifest.changed`, `resize` and `context`, `$formula` bindings, preferences, the
+     remaining logic vectors, the benches, the fuzz targets, the `Host` trait and `ViewSession`,
+     the upload and `openExternal` emitters, and generated TS types.
 3. **The web switch and the deletion** (security). `ViewRuntime.tsx` renders the tree from a node
    store; the blocks take props and models from it; every effect runs through the web host; the
    TS controller, `check.ts`, `values.ts`, `aggregate.ts`, `formula.ts`, `fields.ts`'s rules,

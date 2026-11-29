@@ -16,6 +16,16 @@ class CodeownersTest(unittest.TestCase):
         owners, entries = codeowners.parse(codeowners.SOURCE.read_text())
         self.assertEqual(codeowners.TARGET.read_text(), codeowners.generate(owners, entries))
 
+    def test_the_ui_core_paths_are_owned(self):
+        # Spec p2/46 R60: the two boundaries, the egress module and the web driver's host.
+        _, entries = codeowners.parse(codeowners.SOURCE.read_text())
+        paths = {entry["path"] for entry in entries}
+        for path in ("/kn-ui-core/crates/kn-ui-core-ffi/", "/kn-ui-core/crates/kn-ui-core-wasm/",
+                     "/kn-ui-core/crates/kn-ui-core/src/egress/", "/kn-sdk-web/packages/ui-core/src/host/"):
+            with self.subTest(path=path):
+                self.assertIn(path, paths)
+                self.assertIn(f"{path} ", codeowners.TARGET.read_text())
+
     def test_always_paths_lead(self):
         text = codeowners.generate("@o", [{"path": "/x/", "spec": "s", "reason": "r"}])
         lines = [line for line in text.splitlines() if line and not line.startswith("#")]

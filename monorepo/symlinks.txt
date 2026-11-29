@@ -45,5 +45,6 @@ kn-sdk-web/packages/sdk/src/schemas/type-names.json
 kn-sdk-web/packages/sdk/src/schemas/ui-message-catalog.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/ui-theme-tokens.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/view-corpus.v1.json
+kn-sdk-web/packages/ui-core/src/render-conformance
 kn-sdk-web/packages/ui/src/theme-scale-defaults.json
 kn-shell/src/account/mcp-clients.json

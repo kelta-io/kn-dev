@@ -1,5 +1,5 @@
 {
-  "description": "navigate sends string params only; a param that is not a string is VIEW_ACTION_UNRESOLVED.",
+  "description": "navigate sends string params only; a param that is not a string is VIEW_ACTION_UNRESOLVED; it names only a route the manifest lists (R44).",
   "catalog": [
     {
       "bundle": null,
@@ -56,7 +56,13 @@
       }
     }
   ],
-  "manifest": {},
+  "manifest": {
+    "routes": [
+      {
+        "name": "acme.records"
+      }
+    ]
+  },
   "context": {
     "now": "2026-03-31T12:00:00Z",
     "timeZone": "Europe/Berlin",

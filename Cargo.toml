@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-observability/crates/*", "kn-files/crates/*", "kn-mcp/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
+members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-observability/crates/*", "kn-files/crates/*", "kn-mcp/crates/*", "kn-ui-core/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
 exclude = ["spikes", "gate0", "kn-sdk-rust/crates/kn-js-engine", "kn-core/crates/core-wasm/tests/guest", "kn-core/crates/core-wasm/tests/render-guest", "kn-core/crates/documents-render"]
 
 [workspace.package]
@@ -162,6 +162,8 @@ trybuild = {version = "1.0"}
 typify = {version = "=0.8.0"}
 unicode-normalization = {version = "0.1.24"}
 url = {version = "2.5"}
+# The UI core's native boundary, proc-macro mode (kn-dev spec p2/46 R5): pinned exactly.
+uniffi = {version = "=0.32.2", default-features = false}
 uuid = {version = "1.18"}
 wasmparser = {version = "0.261.0", default-features = false, features = ["std", "validate", "component-model", "features", "simd"]}
 wit-bindgen = {version = "=0.57.1", default-features = false, features = ["macros", "realloc"]}
@@ -176,6 +178,13 @@ lto = true
 codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
+
+# The UI core's WASM (kn-dev spec p2/46 R4): size first, one codegen unit, fat LTO.
+[profile.ui-wasm]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
 
 [profile.dev]
 debug = "line-tables-only"
