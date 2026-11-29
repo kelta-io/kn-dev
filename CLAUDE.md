@@ -235,6 +235,15 @@ One workflow, [`.github/workflows/ci.yml`](.github/workflows/ci.yml), on every P
 - Before pushing a follow-up commit, check the PR is still open: a push after a squash-merge
   never reaches `main`.
 - The repo is large: `git clone --filter=blob:none` keeps a fresh clone fast.
+- **Clean up once your PR merges or closes.** A worktree's Cargo `target/` grows to 10–150 GB,
+  and a dozen stale ones fill the disk. As soon as the PR is merged or closed, and `git status`
+  shows nothing uncommitted:
+  - delete the `target/` of every worktree the PR used;
+  - remove every extra worktree you added for the PR, including scratch checkouts outside the
+    repo, with `git worktree remove`.
+
+  The session's own worktree goes when the session is archived. Until then, its `target/` is
+  deleted like any other.
 
 ## Reference docs (`.claude/docs/`)
 
