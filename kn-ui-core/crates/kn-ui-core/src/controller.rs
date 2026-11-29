@@ -215,6 +215,8 @@ pub(crate) struct Controller {
     blocks: BTreeMap<String, BTreeMap<String, u64>>,
     /// Each shown block's props as last projected (bindings resolved).
     block_props: BTreeMap<String, Map<String, Value>>,
+    /// Each `kn.tree` node's loaded tree, expansion, focus and selection.
+    trees: BTreeMap<String, crate::models::tree_block::TreeState>,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -315,6 +317,7 @@ impl Controller {
             locals: BTreeMap::new(),
             blocks: BTreeMap::new(),
             block_props: BTreeMap::new(),
+            trees: BTreeMap::new(),
             dialog_targets,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -1234,6 +1237,7 @@ impl Controller {
             }
             self.locals.remove(&node);
             self.block_props.remove(&node);
+            self.trees.remove(&node);
         }
         if !self.live {
             return moved;
@@ -1267,6 +1271,7 @@ impl Controller {
             io.cancel(id);
         }
         self.locals.remove(node);
+        self.trees.remove(node);
         let props = self.block_props.get(node).cloned().unwrap_or_default();
         crate::models::blocks::start(self, io, env, node, key, &props);
         self.changed(io);
@@ -1418,6 +1423,42 @@ impl Controller {
         self.blocks
             .get(node)
             .is_some_and(|calls| calls.contains_key(step))
+    }
+
+    /// A tree node's state, taken out to change; `put_tree` puts it back.
+    pub(crate) fn take_tree(&mut self, node: &str) -> Option<crate::models::tree_block::TreeState> {
+        if !self.blocks.contains_key(node) {
+            return None;
+        }
+        Some(self.trees.remove(node).unwrap_or_default())
+    }
+
+    /// Puts a tree node's state back; the tree projects it again.
+    pub(crate) fn put_tree(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        state: crate::models::tree_block::TreeState,
+    ) {
+        if self.blocks.contains_key(node) {
+            self.trees.insert(node.to_owned(), state);
+            self.changed(io);
+        }
+    }
+
+    pub(crate) fn tree(&self, node: &str) -> Option<&crate::models::tree_block::TreeState> {
+        self.trees.get(node)
+    }
+
+    /// Withdraws a block's request of `step`, if it is in flight.
+    pub(crate) fn block_cancel(&mut self, io: &mut Io, node: &str, step: &str) {
+        if let Some(id) = self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+        {
+            io.cancel(id);
+        }
     }
 
     /// A shown block's props as the tree last projected them.

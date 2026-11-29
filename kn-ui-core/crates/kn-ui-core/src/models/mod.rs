@@ -12,6 +12,7 @@ pub(crate) mod menu_tree;
 pub(crate) mod property_list;
 pub(crate) mod stat;
 pub(crate) mod tree;
+pub(crate) mod tree_block;
 pub(crate) mod upload_button;
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ const RENDER = 'ui/conformance/render'
 const READY_WITH_THE_CORE = new Set([
   'kn.record-control', 'kn.record-detail',
   'kn.record-field', 'kn.record-form', 'kn.record-header', 'kn.record-input', 'kn.record-list',
-  'kn.record-section', 'kn.related-list', 'kn.tree',
+  'kn.record-section', 'kn.related-list',
 ])
 
 function files(dir, prefix = '') {

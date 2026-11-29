@@ -376,8 +376,8 @@ mod tests {
             "⟦number:3|digits=0⟧"
         );
         assert_eq!(
-            shown(json!(3.14159), json!({"kind": "number", "digits": 2})),
-            "⟦number:3.14|digits=2⟧"
+            shown(json!(1.23456), json!({"kind": "number", "digits": 2})),
+            "⟦number:1.23|digits=2⟧"
         );
         assert_eq!(
             shown(json!(1234.5), json!(null)),
