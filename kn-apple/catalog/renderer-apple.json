@@ -5,11 +5,20 @@
     "slot": [],
     "view": [
       "kn.button",
+      "kn.choice-input",
       "kn.empty-state",
       "kn.grid",
       "kn.page",
       "kn.page-header",
       "kn.property-list",
+      "kn.record-control",
+      "kn.record-detail",
+      "kn.record-field",
+      "kn.record-form",
+      "kn.record-header",
+      "kn.record-input",
+      "kn.record-section",
+      "kn.related-list",
       "kn.section",
       "kn.stack",
       "kn.table",
@@ -17,7 +26,8 @@
       "kn.table-cell",
       "kn.table-head",
       "kn.table-header-cell",
-      "kn.table-row"
+      "kn.table-row",
+      "kn.text-input"
     ]
   },
   "menuActions": [
