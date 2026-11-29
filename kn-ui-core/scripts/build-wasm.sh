@@ -2,7 +2,8 @@
 # The UI core's WASM (kn-dev spec p2/46 R4): the one build CI's `UI core WASM` job and a developer
 # run, so the bytes agree. Usage: kn-ui-core/scripts/build-wasm.sh <out dir>, from the kn-dev root,
 # with wasm-bindgen 0.2.130 on PATH. Registry paths in panic locations are remapped, so the
-# cargo home does not reach the module.
+# cargo home does not reach the module. Only a Linux x86_64 build has CI's bytes (Cargo hashes the
+# host triple into every crate's symbols): commit CI's artifact, kn-ui-core/CLAUDE.md.
 set -euo pipefail
 out="${1:?usage: build-wasm.sh <out dir>}"
 registry="${CARGO_HOME:-$HOME/.cargo}/registry/src"

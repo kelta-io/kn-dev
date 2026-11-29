@@ -996,7 +996,8 @@ jobs:
     # kn-ui-core-wasm in the same commit with kn-ui-core/scripts/build-wasm.sh, checks the core's
     # dependency graph (R2), replays every render fixture on the built files and checks the size
     # budget (kn-ui-core/scripts/ui-core-wasm-proof.mjs), and fails unless they equal the committed
-    # kn-sdk-web/packages/ui-core/wasm/. The rebuilt files are kept as an artifact to commit.
+    # kn-sdk-web/packages/ui-core/wasm/. The rebuilt files are kept as an artifact to commit: only
+    # this host's (Linux x86_64) build has these bytes, since Cargo hashes the host into symbols.
     if: >-
       needs.changes.outputs.ui_core_wasm == 'true'
       || contains(format('{0} ', needs.changes.outputs.rust_packages), '-p kn-ui-core-wasm ')

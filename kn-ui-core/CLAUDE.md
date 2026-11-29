@@ -51,17 +51,23 @@ python3 scripts/ui_core_deps.py
 
 ## The WASM rebuild
 
-`@kn/ui-core` commits the build (`kn-sdk-web/packages/ui-core/wasm/`). After any change to the
-core or what it depends on:
+`@kn/ui-core` commits the build (`kn-sdk-web/packages/ui-core/wasm/`), and the committed build is
+CI's: Cargo hashes rustc's verbose version, host triple included, into every crate's symbols, so
+only a Linux x86_64 build has CI's bytes. A local build is for trying a change:
 
 ```bash
 kn-ui-core/scripts/build-wasm.sh target/ui-core-wasm      # wasm-bindgen 0.2.130 on PATH
 node kn-ui-core/scripts/ui-core-wasm-proof.mjs target/ui-core-wasm "$(git rev-parse HEAD)"
-cp target/ui-core-wasm/kn_ui_core_wasm* target/ui-core-wasm/manifest.json kn-sdk-web/packages/ui-core/wasm/
+```
+
+After any change to the core or what it depends on, push, let CI's `UI core WASM` job fail on the
+stale files, and commit its artifact:
+
+```bash
+gh run download <run> -n ui-core-wasm-<sha> -D kn-sdk-web/packages/ui-core/wasm/
 ```
 
 `build-wasm.sh` uses the profile `ui-wasm` (opt-level `z`, fat LTO, one codegen unit) and remaps
-the cargo registry path, so a local build and CI's agree byte for byte. The proof replays the
-render fixtures and checks R56's budget (3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue). CI's
-`UI core WASM` job fails unless the committed files equal its build; its artifact
-`ui-core-wasm-<sha>` holds the files to commit.
+the cargo registry path, so no home directory reaches the module. The proof replays the render
+fixtures and checks R56's budget (3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue). CI's `UI core WASM`
+job fails unless the committed files equal its build.

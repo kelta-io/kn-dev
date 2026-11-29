@@ -385,8 +385,10 @@ after each):
    - Egress (R44, R60) is `src/egress/`: the only builder of `http`, `navigate` and
      `openExternal` effects. `navigate` needs a route the manifest lists, so the runtime's
      flattened manifest gains `routes` (names or `{name}`); `actions/navigate.json` lists its one.
-   - The WASM is 2,950,456 bytes raw, 502,932 brotli (R56). `build-wasm.sh` remaps the cargo
-     registry path so a local build equals CI's byte for byte. uniffi is pinned at `=0.32.2`
+   - The WASM is 2,950,041 bytes raw, 502,944 brotli (R56). The committed build is CI's (Linux
+     x86_64): Cargo hashes rustc's verbose version, host triple included, into every crate's
+     symbols, so a build on another host differs in its bytes, though not in what it does.
+     `build-wasm.sh` remaps the cargo registry path so no home directory reaches the module. uniffi is pinned at `=0.32.2`
      (0.33.0 was under the 7-day release age); its MPL-2.0 crates are `deny.toml` exceptions.
    - The deps guard (`scripts/ui_core_deps.py`) reads `cargo tree -e normal`, not `Cargo.lock`
      (the lock unifies features across the workspace and over-reports). It needs cargo, so it runs
