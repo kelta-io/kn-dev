@@ -1,8 +1,27 @@
-// The app's state outside any core session: the workspace being chosen, the theme mode and the
-// theme the core will hand over (none yet: the built-in look).
+// The app's state outside any core session (kn-dev spec p8/02 R57, p8/03 R26–R44): the workspace
+// being chosen, its sign-in, the signed-in workspace, the theme mode and the theme the core will
+// hand over (none yet: the built-in look). Each workspace's session is its `WorkspaceAuth`, shared
+// by every window (R42); this model never holds a token.
 import KeltaKit
+import Network
 import Observation
 import SwiftUI
+
+/// What the app wires sign-in with: the keychain, the issuer's transport and the system browser,
+/// or, in a Debug build under `KN_UI_TEST_AUTH=fixture`, the fixture issuer (R41).
+struct AuthEnvironment {
+    var store: any SessionStore
+    var transport: any IssuerTransport
+    var keys: KeyMaker
+    var appScheme: String
+    var background: any BackgroundTasks
+    /// The fixture's browser; `nil` uses the system browser session.
+    var browser: (any WebAuthenticator)?
+    /// A test hook on the workspace's `URLSession` (the fixture's `URLProtocol`).
+    var configureHttp: @Sendable (URLSessionConfiguration) -> Void = { _ in }
+    /// A fixed network state instead of `NWPathMonitor` (the fixture's offline start).
+    var forcedOnline: Bool?
+}
 
 @MainActor
 @Observable
@@ -10,21 +29,29 @@ final class AppModel {
     enum Phase: Equatable {
         /// Asking for the workspace URL (R57).
         case choosing
-        /// Reading the workspace's shell config.
+        /// Reading the workspace's shell config and its issuer's discovery.
         case checking(WorkspaceURL)
-        /// The workspace answered; sign-in is native auth's (spec p8/xx-native-auth, not built).
-        case signInUnavailable(WorkspaceURL)
+        /// The workspace answered; the user signs in (R27).
+        case signIn(WorkspaceURL)
+        /// The browser session is open.
+        case signingIn(WorkspaceURL)
+        /// A session: the chrome joins with kn-ui-core (p8/02 PR 1b).
+        case signedIn(WorkspaceURL)
     }
 
-    enum Problem: Equatable {
+    enum Problem: Error, Equatable {
         case invalidURL
         case unreachable
         case notAWorkspace
         case insecureIssuer
+        /// A `shell.native.signIn.*` key (R26–R30, R43).
+        case signIn(String)
     }
 
     private(set) var phase: Phase = .choosing
     private(set) var problem: Problem?
+    /// No network path, or the issuer is unreachable (p8/02 R47's offline banner).
+    private(set) var offline = false
     /// The theme from the core; `nil` until a session hands one over.
     private(set) var theme: AppleTheme?
     var themeMode: ThemeMode {
@@ -33,14 +60,71 @@ final class AppModel {
 
     @ObservationIgnored private let device: DeviceState
     @ObservationIgnored private let app: AppIdentity
+    @ObservationIgnored private let auth: AuthEnvironment
+    @ObservationIgnored private let sessions: AuthSessions
+    @ObservationIgnored private var contexts: [WorkspaceURL: SignInContext] = [:]
+    @ObservationIgnored private var monitor: NWPathMonitor?
+    @ObservationIgnored private var hasPath = true
 
-    init(device: DeviceState, app: AppIdentity) {
+    init(device: DeviceState, app: AppIdentity, auth: AuthEnvironment) {
         self.device = device
         self.app = app
+        self.auth = auth
         self.themeMode = device.themeMode
+        sessions = AuthSessions(store: auth.store, transport: auth.transport)
+        // R33: before any keychain item is read.
+        AuthSessions.firstLaunch(store: auth.store, device: device)
     }
 
     var lastWorkspace: String { device.lastWorkspace?.description ?? "" }
+
+    // MARK: Start (R38)
+
+    /// The first screen: the last workspace when it has a record, even with no network.
+    func start() async {
+        watchNetwork()
+        await sessions.sendPendingRevocations()
+        guard let workspace = device.lastWorkspace else { return }
+        let stored = (try? auth.store.record(for: workspace.description)) ?? nil
+        guard stored != nil else { return }
+        phase = .signedIn(workspace)
+        await connect(workspace)
+    }
+
+    /// Back in the foreground: the pending revocations go out (R34).
+    func foreground() async {
+        await sessions.sendPendingRevocations()
+    }
+
+    private func watchNetwork() {
+        if let forced = auth.forcedOnline {
+            hasPath = forced
+            offline = !forced
+            return
+        }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let available = path.status == .satisfied
+            Task { @MainActor in await self?.pathChanged(available) }
+        }
+        monitor.start(queue: DispatchQueue(label: "kn.network-path"))
+        self.monitor = monitor
+    }
+
+    private func pathChanged(_ available: Bool) async {
+        hasPath = available
+        offline = !available
+        if case let .signedIn(workspace) = phase {
+            if let auth = await sessions.session(for: workspace.description) {
+                await auth.setOnline(available)
+            } else if available {
+                // An offline start: the shell config and discovery are read on the first path.
+                await connect(workspace)
+            }
+        }
+    }
+
+    // MARK: Choosing a workspace (R57, R44)
 
     func choose(_ text: String) async {
         problem = nil
@@ -52,21 +136,149 @@ final class AppModel {
             return
         }
         phase = .checking(workspace)
-        let http = WorkspaceHttp(workspace: workspace, auth: nil, app: app)
-        do {
-            _ = try await WorkspaceProbe.readShellConfig(workspace, http: http)
+        await open(workspace)
+    }
+
+    /// The shell config, discovery, then the workspace's stored session: one already signed in
+    /// opens directly (R44).
+    private func open(_ workspace: WorkspaceURL) async {
+        switch await context(for: workspace) {
+        case let .failure(problem):
+            self.problem = problem
+            phase = .choosing
+        case let .success(context):
             device.lastWorkspace = workspace
-            phase = .signInUnavailable(workspace)
-        } catch .insecureIssuer {
-            problem = .insecureIssuer
-            phase = .choosing
-        } catch .unreachable {
-            problem = .unreachable
-            phase = .choosing
-        } catch {
-            problem = .notAWorkspace
-            phase = .choosing
+            let session = await session(for: context)
+            switch await session.restore() {
+            case .signedIn:
+                phase = .signedIn(workspace)
+            case .issuerMoved:
+                problem = .signIn("shell.native.signIn.issuerMoved")
+                phase = .signIn(workspace)
+            case .none, .expired:
+                phase = .signIn(workspace)
+            }
         }
+    }
+
+    /// An offline start's late connection: discovery and the record's pin (R43).
+    private func connect(_ workspace: WorkspaceURL) async {
+        switch await context(for: workspace) {
+        case .failure(.unreachable):
+            offline = true
+        case let .failure(problem):
+            self.problem = problem
+            phase = .choosing
+        case let .success(context):
+            offline = !hasPath
+            let session = await session(for: context)
+            switch await session.restore() {
+            case .signedIn:
+                await session.setOnline(hasPath)
+            case .issuerMoved:
+                problem = .signIn("shell.native.signIn.issuerMoved")
+                phase = .signIn(workspace)
+            case .none, .expired:
+                phase = .signIn(workspace)
+            }
+        }
+    }
+
+    private func context(for workspace: WorkspaceURL) async -> Result<SignInContext, Problem> {
+        if let known = contexts[workspace] { return .success(known) }
+        let http = WorkspaceHttp(workspace: workspace, auth: nil, app: app, configure: auth.configureHttp)
+        let config: ShellConfig
+        do {
+            config = try await WorkspaceProbe.readShellConfig(workspace, http: http)
+        } catch .insecureIssuer {
+            return .failure(.insecureIssuer)
+        } catch .unreachable {
+            return .failure(.unreachable)
+        } catch {
+            return .failure(.notAWorkspace)
+        }
+        do {
+            let context = try await SignInContext.discover(workspace: workspace, config: config, appScheme: auth.appScheme, transport: auth.transport)
+            contexts[workspace] = context
+            return .success(context)
+        } catch .unavailable {
+            return .failure(.unreachable)
+        } catch {
+            return .failure(.signIn(error.messageKey ?? "shell.native.signIn.failed"))
+        }
+    }
+
+    private func session(for context: SignInContext) async -> WorkspaceAuth {
+        let environment = auth
+        let online = hasPath
+        let workspace = context.workspace
+        return await sessions.session(for: workspace.description) {
+            WorkspaceAuth(
+                context: context,
+                store: environment.store,
+                transport: environment.transport,
+                keys: environment.keys,
+                background: environment.background,
+                online: online,
+                onEnd: { [weak self] end in
+                    Task { @MainActor in self?.ended(workspace, end) }
+                }
+            )
+        }
+    }
+
+    /// A session ended (R33, R37, R43): every window of the workspace shows sign-in.
+    private func ended(_ workspace: WorkspaceURL, _ end: SessionEnd) {
+        switch phase {
+        case let .signedIn(current) where current == workspace:
+            phase = .signIn(workspace)
+            problem = end == .issuerMoved ? .signIn("shell.native.signIn.issuerMoved") : nil
+        default:
+            break
+        }
+    }
+
+    // MARK: Sign-in, sign-out, switching (R27, R34, R44)
+
+    /// - Parameter switchUser: "Sign in as someone else" (`prompt=login`, R28).
+    func signIn(browser system: any WebAuthenticator, switchUser: Bool = false) async {
+        guard case let .signIn(workspace) = phase, let context = contexts[workspace] else { return }
+        problem = nil
+        phase = .signingIn(workspace)
+        let browser = auth.browser ?? system
+        do {
+            let signedIn = try await SignIn(context: context, transport: auth.transport, keys: auth.keys).run(with: browser, switchUser: switchUser)
+            try await session(for: context).adopt(signedIn)
+            phase = .signedIn(workspace)
+        } catch {
+            if let key = error.messageKey { problem = .signIn(key) }
+            phase = .signIn(workspace)
+        }
+    }
+
+    /// `shell.sign-out` (p8/02 R17, p8/03 R34).
+    func signOut() async {
+        guard case let .signedIn(workspace) = phase else { return }
+        if let session = await sessions.session(for: workspace.description) {
+            await session.signOut()
+        } else {
+            // An offline start that never connected: the record is wiped and the revocation waits.
+            if let record = try? auth.store.record(for: workspace.description) {
+                try? auth.store.addPendingRevocation(
+                    PendingRevocation(issuer: record.issuer, clientId: record.clientId, refreshToken: record.refreshToken),
+                    for: workspace.description
+                )
+            }
+            auth.store.deleteRecord(for: workspace.description)
+        }
+        problem = nil
+        phase = .signIn(workspace)
+    }
+
+    /// `shell.switch-workspace` (p8/03 R44): no token moves; the session stays signed in.
+    func switchWorkspace() {
+        problem = nil
+        phase = .choosing
     }
 
     func back() {

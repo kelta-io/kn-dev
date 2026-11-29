@@ -1,4 +1,4 @@
-"""scripts/apple_hygiene.py (kn-dev spec p8/02 R3, R4, R7, R55, R63): each check fails on its own
+"""scripts/apple_hygiene.py (kn-dev spec p8/02 R3, R4, R7, R55, R63; p8/03 R39, R41): each check fails on its own
 fixture, negative on purpose, and the checkout passes."""
 from pathlib import Path
 import sys
@@ -116,6 +116,54 @@ class Hygiene(unittest.TestCase):
     def test_tests_may_read_json(self):
         self.write('Tests/KeltaKitTests/Support.swift', 'let x = try JSONSerialization.jsonObject(with: data)\n')
         self.assertEqual(ah.check(self.base), [])
+
+    # p8/03 R39: no token in logs or URLs.
+
+    def test_print_in_sources_keltakit_auth_fails(self):
+        self.write('Sources/KeltaKit/Auth/WorkspaceAuth.swift', 'func f(t: String) { print(t) }\n')
+        problems = ah.check(self.base)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith('R39: Sources/KeltaKit/Auth/WorkspaceAuth.swift logs'), problems)
+
+    def test_every_logger_in_auth_fails(self):
+        for text in ['debugPrint(x)', 'dump(x)', 'NSLog("%@", x)', 'os_log("x")', 'let l = Logger()', 'import os', 'import os.log']:
+            self.write('Sources/KeltaKit/Auth/A.swift', text + '\n')
+            self.assertEqual(len(ah.check(self.base)), 1, text)
+
+    def test_print_outside_auth_and_a_method_named_print_pass(self):
+        self.write('Sources/KeltaKit/Theme/A.swift', 'func f() { print("x") }\n')
+        self.write('Sources/KeltaKit/Auth/B.swift', 'func f() { printer.print(x); blueprint(x) }\n')
+        self.assertEqual(ah.check(self.base), [])
+
+    def test_an_access_token_query_item_fails(self):
+        for name in ['access_token', 'refresh_token', 'code_verifier']:
+            self.write('App/A.swift', f'let q = URLQueryItem(name: "{name}", value: t)\n')
+            problems = ah.check(self.base)
+            self.assertEqual(problems, [f'R39: App/A.swift puts {name} in a URL query'])
+        self.write('App/A.swift', 'let q = URLQueryItem(name: "state", value: s)\n')
+        self.assertEqual(ah.check(self.base), [])
+
+    def test_json_decoder_in_auth_passes(self):
+        self.write('Sources/KeltaKit/Auth/Issuer.swift', 'let x = try JSONDecoder().decode(T.self, from: d)\nlet y = JSONSerialization.self\n')
+        self.assertEqual(ah.check(self.base), [])
+
+    # p8/03 R41: the fixture switch is Debug only.
+
+    def test_kn_ui_test_auth_outside_if_debug_fails(self):
+        self.write('App/KeltaApp.swift', 'let mode = env["KN_UI_TEST_AUTH"]\n')
+        self.assertEqual(ah.check(self.base), ['R41: App/KeltaApp.swift:1 names KN_UI_TEST_AUTH or KeltaKitTesting outside an #if DEBUG block'])
+        self.write('App/KeltaApp.swift', '#if DEBUG\nlet a = 1\n#else\nlet mode = env["KN_UI_TEST_AUTH"]\n#endif\n')
+        self.assertEqual(len(ah.check(self.base)), 1)
+        self.write('App/KeltaApp.swift', '#if !DEBUG\nlet mode = env["KN_UI_TEST_AUTH"]\n#endif\n')
+        self.assertEqual(len(ah.check(self.base)), 1)
+
+    def test_kn_ui_test_auth_and_the_testing_import_inside_if_debug_pass(self):
+        self.write('App/KeltaApp.swift', '#if DEBUG\nimport KeltaKitTesting\n#endif\n#if DEBUG\n#if os(iOS)\nlet mode = env["KN_UI_TEST_AUTH"]\n#endif\n#endif\n')
+        self.assertEqual(ah.check(self.base), [])
+
+    def test_the_testing_import_outside_if_debug_fails(self):
+        self.write('App/KeltaApp.swift', 'import KeltaKitTesting\n')
+        self.assertEqual(len(ah.check(self.base)), 1)
 
 
 if __name__ == '__main__':

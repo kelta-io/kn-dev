@@ -134,16 +134,31 @@ public final class WorkspaceHttp: HttpPort {
             urlRequest.setValue("application/vnd.api+json", forHTTPHeaderField: "Accept")
         }
         urlRequest.setValue(acceptLanguage(), forHTTPHeaderField: "Accept-Language")
-        if let auth {
-            let token: String
-            do {
-                token = try await auth.accessToken()
-            } catch {
-                throw .network("no access token")
-            }
-            urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let auth else { return try await perform(urlRequest) }
+        let token: String
+        do {
+            token = try await auth.accessToken()
+        } catch {
+            throw .network("no access token")
         }
-        return try await perform(urlRequest)
+        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let first = try await perform(urlRequest)
+        guard first.status == 401 else { return first }
+        // p8/03 R37: a 401 asks the Auth port once (a refresh, or a newer token) and resends once.
+        let next: String
+        do {
+            next = try await auth.rejected(token: token)
+        } catch {
+            // The session ended or the issuer is unreachable: the core gets the 401.
+            return first
+        }
+        urlRequest.setValue("Bearer \(next)", forHTTPHeaderField: "Authorization")
+        let second = try await perform(urlRequest)
+        if second.status == 401 {
+            // A second 401 ends the session; the core gets the 401 for its error state.
+            await auth.unauthorized()
+        }
+        return second
     }
 
     public func upload(_ request: HttpRequest, allowedOrigins: Set<String>) async throws(HttpPortError) -> HttpResponse {

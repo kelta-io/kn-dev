@@ -6,9 +6,15 @@
   developer's untracked `Config/Local.xcconfig`), and no signing material (`.p8`, `.p12`,
   `.mobileprovision`, `.cer`) anywhere under kn-apple/. The XCFramework is never committed (R4).
 - R3: every deployment target is 26.0 (iOS, iPadOS, macOS), in Package.swift and the project.
-- R63: no Swift file in KeltaKit decides data: no `JSONSerialization`, `JSONDecoder` only in
-  `Sources/KeltaKit/Wire/`, no `JavaScriptCore` anywhere, `WebKit` only in the
-  `kn.html-document` view. `.swiftlint.yml` states the same rules for editors.
+- R63: no Swift file in KeltaKit decides data: `JSONSerialization` and `JSONDecoder` only in
+  `Sources/KeltaKit/Wire/` and (p8/03 R39, the OAuth and JOSE wire) `Sources/KeltaKit/Auth/`,
+  no `JavaScriptCore` anywhere, `WebKit` only in the `kn.html-document` view. `.swiftlint.yml`
+  states the same rules for editors.
+- p8/03 R39: no token in logs or URLs. Under `Sources/KeltaKit/Auth/` no `print`, `debugPrint`,
+  `dump`, `NSLog`, `os_log`, `Logger` or `import os`; anywhere in kn-apple/ no `URLQueryItem`
+  named `access_token`, `refresh_token` or `code_verifier`.
+- p8/03 R41: `KN_UI_TEST_AUTH` and `import KeltaKitTesting` only inside an `#if DEBUG` block of
+  the app, so a Release build cannot be put in test mode.
 
     python3 scripts/apple_hygiene.py [kn-apple directory]
 
@@ -100,9 +106,39 @@ def deployment_problems(base: Path) -> List[str]:
     return problems
 
 
+LOGGING = re.compile(r'(?<![\w.])(print|debugPrint|dump|NSLog|os_log)\s*\(|\bLogger\b|^\s*(@\w+\s+)*import\s+os(\.\w+)?\s*$', re.M)
+SECRET_QUERY = re.compile(r'URLQueryItem\s*\(\s*name:\s*"(access_token|refresh_token|code_verifier)"')
+DEBUG_ONLY = re.compile(r'\bKN_UI_TEST_AUTH\b|^\s*(@\w+\s+)*import\s+KeltaKitTesting\b')
+
+
+def outside_debug(code: str) -> List[int]:
+    """Line numbers of DEBUG_ONLY matches that are not inside an `#if DEBUG` branch."""
+    out: List[int] = []
+    stack: List[bool] = []  # per open #if: whether the current branch is a DEBUG one
+    for number, line in enumerate(code.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith('#if'):
+            condition = stripped[3:]
+            stack.append(bool(re.search(r'(?<!!)\bDEBUG\b', condition)))
+            continue
+        if stripped.startswith('#elseif') and stack:
+            stack[-1] = bool(re.search(r'(?<!!)\bDEBUG\b', stripped[7:]))
+            continue
+        if stripped.startswith('#else') and stack:
+            stack[-1] = False
+            continue
+        if stripped.startswith('#endif') and stack:
+            stack.pop()
+            continue
+        if DEBUG_ONLY.search(line) and not any(stack):
+            out.append(number)
+    return out
+
+
 def source_problems(base: Path) -> List[str]:
     problems: List[str] = []
     kit = base / 'Sources' / 'KeltaKit'
+    wire_dirs = (kit / 'Wire', kit / 'Auth')
     for path in files(base):
         if path.suffix != '.swift':
             continue
@@ -114,10 +150,18 @@ def source_problems(base: Path) -> List[str]:
         if re.search(r'^\s*(@\w+\s+)*import\s+WebKit\b', code, re.M) and rel != HTML_DOCUMENT_VIEW:
             problems.append(f'R63: {rel} imports WebKit; only {HTML_DOCUMENT_VIEW} may')
         if kit in path.parents:
-            if re.search(r'\bJSONSerialization\b', code):
+            wire = any(directory in path.parents for directory in wire_dirs)
+            if re.search(r'\bJSONSerialization\b', code) and not wire:
                 problems.append(f'R63: {rel} uses JSONSerialization; the renderer never interprets data')
-            if re.search(r'\bJSONDecoder\b', code) and (kit / 'Wire') not in path.parents:
-                problems.append(f'R63: {rel} uses JSONDecoder outside Sources/KeltaKit/Wire/')
+            if re.search(r'\bJSONDecoder\b', code) and not wire:
+                problems.append(f'R63: {rel} uses JSONDecoder outside Sources/KeltaKit/Wire/ and Auth/')
+        if (kit / 'Auth') in path.parents and LOGGING.search(code):
+            problems.append(f'R39: {rel} logs (print, dump, NSLog, os_log, Logger or import os) in Sources/KeltaKit/Auth/')
+        for match in SECRET_QUERY.finditer(code):
+            problems.append(f'R39: {rel} puts {match.group(1)} in a URL query')
+        if rel.startswith('App/'):
+            for number in outside_debug(code):
+                problems.append(f'R41: {rel}:{number} names KN_UI_TEST_AUTH or KeltaKitTesting outside an #if DEBUG block')
     return problems
 
 
@@ -132,7 +176,7 @@ def main(argv: List[str]) -> int:
         print(f'apple-hygiene: {problem}', file=sys.stderr)
     if problems:
         return 1
-    print('apple-hygiene: R3, R4, R7, R55 and R63 pass')
+    print('apple-hygiene: R3, R4, R7, R55, R63 and p8/03 R39, R41 pass')
     return 0
 
 

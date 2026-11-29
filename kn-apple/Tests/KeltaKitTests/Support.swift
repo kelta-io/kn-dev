@@ -1,5 +1,6 @@
 import Foundation
 @testable import KeltaKit
+import KeltaKitTesting
 
 /// kn-dev's root, for the shared contracts the tests read in place (kn-protocol, the catalog).
 let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -60,28 +61,13 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-/// The native-auth slice's place: a fixed token, counting `unauthorized()`.
-actor FixedAuth: AuthPort {
-    let token: String?
-    private(set) var unauthorizedCalls = 0
-
-    init(token: String?) { self.token = token }
-
-    func accessToken() async throws(AuthError) -> String {
-        guard let token else { throw .signedOut }
-        return token
-    }
-
-    func unauthorized() async { unauthorizedCalls += 1 }
-}
-
 func workspace(_ text: String = "https://kelta.example/acme") -> WorkspaceURL {
     try! WorkspaceURL.parse(text)
 }
 
 let testApp = AppIdentity(name: "Kelta", version: "2026.11.1", os: "macOS 26.0")
 
-func stubbedHttp(_ ws: WorkspaceURL = workspace(), auth: (any AuthPort)? = FixedAuth(token: "tok-123")) -> WorkspaceHttp {
+func stubbedHttp(_ ws: WorkspaceURL = workspace(), auth: (any AuthPort)? = StubAuth()) -> WorkspaceHttp {
     WorkspaceHttp(workspace: ws, auth: auth, app: testApp, languages: { ["en-GB", "fr"] }) { configuration in
         configuration.protocolClasses = [StubProtocol.self]
     }

@@ -1,6 +1,28 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "auth.signOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out"
+          }
+        }
+      }
+    },
+    "shell.menu.switchWorkspace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch workspace"
+          }
+        }
+      }
+    },
     "shell.menu.theme": {
       "extractionState": "manual",
       "localizations": {
@@ -12,13 +34,112 @@
         }
       }
     },
+    "shell.native.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are offline. Changes wait until the connection is back."
+          }
+        }
+      }
+    },
+    "shell.native.signIn.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in"
+          }
+        }
+      }
+    },
+    "shell.native.signIn.denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in was refused."
+          }
+        }
+      }
+    },
+    "shell.native.signIn.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in did not finish. Try again."
+          }
+        }
+      }
+    },
+    "shell.native.signIn.issuerMismatch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This workspace's sign-in service did not identify itself correctly, so the app cannot use it."
+          }
+        }
+      }
+    },
+    "shell.native.signIn.issuerMoved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This workspace's sign-in service changed. Sign in again."
+          }
+        }
+      }
+    },
+    "shell.native.signIn.noSecureHardware": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device has no secure hardware to keep your session, so the app cannot sign in."
+          }
+        }
+      }
+    },
+    "shell.native.signIn.switchUser": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in as someone else"
+          }
+        }
+      }
+    },
     "shell.native.signIn.unavailable": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signing in from this app is not available yet. Use the workspace on the web."
+            "value": "The sign-in service could not be reached. Try again."
+          }
+        }
+      }
+    },
+    "shell.native.userMenu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
           }
         }
       }
@@ -140,6 +261,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "System"
+          }
+        }
+      }
+    },
+    "shell.workspace.signedIn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in"
           }
         }
       }

@@ -12,13 +12,16 @@ custom_rules:
     name: "No JSONSerialization in KeltaKit"
     regex: '\bJSONSerialization\b'
     included: "Sources/KeltaKit/"
+    excluded: "Sources/KeltaKit/Auth/"
     message: "The renderer never interprets data: the core does (spec p8/02 R8, R63)."
     severity: error
   json_decoder_only_in_wire:
-    name: "JSONDecoder only in Wire/"
+    name: "JSONDecoder only in Wire/ and Auth/"
     regex: '\bJSONDecoder\b'
     included: "Sources/KeltaKit/"
-    excluded: "Sources/KeltaKit/Wire/"
+    excluded:
+      - "Sources/KeltaKit/Wire/"
+      - "Sources/KeltaKit/Auth/"
     message: "Only the host's own wire formats (Wire/) are decoded in Swift; a view definition is the core's (R63)."
     severity: error
   no_javascriptcore:
@@ -31,4 +34,15 @@ custom_rules:
     regex: 'import\s+WebKit'
     excluded: "Sources/KeltaKit/Views/HtmlDocumentView.swift"
     message: "The one WebView is kn.html-document's (R46, R63)."
+    severity: error
+  no_logging_in_auth:
+    name: "No logging in Auth/"
+    regex: '(?<![\w.])(print|debugPrint|dump|NSLog|os_log)\s*\(|\bLogger\b|^\s*import\s+os\b'
+    included: "Sources/KeltaKit/Auth/"
+    message: "No token is ever logged (spec p8/03 R39)."
+    severity: error
+  no_secret_in_query:
+    name: "No secret in a URL query"
+    regex: 'URLQueryItem\s*\(\s*name:\s*"(access_token|refresh_token|code_verifier)"'
+    message: "No token in a URL (spec p8/03 R39)."
     severity: error

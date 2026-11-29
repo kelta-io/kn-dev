@@ -10,8 +10,7 @@ final class SnapshotTests: XCTestCase {
 
     @MainActor
     func testTheWorkspaceScreenSnapshot() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = Flow.launch()
         XCTAssertTrue(app.textFields["workspace-url"].waitForExistence(timeout: 10))
         let snapshot = try AccessibilityNode.of(app)
         let field = try XCTUnwrap(snapshot.find("workspace-url"), "\(snapshot)")

@@ -59,7 +59,8 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   has Xcode 26 only), in `kn-apple/`. It selects
   the Xcode in `.xcode-version`, runs `swift test`, checks the committed renderer manifest
   (`swift run kn-apple-manifest --check`), builds the app unsigned for macOS, iOS and the iOS
-  Simulator (`KN_BUNDLE_ID=test.kn-apple.unsigned`, `CODE_SIGNING_ALLOWED=NO`), enables automation
+  Simulator (`KN_BUNDLE_ID=test.kn-apple.unsigned`, `CODE_SIGNING_ALLOWED=NO`), builds macOS Release and
+  fails when the binary carries a `KeltaKitTesting` symbol or string (spec p8/03 R41), enables automation
   mode and runs the UI tests on macOS, on the newest iPhone and iPad simulators, and KeltaKitTests
   on the iPhone. `affects.toml` runs it on `kn-apple/**`, the hygiene scripts,
   `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` and the portability rule's paths.

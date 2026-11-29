@@ -1,5 +1,5 @@
 // Device-only state (kn-dev spec p8/02 R22, R47): the last workspace and the theme mode, so the
-// app shell starts offline before any sign-in. User preferences roam through the user settings
+// app shell starts offline before any sign-in, and the install marker (p8/03 R33). User preferences roam through the user settings
 // (`/api/me/setting-values`, the core's), never here, and no record data is ever stored here.
 import Foundation
 
@@ -8,6 +8,8 @@ import Foundation
 public enum DeviceKey: String, CaseIterable, Sendable {
     case lastWorkspace = "kn.device.last-workspace"
     case themeMode = "kn.device.theme-mode"
+    /// Set at the first launch after an install, once the keychain was wiped (p8/03 R33).
+    case installMarker = "kn.device.install-marker"
 }
 
 /// The app's own `UserDefaults` suite, read and written only through `DeviceKey`.
@@ -27,6 +29,12 @@ public final class DeviceState: @unchecked Sendable {
     public var themeMode: ThemeMode {
         get { defaults.string(forKey: DeviceKey.themeMode.rawValue).flatMap(ThemeMode.init(rawValue:)) ?? .system }
         set { defaults.set(newValue.rawValue, forKey: DeviceKey.themeMode.rawValue) }
+    }
+
+    /// Whether this install already wiped the keychain's leftovers (p8/03 R33).
+    public var installed: Bool {
+        get { defaults.bool(forKey: DeviceKey.installMarker.rawValue) }
+        set { defaults.set(newValue, forKey: DeviceKey.installMarker.rawValue) }
     }
 
     /// Every key the suite holds that this app wrote (the `kn.` prefix).
