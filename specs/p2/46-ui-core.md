@@ -477,6 +477,48 @@ after each):
    toggle (§5 Q1, Craig 2026-11-28), revertible as one commit. Steps 3 and 4 of the plan are one PR so the deleted code can never drift
    from the core.
 
+   **PR 3's plan** (implementer, 2026-11-29; for Craig's review before the code). The spec does not
+   settle what the shell does around a view. Each question below has a recommendation:
+   - **Q1, the route pages.** The route kinds `kn.record-list`, `kn.record-detail` and
+     `kn.record-form`, and the hierarchy page (`kn-shell/src/pages/blocks.tsx`,
+     `HierarchyPage.tsx`), mount those blocks directly, outside any view, from a route row's
+     `params`. If the blocks' TS logic is deleted, those routes need the core too. *Recommended:*
+     add a core open target `{component: {key, props}}`. It is one node with literal props,
+     admitted against the catalog with no render read and no watch, because the route row was
+     already authorized by the manifest. Every page then renders through the same tree, and the
+     deletion is whole. *The alternative* keeps those pages on TS blocks until their routes become
+     seeded views. That leaves two implementations of each record block, which is the drift PR 3
+     exists to end.
+   - **Q2, safe mode.** In safe mode (p2/41), a view's render read is
+     `GET /api/ui/safe/views/{name}`, with no watch, and it is re-read every
+     `ui.manifest.recheck-seconds`. *Recommended:* a context flag `safeMode: true`. The core then
+     reads the safe path, sends no `view.subscribe`, and re-reads on a core timer at the recheck
+     interval. Both the path and the interval come from the manifest.
+   - **Q3, host blocks.** The shell's own blocks (`kn.documents`, `kn.file-input`, p6/09 C18),
+     module blocks and setup-bundle blocks (p2/41) are code that only the web has. *Recommended:*
+     the core draws them as ordinary nodes, with resolved props and no model. The web renders
+     them with today's components, which keep their own reads through `ApiClient`. Native draws
+     them as unsupported (R26). A host block is listed in the catalog with `renderers: ["web"]`.
+   - **Q4, drafts and preview.** A setup view's drafts (p2/41) stay a web concern: block-local
+     values kept by the host, which the core never sees. Preview is the core's `open {preview}`.
+   - **The node store.** `ViewRuntime` takes a session from one `UiCore` per workspace, created by
+     the shell at boot with its WASM compile started early (R57). It keeps the tree in a store
+     that patches update, `useSyncExternalStore` per node, and renders each node through the
+     registry with `{props, model, slots, a11y, busy, dispatch}`. The blocks become
+     presentational. Their DOM, test ids and texts stay as today, so `acceptance/ui-runtime` and
+     `acceptance/ui` run unchanged.
+   - **The view gate** (`realtime/viewGate.ts`) is replaced by the core's open, watch and
+     re-admission (R37, R40). The shell's realtime provider forwards the core's `realtime.send`
+     frames and feeds received frames back to it.
+   - **Order of work**, all on one branch, landing as one PR:
+     1. The web host's remaining effects: `theme.apply`, `upload`, `files.*` and `focus`.
+     2. The node store and `ViewRuntime`.
+     3. The layout and input keys.
+     4. Each model key in turn.
+     5. The route pages (Q1).
+     6. The deletion.
+     7. The acceptance suites on both topologies.
+
 ## 8. Docs to update
 
 - `kn-ui-core/CLAUDE.md` (new): the crates, the effect loop, the drivers, the fixtures, the
