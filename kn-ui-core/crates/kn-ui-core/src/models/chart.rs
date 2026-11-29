@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use crate::exact::is_decimal_text;
-use crate::format::instant_of;
+use crate::format::{Locale, format_value, instant_of};
 use crate::json::{as_f64, js_number, js_value, path_value};
 
 pub(crate) const DEFAULT_MAX_SERIES: u64 = 8;
@@ -348,6 +348,75 @@ pub(crate) fn chart_summary(model: &Value, kind: &str) -> Value {
         "first": xs.first().cloned().unwrap_or(Value::Null),
         "last": xs.last().cloned().unwrap_or(Value::Null),
     })
+}
+
+/// Where a block's own source stands (R25): its model says it, so a renderer draws a skeleton,
+/// the failure with a retry, or the data.
+pub(crate) enum SourceData {
+    Pending,
+    Error,
+    Ready(Value),
+}
+
+/// `kn.chart`'s model (`render-models/kn.chart.v1`, R25, R33): the source's status, and once it
+/// answered the series and x values with each display text formatted, `empty` (R17) and the
+/// summary's data (R18). An x value's `text` is null when the renderer's own words name it (an
+/// empty key). The layout (pixels, ticks) is the renderer's, from its measured width.
+pub(crate) fn chart_model(
+    props: &Map<String, Value>,
+    data: SourceData,
+    time_zone: &str,
+    locale: &dyn Locale,
+) -> Value {
+    let result = match data {
+        SourceData::Pending => return serde_json::json!({"data": "pending"}),
+        SourceData::Error => return serde_json::json!({"data": "error"}),
+        SourceData::Ready(result) => result,
+    };
+    let props = Value::Object(props.clone());
+    let mut model = chart_series(&result, &props);
+    let empty = chart_is_empty(&model);
+    let kind = props.get("kind").and_then(Value::as_str).unwrap_or("bar");
+    let summary = chart_summary(&model, kind);
+    if let Some(xs) = model["xValues"].as_array_mut() {
+        for x in xs {
+            let text = if let Some(label) = x["label"].as_str() {
+                Value::from(label)
+            } else if x["empty"] == Value::Bool(true) {
+                Value::Null
+            } else if !x["time"].is_null() {
+                let time = x["time"].clone();
+                Value::from(format_value(
+                    &time,
+                    Some(&serde_json::json!({"kind": "datetime"})),
+                    time_zone,
+                    locale,
+                ))
+            } else {
+                match &x["key"] {
+                    Value::String(key) => Value::from(key.as_str()),
+                    other => Value::from(other.to_string()),
+                }
+            };
+            x["text"] = text;
+        }
+    }
+    if let Some(series) = model["series"].as_array_mut() {
+        for entry in series {
+            let format = entry.get("format").cloned();
+            let texts: Vec<Value> = entry["raw"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|raw| Value::from(format_value(raw, format.as_ref(), time_zone, locale)))
+                .collect();
+            entry["texts"] = Value::Array(texts);
+        }
+    }
+    model["data"] = Value::from("ready");
+    model["empty"] = Value::Bool(empty);
+    model["summary"] = summary;
+    model
 }
 
 #[cfg(test)]
