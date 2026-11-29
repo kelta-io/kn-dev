@@ -108,7 +108,8 @@
                       "file": { "type": "string", "pattern": "^f[1-9][0-9]{0,18}$" },
                       "name": { "type": "string" },
                       "type": { "type": "string" },
-                      "size": { "type": "integer", "minimum": 0 }
+                      "size": { "type": "integer", "minimum": 0 },
+                      "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The file's SHA-256, when the pick asked for `digest: \"sha256\"`." }
                     }
                   }
                 }
@@ -129,7 +130,7 @@
       "type": "object",
       "required": ["kind", "session", "generation", "node", "name"],
       "additionalProperties": false,
-      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore` and its row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. An HTML document's `loadImages`. An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
+      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore` and its row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. An HTML document's `loadImages`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
       "properties": {
         "kind": { "const": "event" },
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },

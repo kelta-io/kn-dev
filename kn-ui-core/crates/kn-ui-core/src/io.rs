@@ -12,6 +12,8 @@ use crate::json::object;
 pub(crate) const REQUEST_TIMEOUT_MS: u64 = 30_000;
 /// An app view waits this long for its watch's ack.
 pub(crate) const ACK_TIMEOUT_MS: u64 = 5_000;
+/// An `upload`'s timeout: one file's `PUT` straight to the store, which takes longer than a read.
+pub(crate) const UPLOAD_TIMEOUT_MS: u64 = 600_000;
 
 /// What an answered request came back as, before any reading of it.
 #[derive(Debug, Clone)]
@@ -104,6 +106,14 @@ pub(crate) enum TimerCont {
 #[derive(Debug, Clone)]
 pub(crate) enum PendingKind {
     Http(HttpCont),
+    /// An `upload`: answered like a request, but its `401` is the store's, not a sign-out.
+    Upload(HttpCont),
+    /// A `files.pick` of a block.
+    Pick {
+        controller: u64,
+        node: String,
+        step: String,
+    },
     Confirm {
         controller: u64,
         run: u64,
@@ -223,6 +233,24 @@ impl Io {
         Some(id)
     }
 
+    /// A `files.pick` of one file (R9): `digest: "sha256"` asks the host for the file's SHA-256
+    /// with its handle, so the bytes never enter the core.
+    pub(crate) fn pick(&mut self, session: u64, accept: Option<&str>, kind: PendingKind) -> u64 {
+        let id = self.next_effect();
+        let mut effect = object([
+            ("kind", Value::from("files.pick")),
+            ("id", Value::from(effect_id(id))),
+            ("multiple", Value::Bool(false)),
+            ("digest", Value::from("sha256")),
+        ]);
+        if let (Some(accept), Some(map)) = (accept, effect.as_object_mut()) {
+            map.insert("accept".to_owned(), Value::from(accept));
+        }
+        self.effects.push(effect);
+        self.pending.insert(id, Pending { session, kind });
+        id
+    }
+
     /// Withdraws a pending effect: a `cancel` for a request or a confirm, nothing for a timer.
     pub(crate) fn cancel(&mut self, id: u64) {
         let Some(pending) = self.pending.remove(&id) else {
@@ -234,7 +262,9 @@ impl Io {
                 self.confirm_open = false;
                 self.push_cancel(id);
             }
-            PendingKind::Http(_) => self.push_cancel(id),
+            PendingKind::Http(_) | PendingKind::Upload(_) | PendingKind::Pick { .. } => {
+                self.push_cancel(id);
+            }
         }
     }
 

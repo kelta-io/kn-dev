@@ -43,6 +43,34 @@ pub(crate) struct Env<'a> {
 }
 
 impl Env<'_> {
+    /// A client setting of the manifest (R36), such as `edge.connect-origins`.
+    pub(crate) fn setting(&self, name: &str) -> Option<&Value> {
+        self.manifest
+            .get("settings")
+            .and_then(|settings| settings.get(name))
+    }
+
+    /// The manifest's module route `module`/`key` when it lists `method` for this caller.
+    pub(crate) fn module_route(&self, module: &str, key: &str, method: &str) -> Option<&Value> {
+        self.manifest
+            .get("moduleRoutes")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|route| {
+                str_of(route, "module") == Some(module)
+                    && str_of(route, "key") == Some(key)
+                    && route
+                        .get("methods")
+                        .and_then(Value::as_array)
+                        .is_some_and(|methods| methods.iter().any(|m| m == method))
+            })
+    }
+
+    /// A module route's workspace-relative path (`/modules/<module>/…`), each `*` the next param.
+    pub(crate) fn module_path(&self, route: &Value, params: &[String]) -> String {
+        unslug(&route_path(self.slug, route, params), self.slug)
+    }
+
     /// The text of a `ui-messages` key with `{name}` filled; `None` when the manifest has none.
     pub(crate) fn message(&self, key: &str, values: &Map<String, Value>) -> Option<String> {
         let text = self
@@ -76,7 +104,7 @@ impl Env<'_> {
     }
 }
 
-const JSON_API: &str = "application/vnd.api+json";
+pub(crate) const JSON_API: &str = "application/vnd.api+json";
 /// Completed reads kept for this mounted view: one read per canonical input.
 const MAX_KEPT_READS: usize = 64;
 /// The first segments of first-party keys: never a module's operation.
@@ -185,6 +213,8 @@ pub(crate) struct Controller {
     locals: BTreeMap<String, Map<String, Value>>,
     /// The mounted blocks with their own reads, and their requests in flight by step.
     blocks: BTreeMap<String, BTreeMap<String, u64>>,
+    /// Each shown block's props as last projected (bindings resolved).
+    block_props: BTreeMap<String, Map<String, Value>>,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -284,6 +314,7 @@ impl Controller {
             dialogs: BTreeSet::new(),
             locals: BTreeMap::new(),
             blocks: BTreeMap::new(),
+            block_props: BTreeMap::new(),
             dialog_targets,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -593,7 +624,7 @@ impl Controller {
     }
 
     /// Every source reads again (kn-dev spec p6/06 C15): an adapter's call changed records.
-    fn reread(&mut self, io: &mut Io) {
+    pub(crate) fn reread(&mut self, io: &mut Io) {
         if !self.live {
             return;
         }
@@ -1202,9 +1233,13 @@ impl Controller {
                 }
             }
             self.locals.remove(&node);
+            self.block_props.remove(&node);
         }
         if !self.live {
             return moved;
+        }
+        for (node, (_, props)) in shown {
+            self.block_props.insert(node.clone(), props.clone());
         }
         for (node, (key, props)) in shown {
             if self.blocks.contains_key(node) {
@@ -1246,6 +1281,93 @@ impl Controller {
         }
     }
 
+    /// A block's `files.pick` (R9). A pick of the same step still open is withdrawn first.
+    pub(crate) fn block_pick(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        accept: Option<&str>,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let kind = PendingKind::Pick {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.pick(self.session, accept, kind);
+        calls.insert(step.to_owned(), id);
+        true
+    }
+
+    /// A block's `upload` through egress (R44): the link's URL on one of the client setting
+    /// `edge.connect-origins`; false (nothing emitted) for a refused one.
+    pub(crate) fn block_upload(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        link: (&str, Map<String, Value>, &str),
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let origins: Vec<&str> = env
+            .setting("edge.connect-origins")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let cont = HttpCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let (url, headers, file) = link;
+        match io.upload(self.session, url, headers, file, &origins, cont) {
+            Some(id) => {
+                calls.insert(step.to_owned(), id);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A block's `files.pick` answer: dropped when the block left or picked again since.
+    pub(crate) fn block_picked(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        files: &[Value],
+    ) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::picked(self, io, env, node, &key, step, files);
+    }
+
     /// A block's answer: dropped when the block left or the step was asked again since.
     pub(crate) fn block_answered(
         &mut self,
@@ -1278,9 +1400,9 @@ impl Controller {
             .is_some_and(|calls| calls.contains_key(step))
     }
 
-    /// The session a block's requests belong to.
-    pub(crate) fn session(&self) -> u64 {
-        self.session
+    /// A shown block's props as the tree last projected them.
+    pub(crate) fn block_props(&self, node: &str) -> Option<&Map<String, Value>> {
+        self.block_props.get(node)
     }
 
     /// A node's kept value.

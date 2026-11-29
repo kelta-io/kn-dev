@@ -10,6 +10,7 @@ pub(crate) mod html_document;
 pub(crate) mod property_list;
 pub(crate) mod stat;
 pub(crate) mod tree;
+pub(crate) mod upload_button;
 
 #[cfg(test)]
 pub(crate) mod tests {

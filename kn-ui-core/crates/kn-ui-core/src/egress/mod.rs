@@ -7,15 +7,15 @@
 
 use serde_json::{Map, Value};
 
-use crate::io::{HttpCont, Io, Pending, PendingKind, TimerCont, effect_id};
+use crate::io::{HttpCont, Io, Pending, PendingKind, TimerCont, UPLOAD_TIMEOUT_MS, effect_id};
 use crate::json::{object, str_of};
 
 pub(crate) mod frame;
 #[cfg(test)]
 mod tests;
 
-// `openExternal`, a module redirect and `upload` are emitted by the models of PR 2b (forms, the
-// module route button, rich text links); their policy lands here first, tested on its own.
+// `openExternal` and a module redirect are emitted by the models of PR 2b (forms, the module
+// route button, rich text links); their policy lands here first, tested on its own.
 
 /// A request's parts.
 pub(crate) struct Request {
@@ -55,8 +55,24 @@ impl Request {
     }
 }
 
-/// The headers a request may carry (R9): a closed set.
-const HEADERS: [&str; 3] = ["If-Match", "Content-Type", "Accept"];
+/// The headers a request may carry (R9): a closed set. `Idempotency-Key` is a module route's
+/// create or completion (kn-dev spec p4/16 G1), a counter-derived UUID.
+const HEADERS: [&str; 4] = ["If-Match", "Content-Type", "Accept", "Idempotency-Key"];
+
+/// The headers of a presigned link an `upload` may send (`presigned-upload.v1`): never
+/// `Content-Length` or a credential.
+pub(crate) const UPLOAD_HEADERS: [&str; 3] =
+    ["content-type", "x-amz-checksum-sha256", "if-none-match"];
+
+/// What a file handle looks like (`f<n>`).
+fn file_handle(file: &str) -> bool {
+    file.strip_prefix('f').is_some_and(|digits| {
+        !digits.is_empty()
+            && digits.len() <= 19
+            && !digits.starts_with('0')
+            && digits.bytes().all(|b| b.is_ascii_digit())
+    })
+}
 
 /// Whether `path` is one the host may send: workspace-relative under `/api/` or `/modules/`, with
 /// no scheme, authority, query, fragment, backslash, control character or dot segment. The host
@@ -115,6 +131,46 @@ impl Io {
             Pending {
                 session,
                 kind: PendingKind::Http(cont),
+            },
+        );
+        Some(id)
+    }
+
+    /// One `upload` effect and its guard `timer` (R9, R13, R44); `None` (nothing emitted) unless
+    /// the URL is HTTPS on one of `origins` (`edge.connect-origins`), the headers are the link's
+    /// closed set and `file` is a handle.
+    pub(crate) fn upload(
+        &mut self,
+        session: u64,
+        url: &str,
+        headers: Map<String, Value>,
+        file: &str,
+        origins: &[&str],
+        cont: HttpCont,
+    ) -> Option<u64> {
+        if !upload_allowed(url, origins)
+            || !file_handle(file)
+            || headers
+                .iter()
+                .any(|(name, value)| !UPLOAD_HEADERS.contains(&name.as_str()) || !value.is_string())
+        {
+            return None;
+        }
+        let id = self.next_effect();
+        self.effects.push(object([
+            ("kind", Value::from("upload")),
+            ("id", Value::from(effect_id(id))),
+            ("url", Value::from(url)),
+            ("headers", Value::Object(headers)),
+            ("file", Value::from(file)),
+            ("timeoutMs", Value::from(UPLOAD_TIMEOUT_MS)),
+        ]));
+        self.timer(session, UPLOAD_TIMEOUT_MS, TimerCont::Guard { http: id });
+        self.pending.insert(
+            id,
+            Pending {
+                session,
+                kind: PendingKind::Upload(cont),
             },
         );
         Some(id)
@@ -242,7 +298,6 @@ pub(crate) fn redirect_target<'u>(url: &'u str, route: &Value) -> Option<&'u str
         .then_some(url)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 /// Whether an `upload` may go to `url` (kn-dev spec p2/45 R4): HTTPS, no userinfo, and its origin
 /// (`https://host[:port]`) one of `edge.connect-origins`.
 pub(crate) fn upload_allowed(url: &str, origins: &[&str]) -> bool {

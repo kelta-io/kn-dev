@@ -7,11 +7,11 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
-use crate::models::favorites;
+use crate::models::{favorites, upload_button};
 
-/// Whether `key` keeps a model from its own reads.
+/// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
 pub(crate) fn has_reads(key: &str) -> bool {
-    matches!(key, "kn.favorite-toggle")
+    matches!(key, "kn.favorite-toggle" | "kn.upload-button")
 }
 
 /// The block's model members.
@@ -24,6 +24,7 @@ pub(crate) fn block_model(
 ) -> Value {
     match key {
         "kn.favorite-toggle" => favorites::model(controller, node, props, env),
+        "kn.upload-button" => upload_button::model(controller, node, props, env),
         _ => Value::Null,
     }
 }
@@ -52,8 +53,25 @@ pub(crate) fn answered(
     step: &str,
     reply: &Reply,
 ) {
-    if key == "kn.favorite-toggle" {
-        favorites::answered(controller, io, env, node, step, reply);
+    match key {
+        "kn.favorite-toggle" => favorites::answered(controller, io, env, node, step, reply),
+        "kn.upload-button" => upload_button::answered(controller, io, env, node, step, reply),
+        _ => {}
+    }
+}
+
+/// A block's `files.pick` answer.
+pub(crate) fn picked(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+    files: &[Value],
+) {
+    if key == "kn.upload-button" && step == "pick" {
+        upload_button::picked(controller, io, env, node, files);
     }
 }
 
@@ -72,6 +90,7 @@ pub(crate) fn event(
     let _ = payload;
     match key {
         "kn.favorite-toggle" => favorites::event(controller, io, env, node, props, name),
+        "kn.upload-button" => upload_button::event(controller, io, env, node, props, name),
         _ => false,
     }
 }

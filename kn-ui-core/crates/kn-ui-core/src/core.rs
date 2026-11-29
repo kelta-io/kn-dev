@@ -444,6 +444,31 @@ impl UiCore {
                 }
                 self.http_answered(cont, &reply);
             }
+            PendingKind::Upload(cont) => self.http_answered(cont, &reply_of(result)),
+            PendingKind::Pick {
+                controller,
+                node,
+                step,
+            } => {
+                let files = result
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.block_picked(&mut self.io, &env, &node, &step, &files);
+                }
+            }
             PendingKind::Confirm {
                 controller,
                 run,
@@ -470,7 +495,7 @@ impl UiCore {
             PendingKind::Timer(TimerCont::Guard { http }) => {
                 if let Some(guarded) = self.io.pending.remove(&http) {
                     self.io.push_cancel(http);
-                    if let PendingKind::Http(cont) = guarded.kind {
+                    if let PendingKind::Http(cont) | PendingKind::Upload(cont) = guarded.kind {
                         self.http_answered(cont, &Reply::Failed(Failure::Timeout));
                     }
                 }

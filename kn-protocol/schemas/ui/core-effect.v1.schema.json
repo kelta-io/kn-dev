@@ -39,11 +39,12 @@
         "headers": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The closed set. Absent `Accept` is JSON:API.",
+          "description": "The closed set. Absent `Accept` is JSON:API. `Idempotency-Key` is a module route's create or completion (p4/16 G1), a counter-derived UUID.",
           "properties": {
             "If-Match": { "type": "string" },
             "Content-Type": { "type": "string" },
-            "Accept": { "type": "string" }
+            "Accept": { "type": "string" },
+            "Idempotency-Key": { "type": "string" }
           }
         },
         "body": {},
@@ -54,7 +55,7 @@
       "type": "object",
       "required": ["kind", "id", "url", "headers", "file", "timeoutMs"],
       "additionalProperties": false,
-      "description": "A presigned upload (p2/45 R4): the one effect with a full URL, HTTPS on an origin of `edge.connect-origins` (R44).",
+      "description": "A presigned upload (p2/45 R4): the one effect with a full URL, HTTPS on an origin of the client setting `edge.connect-origins` (R44), with only the link's `content-type`, `x-amz-checksum-sha256` and `if-none-match` headers. The host sends no credential, follows no redirect and sends no referrer; its answer is an `http` answer, and a `401` there is the store's, not a sign-out.",
       "properties": {
         "kind": { "const": "upload" },
         "id": { "$ref": "#/$defs/effectId" },
@@ -158,10 +159,14 @@
     "files": {
       "type": "object",
       "required": ["kind"],
-      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple}` and `files.capture {id, kind}` are answered `{files}`; `files.save {name, type, data: {file} | {url}}` and `files.share {…}` are one-way.",
+      "description": "The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: \"sha256\"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {name, type, data: {file} | {url}}` and `files.share {…}` are one-way.",
       "properties": {
         "kind": { "enum": ["files.pick", "files.capture", "files.save", "files.share"] },
-        "id": { "$ref": "#/$defs/effectId" }
+        "id": { "$ref": "#/$defs/effectId" },
+        "accept": { "type": "string" },
+        "maxBytes": { "type": "integer", "minimum": 0 },
+        "multiple": { "type": "boolean" },
+        "digest": { "const": "sha256" }
       }
     },
     "device": {

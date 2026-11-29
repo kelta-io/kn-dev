@@ -95,6 +95,63 @@ fn upload_origin_must_be_listed() {
 }
 
 #[test]
+fn an_upload_effect_takes_only_the_links_headers_and_a_handle() {
+    let origins = ["https://files.example.com"];
+    let cont = || crate::io::HttpCont::Block {
+        controller: 1,
+        node: "n".into(),
+        step: "put".into(),
+    };
+    let mut headers = serde_json::Map::new();
+    headers.insert("content-type".into(), json!("text/plain"));
+    let mut io = Io::default();
+    let url = "https://files.example.com/k?sig=1";
+    assert!(
+        io.upload(1, url, headers.clone(), "f1", &origins, cont())
+            .is_some()
+    );
+    assert_eq!(io.effects[0]["kind"], "upload");
+    assert_eq!(io.effects[1]["kind"], "timer");
+    for file in ["f0", "f", "x1", "f01", "../f1"] {
+        let mut io = Io::default();
+        assert!(
+            io.upload(1, url, headers.clone(), file, &origins, cont())
+                .is_none(),
+            "{file}"
+        );
+        assert!(io.effects.is_empty());
+    }
+    for (name, value) in [
+        ("authorization", json!("Bearer t")),
+        ("cookie", json!("a=b")),
+        ("content-length", json!("3")),
+        ("content-type", json!(3)),
+    ] {
+        let mut refused = headers.clone();
+        refused.insert(name.into(), value);
+        let mut io = Io::default();
+        assert!(
+            io.upload(1, url, refused, "f1", &origins, cont()).is_none(),
+            "{name}"
+        );
+        assert!(io.effects.is_empty());
+    }
+    let mut io = Io::default();
+    assert!(
+        io.upload(
+            1,
+            "https://other.example.com/k",
+            headers,
+            "f1",
+            &origins,
+            cont()
+        )
+        .is_none()
+    );
+    assert!(io.effects.is_empty());
+}
+
+#[test]
 fn navigate_only_to_manifest_routes() {
     let manifest = json!({"routes": [{"name": "acme.records"}, "core.app.home"]});
     assert!(route_listed(&manifest, "acme.records"));
