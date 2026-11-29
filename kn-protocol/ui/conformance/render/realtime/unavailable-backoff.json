@@ -1,0 +1,569 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "heading"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.page-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "titleTestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": false,
+          "name": "description"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "view.unavailable retires the watch and clears the tree, then waits before the next watch: 500 ms, doubling up to 10 s, back to 500 ms at an ack (R40), so a server that keeps refusing is never asked in a loop.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Before",
+                          "role": "heading",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "title",
+                        "key": "kn.page-header",
+                        "kind": "component",
+                        "props": {
+                          "title": "Before"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-title",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "id": "count",
+                        "kind": "text",
+                        "status": "pending",
+                        "testId": "view-node-count",
+                        "text": ""
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "97f1e7b17e653d39b81707514363122ffcae85c38b6ad674d1882716f31dcd8f",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "97f1e7b17e653d39b81707514363122ffcae85c38b6ad674d1882716f31dcd8f",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "title",
+                      "kind": "component",
+                      "props": {
+                        "title": "Before"
+                      },
+                      "slots": {},
+                      "type": "kn.page-header"
+                    },
+                    {
+                      "id": "count",
+                      "kind": "text",
+                      "value": {
+                        "$source": "items",
+                        "path": [
+                          "meta",
+                          "page",
+                          "total"
+                        ]
+                      }
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "items": {
+                      "collection": "items",
+                      "kind": "query",
+                      "pageSize": 20,
+                      "select": [
+                        "name"
+                      ]
+                    }
+                  },
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.unsubscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "id": "e4",
+            "kind": "cancel"
+          },
+          {
+            "afterMs": 500,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "3",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "frame": {
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.unavailable"
+        },
+        "kind": "realtime"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000002",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000002",
+              "type": "view.unsubscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 1000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "4",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "frame": {
+          "subscriptionId": "00000000-0000-4000-8000-000000000002",
+          "type": "view.unavailable"
+        },
+        "kind": "realtime"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000003",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000003",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000003",
+              "type": "view.unsubscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "id": "e10",
+            "kind": "cancel"
+          },
+          {
+            "afterMs": 500,
+            "id": "e12",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "5",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "frame": {
+          "subscriptionId": "00000000-0000-4000-8000-000000000003",
+          "type": "view.unavailable"
+        },
+        "kind": "realtime"
+      }
+    }
+  ]
+}

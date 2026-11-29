@@ -19,14 +19,15 @@ import { ViewRouteSlots } from '../slots/slots.tsx';
 import { withShellBlocks } from '../views/shellBlocks.tsx';
 import { setupRegistry, useSetupActions } from './viewBlocks.ts';
 
-/** The view's top-level nodes as the route slots read them (spec p2/34 R19). */
+/**
+ * The view's top-level nodes as the route slots read them (spec p2/34 R19). A closed session keeps
+ * the last nodes: an assigned page slot replaces the view, which closes it, and the slot must not
+ * fall back to the view it replaced. A new route or view is a new host (its key).
+ */
 function useTopNodes(store: TreeStore | null): readonly unknown[] {
   const [nodes, setNodes] = useState<readonly unknown[]>([]);
   useEffect(() => {
-    if (store === null) {
-      setNodes([]);
-      return;
-    }
+    if (store === null) return;
     let last = '';
     const read = () => {
       const top = (store.node('$root')?.slots.children ?? []).map((id) => {

@@ -1,6 +1,7 @@
 import { useBlocks } from '@kn/blocks';
+import { useNodeDraft } from '@kn/blocks/view-runtime';
 import { act, screen, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { RealtimeProvider } from '../realtime/provider.tsx';
@@ -59,10 +60,6 @@ function render(name: string, area: 'app' | 'setup', nodes: readonly unknown[], 
 }
 
 const HEADING = [component('heading', 'kn.page-header', { title: 'Sample view' })];
-const FORM = [
-  component('form', 'kn.record-form', { collection: 'events', routes: { list: 'x.all', detail: 'x.one' } }),
-];
-
 const SCHEMA_API: Readonly<Record<string, ApiHandler>> = {
   'GET /api/field-types': () => list([], '/api/field-types'),
   'GET /api/collection-definitions/events': () =>
@@ -184,7 +181,8 @@ describe('shell.view routes', () => {
       wrap,
       api: { 'GET /api/ui-views/core.sample/render': () => render('core.sample', 'app', HEADING) },
     });
-    expect(await screen.findByTestId('view-loading')).toBeInTheDocument();
+    // The runtime's loading, then the root's pending: each is `view-loading`, so read the current one.
+    await waitFor(() => expect(screen.getByTestId('view-loading')).toBeInTheDocument());
     await waitFor(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0];
     act(() => socket?.serverOpen());
@@ -219,6 +217,23 @@ function SampleBlock(): ReactNode {
   return <p data-testid="sample-block">From the bundle</p>;
 }
 
+/** A setup block that keeps what is typed in the host's draft port. */
+function DraftBlock({ nodeId }: { readonly nodeId: string }): ReactNode {
+  const { draft, onDraft } = useNodeDraft(nodeId);
+  const [value, setValue] = useState(typeof draft?.text === 'string' ? draft.text : '');
+  return (
+    <input
+      data-testid="draft-input"
+      aria-label="Draft"
+      value={value}
+      onChange={(event) => {
+        setValue(event.target.value);
+        onDraft?.({ text: event.target.value });
+      }}
+    />
+  );
+}
+
 function NoDialog(): ReactNode {
   return null;
 }
@@ -231,8 +246,10 @@ function ActionsBlock({ props }: { readonly props: Readonly<Record<string, unkno
 }
 
 describe('setup blocks', () => {
+  // The core admits a node against the catalog's contracts, so each mock block borrows a real
+  // setup key; its code is the test's, loaded through the bundle loader.
   const block = {
-    key: 'kn.sample-block',
+    key: 'kn.config-dictionary',
     version: '1.0.0',
     bundle: 'setup' as const,
     props: { type: 'object', properties: {}, additionalProperties: false },
@@ -241,7 +258,7 @@ describe('setup blocks', () => {
     messages: { 'sample.block': 'From the bundle' },
     Component: SampleBlock,
   };
-  const BLOCK_NODES = [component('block', 'kn.sample-block')];
+  const BLOCK_NODES = [component('block', 'kn.config-dictionary')];
   const answers = {
     ...SCHEMA_API,
     'GET /api/ui-views/core.sample/render': () => render('core.sample', 'setup', BLOCK_NODES),
@@ -298,7 +315,7 @@ describe('setup blocks', () => {
   it('a setup view loads the record actions its props name, for the blocks provider', async () => {
     const actionsBlock = {
       ...block,
-      key: 'kn.actions-block',
+      key: 'kn.config-editor',
       props: {
         type: 'object',
         properties: { actions: { type: 'array', items: { type: 'string' } } },
@@ -322,7 +339,15 @@ describe('setup blocks', () => {
       },
     };
     const nodes = [
-      component('block', 'kn.actions-block', { actions: ['core.users.invite', 'core.users.unknown', 'nope'] }),
+      {
+        ...component('block', 'kn.config-editor', {
+          configType: 'users',
+          listRoute: 'x.all',
+          recordRoute: 'x.one',
+          actions: ['core.users.invite', 'core.users.unknown', 'nope'],
+        }),
+        componentVersion: '1.2.0',
+      },
     ];
     renderShell('/setup/sample/one', {
       rows: [...SEED_ROUTES, setupRow],
@@ -330,7 +355,7 @@ describe('setup blocks', () => {
       api: { ...SCHEMA_API, 'GET /api/ui-views/core.sample/render': () => render('core.sample', 'setup', nodes) },
     });
     expect(await screen.findByTestId('actions-block')).toHaveTextContent('core.users.invite core.users.unknown');
-    expect([...loads].sort()).toEqual(['core.users.invite', 'core.users.unknown', 'kn.actions-block']);
+    expect([...loads].sort()).toEqual(['core.users.invite', 'core.users.unknown', 'kn.config-editor']);
   });
 
   it('a block that fails to load offers a retry, which loads it', async () => {
@@ -349,53 +374,72 @@ describe('setup blocks', () => {
 });
 
 describe('setup drafts', () => {
+  // A setup block keeps its draft through the host's draft port (`useNodeDraft`); the core keeps
+  // none, and a core-held form's values end with its session (spec p2/46 → What PR 3 recorded).
+  const draftBlock = {
+    key: 'kn.config-dictionary',
+    version: '1.0.0',
+    bundle: 'setup' as const,
+    props: { type: 'object', properties: {}, additionalProperties: false },
+    slots: [],
+    events: [],
+    Component: DraftBlock,
+  };
+  const DRAFT_NODES = [component('block', 'kn.config-dictionary')];
+  const draftBundles = {
+    kindOf: (key: string) => (key === draftBlock.key ? ('block' as const) : undefined),
+    load: () => Promise.resolve(draftBlock),
+  };
+  const drawn = () => render('core.sample', 'setup', DRAFT_NODES);
+
   /** A setup route whose render the test swaps; `recheck` keeps the tick short. */
   function setup(answer: () => Response | Promise<Response>, over: Parameters<typeof renderShell>[1] = {}) {
     return renderShell('/setup/sample/one', {
       rows: [...SEED_ROUTES, setupRow],
       settings: { 'ui.manifest.recheck-seconds': 0.02 },
+      bundles: draftBundles,
       api: { ...SCHEMA_API, 'GET /api/ui-views/core.sample/render': answer },
       ...over,
     });
   }
 
   it('draft_survives_a_close', async () => {
-    let answer: () => Response = () => render('core.sample', 'setup', FORM);
+    let answer: () => Response = drawn;
     const { user } = setup(() => answer());
-    await user.type(await screen.findByTestId('field-kind'), 'typed');
+    await user.type(await screen.findByTestId('draft-input'), 'typed');
 
     // A failed tick closes the gate, and no tree stays behind it (a 503 would keep it, p2/41 D10).
     answer = () => apiError(500, 'INTERNAL_ERROR');
     expect(await screen.findByTestId('view-error')).toBeInTheDocument();
-    expect(screen.queryByTestId('field-kind')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('draft-input')).not.toBeInTheDocument();
 
-    answer = () => render('core.sample', 'setup', FORM);
+    answer = drawn;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByTestId('field-kind')).toHaveValue('typed'));
+    await waitFor(() => expect(screen.getByTestId('draft-input')).toHaveValue('typed'));
   });
 
   it('draft_dropped_on_principal_change', async () => {
-    let answer: () => Response = () => render('core.sample', 'setup', FORM);
+    let answer: () => Response = drawn;
     const harness = setup(() => answer());
-    await harness.user.type(await screen.findByTestId('field-kind'), 'typed');
+    await harness.user.type(await screen.findByTestId('draft-input'), 'typed');
     answer = () => apiError(500, 'INTERNAL_ERROR');
     expect(await screen.findByTestId('view-error')).toBeInTheDocument();
-    answer = () => render('core.sample', 'setup', FORM);
+    answer = drawn;
 
     // Another principal in the same tree: a new host, with nothing of the old one's.
     const next = { ...harness.shell, principal: { ...harness.shell.principal, userId: 'another' } };
     Object.assign(harness.shell, next);
     act(() => harness.rerender(harness.tree()));
-    expect(await screen.findByTestId('field-kind')).toHaveValue('');
+    expect(await screen.findByTestId('draft-input')).toHaveValue('');
   });
 
   it('draft_keyed_by_route_params', async () => {
-    const { router, user } = setup(() => render('core.sample', 'setup', FORM));
-    await user.type(await screen.findByTestId('field-kind'), 'typed');
+    const { router, user } = setup(drawn);
+    await user.type(await screen.findByTestId('draft-input'), 'typed');
     await act(() => router.navigate('/setup/sample/two'));
-    await waitFor(() => expect(screen.getByTestId('field-kind')).toHaveValue(''));
+    await waitFor(() => expect(screen.getByTestId('draft-input')).toHaveValue(''));
     await act(() => router.navigate('/setup/sample/one'));
-    await waitFor(() => expect(screen.getByTestId('field-kind')).toHaveValue(''));
+    await waitFor(() => expect(screen.getByTestId('draft-input')).toHaveValue(''));
   });
 });
 

@@ -118,6 +118,21 @@ function ConfirmPrompt({
   );
 }
 
+/**
+ * The manifest the core installs: the document as read, with the caller's effective `client`
+ * settings as its `settings` member (the core reads `ui.manifest.recheck-seconds` there). The
+ * server's manifest carries no settings; the shell reads them from `/api/me/settings`.
+ */
+function coreManifest(document: unknown, settings: Readonly<Record<string, unknown>>): unknown {
+  if (typeof document !== 'object' || document === null) return { settings };
+  const data = (document as { data?: unknown }).data;
+  if (typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'ui-manifests') {
+    const attributes = (data as { attributes?: Record<string, unknown> }).attributes ?? {};
+    return { ...document, data: { ...data, attributes: { ...attributes, settings } } };
+  }
+  return { ...document, settings };
+}
+
 export function CoreRuntimeProvider({ children }: { readonly children: ReactNode }): ReactNode {
   const client = useApi();
   const shell = useShell();
@@ -209,7 +224,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       .then((setup) =>
         loadUiCore(
           [...(blocksCompiled as unknown[]), ...(shellCompiled as unknown[]), ...(setup.default as unknown[])],
-          manifestDocument ?? {},
+          coreManifest(manifestDocument, settings),
           {
             now: new Date().toISOString(),
             timeZone: principal.timeZone ?? deviceZone(),
@@ -259,11 +274,13 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
     return messagesChanged?.(later);
   }, [runtime, messages, messagesChanged]);
 
-  // A changed manifest reaches every open session (R36).
+  // A changed manifest, or a changed client setting, reaches every open session (R36).
   const manifest = shell.manifestDocument;
+  const clientSettings = shell.settings;
   useEffect(() => {
-    if (runtime !== null && manifest !== undefined) runtime.send({ kind: 'manifest', document: manifest } as never);
-  }, [runtime, manifest]);
+    if (runtime !== null && manifest !== undefined)
+      runtime.send({ kind: 'manifest', document: coreManifest(manifest, clientSettings) } as never);
+  }, [runtime, manifest, clientSettings]);
 
   const copy = (key: string): string => shell.messageText(key, {}) ?? key;
   return (

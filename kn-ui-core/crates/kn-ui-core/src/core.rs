@@ -98,6 +98,9 @@ struct Session {
     /// every `ui.manifest.recheck-seconds`.
     safe: bool,
     readmit: Readmit,
+    /// The wait before the next watch after a `view.unavailable` (R40): 500 ms, doubling up to
+    /// 10 s, back to 500 ms at an ack, so a server that keeps refusing is not asked in a loop.
+    rewatch_delay: u64,
 }
 
 impl Session {
@@ -141,7 +144,13 @@ const CORE_OWNER: u64 = 0;
 fn runtime_manifest(document: &Value, installed: &Value) -> Value {
     let data = &document["data"];
     if str_of(data, "type") != Some("ui-manifests") {
-        return document.clone();
+        // A flat manifest is installed as it is, and keeps the installed copy unless it has its
+        // own, as a served one does.
+        let mut manifest = document.clone();
+        if let (Some(map), Some(messages)) = (manifest.as_object_mut(), installed.get("messages")) {
+            map.entry("messages").or_insert_with(|| messages.clone());
+        }
+        return manifest;
     }
     let included: Vec<&Value> = document["included"]
         .as_array()
@@ -532,6 +541,7 @@ impl UiCore {
                 delay: READMIT_BACKOFF_MS,
                 ..Readmit::default()
             },
+            rewatch_delay: READMIT_BACKOFF_MS,
         };
         self.sessions.push(session);
         let index = self.sessions.len() - 1;
@@ -784,6 +794,26 @@ impl UiCore {
                 }
             }
             PendingKind::Timer(TimerCont::Readmit { session }) => self.readmit_fired(id, session),
+            PendingKind::Timer(TimerCont::Rewatch {
+                session,
+                generation,
+            }) => {
+                if let Some(index) = self.index_of(session) {
+                    let session = &self.sessions[index];
+                    if session.generation != generation {
+                        // A later generation has its own watch.
+                    } else if session.phase == Phase::Watching {
+                        self.admit(index);
+                    } else if session.setup
+                        && session.phase == Phase::Open
+                        && session.subscription.is_none()
+                    {
+                        // A drawn setup view asks for its watch again and re-reads in place.
+                        self.admit(index);
+                        self.sessions[index].phase = Phase::Open;
+                    }
+                }
+            }
             PendingKind::Timer(TimerCont::Block {
                 controller,
                 node,
@@ -894,8 +924,9 @@ impl UiCore {
         if self.sessions[index].generation != generation {
             return;
         }
-        // A safe-mode view's tick: the drawn tree stays while the answer decides (R37).
-        let recheck = self.sessions[index].safe && self.sessions[index].controller.is_some();
+        // A safe-mode or setup view's tick: the drawn tree stays while the answer decides (R37).
+        let recheck = (self.sessions[index].safe || self.sessions[index].setup)
+            && self.sessions[index].controller.is_some();
         let Some(body) = reply.ok_body() else {
             if matches!(reply, Reply::Failed(Failure::Cancelled)) {
                 return;
@@ -943,7 +974,7 @@ impl UiCore {
             self.schedule_tick(index);
             return;
         }
-        let safe = self.sessions[index].safe;
+        let rechecked = self.sessions[index].safe || self.sessions[index].setup;
         self.mount(
             index,
             view.definition,
@@ -951,7 +982,7 @@ impl UiCore {
             Some(view.content_hash),
             None,
         );
-        if safe {
+        if rechecked {
             self.schedule_tick(index);
         }
     }
@@ -1067,7 +1098,27 @@ impl UiCore {
         } else {
             return;
         }
+        // A setup view whose watch was refused asks for one again at its tick, and stays drawn:
+        // the re-read beside the new watch decides, as at any tick.
+        if session.setup && !session.safe && session.subscription.is_none() {
+            self.admit(index);
+            self.sessions[index].phase = Phase::Open;
+            return;
+        }
         self.read_render(index);
+    }
+
+    /// Opens a closed view again: a new generation, fresh backoffs, and a new admission.
+    fn reopen(&mut self, index: usize) {
+        self.halt(index, true);
+        let session = &mut self.sessions[index];
+        session.readmit = Readmit {
+            delay: READMIT_BACKOFF_MS,
+            ..Readmit::default()
+        };
+        session.rewatch_delay = READMIT_BACKOFF_MS;
+        session.generation += 1;
+        self.admit(index);
     }
 
     /// Unmounts a drawn view: its reads and controller end, a new generation draws `phase`.
@@ -1140,6 +1191,7 @@ impl UiCore {
                     continue;
                 }
                 session.acked = true;
+                session.rewatch_delay = READMIT_BACKOFF_MS;
                 if !session.setup && matches!(session.phase, Phase::Watching | Phase::Error) {
                     self.read_render(index);
                 }
@@ -1152,7 +1204,55 @@ impl UiCore {
                 session.phase = Phase::NotFound;
                 continue;
             }
-            if host || matches!(kind, "view.invalidated" | "view.unavailable" | "resync") {
+            if !host && kind == "view.unavailable" && session.setup {
+                // A setup view paints on its read alone (kn-dev spec p2/41 R28): it keeps its tree
+                // and asks for a watch again, with a read in place, after the session's backoff
+                // (500 ms, doubling to 10 s, reset by an ack), never at once.
+                session.subscription = None;
+                let delay = session.rewatch_delay;
+                session.rewatch_delay = (delay * 2).min(READMIT_BOUND_MS);
+                let cont = TimerCont::Rewatch {
+                    session: session.number,
+                    generation: session.generation,
+                };
+                let number = session.number;
+                self.io.timer(number, delay, cont);
+                continue;
+            }
+            if !host && kind == "view.unavailable" {
+                // The server cannot watch the view now: clear it, and watch again after the
+                // session's backoff, never at once (R40).
+                self.halt(index, true);
+                let session = &mut self.sessions[index];
+                session.generation += 1;
+                session.phase = Phase::Watching;
+                let delay = session.rewatch_delay;
+                session.rewatch_delay = (delay * 2).min(READMIT_BOUND_MS);
+                let cont = TimerCont::Rewatch {
+                    session: session.number,
+                    generation: session.generation,
+                };
+                let number = session.number;
+                self.io.timer(number, delay, cont);
+                continue;
+            }
+            let in_place = matches!(str_of(frame, "reason"), Some("refresh" | "resync"));
+            if !host
+                && kind == "view.invalidated"
+                && in_place
+                && session.setup
+                && session.phase == Phase::Open
+                && session.controller.is_some()
+            {
+                // A setup view re-reads in place on `refresh` or `resync` (kn-dev spec p2/41 R28):
+                // a new watch and a read with the tree drawn, as at a tick; a failed read keeps it
+                // within the bound (D10). `access` and every other reason unmount.
+                session.subscription = None;
+                self.admit(index);
+                self.sessions[index].phase = Phase::Open;
+                continue;
+            }
+            if host || matches!(kind, "view.invalidated" | "resync") {
                 self.halt(index, !host);
                 self.sessions[index].generation += 1;
                 self.admit(index);
@@ -1165,6 +1265,19 @@ impl UiCore {
         let Some(index) = self.sessions.iter().position(|s| s.id() == target) else {
             return;
         };
+        // A view that could not be drawn (`VIEW_UNAVAILABLE`) is opened again by its Retry, under a
+        // fresh watch (kn-dev spec p2/41 → Socket down or watch unavailable).
+        let session = &self.sessions[index];
+        if str_of(input, "node") == Some(ROOT)
+            && str_of(input, "name") == Some("$retry")
+            && input["payload"].get("source").is_none()
+            && session.phase == Phase::Error
+            && !session.local
+            && str_of(input, "generation") == Some(session.generation.to_string().as_str())
+        {
+            self.reopen(index);
+            return;
+        }
         let shared = Shared {
             catalog: &self.catalog,
             manifest: &self.manifest,
@@ -1506,7 +1619,11 @@ fn tree_of(session: &Session, shared: &Shared<'_>) -> Value {
                     "error".to_owned(),
                     object([
                         ("code", Value::from(code)),
-                        ("retryable", Value::Bool(false)),
+                        // A read that failed may answer next time; a local target's refusal is its own.
+                        (
+                            "retryable",
+                            Value::Bool(session.phase == Phase::Error && !session.local),
+                        ),
                     ]),
                 );
             }

@@ -32,11 +32,15 @@ it('renders the packaged columns and applies a filter using the API field name',
     },
   });
   const table = await screen.findByRole('table');
-  expect(
-    within(table)
-      .getAllByRole('columnheader')
-      .map((cell) => cell.textContent),
-  ).toEqual(['Changed at', 'Change', 'Type', 'Item id', 'Changed by (user id)', 'Fields']);
+  // Each column is a setup block whose code loads lazily on its first draw.
+  expect((await within(table).findAllByRole('columnheader')).map((cell) => cell.textContent)).toEqual([
+    'Changed at',
+    'Change',
+    'Type',
+    'Item id',
+    'Changed by (user id)',
+    'Fields',
+  ]);
   expect(
     within(table)
       .getAllByRole('cell')

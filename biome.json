@@ -32,6 +32,7 @@
       "!kn-shell/catalog/renderer-web.json",
       "!kn-shell/mfe/setup/src/blocks/compiled.json",
       "!kn-shell/src/views/compiled.json",
+      "!kn-shell/src/views/setup-compiled.json",
       "!kn-shell/test/fixtures/flow-corpus.v1.json"
     ]
   },

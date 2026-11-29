@@ -120,6 +120,12 @@ pub(crate) enum TimerCont {
     Readmit {
         session: u64,
     },
+    /// A watch the server answered `view.unavailable`: the next watch, after the session's
+    /// backoff (R40), in the generation that waits for it.
+    Rewatch {
+        session: u64,
+        generation: u64,
+    },
     /// A block's own delay (kn.tree's 800 ms before it stores its state).
     Block {
         controller: u64,

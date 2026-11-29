@@ -15,7 +15,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -46,17 +48,23 @@
                 "type": "array"
               }
             },
-            "required": ["configType"],
+            "required": [
+              "configType"
+            ],
             "type": "object"
           },
           "minItems": 1,
           "type": "array"
         }
       },
-      "required": ["sets"],
+      "required": [
+        "sets"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -71,7 +79,14 @@
       "additionalProperties": false,
       "properties": {
         "field": {
-          "enum": ["changedAt", "configType", "recordId", "operation", "actorId", "changedFields"],
+          "enum": [
+            "changedAt",
+            "configType",
+            "recordId",
+            "operation",
+            "actorId",
+            "changedFields"
+          ],
           "type": "string"
         },
         "label": {
@@ -79,10 +94,15 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["field"],
+      "required": [
+        "field"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
+    "role": "cell",
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -97,7 +117,13 @@
       "additionalProperties": false,
       "properties": {
         "field": {
-          "enum": ["configType", "recordId", "actorId", "since", "until"],
+          "enum": [
+            "configType",
+            "recordId",
+            "actorId",
+            "since",
+            "until"
+          ],
           "type": "string"
         },
         "label": {
@@ -105,10 +131,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["field"],
+      "required": [
+        "field"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -124,7 +154,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -140,7 +172,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -156,7 +190,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -172,7 +208,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -188,7 +226,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -204,7 +244,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -222,10 +264,14 @@
           "type": "string"
         }
       },
-      "required": ["recordsRoute"],
+      "required": [
+        "recordsRoute"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -247,10 +293,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -266,7 +316,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -282,13 +334,19 @@
       "properties": {
         "region": {
           "default": "setup",
-          "enum": ["setup", "user", "app"],
+          "enum": [
+            "setup",
+            "user",
+            "app"
+          ],
           "type": "string"
         }
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -308,14 +366,25 @@
         },
         "section": {
           "default": "summary",
-          "enum": ["summary", "props", "events", "slots", "testIds", "a11y"],
+          "enum": [
+            "summary",
+            "props",
+            "events",
+            "slots",
+            "testIds",
+            "a11y"
+          ],
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.1.0"
@@ -331,13 +400,21 @@
       "properties": {
         "pageSize": {
           "default": 25,
-          "enum": [1, 10, 25, 50, 100],
+          "enum": [
+            1,
+            10,
+            25,
+            50,
+            100
+          ],
           "type": "integer"
         }
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -366,7 +443,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -422,10 +501,16 @@
           "type": "string"
         }
       },
-      "required": ["configType", "listRoute", "recordRoute"],
+      "required": [
+        "configType",
+        "listRoute",
+        "recordRoute"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.2.0"
@@ -445,7 +530,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -471,14 +558,21 @@
         },
         "resource": {
           "default": "credentials",
-          "enum": ["credentials", "platform-credentials"],
+          "enum": [
+            "credentials",
+            "platform-credentials"
+          ],
           "type": "string"
         }
       },
-      "required": ["resource"],
+      "required": [
+        "resource"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -508,10 +602,14 @@
           "type": "string"
         }
       },
-      "required": ["configType"],
+      "required": [
+        "configType"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -533,10 +631,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["template"],
+      "required": [
+        "template"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -557,7 +659,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -577,7 +681,10 @@
         },
         "mode": {
           "default": "record",
-          "enum": ["record", "draft"],
+          "enum": [
+            "record",
+            "draft"
+          ],
           "type": "string"
         },
         "rules": {
@@ -587,7 +694,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -612,7 +721,10 @@
           "type": "string"
         },
         "mode": {
-          "enum": ["edit", "new"],
+          "enum": [
+            "edit",
+            "new"
+          ],
           "type": "string",
           "x-kn-bindable": true
         },
@@ -626,10 +738,14 @@
           "type": "string"
         }
       },
-      "required": ["flowRoute"],
+      "required": [
+        "flowRoute"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -660,10 +776,14 @@
           "type": "string"
         }
       },
-      "required": ["run"],
+      "required": [
+        "run"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -679,7 +799,10 @@
       "properties": {
         "mode": {
           "default": "record",
-          "enum": ["record", "draft"],
+          "enum": [
+            "record",
+            "draft"
+          ],
           "type": "string"
         },
         "profile": {
@@ -688,13 +811,19 @@
         },
         "scope": {
           "default": "system",
-          "enum": ["system", "object", "field"],
+          "enum": [
+            "system",
+            "object",
+            "field"
+          ],
           "type": "string"
         }
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -732,10 +861,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["scheduledJob"],
+      "required": [
+        "scheduledJob"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -755,7 +888,10 @@
         },
         "scope": {
           "default": "tenant",
-          "enum": ["tenant", "platform"],
+          "enum": [
+            "tenant",
+            "platform"
+          ],
           "type": "string"
         },
         "section": {
@@ -778,10 +914,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["section"],
+      "required": [
+        "section"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -815,10 +955,14 @@
           "type": "object"
         }
       },
-      "required": ["install"],
+      "required": [
+        "install"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -837,7 +981,11 @@
           "x-kn-bindable": true
         },
         "operation": {
-          "enum": ["install", "upgrade", "uninstall"],
+          "enum": [
+            "install",
+            "upgrade",
+            "uninstall"
+          ],
           "type": "string",
           "x-kn-bindable": true
         },
@@ -858,10 +1006,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["operation"],
+      "required": [
+        "operation"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -889,10 +1041,14 @@
           "type": "object"
         }
       },
-      "required": ["install"],
+      "required": [
+        "install"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -911,10 +1067,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["install"],
+      "required": [
+        "install"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -944,14 +1104,21 @@
           "type": "object"
         },
         "scope": {
-          "enum": ["tenant", "platform"],
+          "enum": [
+            "tenant",
+            "platform"
+          ],
           "type": "string"
         }
       },
-      "required": ["scope"],
+      "required": [
+        "scope"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -967,7 +1134,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -988,7 +1157,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1004,7 +1175,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1023,10 +1196,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["profile"],
+      "required": [
+        "profile"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1041,14 +1218,21 @@
       "additionalProperties": false,
       "properties": {
         "operation": {
-          "enum": ["set", "reset"],
+          "enum": [
+            "set",
+            "reset"
+          ],
           "type": "string"
         }
       },
-      "required": ["operation"],
+      "required": [
+        "operation"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1063,7 +1247,14 @@
       "additionalProperties": false,
       "properties": {
         "field": {
-          "enum": ["quota", "used", "limit", "status", "source", "actions"],
+          "enum": [
+            "quota",
+            "used",
+            "limit",
+            "status",
+            "source",
+            "actions"
+          ],
           "type": "string"
         },
         "label": {
@@ -1071,10 +1262,15 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["field"],
+      "required": [
+        "field"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
+    "role": "cell",
     "slots": [
       {
         "multiple": true,
@@ -1095,7 +1291,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1127,14 +1325,22 @@
         },
         "slot": {
           "default": "detail.page",
-          "enum": ["detail.page", "form.page"],
+          "enum": [
+            "detail.page",
+            "form.page"
+          ],
           "type": "string"
         }
       },
-      "required": ["collection", "editRoute"],
+      "required": [
+        "collection",
+        "editRoute"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1156,10 +1362,14 @@
           "type": "string"
         }
       },
-      "required": ["listRoute"],
+      "required": [
+        "listRoute"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1175,7 +1385,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1191,7 +1403,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1213,14 +1427,22 @@
             "additionalProperties": false,
             "properties": {
               "field": {
-                "enum": ["setting", "effective", "source", "override", "actions"],
+                "enum": [
+                  "setting",
+                  "effective",
+                  "source",
+                  "override",
+                  "actions"
+                ],
                 "type": "string"
               },
               "label": {
                 "type": "string"
               }
             },
-            "required": ["field"],
+            "required": [
+              "field"
+            ],
             "type": "object"
           },
           "minItems": 1,
@@ -1231,14 +1453,20 @@
             "additionalProperties": false,
             "properties": {
               "field": {
-                "enum": ["search", "category", "source"],
+                "enum": [
+                  "search",
+                  "category",
+                  "source"
+                ],
                 "type": "string"
               },
               "label": {
                 "type": "string"
               }
             },
-            "required": ["field"],
+            "required": [
+              "field"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -1249,7 +1477,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.1.0"
@@ -1272,10 +1502,14 @@
           "type": "string"
         }
       },
-      "required": ["homeRoute"],
+      "required": [
+        "homeRoute"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1291,7 +1525,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1313,7 +1549,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1342,19 +1580,30 @@
       "properties": {
         "layout": {
           "default": "sidebar",
-          "enum": ["sidebar", "bar"],
+          "enum": [
+            "sidebar",
+            "bar"
+          ],
           "type": "string"
         },
         "region": {
           "default": "setup",
-          "enum": ["setup", "user", "app"],
+          "enum": [
+            "setup",
+            "user",
+            "app"
+          ],
           "type": "string"
         }
       },
-      "required": ["region"],
+      "required": [
+        "region"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1377,7 +1626,11 @@
               },
               "filter": {
                 "additionalProperties": {
-                  "type": ["string", "number", "boolean"]
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 },
                 "type": "object"
               },
@@ -1385,17 +1638,24 @@
                 "type": "string"
               }
             },
-            "required": ["label", "collection"],
+            "required": [
+              "label",
+              "collection"
+            ],
             "type": "object"
           },
           "maxItems": 8,
           "type": "array"
         }
       },
-      "required": ["stats"],
+      "required": [
+        "stats"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1423,7 +1683,10 @@
                 "type": "string"
               }
             },
-            "required": ["label", "value"],
+            "required": [
+              "label",
+              "value"
+            ],
             "type": "object"
           },
           "maxItems": 4,
@@ -1431,10 +1694,15 @@
           "type": "array"
         }
       },
-      "required": ["label", "tabs"],
+      "required": [
+        "label",
+        "tabs"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1467,13 +1735,18 @@
       "properties": {
         "slot": {
           "default": "shell.header",
-          "enum": ["shell.header", "shell.overlay"],
+          "enum": [
+            "shell.header",
+            "shell.overlay"
+          ],
           "type": "string"
         }
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1489,7 +1762,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1520,7 +1795,9 @@
       },
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1536,7 +1813,9 @@
       "properties": {},
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1567,10 +1846,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["user"],
+      "required": [
+        "user"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1595,10 +1878,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["view"],
+      "required": [
+        "view"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1621,10 +1908,14 @@
           "type": "string"
         }
       },
-      "required": ["editRoute"],
+      "required": [
+        "editRoute"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1648,14 +1939,20 @@
           "type": "string"
         },
         "submit": {
-          "enum": ["core.collections.create"],
+          "enum": [
+            "core.collections.create"
+          ],
           "type": "string"
         }
       },
-      "required": ["submit"],
+      "required": [
+        "submit"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,
@@ -1682,10 +1979,14 @@
           "x-kn-bindable": true
         }
       },
-      "required": ["title"],
+      "required": [
+        "title"
+      ],
       "type": "object"
     },
-    "renderers": ["web"],
+    "renderers": [
+      "web"
+    ],
     "slots": [
       {
         "multiple": true,

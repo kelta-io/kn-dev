@@ -236,8 +236,12 @@ two intersect.
 - The core reads, admits, watches and re-admits the view (kn-dev spec p2/46 R37, R40): an app
   view waits for the ack, then reads its render; any closing event (`view.invalidated`,
   `view.denied`, `view.unavailable`, `resync`, a lost socket or token) clears the tree before any
-  repaint and re-admits under a fresh watch. A setup view reads beside its watch and is re-read
-  every `ui.manifest.recheck-seconds` (default 60, ceiling 300). The page only forwards frames
+  repaint and re-admits under a fresh watch (after `view.unavailable`, after a backoff). A setup
+  view reads beside its watch and is re-read every `ui.manifest.recheck-seconds` (default 60,
+  ceiling 300) with its tree in place; it keeps the tree through `view.unavailable`, `refresh` and
+  `resync` (kn-dev spec p2/41 R28). The provider gives the core the effective `client` settings as
+  the manifest's `settings` (`coreManifest`): the served manifest has none. A root `view-error`
+  offers Retry, which opens the view again. The page only forwards frames
   (`src/realtime/coreBridge.ts`) and draws the tree. A `404` (`VIEW_NOT_FOUND`) shows not-found;
   any other root error (`VIEW_UNAVAILABLE`: a refused render, no ack in time) shows `view-error`.
 - `RealtimeClient.watchView` runs each watch on one socket, under a fresh id; every outcome but

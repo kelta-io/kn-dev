@@ -98,6 +98,19 @@ function useRootStatus(store: TreeStore | null): string {
   return status;
 }
 
+/** How many `kn.outlet` nodes the drawn tree holds: the tree's own data, not what has rendered yet. */
+function outletNodes(store: TreeStore): number {
+  let count = 0;
+  const walk = (id: string): void => {
+    const node = store.node(id);
+    if (node === undefined) return;
+    if (node.key === 'kn.outlet') count += 1;
+    for (const ids of Object.values(node.slots)) ids.forEach(walk);
+  };
+  walk('$root');
+  return count;
+}
+
 /** One open of the chrome view, around the outlet. */
 function ChromeSession({
   opened,
@@ -105,7 +118,7 @@ function ChromeSession({
   onBroken,
 }: {
   /** The view was open before: a 404 now closes the screen, as a revocation must. */
-  readonly opened: boolean;
+  readonly opened: { readonly current: boolean };
   readonly onOpened: () => void;
   readonly onBroken: () => void;
 }): ReactNode {
@@ -115,15 +128,16 @@ function ChromeSession({
   const [outlets] = useState(createOutletRegistry);
   const [store, setStore] = useState<TreeStore | null>(null);
   const status = useRootStatus(store);
-  // After the ready tree's commit every rendered outlet has registered (layout effects run first).
+  // The ready tree holds exactly one outlet, or the chrome cannot hold the page. Counted in the
+  // tree, since a lazy block's chunk may still be loading when the root turns ready.
   useEffect(() => {
-    if (status !== 'ready') return;
+    if (status !== 'ready' || store === null) return;
     onOpened();
-    if (outlets.count() !== 1) onBroken();
-  }, [status, outlets, onOpened, onBroken]);
+    if (outletNodes(store) !== 1) onBroken();
+  }, [status, store, onOpened, onBroken]);
   const failed = useCallback(
     (failure: RootFailure): ReactNode =>
-      failure.code === 'VIEW_NOT_FOUND' && opened ? (
+      failure.code === 'VIEW_NOT_FOUND' && opened.current ? (
         <BareChromeFrame>
           <NotFound />
         </BareChromeFrame>
@@ -145,10 +159,10 @@ function ChromeSession({
   );
 }
 
-/** The fallback frame for a view that failed, which tells the host to open it again later. */
+/** A view that failed: tells the host, which draws the one fallback frame and opens it again later. */
 function FailedChrome({ onFailed }: { readonly onFailed: () => void }): ReactNode {
   useEffect(() => onFailed(), [onFailed]);
-  return <SetupFallbackFrame />;
+  return null;
 }
 
 export function SetupHost(): ReactNode {
@@ -191,12 +205,7 @@ export function SetupHost(): ReactNode {
     <>
       {broken ? <SetupFallbackFrame /> : null}
       <div hidden={broken} className="contents">
-        <ChromeSession
-          key={`${attempt}:${catalog.version}`}
-          opened={opened.current}
-          onOpened={onOpened}
-          onBroken={onBroken}
-        />
+        <ChromeSession key={`${attempt}:${catalog.version}`} opened={opened} onOpened={onOpened} onBroken={onBroken} />
       </div>
     </>
   );

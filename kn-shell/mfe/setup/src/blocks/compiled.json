@@ -102,6 +102,7 @@
     "renderers": [
       "web"
     ],
+    "role": "cell",
     "slots": [],
     "surface": "authoring",
     "version": "1.0.0"
@@ -1269,6 +1270,7 @@
     "renderers": [
       "web"
     ],
+    "role": "cell",
     "slots": [
       {
         "multiple": true,

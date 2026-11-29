@@ -42,14 +42,22 @@ in the settle loop until quiet.
   `navigate`, `submitForm` or `invoke` becomes an `inert` effect) and `sizeClass`.
 - **The manifest.** `UiCore::new` and the `manifest` input take a `GET /api/ui/manifest`
   document and flatten it (`core::runtime_manifest`: routes, settings, principal, theme,
-  messages); an already flat one stays as it is. The input `messages {messages}` replaces the
-  installed catalog, every open session re-resolves its `$message` copy, and a later manifest
-  keeps it.
+  messages); an already flat one stays as it is, keeping the installed `messages` unless it has
+  its own. The input `messages {messages}` replaces the installed catalog, every open session
+  re-resolves its `$message` copy, and a later manifest keeps it. `settings` holds the caller's
+  effective `client` settings, which the web host adds (the served manifest has none).
 - **Safe mode** (context `safeMode: true`, spec p2/41): a view reads
   `/api/ui/safe/views/{name}` with no watch, and a `timer` of `ui.manifest.recheck-seconds`
   (default 60, at most 300) reads it again with the tree in place. A `503`, a timeout or a network
   failure keeps the tree and backs off (500 ms, doubling, unjittered) within a 10 s bound that
   only a `200` clears.
+- **Watches** (spec p2/46 R40, p2/41 R28). An app view waits for its ack; `view.unavailable`
+  clears it and watches again after a backoff (500 ms, doubling to 10 s, reset by an ack). A setup
+  view reads beside its watch, re-reads every recheck tick with the tree in place, keeps its tree
+  on `view.unavailable` (it asks for a watch again, with a read in place, after the same backoff)
+  and re-reads in place on
+  `view.invalidated` `refresh` or `resync`; `access` and `view.denied` unmount. A root
+  `VIEW_UNAVAILABLE` (not a local target's) is `retryable`: `$retry` on `$root` opens the view again.
 - **Host-run effects.** `recordAction {session, node, key, record}` is `kn.record-detail`'s
   `action {key}` of a record action its model lists: the host runs its own dialog with the
   record as read; it has no answer (a write reaches the page through realtime). In a preview it

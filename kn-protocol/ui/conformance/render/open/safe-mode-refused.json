@@ -381,7 +381,7 @@
                 "node": {
                   "error": {
                     "code": "VIEW_UNAVAILABLE",
-                    "retryable": false
+                    "retryable": true
                   },
                   "id": "$root",
                   "kind": "root",
@@ -410,7 +410,7 @@
           "root": {
             "error": {
               "code": "VIEW_UNAVAILABLE",
-              "retryable": false
+              "retryable": true
             },
             "id": "$root",
             "kind": "root",

@@ -30,11 +30,15 @@ it('renders the saved column order, values, and actions according to the tenant 
     },
   });
   const table = await screen.findByRole('table');
-  expect(
-    within(table)
-      .getAllByRole('columnheader')
-      .map((cell) => cell.textContent),
-  ).toEqual(['Quota', 'Effective limit', 'Used', 'State', 'From', 'Actions']);
+  // Each column is a setup block whose code loads lazily on its first draw.
+  expect((await within(table).findAllByRole('columnheader')).map((cell) => cell.textContent)).toEqual([
+    'Quota',
+    'Effective limit',
+    'Used',
+    'State',
+    'From',
+    'Actions',
+  ]);
   const writable = within(table).getByRole('row', { name: /writable/ });
   expect(
     within(writable)

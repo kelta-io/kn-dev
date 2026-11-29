@@ -166,7 +166,7 @@
                 "path": "/error",
                 "value": {
                   "code": "VIEW_UNAVAILABLE",
-                  "retryable": false
+                  "retryable": true
                 }
               },
               {
@@ -201,7 +201,7 @@
             "status": "error",
             "error": {
               "code": "VIEW_UNAVAILABLE",
-              "retryable": false
+              "retryable": true
             },
             "slots": {
               "children": []

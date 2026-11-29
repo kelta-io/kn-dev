@@ -12,7 +12,8 @@ import { useShell } from '../shell/context.tsx';
 import setupContracts from '../views/setup-compiled.json' with { type: 'json' };
 import { withShellBlocks } from '../views/shellBlocks.tsx';
 
-type Contract = Omit<ViewRegistryEntry, 'Component' | 'role' | 'children'>;
+/** A setup block's compiled contract, with its table role from the bundle's `exposes.json`. */
+type Contract = Omit<ViewRegistryEntry, 'Component' | 'children'>;
 type Messages = Readonly<Record<string, string>>;
 
 /** A block as its bundle exposes it: its registry entry, and the messages it brings. */
@@ -33,11 +34,20 @@ export function setupRegistry(blocks: ViewBlockLoader, addMessages: (messages: M
   const entries = (setupContracts as unknown as readonly Contract[])
     .filter((contract) => blocks.kindOf(contract.key) === 'block')
     .map((contract): ViewRegistryEntry => {
-      const Loaded = lazy(async () => {
-        const loaded = (await blocks.load(contract.key)) as LoadedBlock;
-        if (loaded.messages !== undefined) addMessages(loaded.messages);
-        return { default: loaded.Component };
-      });
+      // `lazy` keeps a rejected load for good: a failed one is built again, so the node's retry
+      // loads the chunk anew.
+      const make = () =>
+        lazy(async () => {
+          try {
+            const loaded = (await blocks.load(contract.key)) as LoadedBlock;
+            if (loaded.messages !== undefined) addMessages(loaded.messages);
+            return { default: loaded.Component };
+          } catch (error) {
+            Loaded = make();
+            throw error;
+          }
+        });
+      let Loaded = make();
       return {
         ...contract,
         bundle: 'setup',
