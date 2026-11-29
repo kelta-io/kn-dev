@@ -1,0 +1,743 @@
+//! `UiCore` (kn-dev spec p2/46 R8–R19, R36–R43): sessions, the watch and admission of each view,
+//! the answers to effects, renderer events and realtime frames, and one patch per session per
+//! call.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+
+use crate::admission::{ServedCatalog, refusals};
+use crate::check::{limits_of, source_refs, Limits};
+use crate::controller::{Controller, Env};
+use crate::daterange::view_time_zone;
+use crate::diff::diff_node;
+use crate::io::{ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, Request, TimerCont};
+use crate::json::{as_f64, empty_object, members, object, str_of};
+use crate::project::{STATE_INPUTS, project};
+
+const ROOT: &str = "$root";
+
+/// What one `handle` call answers: at most one patch per session, then the effects in order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Output {
+    /// `render-patch.v1` documents.
+    pub patches: Vec<Value>,
+    /// `core-effect.v1` documents.
+    pub effects: Vec<Value>,
+}
+
+impl Output {
+    /// The output as one JSON document, `{patches, effects}`.
+    pub fn to_json(&self) -> Value {
+        object([("patches", Value::Array(self.patches.clone())), ("effects", Value::Array(self.effects.clone()))])
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Watching,
+    Reading,
+    Open,
+    NotFound,
+    Error,
+}
+
+struct Admitted {
+    name: String,
+    content_hash: String,
+}
+
+struct Session {
+    number: u64,
+    view: String,
+    params: Map<String, Value>,
+    setup: bool,
+    preview: bool,
+    generation: u64,
+    phase: Phase,
+    subscription: Option<String>,
+    acked: bool,
+    admitted: Option<Admitted>,
+    controller: Option<Controller>,
+    shown: bool,
+    holds: BTreeMap<String, Vec<String>>,
+    tree: Option<Value>,
+}
+
+impl Session {
+    fn id(&self) -> String {
+        format!("s{}", self.number)
+    }
+}
+
+/// The shared UI core: metadata plus data in, a platform-neutral render tree out. Sans-I/O: every
+/// request, timer and message is an effect the host carries out and answers.
+pub struct UiCore {
+    catalog: BTreeMap<String, Value>,
+    served: ServedCatalog,
+    manifest: Value,
+    context: Value,
+    time_zone: String,
+    week_start: i64,
+    now: String,
+    io: Io,
+    sessions: Vec<Session>,
+    next_session: u64,
+}
+
+struct Shared<'a> {
+    catalog: &'a BTreeMap<String, Value>,
+    manifest: &'a Value,
+    context: &'a Value,
+    time_zone: &'a str,
+    week_start: i64,
+    now: &'a str,
+}
+
+impl Shared<'_> {
+    fn env(&self) -> Env<'_> {
+        Env {
+            catalog: self.catalog,
+            manifest: self.manifest,
+            now: self.now,
+            time_zone: self.time_zone,
+            week_start: self.week_start,
+            slug: str_of(self.context, "slug").unwrap_or_default(),
+        }
+    }
+
+    fn renderer(&self) -> &str {
+        str_of(self.context, "renderer").unwrap_or_default()
+    }
+}
+
+fn controller_of(sessions: &mut [Session], id: u64) -> Option<&mut Controller> {
+    sessions.iter_mut().find_map(|session| session.controller.as_mut().filter(|controller| controller.id == id))
+}
+
+impl UiCore {
+    /// A core for one catalog (the compiled component table), one UI manifest and the host's
+    /// context (R10).
+    pub fn new(catalog: &Value, manifest: Value, context: Value) -> Self {
+        let catalog = catalog
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some((str_of(entry, "key")?.to_owned(), entry.clone())))
+            .collect();
+        let served = ServedCatalog::new(&catalog);
+        let mut core = Self {
+            catalog,
+            served,
+            manifest,
+            context: Value::Null,
+            time_zone: String::new(),
+            week_start: 1,
+            now: String::new(),
+            io: Io::default(),
+            sessions: Vec::new(),
+            next_session: 0,
+        };
+        core.set_context(context);
+        core
+    }
+
+    fn set_context(&mut self, context: Value) {
+        self.time_zone = view_time_zone(&[None, str_of(&context, "timeZone")]);
+        self.week_start = context
+            .get("weekStart")
+            .and_then(Value::as_i64)
+            .filter(|day| (1..=7).contains(day))
+            .unwrap_or(1);
+        self.now = str_of(&context, "now").unwrap_or_default().to_owned();
+        self.context = context;
+    }
+
+    /// The session's current tree (`render-tree.v1`), as last sent.
+    pub fn tree(&self, session: &str) -> Option<&Value> {
+        self.sessions.iter().find(|s| s.id() == session).and_then(|s| s.tree.as_ref())
+    }
+
+    /// One input (`core-input.v1`) at `now`: the patches and effects it causes.
+    pub fn handle(&mut self, input: &Value, now: Option<&str>) -> Output {
+        self.now = now.map_or_else(|| str_of(&self.context, "now").unwrap_or_default().to_owned(), str::to_owned);
+        self.io.effects.clear();
+        let before: BTreeMap<u64, u64> = self.sessions.iter().map(|s| (s.number, s.generation)).collect();
+        self.apply(input);
+        self.settle();
+        let mut patches = Vec::new();
+        let shared = Shared {
+            catalog: &self.catalog,
+            manifest: &self.manifest,
+            context: &self.context,
+            time_zone: &self.time_zone,
+            week_start: self.week_start,
+            now: &self.now,
+        };
+        for session in &mut self.sessions {
+            let tree = tree_of(session, &shared);
+            let mut ops = Vec::new();
+            let mut view = None;
+            match (&session.tree, before.get(&session.number)) {
+                (Some(old), Some(generation)) if *generation == session.generation => {
+                    diff_node(&old["root"], &tree["root"], &mut ops);
+                }
+                _ => {
+                    ops.push(object([("op", Value::from("replace")), ("id", Value::from(ROOT)), ("node", tree["root"].clone())]));
+                    view = Some(tree["view"].clone());
+                }
+            }
+            if !ops.is_empty() {
+                let mut patch = object([
+                    ("session", Value::from(session.id())),
+                    ("generation", Value::from(session.generation.to_string())),
+                    ("ops", Value::Array(ops)),
+                ]);
+                if let (Some(view), Some(map)) = (view, patch.as_object_mut()) {
+                    map.insert("view".to_owned(), view);
+                }
+                patches.push(patch);
+            }
+            session.tree = Some(tree);
+        }
+        Output { patches, effects: std::mem::take(&mut self.io.effects) }
+    }
+
+    fn apply(&mut self, input: &Value) {
+        match str_of(input, "kind") {
+            Some("open") => self.open(input),
+            Some("answer") => {
+                let id = str_of(input, "id").and_then(|id| id.strip_prefix('e')).and_then(|n| n.parse::<u64>().ok());
+                if let Some(id) = id {
+                    self.answer(id, input.get("result").unwrap_or(&Value::Null));
+                }
+            }
+            Some("event") => self.event(input),
+            Some("realtime") => self.realtime(input.get("frame").unwrap_or(&Value::Null)),
+            Some("close") => {
+                let target = str_of(input, "session").unwrap_or_default().to_owned();
+                if let Some(index) = self.sessions.iter().position(|s| s.id() == target) {
+                    self.halt(index, true);
+                    self.sessions.remove(index);
+                }
+            }
+            Some("context") => {
+                if let Some(context) = input.get("context").filter(|c| c.is_object()) {
+                    self.set_context(context.clone());
+                    for index in 0..self.sessions.len() {
+                        self.touch(index);
+                    }
+                }
+            }
+            Some("manifest") => {
+                if let Some(document) = input.get("document").filter(|d| d.is_object()) {
+                    self.manifest = document.clone();
+                    for index in 0..self.sessions.len() {
+                        self.touch(index);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The session's controller reconciles against changed host values.
+    fn touch(&mut self, index: usize) {
+        if let Some(controller) = self.sessions[index].controller.as_mut() {
+            controller.touched(&mut self.io);
+        }
+    }
+
+    fn open(&mut self, input: &Value) {
+        let target = input.get("target").unwrap_or(&Value::Null);
+        self.next_session += 1;
+        let view = str_of(target, "view");
+        let session = Session {
+            number: self.next_session,
+            view: view.unwrap_or_default().to_owned(),
+            params: target.get("params").and_then(Value::as_object).cloned().unwrap_or_default(),
+            setup: str_of(input, "area") == Some("setup"),
+            preview: input.get("preview") == Some(&Value::Bool(true)),
+            generation: 1,
+            phase: if view.is_some() { Phase::Watching } else { Phase::NotFound },
+            subscription: None,
+            acked: false,
+            admitted: None,
+            controller: None,
+            shown: false,
+            holds: BTreeMap::new(),
+            tree: None,
+        };
+        self.sessions.push(session);
+        if view.is_some() {
+            self.admit(self.sessions.len() - 1);
+        }
+    }
+
+    /// A fresh watch; an app view reads its render after the ack, a setup one at once.
+    fn admit(&mut self, index: usize) {
+        let uuid = self.io.uuid();
+        let session = &mut self.sessions[index];
+        session.subscription = Some(uuid.clone());
+        session.acked = false;
+        session.phase = Phase::Watching;
+        let frame = object([
+            ("type", Value::from("view.subscribe")),
+            ("subscriptionId", Value::from(uuid)),
+            ("view", Value::from(session.view.as_str())),
+        ]);
+        self.io.push(object([("kind", Value::from("realtime.send")), ("frame", frame)]));
+        if session.setup {
+            self.read_render(index);
+            return;
+        }
+        let cont = TimerCont::Ack { session: session.number, generation: session.generation };
+        self.io.timer(session.number, ACK_TIMEOUT_MS, cont);
+    }
+
+    fn read_render(&mut self, index: usize) {
+        let session = &mut self.sessions[index];
+        session.phase = Phase::Reading;
+        let request = Request::get(format!("/api/ui-views/{}/render", session.view), Vec::new(), REQUEST_TIMEOUT_MS);
+        let cont = HttpCont::Render { session: session.number, generation: session.generation };
+        self.io.http(session.number, request, cont);
+    }
+
+    fn end_watch(&mut self, index: usize) {
+        if let Some(subscription) = self.sessions[index].subscription.take() {
+            let frame = object([("type", Value::from("view.unsubscribe")), ("subscriptionId", Value::from(subscription))]);
+            self.io.push(object([("kind", Value::from("realtime.send")), ("frame", frame)]));
+        }
+    }
+
+    fn fail(&mut self, index: usize, phase: Phase) {
+        self.end_watch(index);
+        self.sessions[index].phase = phase;
+    }
+
+    /// Ends the session's generation: its watch, its reads and its tree.
+    fn halt(&mut self, index: usize, unsubscribe: bool) {
+        if unsubscribe {
+            self.end_watch(index);
+        } else {
+            self.sessions[index].subscription = None;
+        }
+        let session = &mut self.sessions[index];
+        let holds = std::mem::take(&mut session.holds);
+        if let Some(mut controller) = session.controller.take() {
+            for names in holds.values() {
+                controller.release(&mut self.io, names);
+            }
+            controller.stop(&mut self.io);
+        }
+        session.admitted = None;
+        session.shown = false;
+        let number = session.number;
+        let ids: Vec<u64> = self
+            .io
+            .pending
+            .iter()
+            .filter(|(_, pending)| pending.session == number && !matches!(pending.kind, PendingKind::Timer(_)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            self.io.cancel(id);
+        }
+    }
+
+    fn index_of(&self, number: u64) -> Option<usize> {
+        self.sessions.iter().position(|session| session.number == number)
+    }
+
+    fn answer(&mut self, id: u64, result: &Value) {
+        // A late answer to a cancelled or unknown id is dropped (R12).
+        let Some(pending) = self.io.pending.remove(&id) else { return };
+        match pending.kind {
+            PendingKind::Http(cont) => {
+                let reply = reply_of(result);
+                if matches!(reply, Reply::Answer { status: 401, .. }) {
+                    self.sign_out();
+                    return;
+                }
+                self.http_answered(cont, &reply);
+            }
+            PendingKind::Confirm { controller, run, record, input } => {
+                self.io.confirm_open = false;
+                let yes = result.get("confirmed") == Some(&Value::Bool(true));
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.confirmed(&mut self.io, run, yes, record, input);
+                }
+            }
+            PendingKind::Timer(TimerCont::Ack { session, generation }) => {
+                if let Some(index) = self.index_of(session) {
+                    let session = &mut self.sessions[index];
+                    if session.generation == generation && session.phase == Phase::Watching {
+                        session.phase = Phase::Error;
+                    }
+                }
+            }
+            PendingKind::Timer(TimerCont::Guard { http }) => {
+                if let Some(guarded) = self.io.pending.remove(&http) {
+                    self.io.push_cancel(http);
+                    if let PendingKind::Http(cont) = guarded.kind {
+                        self.http_answered(cont, &Reply::Failed(Failure::Timeout));
+                    }
+                }
+            }
+        }
+    }
+
+    fn http_answered(&mut self, cont: HttpCont, reply: &Reply) {
+        match cont {
+            HttpCont::Render { session, generation } => self.render_answered(session, generation, reply),
+            HttpCont::Source { controller, serial } => {
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.source_answered(&mut self.io, serial, reply);
+                }
+            }
+            HttpCont::LoadMore { controller, serial, module } => {
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.page_answered(&mut self.io, serial, module.is_some(), reply);
+                }
+            }
+            HttpCont::Adapter { controller, run, step } => {
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.adapter_answered(&mut self.io, run, step, reply);
+                }
+            }
+        }
+    }
+
+    fn render_answered(&mut self, number: u64, generation: u64, reply: &Reply) {
+        let Some(index) = self.index_of(number) else { return };
+        if self.sessions[index].generation != generation {
+            return;
+        }
+        let Some(body) = reply.ok_body() else {
+            if matches!(reply, Reply::Failed(Failure::Cancelled)) {
+                return;
+            }
+            let phase = if reply.error_status() == Some(404) { Phase::NotFound } else { Phase::Error };
+            self.fail(index, phase);
+            return;
+        };
+        let Some(view) = admitted_view(body, &self.sessions[index].view, &self.served) else {
+            self.fail(index, Phase::Error);
+            return;
+        };
+        let shared = Shared {
+            catalog: &self.catalog,
+            manifest: &self.manifest,
+            context: &self.context,
+            time_zone: &self.time_zone,
+            week_start: self.week_start,
+            now: &self.now,
+        };
+        let env = shared.env();
+        let session = &mut self.sessions[index];
+        session.phase = Phase::Open;
+        session.admitted = Some(Admitted { name: session.view.clone(), content_hash: view.content_hash });
+        let mut controller =
+            Controller::new(&mut self.io, number, view.definition, view.limits, session.params.clone(), session.preview, &env);
+        controller.start(&mut self.io);
+        session.controller = Some(controller);
+    }
+
+    /// R43: an answered `401` ends every session; nothing is retried.
+    fn sign_out(&mut self) {
+        for index in 0..self.sessions.len() {
+            self.halt(index, false);
+        }
+        self.sessions.clear();
+        self.io.push(object([("kind", Value::from("signedOut"))]));
+    }
+
+    fn realtime(&mut self, frame: &Value) {
+        let kind = str_of(frame, "type").unwrap_or_default();
+        let host = kind == "disconnected" || kind == "credentialsLost";
+        for index in 0..self.sessions.len() {
+            let session = &mut self.sessions[index];
+            let ours = session.subscription.is_some() && frame.get("subscriptionId").and_then(Value::as_str) == session.subscription.as_deref();
+            if !host && !ours {
+                continue;
+            }
+            if kind == "view.subscribed" {
+                if session.acked {
+                    continue;
+                }
+                session.acked = true;
+                if !session.setup && matches!(session.phase, Phase::Watching | Phase::Error) {
+                    self.read_render(index);
+                }
+                continue;
+            }
+            if kind == "view.denied" {
+                self.halt(index, !host);
+                let session = &mut self.sessions[index];
+                session.generation += 1;
+                session.phase = Phase::NotFound;
+                continue;
+            }
+            if host || matches!(kind, "view.invalidated" | "view.unavailable" | "resync") {
+                self.halt(index, !host);
+                self.sessions[index].generation += 1;
+                self.admit(index);
+            }
+        }
+    }
+
+    fn event(&mut self, input: &Value) {
+        let target = str_of(input, "session").unwrap_or_default();
+        let Some(index) = self.sessions.iter().position(|s| s.id() == target) else { return };
+        let shared = Shared {
+            catalog: &self.catalog,
+            manifest: &self.manifest,
+            context: &self.context,
+            time_zone: &self.time_zone,
+            week_start: self.week_start,
+            now: &self.now,
+        };
+        let env = shared.env();
+        let io = &mut self.io;
+        let session = &mut self.sessions[index];
+        if str_of(input, "generation") != Some(session.generation.to_string().as_str()) {
+            return;
+        }
+        let Some(controller) = session.controller.as_mut() else { return };
+        let id = str_of(input, "node").unwrap_or_default();
+        let name = str_of(input, "name").unwrap_or_default();
+        let payload = input.get("payload").cloned().unwrap_or_else(empty_object);
+        if id == ROOT {
+            if let (true, Some(source)) = (name == "$retry", str_of(&payload, "source")) {
+                controller.retry_source(io, source);
+            }
+            return;
+        }
+        let Some(shaped) = session.tree.as_ref().and_then(|tree| find_node(&tree["root"], id)).cloned() else { return };
+        let Some(definition) = controller.node(id).cloned() else { return };
+        match name {
+            "$retry" => {
+                if str_of(&shaped, "status") == Some("error") {
+                    for source in controller.sources_of(&definition) {
+                        controller.retry_source(io, &source);
+                    }
+                } else if shaped.get("failure").is_some() {
+                    controller.retry_action(io, &env, id);
+                }
+                return;
+            }
+            "$dismiss" => return controller.dismiss_failure(io, id),
+            "$close" => return controller.close_dialog(io, id),
+            _ => {}
+        }
+        if str_of(&shaped, "status") != Some("ready") || str_of(&definition, "kind") != Some("component") {
+            return;
+        }
+        let key = str_of(&definition, "type").unwrap_or_default();
+        if name == "change" && STATE_INPUTS.contains(&key) {
+            if let (Some(state), Some(value)) = (shaped["props"].get("state").and_then(Value::as_str), payload.get("value")) {
+                controller.write_state(io, state, value.clone());
+            }
+            return;
+        }
+        if name == "loadMore" {
+            let names = env.catalog.get(key).map(|entry| source_refs(&definition, entry, controller.source_map())).unwrap_or_default();
+            for source in names {
+                controller.load_more(io, &env, &source);
+            }
+            return;
+        }
+        if definition.get("events").and_then(|events| events.get(name)).is_some() {
+            controller.dispatch(io, &env, id, name);
+        }
+    }
+
+    /// Runs what the last input set going, until nothing moves: queued work, the holds of mounted
+    /// nodes, and the first tree once every control source has answered or failed (R37).
+    fn settle(&mut self) {
+        let shared = Shared {
+            catalog: &self.catalog,
+            manifest: &self.manifest,
+            context: &self.context,
+            time_zone: &self.time_zone,
+            week_start: self.week_start,
+            now: &self.now,
+        };
+        let env = shared.env();
+        let io = &mut self.io;
+        for _ in 0..200 {
+            while let Some(job) = io.jobs.pop_front() {
+                match job {
+                    Job::Reconcile { controller } => {
+                        if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                            controller.reconcile(io, &env);
+                        }
+                    }
+                    Job::Resume { controller, run, outcome } => {
+                        if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                            controller.resume(io, &env, run, outcome);
+                        }
+                    }
+                    Job::ReadFailed { controller, serial, module } => {
+                        if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                            controller.read_failed(io, serial, module);
+                        }
+                    }
+                    Job::PageFailed { controller, serial } => {
+                        if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                            controller.page_failed(io, serial);
+                        }
+                    }
+                }
+            }
+            let mut moved = false;
+            for session in &mut self.sessions {
+                let Some(controller) = session.controller.as_mut() else { continue };
+                let projection = project(controller, &env, shared.renderer(), session.setup);
+                let stale: Vec<String> = session
+                    .holds
+                    .iter()
+                    .filter(|(id, names)| projection.holds.get(*id) != Some(*names))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for id in stale {
+                    if let Some(names) = session.holds.remove(&id) {
+                        controller.release(io, &names);
+                        moved = true;
+                    }
+                }
+                for (id, names) in projection.holds {
+                    if !session.holds.contains_key(&id) {
+                        controller.hold(io, &names);
+                        session.holds.insert(id, names);
+                        moved = true;
+                    }
+                }
+                if !session.shown && controller.controls_settled() {
+                    session.shown = true;
+                    session.generation += 1;
+                    moved = true;
+                }
+            }
+            if !moved && io.jobs.is_empty() {
+                return;
+            }
+        }
+    }
+}
+
+fn tree_of(session: &Session, shared: &Shared<'_>) -> Value {
+    let view = match (&session.admitted, session.shown) {
+        (Some(admitted), true) => object([
+            ("name", Value::from(admitted.name.as_str())),
+            ("contentHash", Value::from(admitted.content_hash.as_str())),
+        ]),
+        _ => object([("name", Value::Null), ("contentHash", Value::Null)]),
+    };
+    let root = |status: &str, children: Vec<Value>, control_errors: Vec<Value>| {
+        object([
+            ("id", Value::from(ROOT)),
+            ("kind", Value::from("root")),
+            ("status", Value::from(status)),
+            ("slots", object([("children", Value::Array(children))])),
+            ("model", object([("controlErrors", Value::Array(control_errors))])),
+            ("testId", Value::from("view-runtime")),
+        ])
+    };
+    let root = match (session.phase, &session.controller) {
+        (Phase::NotFound | Phase::Error, _) => {
+            let mut root = root("error", Vec::new(), Vec::new());
+            let code = if session.phase == Phase::NotFound { "VIEW_NOT_FOUND" } else { "VIEW_UNAVAILABLE" };
+            if let Some(map) = root.as_object_mut() {
+                map.insert("error".to_owned(), object([("code", Value::from(code)), ("retryable", Value::Bool(false))]));
+            }
+            root
+        }
+        (_, Some(controller)) if session.shown => {
+            let env = shared.env();
+            let projection = project(controller, &env, shared.renderer(), session.setup);
+            let errors = controller.failed_controls().into_iter().map(Value::String).collect();
+            root("ready", projection.children, errors)
+        }
+        _ => root("pending", Vec::new(), Vec::new()),
+    };
+    object([
+        ("contractVersion", Value::from(1)),
+        ("session", Value::from(session.id())),
+        ("generation", Value::from(session.generation.to_string())),
+        ("view", view),
+        ("root", root),
+    ])
+}
+
+fn find_node<'a>(node: &'a Value, id: &str) -> Option<&'a Value> {
+    if str_of(node, "id") == Some(id) {
+        return Some(node);
+    }
+    members(node.get("slots"))
+        .flat_map(|(_, children)| children.as_array().into_iter().flatten())
+        .find_map(|child| find_node(child, id))
+}
+
+fn reply_of(result: &Value) -> Reply {
+    if let Some(failure) = str_of(result, "failure") {
+        return Reply::Failed(match failure {
+            "cancelled" => Failure::Cancelled,
+            "timeout" => Failure::Timeout,
+            _ => Failure::Network,
+        });
+    }
+    Reply::Answer {
+        status: as_f64(result.get("status").unwrap_or(&Value::Null)).map_or(0, |status| status as u64),
+        headers: result.get("headers").and_then(Value::as_object).cloned().unwrap_or_default(),
+        body: result.get("body").cloned(),
+    }
+}
+
+struct AdmittedView {
+    content_hash: String,
+    definition: Value,
+    limits: Limits,
+}
+
+const MAX_COUNTER: &str = "9223372036854775807";
+
+fn counter(value: Option<&Value>, zero: bool) -> bool {
+    let Some(text) = value.and_then(Value::as_str) else { return false };
+    let digits = text.len() <= 19 && !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let form = if text == "0" { zero } else { !text.starts_with('0') };
+    digits && form && (text.len() < MAX_COUNTER.len() || text <= MAX_COUNTER)
+}
+
+/// The checked render document's parts (`viewRenderProblems`): its envelope, its stamp, its
+/// limits, then the definition against the structure checks and those limits.
+fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option<AdmittedView> {
+    let data = document.get("data").filter(|data| data.is_object())?;
+    let attributes = data.get("attributes").filter(|a| a.is_object())?;
+    let meta = data.get("meta").filter(|m| m.is_object())?;
+    if str_of(data, "type") != Some("view-renders") || str_of(data, "id") != Some(name) {
+        return None;
+    }
+    if attributes.get("contractVersion").and_then(Value::as_f64) != Some(1.0) {
+        return None;
+    }
+    let hash = str_of(attributes, "contentHash")?;
+    let area = str_of(attributes, "area");
+    let hash_ok = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let stamp = meta.get("viewStamp").filter(|s| s.is_object())?;
+    let stamp_ok = counter(stamp.get("authzRevision"), true)
+        && counter(stamp.get("catalogGeneration"), false)
+        && counter(stamp.get("limitGeneration"), false)
+        && counter(stamp.get("globalGeneration"), false)
+        && stamp.get("subjectId").is_some_and(Value::is_string)
+        && stamp.get("tenantId").is_some_and(Value::is_string);
+    if !matches!(area, Some("app" | "setup")) || !hash_ok || !stamp_ok {
+        return None;
+    }
+    let limits = limits_of(meta.get("effectiveLimits")?)?;
+    let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
+    if !refusals(&definition, area.unwrap_or_default(), served, &limits).is_empty() {
+        return None;
+    }
+    Some(AdmittedView { content_hash: hash.to_owned(), definition, limits })
+}

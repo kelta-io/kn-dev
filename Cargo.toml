@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-observability/crates/*", "kn-files/crates/*", "kn-mcp/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
+members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-observability/crates/*", "kn-files/crates/*", "kn-mcp/crates/*", "kn-ui-core/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
 exclude = ["spikes", "gate0", "kn-sdk-rust/crates/kn-js-engine", "kn-core/crates/core-wasm/tests/guest", "kn-core/crates/core-wasm/tests/render-guest", "kn-core/crates/documents-render"]
 
 [workspace.package]

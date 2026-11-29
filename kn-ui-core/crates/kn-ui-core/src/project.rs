@@ -1,0 +1,397 @@
+//! The projection (kn-dev spec p2/46 R20–R27): the mounted view as `render-tree.v1` nodes, and
+//! what each mounted node holds (its consumer sources).
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+
+use crate::check::{compatible, contract_broken, is_authoring, source_refs, source_refs_broken, state_refs_broken};
+use crate::controller::{Controller, Env, Resolved};
+use crate::json::{is_binding, is_user_token, members, object, str_of, text_of};
+use crate::values::value_problem;
+
+/// The keys whose `change` event writes the view state entry their `state` prop names.
+pub(crate) const STATE_INPUTS: [&str; 3] = ["kn.text-input", "kn.choice-input", "kn.record-input"];
+/// Props the core resolves into the model instead (R24).
+const DEFERRED: [(&str, &str); 1] = [("kn.stat", "compare")];
+
+pub(crate) struct Projection {
+    pub(crate) children: Vec<Value>,
+    pub(crate) holds: BTreeMap<String, Vec<String>>,
+}
+
+struct Context<'a, 'b> {
+    controller: &'a Controller,
+    env: &'a Env<'b>,
+    renderer: &'a str,
+    setup: bool,
+    holds: BTreeMap<String, Vec<String>>,
+}
+
+/// `toRenderTree`: the top-level nodes, as `$root`'s `children`.
+pub(crate) fn project(controller: &Controller, env: &Env<'_>, renderer: &str, setup: bool) -> Projection {
+    let mut context = Context { controller, env, renderer, setup, holds: BTreeMap::new() };
+    let nodes = controller.top_nodes();
+    let children = node_list(&nodes, &mut context);
+    Projection { children, holds: context.holds }
+}
+
+fn node_list(nodes: &[Value], context: &mut Context<'_, '_>) -> Vec<Value> {
+    nodes.iter().filter_map(|node| node_of(node, context)).collect()
+}
+
+fn test_id(node: &Value) -> Value {
+    Value::from(format!("view-node-{}", str_of(node, "id").unwrap_or_default()))
+}
+
+fn bare(node: &Value, status: &str, error: Option<Value>, role: &str) -> Value {
+    let id = node.get("id").cloned().unwrap_or(Value::Null);
+    let mut out = if str_of(node, "kind") == Some("text") {
+        object([
+            ("id", id),
+            ("kind", Value::from("text")),
+            ("status", Value::from(status)),
+            ("text", Value::from("")),
+            ("testId", test_id(node)),
+        ])
+    } else {
+        let a11y = if role == "unsupported" {
+            object([("role", Value::from(role)), ("label", node.get("type").cloned().unwrap_or(Value::Null)), ("traits", Value::Array(Vec::new()))])
+        } else {
+            object([("role", Value::from(role)), ("traits", Value::Array(Vec::new()))])
+        };
+        object([
+            ("id", id),
+            ("kind", Value::from("component")),
+            ("key", node.get("type").cloned().unwrap_or(Value::Null)),
+            ("version", node.get("componentVersion").cloned().unwrap_or(Value::Null)),
+            ("status", Value::from(status)),
+            ("props", Value::Object(Map::new())),
+            ("slots", Value::Object(Map::new())),
+            ("events", event_names(node)),
+            ("busy", Value::Bool(false)),
+            ("a11y", a11y),
+            ("testId", test_id(node)),
+        ])
+    };
+    if let (Some(error), Some(map)) = (error, out.as_object_mut()) {
+        map.insert("error".to_owned(), error);
+    }
+    out
+}
+
+fn event_names(node: &Value) -> Value {
+    Value::Array(members(node.get("events")).map(|(name, _)| Value::from(name.as_str())).collect())
+}
+
+fn error(code: &str, retryable: bool) -> Value {
+    object([("code", Value::from(code)), ("retryable", Value::Bool(retryable))])
+}
+
+fn source_error(controller: &Controller, node: &Value) -> Value {
+    let denied = controller.sources_of(node).iter().any(|name| controller.denied(name));
+    error(if denied { "VIEW_SOURCE_DENIED" } else { "VIEW_SOURCE_FAILED" }, true)
+}
+
+/// The entry a node renders with, when it is usable here.
+fn usable_entry<'a>(node: &Value, context: &Context<'a, '_>) -> Option<&'a Value> {
+    let entry = context.env.catalog.get(str_of(node, "type")?)?;
+    if !compatible(str_of(entry, "version").unwrap_or_default(), node.get("componentVersion")) {
+        return None;
+    }
+    if is_authoring(entry) && !context.setup {
+        return None;
+    }
+    // R26: a key whose renderers lack the session's renderer is unsupported.
+    if let Some(renderers) = entry.get("renderers").and_then(Value::as_array) {
+        if !renderers.iter().any(|renderer| renderer == context.renderer) {
+            return None;
+        }
+    }
+    Some(entry)
+}
+
+fn role_of(entry: &Value) -> String {
+    entry.get("a11y").and_then(|a11y| a11y.get("pattern")).and_then(Value::as_str).unwrap_or("none").to_owned()
+}
+
+enum Value3 {
+    Value(Option<Value>),
+    Pending,
+    Error,
+}
+
+/// `resolveValue`: every binding a prop schema allows, resolved.
+fn resolve_value(context: &Context<'_, '_>, schema: &Value, value: &Value) -> Value3 {
+    if is_user_token(value) {
+        return Value3::Value(Some(value.clone()));
+    }
+    if is_binding(value) {
+        return match context.controller.resolve(value, context.env) {
+            Resolved::Value(value) => Value3::Value(Some(value)),
+            Resolved::Missing => Value3::Value(None),
+            Resolved::Pending => Value3::Pending,
+            Resolved::Error => Value3::Error,
+        };
+    }
+    match value {
+        Value::Array(items) => {
+            let inner = schema.get("items").cloned().unwrap_or_else(|| Value::Object(Map::new()));
+            let mut out = Vec::new();
+            for item in items {
+                match resolve_value(context, &inner, item) {
+                    Value3::Value(resolved) => out.push(resolved.unwrap_or(Value::Null)),
+                    other => return other,
+                }
+            }
+            Value3::Value(Some(Value::Array(out)))
+        }
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (name, member) in map {
+                let inner = schema
+                    .get("properties")
+                    .and_then(|properties| properties.get(name))
+                    .or_else(|| schema.get("additionalProperties"))
+                    .filter(|inner| inner.is_object())
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Map::new()));
+                match resolve_value(context, &inner, member) {
+                    Value3::Value(Some(resolved)) => {
+                        out.insert(name.clone(), resolved);
+                    }
+                    Value3::Value(None) => {}
+                    other => return other,
+                }
+            }
+            Value3::Value(Some(Value::Object(out)))
+        }
+        other => Value3::Value(Some(other.clone())),
+    }
+}
+
+enum Outcome {
+    Props(Map<String, Value>),
+    Pending,
+    Binding,
+    Invalid,
+}
+
+/// `resolveProps`, telling a failed binding from an invalid value.
+fn resolve_props(context: &Context<'_, '_>, entry: &Value, node: &Value) -> Outcome {
+    let declared = entry.get("props").and_then(|props| props.get("properties"));
+    let key = str_of(node, "type").unwrap_or_default();
+    let mut props = Map::new();
+    let mut pending = false;
+    for (name, value) in members(node.get("props")) {
+        if DEFERRED.iter().any(|(deferred_key, prop)| *deferred_key == key && prop == name) {
+            continue;
+        }
+        let schema = declared.and_then(|declared| declared.get(name)).cloned().unwrap_or_else(|| Value::Object(Map::new()));
+        match resolve_value(context, &schema, value) {
+            Value3::Error => return Outcome::Binding,
+            Value3::Pending => pending = true,
+            Value3::Value(None) => {}
+            Value3::Value(Some(resolved)) => {
+                if value_problem(&schema, &resolved).is_some() {
+                    return Outcome::Invalid;
+                }
+                props.insert(name.clone(), resolved);
+            }
+        }
+    }
+    if pending {
+        return Outcome::Pending;
+    }
+    let required = entry.get("props").and_then(|props| props.get("required")).and_then(Value::as_array);
+    if required.into_iter().flatten().filter_map(Value::as_str).all(|name| props.contains_key(name)) {
+        Outcome::Props(props)
+    } else {
+        Outcome::Invalid
+    }
+}
+
+fn is_tab_group(node: &Value) -> bool {
+    if str_of(node, "kind") != Some("component") || str_of(node, "type") != Some("kn.record-section") {
+        return false;
+    }
+    let children = node.get("slots").and_then(|slots| slots.get("children")).and_then(Value::as_array);
+    children.is_some_and(|children| {
+        !children.is_empty()
+            && children.iter().all(|child| str_of(child, "kind") == Some("component") && str_of(child, "type") == Some("kn.record-section"))
+    })
+}
+
+fn label_of(entry: &Value, props: &Map<String, Value>) -> Option<String> {
+    let from = entry.get("a11y").and_then(|a11y| a11y.get("labelFrom")).and_then(Value::as_str).unwrap_or("label");
+    [from, "title"].iter().find_map(|name| props.get(*name).and_then(Value::as_str).map(str::to_owned))
+}
+
+fn failure_of(failure: &Value, env: &Env<'_>) -> Value {
+    let mut out = object([
+        ("code", failure.get("code").cloned().unwrap_or(Value::Null)),
+        ("retryable", failure.get("retryable").cloned().unwrap_or(Value::Bool(false))),
+    ]);
+    if let (Some(own), Some(map)) = (failure.get("message"), out.as_object_mut()) {
+        let key = str_of(own, "key").unwrap_or_default();
+        let mut message = object([
+            ("key", Value::from(key)),
+            ("fallback", own.get("fallback").cloned().unwrap_or(Value::Null)),
+            ("values", own.get("values").cloned().unwrap_or_else(|| Value::Object(Map::new()))),
+        ]);
+        if let (Some(text), Some(inner)) = (env.message(key, &Map::new()), message.as_object_mut()) {
+            inner.insert("text".to_owned(), Value::String(text));
+        }
+        map.insert("message".to_owned(), message);
+    }
+    out
+}
+
+fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
+    let Some(entry) = usable_entry(node, context) else { return bare(node, "unsupported", None, "unsupported") };
+    let controller = context.controller;
+    let sources = controller.source_map();
+    let broken = contract_broken(node, entry)
+        || state_refs_broken(node, entry, &controller.state_map())
+        || source_refs_broken(node, entry, sources);
+    let id = str_of(node, "id").unwrap_or_default().to_owned();
+    if !broken {
+        let mut held = controller.sources_of(node);
+        for name in source_refs(node, entry, sources) {
+            if !held.contains(&name) {
+                held.push(name);
+            }
+        }
+        if !held.is_empty() {
+            context.holds.insert(id.clone(), held);
+        }
+    }
+    let outcome = if broken { Outcome::Invalid } else { resolve_props(context, entry, node) };
+    let role = role_of(entry);
+    let props = match outcome {
+        Outcome::Pending => return bare(node, "pending", None, &role),
+        Outcome::Invalid => return bare(node, "error", Some(error("VIEW_PROPS_INVALID", true)), &role),
+        Outcome::Binding => return bare(node, "error", Some(source_error(controller, node)), &role),
+        Outcome::Props(props) => props,
+    };
+    let mut slots = Map::new();
+    for slot in entry.get("slots").and_then(Value::as_array).into_iter().flatten() {
+        let Some(name) = str_of(slot, "name") else { continue };
+        if let Some(children) = node.get("slots").and_then(|slots| slots.get(name)).and_then(Value::as_array) {
+            slots.insert(name.to_owned(), Value::Array(node_list(children, context)));
+        }
+    }
+    let key = str_of(node, "type").unwrap_or_default();
+    let mut model = Map::new();
+    if STATE_INPUTS.contains(&key) {
+        if let Some(state) = props.get("state").and_then(Value::as_str) {
+            model.insert("value".to_owned(), controller.state_value(state).cloned().unwrap_or(Value::Null));
+        }
+    }
+    if key == "kn.record-detail" {
+        let groups: Vec<Value> = node
+            .get("slots")
+            .and_then(|slots| slots.get("tabs"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|group| is_tab_group(group))
+            .map(|group| group.get("id").cloned().unwrap_or(Value::Null))
+            .collect();
+        if !groups.is_empty() {
+            model.insert("groups".to_owned(), Value::Array(groups));
+        }
+    }
+    let busy = members(node.get("events")).any(|(event, _)| controller.is_pending(&id, event));
+    let label = label_of(entry, &props);
+    let mut a11y = object([("role", Value::from(role)), ("traits", Value::Array(Vec::new()))]);
+    if let (Some(label), Some(map)) = (label, a11y.as_object_mut()) {
+        map.insert("label".to_owned(), Value::String(label));
+    }
+    let mut out = object([
+        ("id", Value::from(id.as_str())),
+        ("kind", Value::from("component")),
+        ("key", Value::from(key)),
+        ("version", node.get("componentVersion").cloned().unwrap_or(Value::Null)),
+        ("status", Value::from("ready")),
+        ("props", Value::Object(props)),
+        ("slots", Value::Object(slots)),
+        ("events", event_names(node)),
+        ("busy", Value::Bool(busy)),
+        ("a11y", a11y),
+        ("testId", test_id(node)),
+    ]);
+    if let Some(map) = out.as_object_mut() {
+        if !model.is_empty() {
+            map.insert("model".to_owned(), Value::Object(model));
+        }
+        if let Some(failure) = controller.action_failure(&id) {
+            map.insert("failure".to_owned(), failure_of(failure, context.env));
+        }
+    }
+    out
+}
+
+fn text_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
+    let controller = context.controller;
+    let held = controller.sources_of(node);
+    if !held.is_empty() {
+        context.holds.insert(str_of(node, "id").unwrap_or_default().to_owned(), held);
+    }
+    match controller.resolve(node.get("value").unwrap_or(&Value::Null), context.env) {
+        Resolved::Pending => bare(node, "pending", None, "none"),
+        Resolved::Error => bare(node, "error", Some(source_error(controller, node)), "none"),
+        Resolved::Value(value) => object([
+            ("id", node.get("id").cloned().unwrap_or(Value::Null)),
+            ("kind", Value::from("text")),
+            ("status", Value::from("ready")),
+            ("text", Value::String(text_of(Some(&value)))),
+            ("testId", test_id(node)),
+        ]),
+        Resolved::Missing => object([
+            ("id", node.get("id").cloned().unwrap_or(Value::Null)),
+            ("kind", Value::from("text")),
+            ("status", Value::from("ready")),
+            ("text", Value::from("")),
+            ("testId", test_id(node)),
+        ]),
+    }
+}
+
+/// `NodeView`: visibility first, then a dialog target's open state.
+fn node_of(node: &Value, context: &mut Context<'_, '_>) -> Option<Value> {
+    let controller = context.controller;
+    let id = str_of(node, "id").unwrap_or_default();
+    match controller.visibility(node, context.env) {
+        Resolved::Value(Value::Bool(true)) => {}
+        Resolved::Error => return Some(bare(node, "error", Some(error("VIEW_VISIBILITY_FAILED", false)), "none")),
+        Resolved::Pending => {
+            let role = if str_of(node, "kind") == Some("component") {
+                str_of(node, "type").and_then(|key| context.env.catalog.get(key)).map_or_else(|| "none".to_owned(), role_of)
+            } else {
+                "none".to_owned()
+            };
+            return Some(bare(node, "pending", None, &role));
+        }
+        _ => return None,
+    }
+    let target = controller.is_dialog_target(id);
+    if target && !controller.dialog_open(id) {
+        return None;
+    }
+    let mut shaped = if str_of(node, "kind") == Some("text") { text_node(node, context) } else { component_node(node, context) };
+    if target {
+        let title = if str_of(node, "kind") == Some("component") {
+            match controller.resolve(node.get("props").and_then(|props| props.get("title")).unwrap_or(&Value::Null), context.env) {
+                Resolved::Value(Value::String(title)) => Value::String(title),
+                _ => Value::Null,
+            }
+        } else {
+            Value::Null
+        };
+        if let Some(map) = shaped.as_object_mut() {
+            map.insert("dialog".to_owned(), object([("title", title)]));
+        }
+    }
+    Some(shaped)
+}

@@ -4309,6 +4309,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-ui-core"
+version = "0.0.0"
+dependencies = [
+ "core-formula",
+ "core-views",
+ "jiff",
+ "jiff-tzdb",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "lalrpop"
 version = "0.22.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

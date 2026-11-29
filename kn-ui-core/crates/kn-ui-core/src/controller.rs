@@ -1,0 +1,1679 @@
+//! One mounted view (kn-dev spec p2/29, p2/46 R11–R24): its typed state, the sources, the action
+//! runner and the binding resolver. It lives for one admitted view version; when its session halts
+//! it is dropped, and every late answer of it finds nothing to do.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+
+use crate::check::{Limits, RefKind, binding_refs, is_control, source_dependencies, source_inputs, source_order, walk_nodes};
+use crate::daterange::{Clock, init_date_range};
+use crate::io::{AdapterStep, HttpCont, Io, Job, PendingKind, Reply, Request, StepOutcome, REQUEST_TIMEOUT_MS};
+use crate::json::{canonical, is_binding, is_safe_integer, js_number, members, object, own_value, str_of, text_of};
+use crate::values::value_problem;
+
+/// What a binding resolved to. Missing or denied data stays missing; nothing coerces it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Resolved {
+    Value(Value),
+    Missing,
+    Pending,
+    Error,
+}
+
+/// The host's values a controller reads (R10).
+pub(crate) struct Env<'a> {
+    pub(crate) catalog: &'a BTreeMap<String, Value>,
+    pub(crate) manifest: &'a Value,
+    pub(crate) now: &'a str,
+    pub(crate) time_zone: &'a str,
+    pub(crate) week_start: i64,
+    pub(crate) slug: &'a str,
+}
+
+impl Env<'_> {
+    /// The text of a `ui-messages` key with `{name}` filled; `None` when the manifest has none.
+    pub(crate) fn message(&self, key: &str, values: &Map<String, Value>) -> Option<String> {
+        let text = self.manifest.get("messages").and_then(|messages| messages.get(key)).and_then(Value::as_str)?;
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            match after.find('}') {
+                Some(close)
+                    if close > 0 && after[..close].chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+                {
+                    out.push_str(&text_of(values.get(&after[..close])));
+                    rest = &after[close + 1..];
+                }
+                _ => {
+                    out.push('{');
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        Some(out)
+    }
+}
+
+const JSON_API: &str = "application/vnd.api+json";
+/// Completed reads kept for this mounted view: one read per canonical input.
+const MAX_KEPT_READS: usize = 64;
+/// The first segments of first-party keys: never a module's operation.
+const FIRST_PARTY: [&str; 3] = ["kn", "shell", "core"];
+const FILTER_OPERATORS: [&str; 19] = [
+    "eq",
+    "neq",
+    "gt",
+    "gte",
+    "lt",
+    "lte",
+    "isnull",
+    "contains",
+    "containsAny",
+    "containsAll",
+    "starts",
+    "ends",
+    "icontains",
+    "istarts",
+    "iends",
+    "ieq",
+    "in",
+    "ancestorsOf",
+    "descendantOf",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadStatus {
+    Queued,
+    Running,
+    Ready,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Paging {
+    Idle,
+    Loading,
+    Failed,
+}
+
+#[derive(Debug, Clone)]
+struct Read {
+    serial: u64,
+    key: String,
+    spec: Value,
+    status: ReadStatus,
+    value: Option<Value>,
+    next: Option<String>,
+    paging: Paging,
+    denied: bool,
+    users: u32,
+    slot: bool,
+    http: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Blocked {
+    Idle,
+    Pending,
+    Missing,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+struct SourceEntry {
+    key: Option<String>,
+    blocked: Blocked,
+}
+
+enum Input {
+    Ready { key: String, spec: Value },
+    Blocked(Blocked),
+}
+
+#[derive(Debug, Clone)]
+struct FailureEntry {
+    failure: Value,
+    event: String,
+    index: usize,
+}
+
+#[derive(Debug, Clone)]
+struct Run {
+    node: String,
+    event: String,
+    list: Vec<String>,
+    index: usize,
+}
+
+pub(crate) struct Controller {
+    pub(crate) id: u64,
+    session: u64,
+    pub(crate) definition: Value,
+    pub(crate) limits: Limits,
+    state_schemas: Map<String, Value>,
+    state: Map<String, Value>,
+    entries: BTreeMap<String, SourceEntry>,
+    order: Vec<String>,
+    reads: Vec<Read>,
+    queue: Vec<u64>,
+    holds: BTreeMap<String, u32>,
+    nodes: BTreeMap<String, Value>,
+    dialogs: BTreeSet<String>,
+    dialog_targets: BTreeSet<String>,
+    running: BTreeSet<(String, String)>,
+    failures: BTreeMap<String, FailureEntry>,
+    runs: BTreeMap<u64, Run>,
+    route: Map<String, Value>,
+    active: u64,
+    live: bool,
+    scheduled: bool,
+    revision: u64,
+    next_serial: u64,
+    next_run: u64,
+    preview: bool,
+}
+
+fn failure(code: &str, retryable: bool) -> Value {
+    object([("code", Value::from(code)), ("retryable", Value::Bool(retryable))])
+}
+
+impl Controller {
+    pub(crate) fn new(
+        io: &mut Io,
+        session: u64,
+        definition: Value,
+        limits: Limits,
+        route: Map<String, Value>,
+        preview: bool,
+        env: &Env<'_>,
+    ) -> Self {
+        let empty = Map::new();
+        let declared = definition.get("state").and_then(Value::as_object).unwrap_or(&empty);
+        let state_schemas: Map<String, Value> =
+            declared.iter().map(|(name, entry)| (name.clone(), entry.get("schema").cloned().unwrap_or(Value::Null))).collect();
+        let state: Map<String, Value> =
+            declared.iter().map(|(name, entry)| (name.clone(), entry.get("default").cloned().unwrap_or(Value::Null))).collect();
+        let sources = definition.get("sources").and_then(Value::as_object).unwrap_or(&empty);
+        let order = source_order(sources).unwrap_or_default();
+        let entries = order.iter().map(|name| (name.clone(), SourceEntry { key: None, blocked: Blocked::Idle })).collect();
+        let mut nodes = BTreeMap::new();
+        for node in walk_nodes(definition.get("nodes")) {
+            if let Some(id) = node.get("id").and_then(Value::as_str) {
+                nodes.insert(id.to_owned(), node.clone());
+            }
+        }
+        let dialog_targets = members(definition.get("actions"))
+            .filter(|(_, action)| matches!(str_of(action, "kind"), Some("openDialog" | "closeDialog")))
+            .filter_map(|(_, action)| str_of(action, "nodeId").map(str::to_owned))
+            .collect();
+        let mut controller = Self {
+            id: io.controller_id(),
+            session,
+            definition,
+            limits,
+            state_schemas,
+            state,
+            entries,
+            order,
+            reads: Vec::new(),
+            queue: Vec::new(),
+            holds: BTreeMap::new(),
+            nodes,
+            dialogs: BTreeSet::new(),
+            dialog_targets,
+            running: BTreeSet::new(),
+            failures: BTreeMap::new(),
+            runs: BTreeMap::new(),
+            route,
+            active: 0,
+            live: false,
+            scheduled: false,
+            revision: 0,
+            next_serial: 0,
+            next_run: 0,
+            preview,
+        };
+        controller.initialize(env);
+        controller
+    }
+
+    /// Each node's state initializer (kn-dev spec p2/43 R31), before any source starts.
+    fn initialize(&mut self, env: &Env<'_>) {
+        let clock = Clock { now: env.now, time_zone: env.time_zone, week_start: env.week_start };
+        let mut writes = Vec::new();
+        for node in walk_nodes(self.definition.get("nodes")) {
+            if str_of(node, "kind") != Some("component") {
+                continue;
+            }
+            let init = str_of(node, "type").and_then(|key| env.catalog.get(key)).and_then(|entry| str_of(entry, "stateInit"));
+            if init != Some("date-range") {
+                continue;
+            }
+            if let Some(props) = node.get("props").and_then(Value::as_object) {
+                writes.extend(init_date_range(props, &clock).unwrap_or_default());
+            }
+        }
+        for (name, value) in writes {
+            self.replace_state(&name, value);
+        }
+    }
+
+    fn sources(&self) -> &Map<String, Value> {
+        static EMPTY: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock::new(Map::new);
+        self.definition.get("sources").and_then(Value::as_object).unwrap_or(&EMPTY)
+    }
+
+    pub(crate) fn source_map(&self) -> &Map<String, Value> {
+        self.sources()
+    }
+
+    pub(crate) fn state_map(&self) -> Map<String, Value> {
+        self.definition.get("state").and_then(Value::as_object).cloned().unwrap_or_default()
+    }
+
+    fn action(&self, id: &str) -> Option<&Value> {
+        self.definition.get("actions").and_then(|actions| actions.get(id))
+    }
+
+    pub(crate) fn node(&self, id: &str) -> Option<&Value> {
+        self.nodes.get(id)
+    }
+
+    pub(crate) fn top_nodes(&self) -> Vec<Value> {
+        self.definition.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default()
+    }
+
+    // ---- lifecycle ----
+
+    pub(crate) fn start(&mut self, io: &mut Io) {
+        if !self.live {
+            self.live = true;
+            self.schedule(io);
+        }
+    }
+
+    /// Aborts every read and retires the controller.
+    pub(crate) fn stop(&mut self, io: &mut Io) {
+        self.live = false;
+        let serials: Vec<u64> = self.reads.iter().map(|read| read.serial).collect();
+        for serial in serials {
+            self.abandon(io, serial);
+        }
+        self.reads.clear();
+        self.queue.clear();
+        self.active = 0;
+        for entry in self.entries.values_mut() {
+            entry.key = None;
+            entry.blocked = Blocked::Idle;
+        }
+        self.running.clear();
+    }
+
+    /// The host's values changed (context, manifest): every binding resolves again.
+    pub(crate) fn touched(&mut self, io: &mut Io) {
+        self.changed(io);
+    }
+
+    fn changed(&mut self, io: &mut Io) {
+        self.revision += 1;
+        self.schedule(io);
+    }
+
+    fn schedule(&mut self, io: &mut Io) {
+        if !self.scheduled {
+            self.scheduled = true;
+            io.jobs.push_back(Job::Reconcile { controller: self.id });
+        }
+    }
+
+    // ---- bindings ----
+
+    /// A literal stays itself; a binding resolves against the route, the state and the sources.
+    pub(crate) fn resolve(&self, value: &Value, env: &Env<'_>) -> Resolved {
+        if !is_binding(value) {
+            return Resolved::Value(value.clone());
+        }
+        if let Some(name) = str_of(value, "$route") {
+            return match own_value(&Value::Object(self.route.clone()), &Value::from(name)) {
+                Some(Value::String(param)) => Resolved::Value(Value::String(param.clone())),
+                _ => Resolved::Missing,
+            };
+        }
+        if let Some(name) = str_of(value, "$state") {
+            return match self.state.get(name) {
+                Some(current) if self.state_schemas.contains_key(name) => Resolved::Value(current.clone()),
+                _ => Resolved::Missing,
+            };
+        }
+        if let Some(name) = str_of(value, "$source") {
+            return self.resolve_source(name, value.get("path"));
+        }
+        if let Some(key) = str_of(value, "$message") {
+            let mut resolved = Map::new();
+            for (name, binding) in members(value.get("values").filter(|values| values.is_object())) {
+                match self.resolve(binding, env) {
+                    Resolved::Pending => return Resolved::Pending,
+                    Resolved::Error => return Resolved::Error,
+                    Resolved::Value(inner) => {
+                        resolved.insert(name.clone(), inner);
+                    }
+                    Resolved::Missing => {}
+                }
+            }
+            return Resolved::Value(Value::String(env.message(key, &resolved).unwrap_or_else(|| key.to_owned())));
+        }
+        if value.get("$formula").is_some_and(Value::is_string) {
+            return self.resolve_formula(value, env);
+        }
+        Resolved::Error
+    }
+
+    /// A `$formula` binding: its inputs must resolve; the expression is evaluated by the formula
+    /// engine (kn-dev spec p2/16) once it is linked here (spec p2/46 §7, the formula fixtures).
+    fn resolve_formula(&self, binding: &Value, env: &Env<'_>) -> Resolved {
+        for (_, input) in members(binding.get("inputs").filter(|inputs| inputs.is_object())) {
+            match self.resolve(input, env) {
+                Resolved::Value(_) => {}
+                other => return other,
+            }
+        }
+        Resolved::Error
+    }
+
+    fn resolve_source(&self, name: &str, path: Option<&Value>) -> Resolved {
+        let segments: &[Value] = path.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let status = self.source_status(name);
+        if status == Resolved::Error && segments.first().and_then(Value::as_str) == Some("error") {
+            if let Some(value) = self.read_of(name).and_then(|read| read.value.as_ref()).filter(|v| v.is_object()) {
+                return walk(value, segments);
+            }
+        }
+        match status {
+            Resolved::Value(value) => walk(&value, segments),
+            other => other,
+        }
+    }
+
+    // ---- sources ----
+
+    /// The whole normalized result of a source, or why there is none.
+    pub(crate) fn source_status(&self, name: &str) -> Resolved {
+        let Some(entry) = self.entries.get(name) else { return Resolved::Missing };
+        let Some(key) = &entry.key else {
+            return match entry.blocked {
+                Blocked::Missing => Resolved::Missing,
+                Blocked::Error => Resolved::Error,
+                _ => Resolved::Pending,
+            };
+        };
+        match self.reads.iter().find(|read| &read.key == key) {
+            Some(read) if read.status == ReadStatus::Ready => Resolved::Value(read.value.clone().unwrap_or(Value::Null)),
+            Some(read) if read.status == ReadStatus::Error => Resolved::Error,
+            _ => Resolved::Pending,
+        }
+    }
+
+    /// Control sources that failed, for the view-level diagnostics.
+    pub(crate) fn failed_controls(&self) -> Vec<String> {
+        self.order
+            .iter()
+            .filter(|name| is_control(self.sources().get(*name)) && self.source_status(name) == Resolved::Error)
+            .cloned()
+            .collect()
+    }
+
+    /// Every control source has answered or failed (R37).
+    pub(crate) fn controls_settled(&self) -> bool {
+        self.sources().iter().all(|(name, source)| !is_control(Some(source)) || self.source_status(name) != Resolved::Pending)
+    }
+
+    /// Whether the source's read failed with `403`.
+    pub(crate) fn denied(&self, name: &str) -> bool {
+        self.read_of(name).is_some_and(|read| read.status == ReadStatus::Error && read.denied)
+    }
+
+    pub(crate) fn hold(&mut self, io: &mut Io, names: &[String]) {
+        for name in names {
+            *self.holds.entry(name.clone()).or_insert(0) += 1;
+        }
+        self.schedule(io);
+    }
+
+    pub(crate) fn release(&mut self, io: &mut Io, names: &[String]) {
+        for name in names {
+            let count = self.holds.get(name).copied().unwrap_or(1).saturating_sub(1);
+            if count == 0 {
+                self.holds.remove(name);
+            } else {
+                self.holds.insert(name.clone(), count);
+            }
+        }
+        self.schedule(io);
+    }
+
+    /// Repeats a failed read, and nothing else (spec p2/29 R8).
+    pub(crate) fn retry_source(&mut self, io: &mut Io, name: &str) {
+        let Some(key) = self.entries.get(name).and_then(|entry| entry.key.clone()) else { return };
+        let Some(position) = self.reads.iter().position(|read| read.key == key) else { return };
+        if self.reads[position].status == ReadStatus::Error {
+            self.reads.remove(position);
+            if let Some(entry) = self.entries.get_mut(name) {
+                entry.key = None;
+                entry.blocked = Blocked::Pending;
+            }
+            self.changed(io);
+        }
+    }
+
+    /// Every source reads again (kn-dev spec p6/06 C15): an adapter's call changed records.
+    fn reread(&mut self, io: &mut Io) {
+        if !self.live {
+            return;
+        }
+        let serials: Vec<u64> = self.reads.iter().map(|read| read.serial).collect();
+        for serial in serials {
+            self.abandon(io, serial);
+        }
+        self.reads.clear();
+        for entry in self.entries.values_mut() {
+            if entry.key.is_some() {
+                entry.key = None;
+                entry.blocked = Blocked::Pending;
+            }
+        }
+        self.changed(io);
+    }
+
+    fn needed(&self) -> BTreeSet<String> {
+        fn visit(name: &str, sources: &Map<String, Value>, needed: &mut BTreeSet<String>) {
+            if needed.contains(name) || !sources.contains_key(name) {
+                return;
+            }
+            needed.insert(name.to_owned());
+            for dependency in source_dependencies(sources.get(name)) {
+                visit(&dependency, sources, needed);
+            }
+        }
+        let mut needed = BTreeSet::new();
+        for name in &self.order {
+            if is_control(self.sources().get(name)) || self.holds.contains_key(name) {
+                visit(name, self.sources(), &mut needed);
+            }
+        }
+        needed
+    }
+
+    fn input_of(&self, source: &Value, env: &Env<'_>) -> Input {
+        let kind = str_of(source, "kind").unwrap_or_default();
+        let mut resolved: BTreeMap<String, Value> = BTreeMap::new();
+        for (value, pointer) in source_inputs(Some(source)) {
+            let value = match self.resolve(&value, env) {
+                Resolved::Value(value) => value,
+                Resolved::Pending => return Input::Blocked(Blocked::Pending),
+                Resolved::Missing => return Input::Blocked(Blocked::Missing),
+                Resolved::Error => return Input::Blocked(Blocked::Error),
+            };
+            if kind == "module-route" && pointer.starts_with("/query/") && (value.is_null() || value == "") {
+                continue;
+            }
+            let usable = if kind == "module-route" {
+                route_value(&pointer, &value).map(Value::String)
+            } else {
+                let scalar = value.is_number() || value.is_boolean() || value.is_array();
+                let widened = kind == "query" || (kind == "aggregate" && pointer != "/timeBucket");
+                (value.is_string() || (widened && scalar)).then_some(value)
+            };
+            let Some(usable) = usable else { return Input::Blocked(Blocked::Missing) };
+            resolved.insert(pointer, usable);
+        }
+        let spec = match kind {
+            "record" => object([
+                ("kind", Value::from("record")),
+                ("collection", source.get("collection").cloned().unwrap_or(Value::Null)),
+                ("select", source.get("select").cloned().unwrap_or(Value::Null)),
+                ("id", Value::String(text_of(resolved.get("/id")))),
+            ]),
+            "module-route" => module_route_spec(source, &resolved),
+            "aggregate" => aggregate_spec(source, &resolved, env.time_zone),
+            _ => object([
+                ("kind", Value::from("query")),
+                ("collection", source.get("collection").cloned().unwrap_or(Value::Null)),
+                ("select", source.get("select").cloned().unwrap_or(Value::Null)),
+                ("filter", filter_spec(source, &resolved)),
+                ("sort", source.get("sort").cloned().unwrap_or(Value::Null)),
+                ("pageSize", source.get("pageSize").cloned().unwrap_or(Value::Null)),
+            ]),
+        };
+        Input::Ready { key: canonical(&spec), spec }
+    }
+
+    pub(crate) fn reconcile(&mut self, io: &mut Io, env: &Env<'_>) {
+        self.scheduled = false;
+        if !self.live {
+            return;
+        }
+        let needed = self.needed();
+        let mut moved = false;
+        for name in self.order.clone() {
+            let Some(source) = self.sources().get(&name).cloned() else { continue };
+            let input = if needed.contains(&name) { self.input_of(&source, env) } else { Input::Blocked(Blocked::Idle) };
+            let key = match &input {
+                Input::Ready { key, .. } => Some(key.clone()),
+                Input::Blocked(_) => None,
+            };
+            let current = self.entries.get(&name).and_then(|entry| entry.key.clone());
+            if current != key {
+                moved = true;
+                if let Some(old) = current {
+                    self.release_read(io, &old);
+                }
+                if let Some(entry) = self.entries.get_mut(&name) {
+                    entry.key = key;
+                }
+                if let Input::Ready { key, spec } = &input {
+                    self.acquire_read(key, spec);
+                }
+            }
+            if let Input::Blocked(blocked) = input {
+                if let Some(entry) = self.entries.get_mut(&name) {
+                    if entry.blocked != blocked {
+                        moved = true;
+                        entry.blocked = blocked;
+                    }
+                }
+            }
+        }
+        self.pump(io, env);
+        if moved {
+            self.revision += 1;
+        }
+    }
+
+    fn acquire_read(&mut self, key: &str, spec: &Value) {
+        if let Some(read) = self.reads.iter_mut().find(|read| read.key == key) {
+            read.users += 1;
+            return;
+        }
+        self.next_serial += 1;
+        self.reads.push(Read {
+            serial: self.next_serial,
+            key: key.to_owned(),
+            spec: spec.clone(),
+            status: ReadStatus::Queued,
+            value: None,
+            next: None,
+            paging: Paging::Idle,
+            denied: false,
+            users: 1,
+            slot: false,
+            http: None,
+        });
+        self.queue.push(self.next_serial);
+    }
+
+    fn release_read(&mut self, io: &mut Io, key: &str) {
+        let Some(read) = self.reads.iter_mut().find(|read| read.key == key) else { return };
+        read.users = read.users.saturating_sub(1);
+        if read.users > 0 {
+            return;
+        }
+        if read.status == ReadStatus::Ready {
+            self.trim_reads();
+            return;
+        }
+        let serial = read.serial;
+        self.abandon(io, serial);
+        self.reads.retain(|read| read.serial != serial);
+    }
+
+    fn trim_reads(&mut self) {
+        let mut index = 0;
+        while index < self.reads.len() && self.reads.len() > MAX_KEPT_READS {
+            let read = &self.reads[index];
+            if read.users == 0 && read.status == ReadStatus::Ready {
+                self.reads.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    /// Aborts a read and gives its slot back at once: a late answer finds nothing to do.
+    fn abandon(&mut self, io: &mut Io, serial: u64) {
+        let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) else { return };
+        if matches!(read.status, ReadStatus::Queued | ReadStatus::Running) {
+            if let Some(http) = read.http.take() {
+                io.cancel(http);
+            }
+        }
+        if read.slot {
+            read.slot = false;
+            self.active = self.active.saturating_sub(1);
+        }
+        self.queue.retain(|queued| *queued != serial);
+    }
+
+    fn pump(&mut self, io: &mut Io, env: &Env<'_>) {
+        while self.active < self.limits.max_source_concurrency {
+            if self.queue.is_empty() {
+                return;
+            }
+            let serial = self.queue.remove(0);
+            self.launch(io, env, serial);
+        }
+    }
+
+    fn launch(&mut self, io: &mut Io, env: &Env<'_>, serial: u64) {
+        let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) else { return };
+        read.status = ReadStatus::Running;
+        read.slot = true;
+        self.active += 1;
+        let spec = read.spec.clone();
+        let cont = HttpCont::Source { controller: self.id, serial };
+        let timeout = self.limits.source_timeout_ms;
+        let request = match str_of(&spec, "kind") {
+            Some("module-route") => match self.find_route(env, &spec) {
+                Some(route) => {
+                    let params: Vec<String> =
+                        spec.get("params").and_then(Value::as_array).into_iter().flatten().map(|p| text_of(Some(p))).collect();
+                    let query = pairs_of(spec.get("query"));
+                    let path = unslug(&route_path(env.slug, &route, &params), env.slug);
+                    let mut request = Request::get(path, query, timeout);
+                    request.headers.insert("Accept".to_owned(), Value::from(JSON_API));
+                    Ok(request)
+                }
+                None => Err(Some(object([("status", Value::Null), ("code", Value::Null)]))),
+            },
+            Some("aggregate") => {
+                let collection = str_of(&spec, "collection").unwrap_or_default();
+                Ok(Request::get(format!("/api/{collection}/_aggregate"), aggregate_pairs(&spec), timeout))
+            }
+            Some("record") => record_request(&spec, timeout).ok_or(None),
+            _ => list_request(&spec, timeout).ok_or(None),
+        };
+        match request {
+            Ok(request) => {
+                let http = io.http(self.session, request, cont);
+                if let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) {
+                    read.http = Some(http);
+                }
+            }
+            Err(module) => io.jobs.push_back(Job::ReadFailed { controller: self.id, serial, module }),
+        }
+    }
+
+    fn find_route(&self, env: &Env<'_>, spec: &Value) -> Option<Value> {
+        let module = str_of(spec, "module")?;
+        let key = str_of(spec, "route")?;
+        env.manifest.get("moduleRoutes").and_then(Value::as_array)?.iter().find(|route| {
+            str_of(route, "module") == Some(module)
+                && str_of(route, "key") == Some(key)
+                && route.get("methods").and_then(Value::as_array).is_some_and(|m| m.iter().any(|m| m == "GET"))
+        }).cloned()
+    }
+
+    /// The answer of a source read.
+    pub(crate) fn source_answered(&mut self, io: &mut Io, serial: u64, reply: &Reply) {
+        let Some(read) = self.reads.iter().find(|read| read.serial == serial) else { return };
+        if !read.slot {
+            return;
+        }
+        let spec = read.spec.clone();
+        let outcome = read_outcome(&spec, reply);
+        self.settle_read(io, serial, outcome);
+    }
+
+    /// A read that failed before any request (an unusable query, an unknown module route).
+    pub(crate) fn read_failed(&mut self, io: &mut Io, serial: u64, module: Option<Value>) {
+        let outcome = match module {
+            Some(error) => ReadOutcome::Failed { denied: false, value: Some(module_failure(error)) },
+            None => ReadOutcome::Failed { denied: false, value: None },
+        };
+        self.settle_read(io, serial, outcome);
+    }
+
+    fn settle_read(&mut self, io: &mut Io, serial: u64, outcome: ReadOutcome) {
+        let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) else { return };
+        if !read.slot {
+            return;
+        }
+        read.slot = false;
+        read.http = None;
+        self.active = self.active.saturating_sub(1);
+        match outcome {
+            ReadOutcome::Ready { value, next } => {
+                read.status = ReadStatus::Ready;
+                read.value = Some(value);
+                read.next = next;
+            }
+            ReadOutcome::Failed { denied, value } => {
+                read.status = ReadStatus::Error;
+                read.denied = denied;
+                if value.is_some() {
+                    read.value = value;
+                }
+            }
+        }
+        self.changed(io);
+    }
+
+    fn read_of(&self, name: &str) -> Option<&Read> {
+        let key = self.entries.get(name)?.key.as_ref()?;
+        self.reads.iter().find(|read| &read.key == key)
+    }
+
+    /// Reads the source's next page and appends its rows (kn-dev spec p4/16 G2).
+    pub(crate) fn load_more(&mut self, io: &mut Io, env: &Env<'_>, name: &str) {
+        let Some(read) = self.read_of(name) else { return };
+        let Some(link) = read.next.clone() else { return };
+        if !self.live || read.status != ReadStatus::Ready || read.paging == Paging::Loading {
+            return;
+        }
+        let serial = read.serial;
+        let spec = read.spec.clone();
+        if let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) {
+            read.paging = Paging::Loading;
+        }
+        self.changed(io);
+        let timeout = self.limits.source_timeout_ms;
+        let (path, query) = split_link(&link);
+        if str_of(&spec, "kind") == Some("module-route") {
+            let module = str_of(&spec, "module").unwrap_or_default().to_owned();
+            let prefix = format!("/{}/modules/{module}", env.slug);
+            if path != prefix && !path.starts_with(&format!("{prefix}/")) {
+                io.jobs.push_back(Job::PageFailed { controller: self.id, serial });
+                return;
+            }
+            let mut request = Request::get(unslug(&path, env.slug), query, timeout);
+            request.headers.insert("Accept".to_owned(), Value::from(JSON_API));
+            io.http(self.session, request, HttpCont::LoadMore { controller: self.id, serial, module: Some(module) });
+        } else {
+            let request = Request::get(unslug(&path, env.slug), query, timeout);
+            io.http(self.session, request, HttpCont::LoadMore { controller: self.id, serial, module: None });
+        }
+    }
+
+    pub(crate) fn page_answered(&mut self, io: &mut Io, serial: u64, module: bool, reply: &Reply) {
+        let page = if module {
+            match module_page(reply) {
+                Ok((data, meta, next)) => Some((data, meta, next)),
+                Err(_) => None,
+            }
+        } else {
+            reply.ok_body().map(|body| {
+                (body.get("data").cloned(), body.get("meta").cloned().unwrap_or(Value::Null), next_link(body))
+            })
+        };
+        let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) else { return };
+        match page {
+            Some((Some(Value::Array(rows)), meta, next)) => {
+                let mut value = read.value.clone().unwrap_or_else(|| Value::Object(Map::new()));
+                let mut data = value.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+                data.extend(rows);
+                if let Some(map) = value.as_object_mut() {
+                    map.insert("data".to_owned(), Value::Array(data));
+                    map.insert("meta".to_owned(), meta);
+                }
+                read.value = Some(value);
+                read.next = next;
+                read.paging = Paging::Idle;
+            }
+            _ => read.paging = Paging::Failed,
+        }
+        self.changed(io);
+    }
+
+    pub(crate) fn page_failed(&mut self, io: &mut Io, serial: u64) {
+        let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) else { return };
+        read.paging = Paging::Failed;
+        self.changed(io);
+    }
+
+    // ---- state a block writes ----
+
+    pub(crate) fn state_value(&self, name: &str) -> Option<&Value> {
+        self.state_schemas.contains_key(name).then(|| self.state.get(name)).flatten()
+    }
+
+    fn replace_state(&mut self, name: &str, value: Value) -> bool {
+        let Some(schema) = self.state_schemas.get(name) else { return false };
+        if value_problem(schema, &value).is_some() {
+            return false;
+        }
+        self.state.insert(name.to_owned(), value);
+        true
+    }
+
+    /// A view input's edit (kn-dev spec p6/06 C17): one entry, validated, as `setState` would.
+    pub(crate) fn write_state(&mut self, io: &mut Io, name: &str, value: Value) -> bool {
+        if !self.live || !self.replace_state(name, value) {
+            return false;
+        }
+        self.changed(io);
+        true
+    }
+
+    // ---- nodes ----
+
+    /// Strict boolean true mounts; pending shows chrome; anything else hides (spec p2/29 R11).
+    pub(crate) fn visibility(&self, node: &Value, env: &Env<'_>) -> Resolved {
+        match node.get("visible") {
+            None | Some(Value::Bool(true)) => Resolved::Value(Value::Bool(true)),
+            Some(Value::Bool(false)) => Resolved::Value(Value::Bool(false)),
+            Some(binding) => match self.resolve(binding, env) {
+                Resolved::Value(Value::Bool(true)) => Resolved::Value(Value::Bool(true)),
+                Resolved::Pending => Resolved::Pending,
+                Resolved::Error => Resolved::Error,
+                _ => Resolved::Value(Value::Bool(false)),
+            },
+        }
+    }
+
+    /// The consumer sources a mounted node reads: its props, text and action inputs.
+    pub(crate) fn sources_of(&self, node: &Value) -> Vec<String> {
+        fn collect(value: &Value, out: &mut Vec<Value>) {
+            if is_binding(value) {
+                out.push(value.clone());
+            } else if let Value::Array(items) = value {
+                items.iter().for_each(|item| collect(item, out));
+            } else if let Value::Object(map) = value {
+                map.values().for_each(|item| collect(item, out));
+            }
+        }
+        let mut refs = Vec::new();
+        if str_of(node, "kind") == Some("text") {
+            collect(node.get("value").unwrap_or(&Value::Null), &mut refs);
+        } else {
+            collect(node.get("props").unwrap_or(&Value::Null), &mut refs);
+            for (_, list) in members(node.get("events")) {
+                for id in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    if let Some(action) = self.action(id) {
+                        collect(action, &mut refs);
+                    }
+                }
+            }
+        }
+        let mut names: Vec<String> = Vec::new();
+        for reference in refs.iter().flat_map(binding_refs).filter(|reference| reference.kind == RefKind::Source) {
+            if !names.contains(&reference.name) && !is_control(self.sources().get(&reference.name)) {
+                names.push(reference.name);
+            }
+        }
+        names
+    }
+
+    pub(crate) fn is_dialog_target(&self, node: &str) -> bool {
+        self.dialog_targets.contains(node)
+    }
+
+    pub(crate) fn dialog_open(&self, node: &str) -> bool {
+        self.dialogs.contains(node)
+    }
+
+    pub(crate) fn close_dialog(&mut self, io: &mut Io, node: &str) {
+        if self.dialogs.remove(node) {
+            self.changed(io);
+        }
+    }
+
+    // ---- actions ----
+
+    pub(crate) fn is_pending(&self, node: &str, event: &str) -> bool {
+        self.running.contains(&(node.to_owned(), event.to_owned()))
+    }
+
+    pub(crate) fn action_failure(&self, node: &str) -> Option<&Value> {
+        self.failures.get(node).map(|entry| &entry.failure)
+    }
+
+    pub(crate) fn dispatch(&mut self, io: &mut Io, env: &Env<'_>, node: &str, event: &str) {
+        self.run_from(io, env, node, event, 0);
+    }
+
+    /// The user's Retry: the failed action once more, then the rest of the event.
+    pub(crate) fn retry_action(&mut self, io: &mut Io, env: &Env<'_>, node: &str) {
+        let Some(entry) = self.failures.get(node) else { return };
+        if entry.failure.get("retryable") != Some(&Value::Bool(true)) {
+            return;
+        }
+        let (event, index) = (entry.event.clone(), entry.index);
+        self.run_from(io, env, node, &event, index);
+    }
+
+    pub(crate) fn dismiss_failure(&mut self, io: &mut Io, node: &str) {
+        if self.failures.remove(node).is_some() {
+            self.changed(io);
+        }
+    }
+
+    fn run_from(&mut self, io: &mut Io, env: &Env<'_>, node_id: &str, event: &str, start: usize) {
+        let key = (node_id.to_owned(), event.to_owned());
+        let Some(node) = self.nodes.get(node_id) else { return };
+        if !self.live || str_of(node, "kind") != Some("component") || self.running.contains(&key) {
+            return;
+        }
+        let list: Vec<String> = node
+            .get("events")
+            .and_then(|events| events.get(event))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.as_str().map(str::to_owned))
+            .collect();
+        self.running.insert(key);
+        self.failures.remove(node_id);
+        self.changed(io);
+        self.next_run += 1;
+        let run = self.next_run;
+        self.runs.insert(run, Run { node: node_id.to_owned(), event: event.to_owned(), list, index: start });
+        self.step(io, env, run);
+    }
+
+    /// Runs the action at the run's index: a local one at once, an adapter's up to its request.
+    fn step(&mut self, io: &mut Io, env: &Env<'_>, run: u64) {
+        let Some(current) = self.runs.get(&run) else { return };
+        let Some(action_id) = current.list.get(current.index).cloned() else {
+            self.finish(io, run);
+            return;
+        };
+        let action = self.action(&action_id).cloned().unwrap_or(Value::Null);
+        if let Some(outcome) = self.run_action(io, env, run, &action) {
+            io.jobs.push_back(Job::Resume { controller: self.id, run, outcome });
+        }
+    }
+
+    /// The outcome of a step that awaited: the next action, or the end of the run.
+    pub(crate) fn resume(&mut self, io: &mut Io, env: &Env<'_>, run: u64, outcome: StepOutcome) {
+        let Some(current) = self.runs.get_mut(&run) else { return };
+        match outcome {
+            StepOutcome::Done => {
+                current.index += 1;
+                if current.index < current.list.len() {
+                    self.step(io, env, run);
+                } else {
+                    self.finish(io, run);
+                }
+            }
+            StepOutcome::Stop => self.finish(io, run),
+            StepOutcome::Failed(failure) => {
+                let entry = FailureEntry { failure, event: current.event.clone(), index: current.index };
+                let node = current.node.clone();
+                self.failures.insert(node, entry);
+                self.finish(io, run);
+            }
+        }
+    }
+
+    fn finish(&mut self, io: &mut Io, run: u64) {
+        if let Some(done) = self.runs.remove(&run) {
+            self.running.remove(&(done.node, done.event));
+            self.changed(io);
+        }
+    }
+
+    fn inputs_of(&self, values: Option<&Value>, env: &Env<'_>) -> Option<Map<String, Value>> {
+        let mut resolved = Map::new();
+        for (name, value) in members(values.filter(|values| values.is_object())) {
+            match self.resolve(value, env) {
+                Resolved::Value(value) => {
+                    resolved.insert(name.clone(), value);
+                }
+                _ => return None,
+            }
+        }
+        Some(resolved)
+    }
+
+    fn inert(&self, io: &mut Io, action: &str) {
+        io.push(object([("kind", Value::from("inert")), ("session", Value::from(format!("s{}", self.session))), ("action", Value::from(action))]));
+    }
+
+    /// One action: `Some` when it is done at once, `None` when an adapter's request is out.
+    fn run_action(&mut self, io: &mut Io, env: &Env<'_>, run: u64, action: &Value) -> Option<StepOutcome> {
+        let failed = |code: &str, retryable: bool| Some(StepOutcome::Failed(failure(code, retryable)));
+        match str_of(action, "kind") {
+            Some("setState") => {
+                let name = str_of(action, "name").unwrap_or_default();
+                let committed = match self.resolve(action.get("value").unwrap_or(&Value::Null), env) {
+                    Resolved::Value(value) => self.replace_state(name, value),
+                    _ => false,
+                };
+                if committed { Some(StepOutcome::Done) } else { failed("VIEW_STATE_INVALID", false) }
+            }
+            Some("navigate") => {
+                if self.preview {
+                    self.inert(io, "navigate");
+                    return Some(StepOutcome::Done);
+                }
+                match self.inputs_of(action.get("params"), env) {
+                    Some(params) if params.values().all(Value::is_string) => {
+                        io.push(object([
+                            ("kind", Value::from("navigate")),
+                            ("route", action.get("routeId").cloned().unwrap_or(Value::Null)),
+                            ("params", Value::Object(params)),
+                            ("replace", Value::Bool(false)),
+                        ]));
+                        Some(StepOutcome::Done)
+                    }
+                    _ => failed("VIEW_ACTION_UNRESOLVED", false),
+                }
+            }
+            Some("openDialog") => {
+                self.dialogs.insert(str_of(action, "nodeId").unwrap_or_default().to_owned());
+                Some(StepOutcome::Done)
+            }
+            Some("closeDialog") => {
+                self.dialogs.remove(str_of(action, "nodeId").unwrap_or_default());
+                Some(StepOutcome::Done)
+            }
+            Some("toast") => match self.resolve(action.get("message").unwrap_or(&Value::Null), env) {
+                Resolved::Value(Value::String(text)) => {
+                    io.push(object([
+                        ("kind", Value::from("toast")),
+                        ("severity", action.get("severity").cloned().unwrap_or(Value::Null)),
+                        ("text", Value::String(text)),
+                    ]));
+                    Some(StepOutcome::Done)
+                }
+                _ => failed("VIEW_ACTION_UNRESOLVED", false),
+            },
+            Some("submitForm") => {
+                if self.preview {
+                    self.inert(io, "submitForm");
+                    return Some(StepOutcome::Done);
+                }
+                // No form block has bound a submit in this core yet (the form fixtures, §7).
+                failed("VIEW_ACTION_UNRESOLVED", false)
+            }
+            Some("invoke") => {
+                if self.preview {
+                    self.inert(io, "invoke");
+                    return Some(StepOutcome::Done);
+                }
+                let adapter = str_of(action, "adapter").unwrap_or_default();
+                let operation = str_of(action, "operation").unwrap_or_default();
+                let adapters = env.manifest.get("adapters");
+                let handled = match adapter {
+                    "module" => {
+                        let first = operation.split('.').next().unwrap_or_default();
+                        adapters.and_then(|a| a.get("module")) == Some(&Value::Bool(true))
+                            && !FIRST_PARTY.contains(&first)
+                            && operation.contains('.')
+                    }
+                    "flow" => {
+                        operation == "flow.launch"
+                            && adapters
+                                .and_then(|a| a.get("flow"))
+                                .and_then(Value::as_array)
+                                .is_some_and(|table| table.iter().any(|name| name == operation))
+                    }
+                    _ => false,
+                };
+                if !handled {
+                    return failed("VIEW_ADAPTER_UNAVAILABLE", false);
+                }
+                let Some(input) = self.inputs_of(action.get("input"), env) else {
+                    return failed("VIEW_ACTION_UNRESOLVED", false);
+                };
+                if adapter == "module" { self.module_call(io, run, operation, input) } else { self.flow_read(io, run, input) }
+            }
+            _ => failed("VIEW_ACTION_FAILED", true),
+        }
+    }
+
+    /// `POST /api/module-action-calls` (kn-dev spec p6/06 C15): one click is one call.
+    fn module_call(&mut self, io: &mut Io, run: u64, operation: &str, mut input: Map<String, Value>) -> Option<StepOutcome> {
+        let collection = input.remove("collection");
+        let id = input.remove("id");
+        let named = |value: &Option<Value>| value.as_ref().and_then(Value::as_str).is_some_and(|text| !text.is_empty());
+        if (collection.is_some() || id.is_some()) && !(named(&collection) && named(&id)) {
+            return Some(StepOutcome::Failed(failure("VIEW_ACTION_FAILED", false)));
+        }
+        let mut data = object([
+            ("type", Value::from("module-action-calls")),
+            (
+                "attributes",
+                object([
+                    ("action", Value::from(operation)),
+                    ("parameters", Value::Object(input)),
+                    ("idempotencyKey", Value::from(io.uuid())),
+                ]),
+            ),
+        ]);
+        if let (Some(Value::String(collection)), Some(id), Some(map)) = (collection, id, data.as_object_mut()) {
+            let record = object([("type", Value::String(collection)), ("id", id)]);
+            map.insert("relationships".to_owned(), object([("record", object([("data", record)]))]));
+        }
+        let module = operation.split('.').next().unwrap_or_default().to_owned();
+        let request = Request::post("/api/module-action-calls", object([("data", data)]), REQUEST_TIMEOUT_MS);
+        let cont = HttpCont::Adapter { controller: self.id, run, step: AdapterStep::ModuleCall { module } };
+        io.http(self.session, request, cont);
+        None
+    }
+
+    /// `flow.launch` (kn-dev spec p3/12 C13): read the flow by name, confirm, launch.
+    fn flow_read(&mut self, io: &mut Io, run: u64, input: Map<String, Value>) -> Option<StepOutcome> {
+        let fail = || Some(StepOutcome::Failed(failure("VIEW_ACTION_FAILED", true)));
+        let Some(flow) = input.get("flow").and_then(Value::as_str).filter(|flow| !flow.is_empty()).map(str::to_owned) else {
+            return fail();
+        };
+        let named = |name: &str| input.get(name).and_then(Value::as_str).filter(|text| !text.is_empty());
+        let (collection, id) = (input.get("collection"), input.get("id"));
+        if (collection.is_some() || id.is_some()) && !(named("collection").is_some() && named("id").is_some()) {
+            return fail();
+        }
+        let record = named("collection")
+            .zip(named("id"))
+            .map(|(collection, id)| object([("type", Value::from(collection)), ("id", Value::from(id))]));
+        let run_input = input.get("input").cloned().unwrap_or_else(|| Value::Object(Map::new()));
+        if !run_input.is_object() {
+            return fail();
+        }
+        let query = vec![("filter[name][eq]".to_owned(), flow.clone()), ("fields[flows]".to_owned(), "displayName".to_owned())];
+        let cont = HttpCont::Adapter {
+            controller: self.id,
+            run,
+            step: AdapterStep::FlowRead { flow, record, input: run_input },
+        };
+        io.http(self.session, Request::get("/api/flows", query, REQUEST_TIMEOUT_MS), cont);
+        None
+    }
+
+    /// An adapter request's answer: the run's next step.
+    pub(crate) fn adapter_answered(&mut self, io: &mut Io, run: u64, step: AdapterStep, reply: &Reply) {
+        let outcome = match step {
+            AdapterStep::ModuleCall { module } => Some(self.module_answered(io, &module, reply)),
+            AdapterStep::FlowRead { flow, record, input } => self.flow_found(io, run, flow, record, input, reply),
+            AdapterStep::FlowRun => Some(if reply.ok_body().is_some() {
+                StepOutcome::Done
+            } else {
+                StepOutcome::Failed(failure("VIEW_ACTION_FAILED", true))
+            }),
+        };
+        if let Some(outcome) = outcome {
+            io.jobs.push_back(Job::Resume { controller: self.id, run, outcome });
+        }
+    }
+
+    fn module_answered(&mut self, io: &mut Io, module: &str, reply: &Reply) -> StepOutcome {
+        let Some(body) = reply.ok_body() else {
+            let code = if reply.error_status() == Some(404) { "VIEW_ADAPTER_UNAVAILABLE" } else { "VIEW_ACTION_FAILED" };
+            return StepOutcome::Failed(failure(code, false));
+        };
+        let attributes = body.get("data").and_then(|data| data.get("attributes"));
+        let outcome = attributes.and_then(|a| a.get("outcome")).and_then(Value::as_str);
+        if outcome == Some("output") {
+            self.reread(io);
+            return StepOutcome::Done;
+        }
+        let name = attributes.and_then(|a| a.get("error")).and_then(|e| e.get("name")).and_then(Value::as_str);
+        match name.filter(|name| outcome == Some("error") && !name.is_empty()) {
+            Some(name) => {
+                let mut failed = failure("VIEW_ACTION_FAILED", false);
+                if let Some(map) = failed.as_object_mut() {
+                    map.insert(
+                        "message".to_owned(),
+                        object([
+                            ("key", Value::from(format!("module.{module}.errors.{name}"))),
+                            ("fallback", Value::from("blocks.view.moduleError")),
+                            ("values", object([("name", Value::from(name))])),
+                        ]),
+                    );
+                }
+                StepOutcome::Failed(failed)
+            }
+            None => StepOutcome::Failed(failure("VIEW_ACTION_FAILED", false)),
+        }
+    }
+
+    fn flow_found(
+        &mut self,
+        io: &mut Io,
+        run: u64,
+        flow: String,
+        record: Option<Value>,
+        input: Value,
+        reply: &Reply,
+    ) -> Option<StepOutcome> {
+        let fail = || Some(StepOutcome::Failed(failure("VIEW_ACTION_FAILED", true)));
+        let Some(found) = reply.ok_body().and_then(|body| body.get("data")).and_then(|data| data.get(0)) else { return fail() };
+        let flow_id = found.get("id").cloned().unwrap_or(Value::Null);
+        let display = found.get("attributes").and_then(|a| a.get("displayName")).and_then(Value::as_str).filter(|n| !n.is_empty());
+        let prompt = object([
+            ("testId", Value::from("flow-launch")),
+            ("title", Value::from("core.flows.launch.title")),
+            ("confirm", Value::from("core.flows.launch.run")),
+            ("cancel", Value::from("core.flows.launch.cancel")),
+            ("name", Value::from(display.unwrap_or(&flow))),
+        ]);
+        let record_and_flow = object([("flow", flow_id), ("record", record.unwrap_or(Value::Null))]);
+        let pending = PendingKind::Confirm { controller: self.id, run, record: Some(record_and_flow), input };
+        match io.confirm(self.session, prompt, pending) {
+            Some(_) => None,
+            None => Some(StepOutcome::Stop),
+        }
+    }
+
+    /// The user's answer to a flow launch's confirm.
+    pub(crate) fn confirmed(&mut self, io: &mut Io, run: u64, yes: bool, record: Option<Value>, input: Value) {
+        if !yes {
+            io.jobs.push_back(Job::Resume { controller: self.id, run, outcome: StepOutcome::Stop });
+            return;
+        }
+        let parts = record.unwrap_or(Value::Null);
+        let mut relationships = object([(
+            "flow",
+            object([("data", object([("type", Value::from("flows")), ("id", parts.get("flow").cloned().unwrap_or(Value::Null))]))]),
+        )]);
+        if let (Some(record), Some(map)) = (parts.get("record").filter(|r| !r.is_null()), relationships.as_object_mut()) {
+            map.insert("record".to_owned(), object([("data", record.clone())]));
+        }
+        let body = object([(
+            "data",
+            object([
+                ("type", Value::from("flow-runs")),
+                ("attributes", object([("input", input)])),
+                ("relationships", relationships),
+            ]),
+        )]);
+        let cont = HttpCont::Adapter { controller: self.id, run, step: AdapterStep::FlowRun };
+        io.http(self.session, Request::post("/api/flow-runs", body, REQUEST_TIMEOUT_MS), cont);
+    }
+}
+
+fn walk(start: &Value, segments: &[Value]) -> Resolved {
+    let mut current = start;
+    for segment in segments {
+        match own_value(current, segment) {
+            Some(next) => current = next,
+            None => return Resolved::Missing,
+        }
+    }
+    Resolved::Value(current.clone())
+}
+
+enum ReadOutcome {
+    Ready { value: Value, next: Option<String> },
+    Failed { denied: bool, value: Option<Value> },
+}
+
+fn module_failure(error: Value) -> Value {
+    object([("data", Value::Null), ("meta", Value::Null), ("error", error)])
+}
+
+fn read_outcome(spec: &Value, reply: &Reply) -> ReadOutcome {
+    let denied = reply.error_status() == Some(403);
+    if str_of(spec, "kind") == Some("module-route") {
+        return match module_page(reply) {
+            Ok((data, meta, next)) => ReadOutcome::Ready {
+                value: object([("data", data.unwrap_or(Value::Null)), ("meta", meta), ("error", Value::Null)]),
+                next,
+            },
+            Err(Some(error)) => {
+                let denied = error.get("status").and_then(Value::as_u64) == Some(403);
+                ReadOutcome::Failed { denied, value: Some(module_failure(error)) }
+            }
+            Err(None) => ReadOutcome::Failed { denied: false, value: None },
+        };
+    }
+    let Some(body) = reply.ok_body() else { return ReadOutcome::Failed { denied, value: None } };
+    let mut value = Map::new();
+    match str_of(spec, "kind") {
+        Some("aggregate") => {
+            if let Some(data) = body.get("data") {
+                value.insert("data".to_owned(), data.clone());
+            }
+            value.insert("meta".to_owned(), body.get("meta").cloned().unwrap_or(Value::Null));
+            ReadOutcome::Ready { value: Value::Object(value), next: None }
+        }
+        Some("record") => {
+            if let Some(data) = body.get("data") {
+                value.insert("data".to_owned(), data.clone());
+            }
+            ReadOutcome::Ready { value: Value::Object(value), next: None }
+        }
+        _ => {
+            let size = spec.get("pageSize").and_then(Value::as_f64).unwrap_or(0.0);
+            match body.get("data") {
+                Some(Value::Array(rows)) if rows.len() as f64 <= size => {
+                    value.insert("data".to_owned(), Value::Array(rows.clone()));
+                    if let Some(meta) = body.get("meta") {
+                        value.insert("meta".to_owned(), meta.clone());
+                    }
+                    ReadOutcome::Ready { value: Value::Object(value), next: next_link(body) }
+                }
+                _ => ReadOutcome::Failed { denied: false, value: None },
+            }
+        }
+    }
+}
+
+/// A module route's answer: `(data, meta, next)`, or its `{status, code}` (`None` when there
+/// was no answer at all).
+fn module_page(reply: &Reply) -> Result<(Option<Value>, Value, Option<String>), Option<Value>> {
+    let Reply::Answer { status, headers, body } = reply else { return Err(None) };
+    let document = body.clone().unwrap_or(Value::Null);
+    if !(200..=299).contains(status) {
+        return Err(Some(object([("status", Value::from(*status)), ("code", first_code(&document))])));
+    }
+    let media = headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .and_then(|(_, value)| value.as_str())
+        .and_then(|value| value.split(';').next())
+        .map(|media| media.trim().to_ascii_lowercase());
+    match document.as_object() {
+        Some(map) if media.as_deref() == Some(JSON_API) && map.contains_key("data") => {
+            Ok((map.get("data").cloned(), map.get("meta").cloned().unwrap_or(Value::Null), next_link(&document)))
+        }
+        _ => Err(Some(object([("status", Value::from(*status)), ("code", Value::Null)]))),
+    }
+}
+
+fn first_code(document: &Value) -> Value {
+    let code = document.get("errors").and_then(|errors| errors.get(0)).and_then(|first| first.get("code")).and_then(Value::as_str);
+    let valid = code.is_some_and(|code| {
+        let mut chars = code.chars();
+        code.len() <= 100
+            && chars.next().is_some_and(|c| c.is_ascii_uppercase())
+            && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    });
+    code.filter(|_| valid).map_or(Value::Null, Value::from)
+}
+
+/// A document's `links.next`: a string link, or a link object's `href`.
+fn next_link(document: &Value) -> Option<String> {
+    let next = document.get("links").filter(|links| links.is_object())?.get("next")?;
+    match next {
+        Value::String(link) if !link.is_empty() => Some(link.clone()),
+        Value::Object(_) => str_of(next, "href").filter(|href| !href.is_empty()).map(str::to_owned),
+        _ => None,
+    }
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => out.push(b' '),
+            b'%' if index + 2 < bytes.len() => {
+                match u8::from_str_radix(text.get(index + 1..index + 3).unwrap_or(""), 16) {
+                    Ok(byte) => {
+                        out.push(byte);
+                        index += 2;
+                    }
+                    Err(_) => out.push(b'%'),
+                }
+            }
+            byte => out.push(byte),
+        }
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A link's path and query: a path-absolute link, or an absolute one.
+fn split_link(link: &str) -> (String, Vec<(String, String)>) {
+    let without_fragment = link.split('#').next().unwrap_or_default();
+    let rest = match without_fragment.find("://") {
+        Some(at) => {
+            let after = &without_fragment[at + 3..];
+            after.find(['/', '?']).map_or("/", |start| &after[start..])
+        }
+        None => without_fragment,
+    };
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let path = if path.starts_with('/') { path.to_owned() } else { format!("/{path}") };
+    let pairs = query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (percent_decode(name), percent_decode(value))
+        })
+        .collect();
+    (path, pairs)
+}
+
+fn unslug(path: &str, slug: &str) -> String {
+    let prefix = format!("/{slug}/");
+    if path.starts_with(&prefix) { path[slug.len() + 1..].to_owned() } else { path.to_owned() }
+}
+
+fn encode_component(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        let keep = byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte);
+        if keep {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// `/{slug}/modules/<module>` and the route's path, each `*` segment the next param, encoded.
+fn route_path(slug: &str, route: &Value, params: &[String]) -> String {
+    let path = str_of(route, "path").unwrap_or("/");
+    let below = if path == "/" { "" } else { path };
+    let mut next = params.iter();
+    let filled: Vec<String> = below
+        .split('/')
+        .map(|segment| if segment == "*" { encode_component(next.next().map_or("", String::as_str)) } else { segment.to_owned() })
+        .collect();
+    format!("/{slug}/modules/{}{}", str_of(route, "module").unwrap_or_default(), filled.join("/"))
+}
+
+/// A `module-route` input as sent (kn-dev spec p4/16 G1).
+fn route_value(pointer: &str, value: &Value) -> Option<String> {
+    if pointer.starts_with("/params/") {
+        return value.as_str().filter(|text| !text.is_empty() && !text.contains('/')).map(str::to_owned);
+    }
+    match value {
+        Value::Number(number) => Some(js_number(number)),
+        Value::Bool(flag) => Some(flag.to_string()),
+        Value::String(text) if !text.is_empty() => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn module_route_spec(source: &Value, inputs: &BTreeMap<String, Value>) -> Value {
+    let params: Vec<Value> = source
+        .get("params")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, _)| Value::String(text_of(inputs.get(&format!("/params/{index}")))))
+        .collect();
+    let mut query: Vec<Value> = members(source.get("query"))
+        .filter(|(name, _)| inputs.contains_key(&format!("/query/{name}")))
+        .map(|(name, _)| Value::Array(vec![Value::from(name.as_str()), Value::String(text_of(inputs.get(&format!("/query/{name}"))))]))
+        .collect();
+    if let Some(size) = source.get("pageSize").filter(|size| size.is_number()) {
+        query.push(Value::Array(vec![Value::from("page[size]"), Value::String(text_of(Some(size)))]));
+    }
+    object([
+        ("kind", Value::from("module-route")),
+        ("module", source.get("module").cloned().unwrap_or(Value::Null)),
+        ("route", source.get("route").cloned().unwrap_or(Value::Null)),
+        ("params", Value::Array(params)),
+        ("query", Value::Array(query)),
+        ("pageSize", source.get("pageSize").cloned().unwrap_or(Value::Null)),
+    ])
+}
+
+fn filter_spec(source: &Value, inputs: &BTreeMap<String, Value>) -> Value {
+    let mut filter = Map::new();
+    for (field, operations) in members(source.get("filter").filter(|filter| filter.is_object())) {
+        let ops: Map<String, Value> = members(Some(operations))
+            .map(|(operator, _)| {
+                (operator.clone(), inputs.get(&format!("/filter/{field}/{operator}")).cloned().unwrap_or(Value::Null))
+            })
+            .collect();
+        filter.insert(field.clone(), Value::Object(ops));
+    }
+    Value::Object(filter)
+}
+
+fn aggregate_spec(source: &Value, inputs: &BTreeMap<String, Value>, time_zone: &str) -> Value {
+    let bucket = source.get("timeBucket").map(|_| Value::String(text_of(inputs.get("/timeBucket"))));
+    let mut measures = Map::new();
+    for measure in crate::check::MEASURES {
+        if let Some(named) = source.get(measure) {
+            measures.insert(measure.to_owned(), named.clone());
+        }
+    }
+    object([
+        ("kind", Value::from("aggregate")),
+        ("collection", source.get("collection").cloned().unwrap_or(Value::Null)),
+        ("groupBy", source.get("groupBy").cloned().unwrap_or_else(|| Value::Array(Vec::new()))),
+        ("timeBucket", bucket.clone().unwrap_or(Value::Null)),
+        ("measures", Value::Object(measures)),
+        ("filter", filter_spec(source, inputs)),
+        ("timeZone", Value::from(if bucket.is_none() { "" } else { time_zone })),
+    ])
+}
+
+fn joined(value: Option<&Value>) -> String {
+    value.and_then(Value::as_array).into_iter().flatten().map(|item| text_of(Some(item))).collect::<Vec<_>>().join(",")
+}
+
+/// `filter[<field>][<op>]=<value>` as `filterParam` writes it (no checks).
+fn filter_param(field: &str, operator: &str, value: &Value) -> (String, String) {
+    let text = match value {
+        Value::Array(_) if operator == "in" => joined(Some(value)),
+        Value::Array(_) => value.to_string(),
+        other => text_of(Some(other)),
+    };
+    (format!("filter[{field}][{operator}]"), text)
+}
+
+/// The query of `GET /api/<collection>/_aggregate`, sorted by name.
+fn aggregate_pairs(spec: &Value) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    if spec.get("groupBy").and_then(Value::as_array).is_some_and(|group| !group.is_empty()) {
+        pairs.push(("groupBy".to_owned(), joined(spec.get("groupBy"))));
+    }
+    for measure in crate::check::MEASURES {
+        let fields = spec.get("measures").and_then(|measures| measures.get(measure));
+        if fields.and_then(Value::as_array).is_some_and(|fields| !fields.is_empty()) {
+            pairs.push((measure.to_owned(), joined(fields)));
+        }
+    }
+    if let Some(bucket) = spec.get("timeBucket").filter(|bucket| !bucket.is_null()) {
+        pairs.push(("timeBucket".to_owned(), text_of(Some(bucket))));
+        pairs.push(("timeZone".to_owned(), text_of(spec.get("timeZone"))));
+    }
+    for (field, operations) in members(spec.get("filter")) {
+        for (operator, value) in members(Some(operations)) {
+            pairs.push(filter_param(field, operator, value));
+        }
+    }
+    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    pairs
+}
+
+fn collection_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn field_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn fields_pair(collection: &str, select: Option<&Value>) -> Option<Option<(String, String)>> {
+    let names: Vec<&str> = select.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    if names.is_empty() {
+        return Some(None);
+    }
+    names.iter().all(|name| field_ok(name)).then(|| Some((format!("fields[{collection}]"), names.join(","))))
+}
+
+/// A record read (`records(...).get`): `None` when the client would refuse it.
+fn record_request(spec: &Value, timeout: u64) -> Option<Request> {
+    let collection = str_of(spec, "collection").filter(|name| collection_ok(name))?;
+    let id = str_of(spec, "id").unwrap_or_default();
+    let query = fields_pair(collection, spec.get("select"))?.into_iter().collect();
+    Some(Request::get(format!("/api/{collection}/{}", encode_component(id)), query, timeout))
+}
+
+/// A page of a query source (`records(...).list`): `None` when the client would refuse it.
+fn list_request(spec: &Value, timeout: u64) -> Option<Request> {
+    let collection = str_of(spec, "collection").filter(|name| collection_ok(name))?;
+    let mut query = Vec::new();
+    for (field, operations) in members(spec.get("filter")) {
+        if !field_ok(field) {
+            return None;
+        }
+        for (operator, value) in members(Some(operations)) {
+            if !FILTER_OPERATORS.contains(&operator.as_str()) {
+                return None;
+            }
+            let name = format!("filter[{field}][{operator}]");
+            let array_op = operator == "containsAny" || operator == "containsAll";
+            if operator == "in" {
+                let items = value.as_array().filter(|items| !items.is_empty())?;
+                let texts: Vec<String> = items.iter().map(|item| text_of(Some(item))).collect();
+                if texts.iter().any(|text| text.contains(',')) {
+                    return None;
+                }
+                query.push((name, texts.join(",")));
+            } else if array_op || ((operator == "eq" || operator == "neq") && value.is_array()) {
+                let items = value.as_array()?;
+                if !items.iter().all(Value::is_string) {
+                    return None;
+                }
+                query.push((name, value.to_string()));
+            } else if value.is_string() || value.is_number() || value.is_boolean() {
+                query.push((name, text_of(Some(value))));
+            } else {
+                return None;
+            }
+        }
+    }
+    if let Some(sort) = spec.get("sort").filter(|sort| !sort.is_null()) {
+        let keys: Vec<&str> = sort.as_array()?.iter().filter_map(Value::as_str).collect();
+        if keys.is_empty() {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        for key in &keys {
+            let name = key.strip_prefix('-').unwrap_or(key);
+            let valid = match name.split_once('.') {
+                Some((first, second)) => field_ok(first) && field_ok(second),
+                None => field_ok(name),
+            };
+            if !valid || !seen.insert(name) {
+                return None;
+            }
+        }
+        query.push(("sort".to_owned(), keys.join(",")));
+    }
+    let size = spec.get("pageSize").filter(|size| is_safe_integer(size))?;
+    query.push(("page[number]".to_owned(), "1".to_owned()));
+    query.push(("page[size]".to_owned(), text_of(Some(size))));
+    if let Some(pair) = fields_pair(collection, spec.get("select"))? {
+        query.push(pair);
+    }
+    Some(Request::get(format!("/api/{collection}"), query, timeout))
+}
+
+fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
+    query
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|pair| Some((pair.get(0)?.as_str()?.to_owned(), pair.get(1)?.as_str()?.to_owned())))
+        .collect()
+}
