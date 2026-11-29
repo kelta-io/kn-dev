@@ -25,6 +25,8 @@ const DEFERRED: [(&str, &str); 1] = [("kn.stat", "compare")];
 pub(crate) struct Projection {
     pub(crate) children: Vec<Value>,
     pub(crate) holds: BTreeMap<String, Vec<String>>,
+    /// The ready nodes of keys with their own reads, with their key and resolved props.
+    pub(crate) blocks: BTreeMap<String, (String, Map<String, Value>)>,
 }
 
 struct Context<'a, 'b> {
@@ -33,6 +35,7 @@ struct Context<'a, 'b> {
     renderer: &'a str,
     setup: bool,
     holds: BTreeMap<String, Vec<String>>,
+    blocks: BTreeMap<String, (String, Map<String, Value>)>,
 }
 
 /// `toRenderTree`: the top-level nodes, as `$root`'s `children`.
@@ -48,12 +51,14 @@ pub(crate) fn project(
         renderer,
         setup,
         holds: BTreeMap::new(),
+        blocks: BTreeMap::new(),
     };
     let nodes = controller.top_nodes();
     let children = node_list(&nodes, &mut context);
     Projection {
         children,
         holds: context.holds,
+        blocks: context.blocks,
     }
 }
 
@@ -441,6 +446,16 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
                 .cloned()
                 .unwrap_or(Value::Null),
         );
+    }
+    if crate::models::blocks::has_reads(key) {
+        context
+            .blocks
+            .insert(id.clone(), (key.to_owned(), props.clone()));
+        if let Value::Object(block) =
+            crate::models::blocks::block_model(controller, &id, key, &props, context.env)
+        {
+            model.extend(block);
+        }
     }
     if key == "kn.stat" {
         let compare = match node.get("props").and_then(|props| props.get("compare")) {

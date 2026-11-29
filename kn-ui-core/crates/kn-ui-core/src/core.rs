@@ -507,6 +507,25 @@ impl UiCore {
                     controller.adapter_answered(&mut self.io, run, step, reply);
                 }
             }
+            HttpCont::Block {
+                controller,
+                node,
+                step,
+            } => {
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.block_answered(&mut self.io, &env, &node, &step, reply);
+                }
+            }
         }
     }
 
@@ -699,6 +718,12 @@ impl UiCore {
         {
             return;
         }
+        if crate::models::blocks::has_reads(key)
+            && let Some(props) = shaped["props"].as_object()
+            && crate::models::blocks::event(controller, io, &env, id, key, props, name, &payload)
+        {
+            return;
+        }
         if name == "selectRow" && key == "kn.data-table" {
             // Only a key of a row the core projected is written (R29: row events name it by key).
             let chosen = shaped["model"]["rows"]
@@ -799,6 +824,9 @@ impl UiCore {
                         controller.release(io, &names);
                         moved = true;
                     }
+                }
+                if controller.mount_blocks(io, &env, &projection.blocks) {
+                    moved = true;
                 }
                 for (id, names) in projection.holds {
                     if let std::collections::btree_map::Entry::Vacant(e) = session.holds.entry(id) {

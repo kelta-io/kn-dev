@@ -183,6 +183,8 @@ pub(crate) struct Controller {
     dialogs: BTreeSet<String>,
     /// What a block's node keeps between events (a date range's choice, its problem).
     locals: BTreeMap<String, Map<String, Value>>,
+    /// The mounted blocks with their own reads, and their requests in flight by step.
+    blocks: BTreeMap<String, BTreeMap<String, u64>>,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -281,6 +283,7 @@ impl Controller {
             nodes,
             dialogs: BTreeSet::new(),
             locals: BTreeMap::new(),
+            blocks: BTreeMap::new(),
             dialog_targets,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -1175,6 +1178,109 @@ impl Controller {
             }
         }
         self.changed(io);
+    }
+
+    /// The blocks the tree shows now: a new one starts (its first reads), a gone one cancels its
+    /// requests and forgets what it kept. `true` when one started or left.
+    pub(crate) fn mount_blocks(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        shown: &BTreeMap<String, (String, Map<String, Value>)>,
+    ) -> bool {
+        let gone: Vec<String> = self
+            .blocks
+            .keys()
+            .filter(|node| !shown.contains_key(*node))
+            .cloned()
+            .collect();
+        let mut moved = !gone.is_empty();
+        for node in gone {
+            if let Some(calls) = self.blocks.remove(&node) {
+                for id in calls.into_values() {
+                    io.cancel(id);
+                }
+            }
+            self.locals.remove(&node);
+        }
+        if !self.live {
+            return moved;
+        }
+        for (node, (key, props)) in shown {
+            if self.blocks.contains_key(node) {
+                continue;
+            }
+            self.blocks.insert(node.clone(), BTreeMap::new());
+            crate::models::blocks::start(self, io, env, node, key, props);
+            moved = true;
+        }
+        moved
+    }
+
+    /// A block's request through egress (R44); a refused one answers as failed at once. A request
+    /// of the same step in flight is cancelled first.
+    pub(crate) fn block_http(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        request: crate::egress::Request,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let cont = HttpCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        match io.http(self.session, request, cont) {
+            Some(id) => {
+                calls.insert(step.to_owned(), id);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A block's answer: dropped when the block left or the step was asked again since.
+    pub(crate) fn block_answered(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        reply: &Reply,
+    ) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::answered(self, io, env, node, &key, step, reply);
+    }
+
+    /// Whether a block has a request of `step` in flight.
+    pub(crate) fn block_busy(&self, node: &str, step: &str) -> bool {
+        self.blocks
+            .get(node)
+            .is_some_and(|calls| calls.contains_key(step))
+    }
+
+    /// The session a block's requests belong to.
+    pub(crate) fn session(&self) -> u64 {
+        self.session
     }
 
     /// A node's kept value.

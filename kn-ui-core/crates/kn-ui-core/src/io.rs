@@ -66,6 +66,12 @@ pub(crate) enum HttpCont {
         serial: u64,
         module: Option<String>,
     },
+    /// A block's own request (R25): its model reads the answer by node and step.
+    Block {
+        controller: u64,
+        node: String,
+        step: String,
+    },
     /// An adapter's request in an action run.
     Adapter {
         controller: u64,

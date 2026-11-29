@@ -1,9 +1,11 @@
 //! The pure control models (kn-dev spec p2/46 R25, R48): what a key's widget derives from its
 //! props and data, each checked on its shared vectors in kn-protocol `ui/conformance/<control>/`.
 
+pub(crate) mod blocks;
 pub(crate) mod chart;
 pub(crate) mod data_table;
 pub(crate) mod date_range;
+pub(crate) mod favorites;
 pub(crate) mod property_list;
 pub(crate) mod stat;
 pub(crate) mod tree;

@@ -1,0 +1,1112 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "button"
+      },
+      "bundle": null,
+      "events": [
+        "change"
+      ],
+      "key": "kn.favorite-toggle",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "x-kn-bindable": true
+          },
+          "route": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.favorite-toggle ready (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's ui-menus row itself (the list, then the row with its ETag); with no row the first toggle creates it, the next one PATCHes with If-Match. After a write the row is read again and the node's change runs; a toggle before the read or while a write runs is dropped. A node with no route shows nothing and reads nothing.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/ui-menus",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [
+                          "change"
+                        ],
+                        "id": "star",
+                        "key": "kn.favorite-toggle",
+                        "kind": "component",
+                        "model": {
+                          "active": false,
+                          "failed": false,
+                          "pending": false,
+                          "shown": true,
+                          "status": "pending"
+                        },
+                        "props": {
+                          "params": {
+                            "id": "7"
+                          },
+                          "route": "orders.detail"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-star",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "bare",
+                        "key": "kn.favorite-toggle",
+                        "kind": "component",
+                        "model": {
+                          "active": false,
+                          "failed": false,
+                          "pending": false,
+                          "shown": false,
+                          "status": "none"
+                        },
+                        "props": {},
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-bare",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "change"
+                  ],
+                  "id": "star",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": true,
+                    "status": "pending"
+                  },
+                  "props": {
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-star",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "bare",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": false,
+                    "status": "none"
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-bare",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {
+                    "note": {
+                      "kind": "setState",
+                      "name": "saved",
+                      "value": "yes"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {
+                        "change": [
+                          "note"
+                        ]
+                      },
+                      "id": "star",
+                      "kind": "component",
+                      "props": {
+                        "params": {
+                          "id": "7"
+                        },
+                        "route": "orders.detail"
+                      },
+                      "slots": {},
+                      "type": "kn.favorite-toggle"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "bare",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.favorite-toggle"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {
+                    "saved": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 10,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render: the starred node reads its menu list; the bare one reads nothing"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "star",
+        "session": "s1"
+      },
+      "note": "toggle before the menu is read: dropped"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "change"
+                  ],
+                  "id": "star",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": true,
+                    "status": "ready"
+                  },
+                  "props": {
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-star",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "bare",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": false,
+                    "status": "none"
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-bare",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the list is empty: no row yet"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "displayName": "Favorites",
+                  "items": [
+                    {
+                      "key": "favorite-1",
+                      "params": {
+                        "id": "7"
+                      },
+                      "route": "orders.detail"
+                    }
+                  ],
+                  "name": "favorites"
+                },
+                "type": "ui-menus"
+              }
+            },
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "POST",
+            "path": "/api/me/ui-menus",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/pending",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "star",
+        "session": "s1"
+      },
+      "note": "toggle: the first favorite creates the row"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "star",
+        "session": "s1"
+      },
+      "note": "toggle while the write runs: dropped"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/ui-menus",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/pending",
+                "value": false
+              },
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "pending"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "change"
+                  ],
+                  "id": "star",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": true,
+                    "status": "pending"
+                  },
+                  "props": {
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-star",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "bare",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": false,
+                    "status": "none"
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-bare",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Favorites",
+                "items": [
+                  {
+                    "key": "favorite-1",
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  }
+                ],
+                "name": "favorites"
+              },
+              "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+              "type": "ui-menus"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "the create answers: change runs and the list is read again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {},
+                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+                "type": "ui-menus"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the list names the row: it is read with its ETag"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/active",
+                "value": true
+              },
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "change"
+                  ],
+                  "id": "star",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": true,
+                    "failed": false,
+                    "pending": false,
+                    "shown": true,
+                    "status": "ready"
+                  },
+                  "props": {
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-star",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "bare",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": false,
+                    "status": "none"
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-bare",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Favorites",
+                "items": [
+                  {
+                    "key": "favorite-1",
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  }
+                ],
+                "name": "favorites"
+              },
+              "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+              "type": "ui-menus"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "\"v2\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the row holds the link: active"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "items": []
+                },
+                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+                "type": "ui-menus"
+              }
+            },
+            "headers": {
+              "If-Match": "\"v2\""
+            },
+            "id": "e12",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/pending",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "star",
+        "session": "s1"
+      },
+      "note": "toggle again: a PATCH with If-Match that removes it"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/failed",
+                "value": true
+              },
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/pending",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "change"
+                  ],
+                  "id": "star",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": true,
+                    "failed": true,
+                    "pending": false,
+                    "shown": true,
+                    "status": "ready"
+                  },
+                  "props": {
+                    "params": {
+                      "id": "7"
+                    },
+                    "route": "orders.detail"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-star",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "bare",
+                  "key": "kn.favorite-toggle",
+                  "kind": "component",
+                  "model": {
+                    "active": false,
+                    "failed": false,
+                    "pending": false,
+                    "shown": false,
+                    "status": "none"
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-bare",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "PRECONDITION_FAILED",
+                "status": "412"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 412
+        }
+      },
+      "note": "the PATCH fails: failed, still active"
+    }
+  ]
+}
