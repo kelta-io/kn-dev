@@ -702,6 +702,19 @@ impl UiCore {
                     }
                 } else if shaped.get("failure").is_some() {
                     controller.retry_action(io, &env, id);
+                } else if shaped["model"]["search"]["status"] == "error" {
+                    let key = str_of(&definition, "type").unwrap_or_default().to_owned();
+                    let props = shaped["props"].as_object().cloned().unwrap_or_default();
+                    crate::models::blocks::event(
+                        controller,
+                        io,
+                        &env,
+                        id,
+                        &key,
+                        &props,
+                        "retrySearch",
+                        &Value::Null,
+                    );
                 } else if crate::models::blocks::restarts(
                     str_of(&definition, "type").unwrap_or_default(),
                 ) && (shaped["model"]["data"] == "error"

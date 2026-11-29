@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.tree.v1.schema.json",
   "title": "kn.tree render model v1",
-  "description": "The `model` of a `kn.tree` node (kn-dev spec p2/42, p2/46 R25, R51): the core reads the `ui-hierarchies` row, each child list a page per level and its child counts, and keeps expansion, focus and selection. `data`: `pending`, `missing` (no such hierarchy: `blocks.tree.missing`), `error` (the hierarchy or the root list failed: `blocks.tree.loadError` with `$retry`), `ready`. When ready: `label` names the tree; `count` is every visible row and `window` the rows to draw (`start` inclusive, `end` exclusive, `rowHeight` pixels each, `scrollTop` the core's); `rows` are that window's rows, each with its `index`, `key`, `parent`, `depth` (`aria-level`), `kind` (`node`, `more`, `loading`, `error`) and `focused`; a node row adds `label`, `level`, `badge`, `status`, `expanded`, `hasChildren`, `loading`, `setsize`, `posinset`, `selected` and `check` (`checked`, `unchecked`, `mixed` with checkbox selection, else null). `activeKey` is the focused row's (`aria-activedescendant`); `path` the chosen node's ancestors and itself (breadcrumbs); `partial` when a checked node has descendants that are not loaded. The renderer sends `key {key}` for a key press (the core's `keyEffect` decides), `toggle {key}` for an expander, `activate {key}` for a row's click and `scroll {top}`.",
+  "description": "The `model` of a `kn.tree` node (kn-dev spec p2/42, p2/46 R25, R51): the core reads the `ui-hierarchies` row, each child list a page per level and its child counts, and keeps expansion, focus and selection. `data`: `pending`, `missing` (no such hierarchy: `blocks.tree.missing`), `error` (the hierarchy or the root list failed: `blocks.tree.loadError` with `$retry`), `ready`. When ready: `label` names the tree; `count` is every visible row and `window` the rows to draw (`start` inclusive, `end` exclusive, `rowHeight` pixels each, `scrollTop` the core's); `rows` are that window's rows, each with its `index`, `key`, `parent`, `depth` (`aria-level`), `kind` (`node`, `more`, `loading`, `error`) and `focused`; a node row adds `label`, `level`, `badge`, `status`, `expanded`, `hasChildren`, `loading`, `setsize`, `posinset`, `selected` and `check` (`checked`, `unchecked`, `mixed` with checkbox selection, else null). `activeKey` is the focused row's (`aria-activedescendant`); `path` the chosen node's ancestors and itself (breadcrumbs); `partial` when a checked node has descendants that are not loaded. The renderer sends `key {key}` for a key press (the core's `keyEffect` decides), `toggle {key}` for an expander, `activate {key}` for a row's click and `scroll {top}`. Search (R20): `searchable` shows the box; `search {term}` and `preset {key}` (null clears it) start a search, which reads each level's matches (its `searchFields`, else its label, with `icontains`; a preset's statuses with `in`), then walks up to each hit's root through `ancestorsOf` on a recursive level and the parent lookups (at most 64 steps). While `search` is set the rows are the hits under their paths, expanded: `status` `pending`, `ready` or `error` (`$retry` runs it again), `truncated` when a level had more matches than `searchLimit`, `hits` the number found. An empty term with no preset ends the search. `presets` are the quick filters, each `chosen` or not.",
   "type": "object",
   "required": ["data"],
   "additionalProperties": false,
@@ -56,8 +56,35 @@
         "properties": { "key": { "type": "string" }, "label": { "type": "string" } }
       }
     },
-    "partial": { "type": "boolean" }
+    "partial": { "type": "boolean" },
+    "searchable": { "type": "boolean" },
+    "presets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "chosen"],
+        "additionalProperties": false,
+        "properties": { "key": { "type": "string" }, "label": { "type": "string" }, "chosen": { "type": "boolean" } }
+      }
+    },
+    "search": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["term", "preset", "status", "truncated", "hits"],
+          "additionalProperties": false,
+          "properties": {
+            "term": { "type": "string" },
+            "preset": { "type": ["string", "null"] },
+            "status": { "enum": ["pending", "ready", "error"] },
+            "truncated": { "type": "boolean" },
+            "hits": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    }
   },
   "if": { "properties": { "data": { "const": "ready" } } },
-  "then": { "required": ["label", "selection", "count", "window", "rowHeight", "scrollTop", "rows", "activeKey", "path", "partial"] }
+  "then": { "required": ["label", "selection", "count", "window", "rowHeight", "scrollTop", "rows", "activeKey", "path", "partial", "searchable", "presets", "search"] }
 }

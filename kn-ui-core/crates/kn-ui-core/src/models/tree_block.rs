@@ -25,6 +25,21 @@ const OVERSCAN: usize = 10;
 const TYPE_AHEAD_MS: i64 = 500;
 const DEFAULT_HEIGHT: f64 = 480.0;
 const DEFAULT_PAGE: u64 = 50;
+/// The walk up from search hits stops after this many level steps.
+const MAX_SEARCH_STEPS: usize = 64;
+
+/// A pending search shows a loading root.
+static EMPTY: std::sync::LazyLock<(TreeData, BTreeSet<String>)> = std::sync::LazyLock::new(|| {
+    let mut data = TreeData::default();
+    data.children.insert(
+        ROOT.to_owned(),
+        ChildList {
+            loading: true,
+            ..ChildList::default()
+        },
+    );
+    (data, BTreeSet::new())
+});
 
 /// One level of `ui-hierarchy-levels.v1`.
 #[derive(Debug, Clone)]
@@ -324,8 +339,29 @@ struct Load {
 #[derive(Debug, Clone)]
 enum Step {
     Hierarchy,
-    List { parent: String, index: usize },
-    Count { parent: String, level: String },
+    List {
+        parent: String,
+        index: usize,
+    },
+    Count {
+        parent: String,
+        level: String,
+    },
+    /// A search's read: its hits on one level and field, a recursive hit's ancestors, or the
+    /// parents a step of the walk wants.
+    SearchHits {
+        run: u64,
+        level: usize,
+    },
+    SearchAncestors {
+        run: u64,
+        level: usize,
+        key: String,
+    },
+    SearchParents {
+        run: u64,
+        level: usize,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -338,6 +374,35 @@ enum Hierarchy {
         levels: Vec<Level>,
         label: String,
     },
+}
+
+/// A search in flight or done (R20): the criteria, the records found so far by node key, the
+/// hits in the order they came, each node's parent, and the walk's step.
+#[derive(Debug, Clone, Default)]
+struct Search {
+    run: u64,
+    term: String,
+    preset: Option<String>,
+    records: BTreeMap<String, (usize, Value)>,
+    hits: Vec<String>,
+    truncated: bool,
+    parent_of: BTreeMap<String, String>,
+    pending: Vec<String>,
+    wanted: BTreeMap<usize, BTreeSet<String>>,
+    outstanding: usize,
+    phase: SearchPhase,
+    step: usize,
+    failed: bool,
+    result: Option<(TreeData, BTreeSet<String>)>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum SearchPhase {
+    #[default]
+    Hits,
+    Ancestors,
+    Parents,
+    Done,
 }
 
 /// What a `kn.tree` node keeps between inputs.
@@ -358,6 +423,10 @@ pub(crate) struct TreeState {
     scroll: f64,
     typed: String,
     typed_at: Option<i64>,
+    search: Option<Search>,
+    runs: u64,
+    /// The chosen node's path, keys and labels, from the tree it was chosen in.
+    path: Vec<(String, String)>,
 }
 
 fn props_str<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
@@ -401,8 +470,21 @@ impl TreeState {
         token
     }
 
+    /// The tree shown: the search's result while searching (R20), else the loaded tree.
+    fn view(&self) -> (&TreeData, &BTreeSet<String>) {
+        match &self.search {
+            Some(Search {
+                result: Some((data, expanded)),
+                ..
+            }) => (data, expanded),
+            Some(_) => (&EMPTY.0, &EMPTY.1),
+            None => (&self.data, &self.expanded),
+        }
+    }
+
     fn rows(&self) -> Vec<TreeRow> {
-        self.data.visible_rows(&self.expanded, &BTreeSet::new())
+        let (data, expanded) = self.view();
+        data.visible_rows(expanded, &BTreeSet::new())
     }
 }
 
@@ -441,7 +523,7 @@ fn abandon(
         .iter()
         .filter(|(_, step)| match step {
             Step::List { parent: p, .. } | Step::Count { parent: p, .. } => p == parent,
-            Step::Hierarchy => false,
+            _ => false,
         })
         .map(|(token, _)| token.clone())
         .collect();
@@ -755,6 +837,409 @@ fn counts_done(
     }
 }
 
+fn search_limit(props: &Map<String, Value>) -> u64 {
+    props
+        .get("searchLimit")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_PAGE)
+        .clamp(1, 200)
+}
+
+/// A preset's level and statuses (R8), by key.
+fn preset_of(props: &Map<String, Value>, key: &str) -> Option<(String, Vec<String>)> {
+    props
+        .get("presets")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|preset| str_of(preset, "key") == Some(key))
+        .and_then(|preset| {
+            Some((
+                str_of(preset, "level")?.to_owned(),
+                preset
+                    .get("statuses")
+                    .and_then(Value::as_array)?
+                    .iter()
+                    .filter_map(|status| status.as_str().map(str::to_owned))
+                    .collect(),
+            ))
+        })
+}
+
+fn link_of(record: &Value, field: &str) -> Option<String> {
+    field_value(record, field)
+        .and_then(Value::as_str)
+        .filter(|link| !link.is_empty())
+        .map(str::to_owned)
+}
+
+/// Starts a search for `term` and `preset` (R20), or ends one when both are empty. A search in
+/// flight is abandoned.
+#[allow(clippy::too_many_arguments)]
+fn search(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    state: &mut TreeState,
+    term: String,
+    preset: Option<String>,
+) {
+    let tokens: Vec<String> = state
+        .steps
+        .iter()
+        .filter(|(_, step)| {
+            matches!(
+                step,
+                Step::SearchHits { .. } | Step::SearchAncestors { .. } | Step::SearchParents { .. }
+            )
+        })
+        .map(|(token, _)| token.clone())
+        .collect();
+    for token in tokens {
+        state.steps.remove(&token);
+        controller.block_cancel(io, node, &token);
+    }
+    let trimmed = term.trim().to_owned();
+    let criteria = preset.as_deref().and_then(|key| preset_of(props, key));
+    if trimmed.is_empty() && criteria.is_none() {
+        state.search = None;
+        return;
+    }
+    state.runs += 1;
+    let run = state.runs;
+    state.search = Some(Search {
+        run,
+        term: term.clone(),
+        preset: preset.clone(),
+        ..Search::default()
+    });
+    let levels = state.levels().to_vec();
+    let limit = search_limit(props);
+    let mut out = Vec::new();
+    for (index, level) in levels.iter().enumerate() {
+        if criteria.as_ref().is_some_and(|(of, _)| of != &level.key) {
+            continue;
+        }
+        let fields: Vec<Option<String>> = if trimmed.is_empty() {
+            vec![None]
+        } else if level.search_fields.is_empty() {
+            vec![Some(level.label.clone())]
+        } else {
+            level.search_fields.iter().cloned().map(Some).collect()
+        };
+        for field in fields {
+            if field
+                .as_ref()
+                .is_some_and(|field| field_visibility(env, &level.collection, field) == "HIDDEN")
+            {
+                continue;
+            }
+            let Some(mut pairs) = base_query(level, env) else {
+                continue;
+            };
+            if let Some(field) = &field {
+                pairs.push((format!("filter[{field}][icontains]"), trimmed.clone()));
+            }
+            if let (Some((_, statuses)), Some(status)) = (&criteria, &level.status) {
+                pairs.push((format!("filter[{status}][in]"), statuses.join(",")));
+            }
+            pairs.push((
+                "sort".to_owned(),
+                level.sort.clone().unwrap_or_else(|| level.label.clone()),
+            ));
+            pairs.push(("page[size]".to_owned(), limit.to_string()));
+            out.push((index, format!("/api/{}", level.collection), pairs));
+        }
+    }
+    for (level, path, pairs) in out {
+        if http(
+            controller,
+            io,
+            node,
+            state,
+            Step::SearchHits { run, level },
+            path,
+            pairs,
+        ) && let Some(search) = state.search.as_mut()
+        {
+            search.outstanding += 1;
+        }
+    }
+    search_settled(controller, io, env, node, state);
+}
+
+/// A search's reads of one phase answered: the walk's next phase, or its result.
+fn search_settled(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    state: &mut TreeState,
+) {
+    let levels = state.levels().to_vec();
+    loop {
+        let Some(search) = state.search.as_mut() else {
+            return;
+        };
+        if search.outstanding > 0 || search.failed || search.phase == SearchPhase::Done {
+            return;
+        }
+        match search.phase {
+            SearchPhase::Hits => {
+                search.pending = search.hits.clone();
+                search.phase = SearchPhase::Ancestors;
+                // The first step's walk below.
+                walk_step(controller, io, env, node, state, &levels);
+            }
+            SearchPhase::Ancestors => {
+                search.phase = SearchPhase::Parents;
+                let run = search.run;
+                let mut out = Vec::new();
+                for (level, ids) in std::mem::take(&mut search.wanted) {
+                    let missing: Vec<String> = ids
+                        .into_iter()
+                        .filter(|id| {
+                            !search
+                                .records
+                                .contains_key(&node_key(&levels[level].key, id))
+                        })
+                        .collect();
+                    if missing.is_empty() {
+                        continue;
+                    }
+                    let mut pairs = base_query(&levels[level], env).unwrap_or_default();
+                    pairs.push(("filter[id][in]".to_owned(), missing.join(",")));
+                    pairs.push(("page[size]".to_owned(), missing.len().to_string()));
+                    out.push((level, format!("/api/{}", levels[level].collection), pairs));
+                }
+                for (level, path, pairs) in out {
+                    if http(
+                        controller,
+                        io,
+                        node,
+                        state,
+                        Step::SearchParents { run, level },
+                        path,
+                        pairs,
+                    ) && let Some(search) = state.search.as_mut()
+                    {
+                        search.outstanding += 1;
+                    }
+                }
+            }
+            SearchPhase::Parents => {
+                search.step += 1;
+                if search.pending.is_empty() || search.step >= MAX_SEARCH_STEPS {
+                    finish_search(state, &levels);
+                    return;
+                }
+                search.phase = SearchPhase::Ancestors;
+                walk_step(controller, io, env, node, state, &levels);
+            }
+            SearchPhase::Done => return,
+        }
+    }
+}
+
+/// One step of the walk up (R20): a recursive node's ancestors through `ancestorsOf`, any other
+/// node's parent through its lookup, wanted by level for the next batch.
+fn walk_step(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    state: &mut TreeState,
+    levels: &[Level],
+) {
+    let Some(search) = state.search.as_mut() else {
+        return;
+    };
+    let run = search.run;
+    let mut out = Vec::new();
+    for key in std::mem::take(&mut search.pending) {
+        let Some((index, record)) = search.records.get(&key).cloned() else {
+            continue;
+        };
+        if search.parent_of.contains_key(&key) {
+            continue;
+        }
+        let level = &levels[index];
+        if let Some(recursive) = &level.recursive
+            && link_of(&record, recursive).is_some()
+        {
+            let id = str_of(&record, "id").unwrap_or_default();
+            let mut pairs = base_query(level, env).unwrap_or_default();
+            pairs.push((format!("filter[{recursive}][ancestorsOf]"), id.to_owned()));
+            out.push((
+                index,
+                key.clone(),
+                format!("/api/{}", level.collection),
+                pairs,
+            ));
+            continue;
+        }
+        match &level.parent {
+            Some((of, field)) => match link_of(&record, field) {
+                Some(tie) => {
+                    search.parent_of.insert(key.clone(), node_key(of, &tie));
+                    if let Some(at) = levels.iter().position(|each| &each.key == of) {
+                        search.wanted.entry(at).or_default().insert(tie);
+                    }
+                }
+                None => {
+                    search.parent_of.insert(key.clone(), ROOT.to_owned());
+                }
+            },
+            None => {
+                search.parent_of.insert(key.clone(), ROOT.to_owned());
+            }
+        }
+    }
+    for (level, key, path, pairs) in out {
+        if http(
+            controller,
+            io,
+            node,
+            state,
+            Step::SearchAncestors { run, level, key },
+            path,
+            pairs,
+        ) && let Some(search) = state.search.as_mut()
+        {
+            search.outstanding += 1;
+        }
+    }
+}
+
+/// The hits with their paths as tree data (`searchData`).
+fn finish_search(state: &mut TreeState, levels: &[Level]) {
+    let Some(search) = state.search.as_mut() else {
+        return;
+    };
+    let node_for = |key: &str| -> Option<TreeNode> {
+        let (index, record) = search.records.get(key)?;
+        node_of(levels, &levels[*index], record)
+    };
+    let mut hits = Vec::new();
+    for key in &search.hits {
+        let Some(found) = node_for(key) else {
+            continue;
+        };
+        let mut path = Vec::new();
+        let mut seen = BTreeSet::from([key.clone()]);
+        let mut parent = search.parent_of.get(key).cloned();
+        while let Some(step) = parent.filter(|step| step != ROOT && !seen.contains(step)) {
+            seen.insert(step.clone());
+            // An unreadable ancestor: the hit shows under the last readable one, or as a root.
+            let Some(at) = node_for(&step) else {
+                break;
+            };
+            path.insert(0, at);
+            parent = search.parent_of.get(&step).cloned();
+        }
+        hits.push((found, path));
+    }
+    search.result = Some(crate::models::tree::search_data(&hits));
+    search.phase = SearchPhase::Done;
+}
+
+/// A search read's answer: a `403` level is empty; any other failure fails the search.
+fn search_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    state: &mut TreeState,
+    step: Step,
+    reply: &Reply,
+) {
+    let levels = state.levels().to_vec();
+    let limit = search_limit(props);
+    let Some(search) = state.search.as_mut() else {
+        return;
+    };
+    let (Step::SearchHits { run, .. }
+    | Step::SearchAncestors { run, .. }
+    | Step::SearchParents { run, .. }) = &step
+    else {
+        return;
+    };
+    if *run != search.run {
+        return;
+    }
+    search.outstanding = search.outstanding.saturating_sub(1);
+    let rows: Vec<Value> = match reply.ok_body() {
+        Some(document) => {
+            if matches!(step, Step::SearchHits { .. })
+                && document["meta"]["page"]["total"].as_u64().unwrap_or(0) > limit
+            {
+                search.truncated = true;
+            }
+            document["data"].as_array().cloned().unwrap_or_default()
+        }
+        None if reply.error_status() == Some(403) => Vec::new(),
+        None => {
+            search.failed = true;
+            return;
+        }
+    };
+    match step {
+        Step::SearchHits { level, .. } => {
+            for record in rows {
+                let Some(id) = str_of(&record, "id") else {
+                    continue;
+                };
+                let key = node_key(&levels[level].key, id);
+                if !search.records.contains_key(&key) {
+                    search.records.insert(key.clone(), (level, record));
+                    search.hits.push(key);
+                }
+            }
+        }
+        Step::SearchAncestors { level, key, .. } => {
+            let mut parent = ROOT.to_owned();
+            for ancestor in &rows {
+                let Some(id) = str_of(ancestor, "id") else {
+                    continue;
+                };
+                let ancestor_key = node_key(&levels[level].key, id);
+                search
+                    .records
+                    .entry(ancestor_key.clone())
+                    .or_insert_with(|| (level, ancestor.clone()));
+                search.parent_of.insert(ancestor_key.clone(), parent);
+                parent = ancestor_key;
+            }
+            search.parent_of.insert(key, parent);
+            let recursive = levels[level].recursive.clone().unwrap_or_default();
+            if let (Some(top), Some((of, field))) = (rows.first(), &levels[level].parent)
+                && link_of(top, &recursive).is_none()
+                && let Some(tie) = link_of(top, field)
+            {
+                let top_key = node_key(&levels[level].key, str_of(top, "id").unwrap_or_default());
+                search.parent_of.insert(top_key, node_key(of, &tie));
+                if let Some(at) = levels.iter().position(|each| &each.key == of) {
+                    search.wanted.entry(at).or_default().insert(tie);
+                }
+            }
+        }
+        Step::SearchParents { level, .. } => {
+            for record in rows {
+                let Some(id) = str_of(&record, "id") else {
+                    continue;
+                };
+                let key = node_key(&levels[level].key, id);
+                search.records.insert(key.clone(), (level, record));
+                search.pending.push(key);
+            }
+        }
+        _ => {}
+    }
+    search_settled(controller, io, env, node, state);
+}
+
 pub(crate) fn start(
     controller: &mut Controller,
     io: &mut Io,
@@ -886,6 +1371,11 @@ fn answer(
             }
             parts_done(controller, io, env, node, props, state, &parent);
         }
+        step @ (Step::SearchHits { .. }
+        | Step::SearchAncestors { .. }
+        | Step::SearchParents { .. }) => {
+            search_answered(controller, io, env, node, props, state, step, reply);
+        }
         Step::Count { parent, level } => {
             let levels = state.levels().to_vec();
             let Some(group) = state
@@ -934,6 +1424,19 @@ fn set_expanded(
     key: &str,
     open: bool,
 ) {
+    if let Some(Search {
+        result: Some((_, expanded)),
+        ..
+    }) = state.search.as_mut()
+    {
+        // While searching only the hits' paths are known (R20): nothing is read.
+        if open {
+            expanded.insert(key.to_owned());
+        } else {
+            expanded.remove(key);
+        }
+        return;
+    }
     if open {
         state.expanded.insert(key.to_owned());
         if !state.data.children.contains_key(key) {
@@ -961,6 +1464,9 @@ fn activate(
     state: &mut TreeState,
     row: &TreeRow,
 ) {
+    if state.search.is_some() && !matches!(row.kind, RowKind::Node { .. }) {
+        return;
+    }
     match &row.kind {
         RowKind::More { .. } => {
             load(
@@ -1002,7 +1508,7 @@ fn activate(
                 }
                 return;
             }
-            let Some(chosen) = state.data.nodes.get(&row.key).cloned() else {
+            let Some(chosen) = state.view().0.nodes.get(&row.key).cloned() else {
                 return;
             };
             let collection = state
@@ -1013,7 +1519,7 @@ fn activate(
                 .unwrap_or_default();
             let ids: Vec<String> = match mode {
                 "checkbox" => {
-                    let (checked, _) = state.data.toggle_check(&state.checked, &row.key);
+                    let (checked, _) = state.view().0.toggle_check(&state.checked, &row.key);
                     state.checked = checked;
                     state
                         .checked
@@ -1034,6 +1540,19 @@ fn activate(
                 _ => vec![chosen.id.clone()],
             };
             state.selected = Some(row.key.clone());
+            let data = state.view().0;
+            let mut keys = data.path_of(&row.key);
+            keys.push(row.key.clone());
+            state.path = keys
+                .into_iter()
+                .map(|key| {
+                    let label = data
+                        .nodes
+                        .get(&key)
+                        .map_or_else(|| key.clone(), |each| each.label.clone());
+                    (key, label)
+                })
+                .collect();
             let mut writes = Vec::new();
             if let Some(name) = props_str(props, "state") {
                 let value = if mode == "single" {
@@ -1080,7 +1599,8 @@ fn focus_index(
         state.scroll = top + ROW_HEIGHT - height;
     }
     // R17: a focused node's children are read ahead.
-    if let Some(row) = rows.get(bounded)
+    if state.search.is_none()
+        && let Some(row) = rows.get(bounded)
         && matches!(
             row.kind,
             RowKind::Node {
@@ -1114,7 +1634,10 @@ pub(crate) fn event(
     name: &str,
     payload: &Value,
 ) -> bool {
-    if !matches!(name, "key" | "toggle" | "activate" | "scroll") {
+    if !matches!(
+        name,
+        "key" | "toggle" | "activate" | "scroll" | "search" | "preset" | "retrySearch"
+    ) {
         return false;
     }
     let Some(mut state) = controller.take_tree(node) else {
@@ -1123,6 +1646,29 @@ pub(crate) fn event(
     let rows = state.rows();
     let by_key = |key: Option<&str>| rows.iter().position(|row| Some(row.key.as_str()) == key);
     match name {
+        "search" | "preset" | "retrySearch" => {
+            let (mut term, mut preset) = state
+                .search
+                .as_ref()
+                .map(|search| (search.term.clone(), search.preset.clone()))
+                .unwrap_or_default();
+            match name {
+                "search" => term = str_of(payload, "term").unwrap_or_default().to_owned(),
+                "preset" => {
+                    preset = str_of(payload, "key")
+                        .filter(|key| preset_of(props, key).is_some())
+                        .map(str::to_owned);
+                }
+                _ if !state.search.as_ref().is_some_and(|search| search.failed) => {
+                    controller.put_tree(io, node, state);
+                    return true;
+                }
+                _ => {}
+            }
+            search(controller, io, env, node, props, &mut state, term, preset);
+            state.focus = 0;
+            state.scroll = 0.0;
+        }
         "scroll" => {
             if let Some(top) = payload
                 .get("top")
@@ -1205,7 +1751,8 @@ fn row_json(state: &TreeState, row: &TreeRow, index: usize, mode: &str) -> Value
         map.insert("loading".into(), Value::Bool(loading));
     }
     if let RowKind::Node { loading, .. } = row.kind {
-        let each = state.data.nodes.get(&row.key);
+        let data = state.view().0;
+        let each = data.nodes.get(&row.key);
         let text =
             |value: Option<&String>| value.map_or(Value::Null, |text| Value::from(text.clone()));
         map.insert("loading".into(), Value::Bool(loading));
@@ -1228,7 +1775,7 @@ fn row_json(state: &TreeState, row: &TreeRow, index: usize, mode: &str) -> Value
             }),
         );
         let check = if mode == "checkbox" {
-            Value::from(state.data.check_state(&state.checked, &row.key))
+            Value::from(data.check_state(&state.checked, &row.key))
         } else {
             Value::Null
         };
@@ -1269,28 +1816,53 @@ pub(crate) fn model(controller: &Controller, node: &str, props: &Map<String, Val
         .map(|(index, row)| row_json(state, row, index, mode))
         .collect();
     let path: Vec<Value> = state
-        .selected
-        .as_ref()
-        .map(|key| {
-            let mut path = state.data.path_of(key);
-            path.push(key.clone());
-            path
-        })
-        .unwrap_or_default()
+        .path
         .iter()
-        .map(|key| {
-            let label = state
-                .data
-                .nodes
-                .get(key)
-                .map_or_else(|| key.clone(), |each| each.label.clone());
+        .map(|(key, label)| {
             object([
                 ("key", Value::from(key.clone())),
-                ("label", Value::from(label)),
+                ("label", Value::from(label.clone())),
             ])
         })
         .collect();
-    let partial = mode == "checkbox" && state.data.partial_of(&state.checked);
+    let partial = mode == "checkbox" && state.view().0.partial_of(&state.checked);
+    let presets: Vec<Value> = props
+        .get("presets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|preset| {
+            let key = str_of(preset, "key")?;
+            let chosen = state
+                .search
+                .as_ref()
+                .is_some_and(|search| search.preset.as_deref() == Some(key));
+            Some(object([
+                ("key", Value::from(key)),
+                ("label", Value::from(str_of(preset, "label").unwrap_or(key))),
+                ("chosen", Value::Bool(chosen)),
+            ]))
+        })
+        .collect();
+    let search = state.search.as_ref().map_or(Value::Null, |search| {
+        let status = if search.failed {
+            "error"
+        } else if search.result.is_some() {
+            "ready"
+        } else {
+            "pending"
+        };
+        object([
+            ("term", Value::from(search.term.clone())),
+            (
+                "preset",
+                search.preset.clone().map_or(Value::Null, Value::from),
+            ),
+            ("status", Value::from(status)),
+            ("truncated", Value::Bool(search.truncated)),
+            ("hits", Value::from(search.hits.len())),
+        ])
+    });
     object([
         ("data", Value::from("ready")),
         ("label", Value::from(label)),
@@ -1310,6 +1882,12 @@ pub(crate) fn model(controller: &Controller, node: &str, props: &Map<String, Val
         ),
         ("path", Value::Array(path)),
         ("partial", Value::Bool(partial)),
+        (
+            "searchable",
+            Value::Bool(props.get("search").and_then(Value::as_bool).unwrap_or(true)),
+        ),
+        ("presets", Value::Array(presets)),
+        ("search", search),
     ])
 }
 
@@ -1357,5 +1935,60 @@ mod tests {
         assert!(!is_leaf_level(&levels, "stage"));
         assert_eq!(level_of_key("stage/s1"), Some("stage"));
         assert_eq!(id_of_key("stage/a/b"), "a/b");
+    }
+
+    #[test]
+    fn a_hit_under_an_unreadable_or_cyclic_parent_still_shows() {
+        let levels = levels();
+        let mut state = TreeState {
+            hierarchy: Hierarchy::Ready {
+                levels: levels.clone(),
+                label: "Work".to_owned(),
+            },
+            ..TreeState::default()
+        };
+        let record = |id: &str, attributes: Value| json!({"id": id, "attributes": attributes});
+        let mut search = Search::default();
+        for (key, level, value) in [
+            (
+                "task/k1",
+                2,
+                record("k1", json!({"title": "Lost", "stage": "s9"})),
+            ),
+            (
+                "stage/a",
+                1,
+                record("a", json!({"name": "A", "parentStage": "b"})),
+            ),
+            (
+                "stage/b",
+                1,
+                record("b", json!({"name": "B", "parentStage": "a"})),
+            ),
+        ] {
+            search.records.insert(key.to_owned(), (level, value));
+        }
+        search.hits = vec!["task/k1".to_owned(), "stage/a".to_owned()];
+        // k1's stage could not be read; a and b are each other's parent.
+        search
+            .parent_of
+            .insert("task/k1".to_owned(), "stage/s9".to_owned());
+        search
+            .parent_of
+            .insert("stage/a".to_owned(), "stage/b".to_owned());
+        search
+            .parent_of
+            .insert("stage/b".to_owned(), "stage/a".to_owned());
+        state.search = Some(search);
+        finish_search(&mut state, &levels);
+        let keys: Vec<String> = state.rows().into_iter().map(|row| row.key).collect();
+        assert_eq!(keys, ["stage/b", "stage/a", "task/k1"]);
+        let props = json!({"presets": [{"key": "open", "label": "Open", "level": "task", "statuses": ["open"]}]});
+        let props = props.as_object().unwrap();
+        assert_eq!(
+            preset_of(props, "open"),
+            Some(("task".to_owned(), vec!["open".to_owned()]))
+        );
+        assert_eq!(preset_of(props, "gone"), None);
     }
 }

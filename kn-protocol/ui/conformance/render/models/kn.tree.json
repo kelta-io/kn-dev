@@ -140,7 +140,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.tree ready (kn-dev spec p2/42 R6, R7, R16–R21, p2/46 R25, R51): the block reads its ui-hierarchies row, then the root list (only the fields the caller may see), then the listed nodes' child counts through _aggregate, and commits the page with its counts. ArrowRight expands and reads the child list; a level the caller may not read (403) counts nothing and the tree still renders. A more row reads the next page and appends it. Enter chooses the focused node: its id, level and collection go to the state entries. A typed letter moves focus to the next label that starts with it. The model carries the window of rows (rowWindow is the core's), the focused key and the chosen node's path.",
+  "description": "kn.tree ready (kn-dev spec p2/42 R6, R7, R16–R21, p2/46 R25, R51): the block reads its ui-hierarchies row, then the root list (only the fields the caller may see), then the listed nodes' child counts through _aggregate, and commits the page with its counts. ArrowRight expands and reads the child list; a level the caller may not read (403) counts nothing and the tree still renders. A more row reads the next page and appends it. Enter chooses the focused node: its id, level and collection go to the state entries. A typed letter moves focus to the next label that starts with it. The model carries the window of rows (rowWindow is the core's), the focused key and the chosen node's path. A search (R20) reads each level's label matches, at most searchLimit (a level past it is truncated), then walks up: the hits' parents through filter[id][in], a recursive level's ancestors through ancestorsOf; the hits show under their paths, expanded, and one is chosen from that tree. An empty term ends the search.",
   "manifest": {
     "principal": {
       "id": "u1",
@@ -341,6 +341,18 @@
                           "hierarchy": "work",
                           "levelState": "level",
                           "pageSize": 2,
+                          "presets": [
+                            {
+                              "key": "open",
+                              "label": "Open tasks",
+                              "level": "task",
+                              "statuses": [
+                                "open",
+                                "blocked"
+                              ]
+                            }
+                          ],
+                          "searchLimit": 2,
                           "state": "chosen"
                         },
                         "slots": {},
@@ -393,6 +405,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -436,6 +460,18 @@
                         "hierarchy": "work",
                         "levelState": "level",
                         "pageSize": 2,
+                        "presets": [
+                          {
+                            "key": "open",
+                            "label": "Open tasks",
+                            "level": "task",
+                            "statuses": [
+                              "open",
+                              "blocked"
+                            ]
+                          }
+                        ],
+                        "searchLimit": 2,
                         "state": "chosen"
                       },
                       "slots": {},
@@ -594,6 +630,18 @@
               {
                 "id": "tree",
                 "op": "add",
+                "path": "/model/presets",
+                "value": [
+                  {
+                    "chosen": false,
+                    "key": "open",
+                    "label": "Open tasks"
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "add",
                 "path": "/model/rowHeight",
                 "value": 32
               },
@@ -617,6 +665,18 @@
                 "op": "add",
                 "path": "/model/scrollTop",
                 "value": 0
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/search",
+                "value": null
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/searchable",
+                "value": true
               },
               {
                 "id": "tree",
@@ -665,6 +725,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -677,6 +744,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 1,
@@ -689,6 +758,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -741,7 +822,8 @@
                       "parent": {
                         "field": "stage",
                         "level": "stage"
-                      }
+                      },
+                      "status": "state"
                     }
                   ],
                   "name": "work"
@@ -822,6 +904,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -834,6 +923,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 1,
@@ -846,6 +937,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -1015,6 +1118,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -1066,6 +1176,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 3,
@@ -1078,6 +1190,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -1281,6 +1405,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -1340,6 +1471,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 4,
@@ -1352,6 +1485,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -1462,6 +1607,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -1521,6 +1673,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 4,
@@ -1533,6 +1687,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -1623,6 +1789,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -1682,6 +1855,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 4,
@@ -1694,6 +1869,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -1887,6 +2074,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -1976,6 +2170,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -1988,6 +2184,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -2122,6 +2330,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -2211,6 +2426,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -2223,6 +2440,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -2314,6 +2543,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -2403,6 +2639,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -2415,6 +2653,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -2589,6 +2839,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -2688,6 +2945,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -2700,6 +2959,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -2800,6 +3071,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -2899,6 +3177,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -2911,6 +3191,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -2989,7 +3281,7 @@
             "query": [
               [
                 "fields[tasks]",
-                "title,stage"
+                "title,state,stage"
               ],
               [
                 "filter[stage][eq]",
@@ -3076,6 +3368,13 @@
                     "label": "Work",
                     "partial": false,
                     "path": [],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -3175,6 +3474,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -3187,6 +3488,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -3290,6 +3603,13 @@
                         "label": "Design"
                       }
                     ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -3389,6 +3709,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -3401,6 +3723,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -3498,6 +3832,13 @@
                         "label": "Design"
                       }
                     ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
                     "rowHeight": 32,
                     "rows": [
                       {
@@ -3597,6 +3938,8 @@
                       }
                     ],
                     "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -3609,6 +3952,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -3692,6 +4047,13 @@
                       {
                         "key": "stage/s1",
                         "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
                       }
                     ],
                     "rowHeight": 32,
@@ -3793,6 +4155,8 @@
                       }
                     ],
                     "scrollTop": 64,
+                    "search": null,
+                    "searchable": true,
                     "selection": "single",
                     "window": {
                       "end": 5,
@@ -3805,6 +4169,18 @@
                     "hierarchy": "work",
                     "levelState": "level",
                     "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
                     "state": "chosen"
                   },
                   "slots": {},
@@ -3835,6 +4211,3650 @@
         "session": "s1"
       },
       "note": "scroll: the window follows"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e24",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/templates",
+            "query": [
+              [
+                "fields[templates]",
+                "name"
+              ],
+              [
+                "filter[name][icontains]",
+                "de"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e25",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e26",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/stages",
+            "query": [
+              [
+                "fields[stages]",
+                "name,template,parentStage"
+              ],
+              [
+                "filter[name][icontains]",
+                "de"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e27",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e28",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/tasks",
+            "query": [
+              [
+                "fields[tasks]",
+                "title,state,stage"
+              ],
+              [
+                "filter[title][icontains]",
+                "de"
+              ],
+              [
+                "sort",
+                "title"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e29",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "#loading"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/count",
+                "value": 1
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "depth": 1,
+                    "focused": true,
+                    "index": 0,
+                    "key": "#loading",
+                    "kind": "loading",
+                    "parent": ""
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/scrollTop",
+                "value": 0
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search",
+                "value": {
+                  "hits": 0,
+                  "preset": null,
+                  "status": "pending",
+                  "term": "de",
+                  "truncated": false
+                }
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/window/end",
+                "value": 1
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 0,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "de",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "search",
+        "node": "tree",
+        "payload": {
+          "term": "de"
+        },
+        "session": "s1"
+      },
+      "note": "search de: each level's label is read with icontains, at most searchLimit (R20)"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 0,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "de",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e24",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 0,
+                "totalPages": 0
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "no template matches"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/hits",
+                "value": 1
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 1,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "de",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e26",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Design",
+                  "template": "t1"
+                },
+                "id": "s1",
+                "type": "stages"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the stage Design matches"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e30",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/templates",
+            "query": [
+              [
+                "fields[templates]",
+                "name"
+              ],
+              [
+                "filter[id][in]",
+                "t1"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e31",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e32",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/stages",
+            "query": [
+              [
+                "fields[stages]",
+                "name,template,parentStage"
+              ],
+              [
+                "filter[id][in]",
+                "s2"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e33",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/hits",
+                "value": 3
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/truncated",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 3,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "de",
+                      "truncated": true
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e28",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "stage": "s2",
+                  "title": "Design review"
+                },
+                "id": "k1",
+                "type": "tasks"
+              },
+              {
+                "attributes": {
+                  "stage": "s1",
+                  "title": "Decide"
+                },
+                "id": "k2",
+                "type": "tasks"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 5,
+                "totalPages": 3
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the task matches past the limit: truncated; the walk reads the hits' parents"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 3,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "de",
+                      "truncated": true
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e30",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Alpha"
+                },
+                "id": "t1",
+                "type": "templates"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the template parent answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e34",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/stages",
+            "query": [
+              [
+                "fields[stages]",
+                "name,template,parentStage"
+              ],
+              [
+                "filter[parentStage][ancestorsOf]",
+                "s2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e35",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 3,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "de",
+                      "truncated": true
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e32",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Build",
+                  "parentStage": "s1",
+                  "template": "t1"
+                },
+                "id": "s2",
+                "type": "stages"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the stage parent answers: Build is a sub-stage, so its ancestors read through ancestorsOf"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "template/t1"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/count",
+                "value": 5
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 1,
+                    "expanded": true,
+                    "focused": true,
+                    "hasChildren": true,
+                    "index": 0,
+                    "key": "template/t1",
+                    "kind": "node",
+                    "label": "Alpha",
+                    "level": "template",
+                    "loading": false,
+                    "parent": "",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 1,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 2,
+                    "expanded": true,
+                    "focused": false,
+                    "hasChildren": true,
+                    "index": 1,
+                    "key": "stage/s1",
+                    "kind": "node",
+                    "label": "Design",
+                    "level": "stage",
+                    "loading": false,
+                    "parent": "template/t1",
+                    "posinset": 1,
+                    "selected": true,
+                    "setsize": 1,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 3,
+                    "expanded": true,
+                    "focused": false,
+                    "hasChildren": true,
+                    "index": 2,
+                    "key": "stage/s2",
+                    "kind": "node",
+                    "label": "Build",
+                    "level": "stage",
+                    "loading": false,
+                    "parent": "stage/s1",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 2,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 4,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": false,
+                    "index": 3,
+                    "key": "task/k1",
+                    "kind": "node",
+                    "label": "Design review",
+                    "level": "task",
+                    "loading": false,
+                    "parent": "stage/s2",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 1,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 3,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": false,
+                    "index": 4,
+                    "key": "task/k2",
+                    "kind": "node",
+                    "label": "Decide",
+                    "level": "task",
+                    "loading": false,
+                    "parent": "stage/s1",
+                    "posinset": 2,
+                    "selected": false,
+                    "setsize": 2,
+                    "status": null
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/status",
+                "value": "ready"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/window/end",
+                "value": 5
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "template/t1",
+                    "count": 5,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": true,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "template/t1",
+                        "kind": "node",
+                        "label": "Alpha",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 1,
+                        "key": "stage/s1",
+                        "kind": "node",
+                        "label": "Design",
+                        "level": "stage",
+                        "loading": false,
+                        "parent": "template/t1",
+                        "posinset": 1,
+                        "selected": true,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 3,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 2,
+                        "key": "stage/s2",
+                        "kind": "node",
+                        "label": "Build",
+                        "level": "stage",
+                        "loading": false,
+                        "parent": "stage/s1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 4,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 3,
+                        "key": "task/k1",
+                        "kind": "node",
+                        "label": "Design review",
+                        "level": "task",
+                        "loading": false,
+                        "parent": "stage/s2",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 3,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 4,
+                        "key": "task/k2",
+                        "kind": "node",
+                        "label": "Decide",
+                        "level": "task",
+                        "loading": false,
+                        "parent": "stage/s1",
+                        "posinset": 2,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 3,
+                      "preset": null,
+                      "status": "ready",
+                      "term": "de",
+                      "truncated": true
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 5,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e34",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Design",
+                  "template": "t1"
+                },
+                "id": "s1",
+                "type": "stages"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the ancestors answer: the hits show under their paths, expanded"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "task/k2"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/path/-",
+                "value": {
+                  "key": "task/k2",
+                  "label": "Decide"
+                }
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/focused",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/1/selected",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/focused",
+                "value": true
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/selected",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "task/k2",
+                    "count": 5,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "template/t1",
+                        "kind": "node",
+                        "label": "Alpha",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 1,
+                        "key": "stage/s1",
+                        "kind": "node",
+                        "label": "Design",
+                        "level": "stage",
+                        "loading": false,
+                        "parent": "template/t1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 3,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 2,
+                        "key": "stage/s2",
+                        "kind": "node",
+                        "label": "Build",
+                        "level": "stage",
+                        "loading": false,
+                        "parent": "stage/s1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 4,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 3,
+                        "key": "task/k1",
+                        "kind": "node",
+                        "label": "Design review",
+                        "level": "task",
+                        "loading": false,
+                        "parent": "stage/s2",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 3,
+                        "expanded": false,
+                        "focused": true,
+                        "hasChildren": false,
+                        "index": 4,
+                        "key": "task/k2",
+                        "kind": "node",
+                        "label": "Decide",
+                        "level": "task",
+                        "loading": false,
+                        "parent": "stage/s1",
+                        "posinset": 2,
+                        "selected": true,
+                        "setsize": 2,
+                        "status": null
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 3,
+                      "preset": null,
+                      "status": "ready",
+                      "term": "de",
+                      "truncated": true
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 5,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "activate",
+        "node": "tree",
+        "payload": {
+          "key": "task/k2"
+        },
+        "session": "s1"
+      },
+      "note": "activate Decide: it is chosen from the search's tree"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "template/t1"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/focused",
+                "value": true
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/setsize",
+                "value": 3
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/1/expanded",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/1/loading",
+                "value": true
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/1/setsize",
+                "value": 2
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/2/depth",
+                "value": 2
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/2/expanded",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/2/hasChildren",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/2/parent",
+                "value": "template/t1"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/2/posinset",
+                "value": 2
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/3/depth",
+                "value": 1
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/3/key",
+                "value": "template/t2"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/3/label",
+                "value": "Beta"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/3/level",
+                "value": "template"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/3/parent",
+                "value": ""
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/3/posinset",
+                "value": 2
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/3/setsize",
+                "value": 3
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/depth",
+                "value": 1
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/focused",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/key",
+                "value": "template/t3"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/label",
+                "value": "Gamma"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/level",
+                "value": "template"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/parent",
+                "value": ""
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/posinset",
+                "value": 3
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/selected",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/4/setsize",
+                "value": 3
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "template/t1",
+                    "count": 5,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": true,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "template/t1",
+                        "kind": "node",
+                        "label": "Alpha",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 3,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 1,
+                        "key": "stage/s1",
+                        "kind": "node",
+                        "label": "Design",
+                        "level": "stage",
+                        "loading": true,
+                        "parent": "template/t1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 2,
+                        "key": "stage/s2",
+                        "kind": "node",
+                        "label": "Build",
+                        "level": "stage",
+                        "loading": false,
+                        "parent": "template/t1",
+                        "posinset": 2,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 3,
+                        "key": "template/t2",
+                        "kind": "node",
+                        "label": "Beta",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 2,
+                        "selected": false,
+                        "setsize": 3,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 4,
+                        "key": "template/t3",
+                        "kind": "node",
+                        "label": "Gamma",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 3,
+                        "selected": false,
+                        "setsize": 3,
+                        "status": null
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 5,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "search",
+        "node": "tree",
+        "payload": {
+          "term": ""
+        },
+        "session": "s1"
+      },
+      "note": "an empty term ends the search: the loaded tree shows again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e36",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/tasks",
+            "query": [
+              [
+                "fields[tasks]",
+                "title,state,stage"
+              ],
+              [
+                "filter[state][in]",
+                "open,blocked"
+              ],
+              [
+                "sort",
+                "title"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e37",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "#loading"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/count",
+                "value": 1
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/presets/0/chosen",
+                "value": true
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "depth": 1,
+                    "focused": true,
+                    "index": 0,
+                    "key": "#loading",
+                    "kind": "loading",
+                    "parent": ""
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search",
+                "value": {
+                  "hits": 0,
+                  "preset": "open",
+                  "status": "pending",
+                  "term": "",
+                  "truncated": false
+                }
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/window/end",
+                "value": 1
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": true,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 0,
+                      "preset": "open",
+                      "status": "pending",
+                      "term": "",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "preset",
+        "node": "tree",
+        "payload": {
+          "key": "open"
+        },
+        "session": "s1"
+      },
+      "note": "the Open tasks preset: only its level reads, its statuses with in"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/status",
+                "value": "error"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": true,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 0,
+                      "preset": "open",
+                      "status": "error",
+                      "term": "",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e36",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "INTERNAL_ERROR",
+                "status": "500"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 500
+        }
+      },
+      "note": "the read fails: the search is an error"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e38",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/tasks",
+            "query": [
+              [
+                "fields[tasks]",
+                "title,state,stage"
+              ],
+              [
+                "filter[state][in]",
+                "open,blocked"
+              ],
+              [
+                "sort",
+                "title"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e39",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/status",
+                "value": "pending"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": true,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 0,
+                      "preset": "open",
+                      "status": "pending",
+                      "term": "",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "$retry",
+        "node": "tree",
+        "session": "s1"
+      },
+      "note": "$retry runs the search again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e40",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/stages",
+            "query": [
+              [
+                "fields[stages]",
+                "name,template,parentStage"
+              ],
+              [
+                "filter[id][in]",
+                "s1"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e41",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/hits",
+                "value": 1
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": true,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 1,
+                      "preset": "open",
+                      "status": "pending",
+                      "term": "",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e38",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "stage": "s1",
+                  "state": "open",
+                  "title": "Ship"
+                },
+                "id": "k3",
+                "type": "tasks"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "it answers: the open task shows under its path"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e42",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/templates",
+            "query": [
+              [
+                "fields[templates]",
+                "name"
+              ],
+              [
+                "filter[id][in]",
+                "t1"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e43",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": true,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 1,
+                      "preset": "open",
+                      "status": "pending",
+                      "term": "",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e40",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Design",
+                  "template": "t1"
+                },
+                "id": "s1",
+                "type": "stages"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "its parents answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "template/t1"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/count",
+                "value": 3
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 1,
+                    "expanded": true,
+                    "focused": true,
+                    "hasChildren": true,
+                    "index": 0,
+                    "key": "template/t1",
+                    "kind": "node",
+                    "label": "Alpha",
+                    "level": "template",
+                    "loading": false,
+                    "parent": "",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 1,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 2,
+                    "expanded": true,
+                    "focused": false,
+                    "hasChildren": true,
+                    "index": 1,
+                    "key": "stage/s1",
+                    "kind": "node",
+                    "label": "Design",
+                    "level": "stage",
+                    "loading": false,
+                    "parent": "template/t1",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 1,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 3,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": false,
+                    "index": 2,
+                    "key": "task/k3",
+                    "kind": "node",
+                    "label": "Ship",
+                    "level": "task",
+                    "loading": false,
+                    "parent": "stage/s1",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 1,
+                    "status": "open"
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/status",
+                "value": "ready"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/window/end",
+                "value": 3
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "template/t1",
+                    "count": 3,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": true,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": true,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "template/t1",
+                        "kind": "node",
+                        "label": "Alpha",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 1,
+                        "key": "stage/s1",
+                        "kind": "node",
+                        "label": "Design",
+                        "level": "stage",
+                        "loading": false,
+                        "parent": "template/t1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 3,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 2,
+                        "key": "task/k3",
+                        "kind": "node",
+                        "label": "Ship",
+                        "level": "task",
+                        "loading": false,
+                        "parent": "stage/s1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": "open"
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 1,
+                      "preset": "open",
+                      "status": "ready",
+                      "term": "",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 3,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e42",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Alpha"
+                },
+                "id": "t1",
+                "type": "templates"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the template answers: the search is ready"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/count",
+                "value": 5
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/presets/0/chosen",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 1,
+                    "expanded": true,
+                    "focused": true,
+                    "hasChildren": true,
+                    "index": 0,
+                    "key": "template/t1",
+                    "kind": "node",
+                    "label": "Alpha",
+                    "level": "template",
+                    "loading": false,
+                    "parent": "",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 3,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 2,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": true,
+                    "index": 1,
+                    "key": "stage/s1",
+                    "kind": "node",
+                    "label": "Design",
+                    "level": "stage",
+                    "loading": true,
+                    "parent": "template/t1",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 2,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 2,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": false,
+                    "index": 2,
+                    "key": "stage/s2",
+                    "kind": "node",
+                    "label": "Build",
+                    "level": "stage",
+                    "loading": false,
+                    "parent": "template/t1",
+                    "posinset": 2,
+                    "selected": false,
+                    "setsize": 2,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 1,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": false,
+                    "index": 3,
+                    "key": "template/t2",
+                    "kind": "node",
+                    "label": "Beta",
+                    "level": "template",
+                    "loading": false,
+                    "parent": "",
+                    "posinset": 2,
+                    "selected": false,
+                    "setsize": 3,
+                    "status": null
+                  },
+                  {
+                    "badge": null,
+                    "check": null,
+                    "depth": 1,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": false,
+                    "index": 4,
+                    "key": "template/t3",
+                    "kind": "node",
+                    "label": "Gamma",
+                    "level": "template",
+                    "loading": false,
+                    "parent": "",
+                    "posinset": 3,
+                    "selected": false,
+                    "setsize": 3,
+                    "status": null
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search",
+                "value": null
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/window/end",
+                "value": 5
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "template/t1",
+                    "count": 5,
+                    "data": "ready",
+                    "label": "Work",
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t1",
+                        "label": "Alpha"
+                      },
+                      {
+                        "key": "stage/s1",
+                        "label": "Design"
+                      },
+                      {
+                        "key": "task/k2",
+                        "label": "Decide"
+                      }
+                    ],
+                    "presets": [
+                      {
+                        "chosen": false,
+                        "key": "open",
+                        "label": "Open tasks"
+                      }
+                    ],
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": true,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "template/t1",
+                        "kind": "node",
+                        "label": "Alpha",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 3,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 1,
+                        "key": "stage/s1",
+                        "kind": "node",
+                        "label": "Design",
+                        "level": "stage",
+                        "loading": true,
+                        "parent": "template/t1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 2,
+                        "key": "stage/s2",
+                        "kind": "node",
+                        "label": "Build",
+                        "level": "stage",
+                        "loading": false,
+                        "parent": "template/t1",
+                        "posinset": 2,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 3,
+                        "key": "template/t2",
+                        "kind": "node",
+                        "label": "Beta",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 2,
+                        "selected": false,
+                        "setsize": 3,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 4,
+                        "key": "template/t3",
+                        "kind": "node",
+                        "label": "Gamma",
+                        "level": "template",
+                        "loading": false,
+                        "parent": "",
+                        "posinset": 3,
+                        "selected": false,
+                        "setsize": 3,
+                        "status": null
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 5,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "collectionState": "collection",
+                    "hierarchy": "work",
+                    "levelState": "level",
+                    "pageSize": 2,
+                    "presets": [
+                      {
+                        "key": "open",
+                        "label": "Open tasks",
+                        "level": "task",
+                        "statuses": [
+                          "open",
+                          "blocked"
+                        ]
+                      }
+                    ],
+                    "searchLimit": 2,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "preset",
+        "node": "tree",
+        "payload": {
+          "key": null
+        },
+        "session": "s1"
+      },
+      "note": "a null preset ends the search"
     }
   ]
 }
