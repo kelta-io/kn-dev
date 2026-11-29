@@ -840,15 +840,14 @@ jobs:
   apple:
     name: Apple
     needs: changes
-    # The apple renderer (spec p8/02 R61): KeltaKit's tests, the renderer manifest by diff, the
-    # app built for iOS and macOS, and its UI tests on an iPhone and an iPad simulator and on
-    # macOS. GitHub-hosted: Xcode needs macOS. The framework build (R4) joins when kn-ui-core
-    # exists (spec p8/02 §9).
+    # The apple renderer (spec p8/02 R61): the core's framework built from this commit (R4),
+    # KeltaKit's tests, the renderer manifest by diff, the app built for iOS and macOS, and its UI
+    # tests on an iPhone and an iPad simulator and on macOS. GitHub-hosted: Xcode needs macOS.
     if: needs.changes.outputs.apple == 'true'
     # GitHub's Xcode 27 image (macOS 27, Xcode 27.0–27.2 and their simulators); `macos-26` ships
     # Xcode 26 only. The step below selects .xcode-version and fails if the image lacks it.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: kn-apple
@@ -871,6 +870,14 @@ jobs:
           fi
           sudo xcode-select -s "$app/Contents/Developer"
           xcodebuild -version
+      - name: The UI core for Apple (R4)
+        # kn-ui-core-ffi for iOS, the iOS simulator and macOS, its Swift bindings in library mode,
+        # and KnUiCore.xcframework; the workspace's pinned toolchain, the Apple targets added by
+        # the script. Neither output is committed.
+        timeout-minutes: 30
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: scripts/build-core.sh
       - name: KeltaKit tests (unit and conformance)
         timeout-minutes: 15
         run: swift test

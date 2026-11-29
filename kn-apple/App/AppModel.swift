@@ -35,7 +35,7 @@ final class AppModel {
         case signIn(WorkspaceURL)
         /// The browser session is open.
         case signingIn(WorkspaceURL)
-        /// A session: the chrome joins with kn-ui-core (p8/02 PR 1b).
+        /// A session: the workspace's chrome over its core (p8/02 R38).
         case signedIn(WorkspaceURL)
     }
 
@@ -273,6 +273,27 @@ final class AppModel {
         }
         problem = nil
         phase = .signIn(workspace)
+    }
+
+    // MARK: The workspace's core (p8/02 R9, R38, R48, R49)
+
+    /// The signed-in workspace's session: its reads, its core and its socket, over the workspace's
+    /// own HTTP port with its sign-in as the token source. Nil before the sign-in is connected.
+    func workspaceSession(
+        _ workspace: WorkspaceURL,
+        toasts: ToastCenter,
+        openURL: @escaping @MainActor (URL) -> Void
+    ) async -> WorkspaceSession? {
+        guard let signedIn = await sessions.session(for: workspace.description) else { return nil }
+        let http = WorkspaceHttp(workspace: workspace, auth: signedIn, app: app, configure: auth.configureHttp)
+        return WorkspaceSession(
+            workspace: workspace,
+            http: http,
+            auth: signedIn,
+            toasts: toasts,
+            openURL: openURL,
+            onSignedOut: { [weak self] in Task { await self?.signOut() } }
+        )
     }
 
     /// `shell.switch-workspace` (p8/03 R44): no token moves; the session stays signed in.

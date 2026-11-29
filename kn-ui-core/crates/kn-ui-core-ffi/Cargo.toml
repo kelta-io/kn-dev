@@ -10,6 +10,16 @@ description = "The UI core's native boundary, uniffi in proc-macro mode (kn-dev 
 [lib]
 crate-type = ["staticlib", "cdylib", "lib"]
 
+# The binding generator for kn-apple's `scripts/build-core.sh` (kn-dev spec p8/02 R4); off in every
+# other build, so the core's own graph stays without a CLI.
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
 [dependencies]
 async-trait.workspace = true
 futures = { workspace = true, default-features = false, features = ["std", "async-await", "executor"] }

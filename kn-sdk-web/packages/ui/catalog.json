@@ -335,7 +335,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -683,7 +684,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -871,7 +873,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1511,7 +1514,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1568,7 +1572,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1684,7 +1689,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1949,7 +1955,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2130,7 +2137,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2171,7 +2179,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2212,7 +2221,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2253,7 +2263,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2294,7 +2305,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2335,7 +2347,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {

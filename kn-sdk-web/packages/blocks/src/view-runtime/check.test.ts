@@ -95,19 +95,20 @@ describe('portability (kn-dev spec ops/ui-portability R6, R8, R9, R12)', () => {
   it('the compiled table carries surface and renderers', () => {
     for (const entry of registry.values()) {
       expect(entry.surface, entry.key).toBe('runtime');
-      expect(entry.renderers, entry.key).toEqual(['web']);
+      // Every key is web's; a key the apple renderer draws adds `apple` (kn-dev spec p8/02 R16).
+      expect([['web'], ['web', 'apple']], entry.key).toContainEqual(entry.renderers);
     }
   });
 
   it('renderer missing mirrors the server', () => {
     const required = { area: 'app' as const, requiredRenderers: ['web', 'apple'] };
-    expect(portabilityProblems(view('kn.section'), contractOf, required)).toEqual([
+    // `kn.stat` is web only; `kn.section` is drawn by apple too (kn-dev spec p8/02 R16).
+    expect(portabilityProblems(view('kn.stat'), contractOf, required)).toEqual([
       { code: 'VIEW_RENDERER_MISSING', pointer: '/nodes/0' },
     ]);
-    expect(portabilityProblems(view('kn.section'), contractOf, { ...required, requiredRenderers: ['web'] })).toEqual(
-      [],
-    );
-    expect(portabilityProblems(view('kn.section'), contractOf, { ...required, area: 'setup' })).toEqual([]);
+    expect(portabilityProblems(view('kn.section'), contractOf, required)).toEqual([]);
+    expect(portabilityProblems(view('kn.stat'), contractOf, { ...required, requiredRenderers: ['web'] })).toEqual([]);
+    expect(portabilityProblems(view('kn.stat'), contractOf, { ...required, area: 'setup' })).toEqual([]);
   });
 
   it('an authoring contract is setup code, and only that, outside setup', () => {

@@ -83,7 +83,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -772,7 +773,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -828,7 +830,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1090,7 +1093,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1125,7 +1129,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1166,11 +1171,12 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1834,7 +1840,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -1881,7 +1888,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2015,7 +2023,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2039,7 +2048,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2063,7 +2073,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2087,7 +2098,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2111,7 +2123,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -2135,7 +2148,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {

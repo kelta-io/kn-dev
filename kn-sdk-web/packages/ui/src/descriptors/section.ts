@@ -10,7 +10,7 @@ export const sectionDescriptor: ComponentDescriptor = {
   version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/ui',
     name: 'Section',

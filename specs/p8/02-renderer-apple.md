@@ -4,8 +4,10 @@
 > recommended. PR 1a is built: the parts that stand without `kn-ui-core` (W3) and native sign-in
 > (W7). They are the package, the project, the host ports with the HTTP port, the theme, the size
 > class, the workspace screen, an empty registry and manifest, the accessibility snapshot, the
-> `Apple` CI job and the hygiene guard. Everything that draws a render tree, signs in or claims a
-> key waits for those two slices (§9).
+> `Apple` CI job and the hygiene guard. PR 1b (2026-11-29, awaiting Craig's review) joins the core
+> and sign-in: the uniffi binding and `scripts/build-core.sh`, the core's host, the host locale,
+> the realtime socket, the manifest read, the chrome, and the first claim set (the layout keys,
+> `kn.button`, the `kn.table` family, `kn.property-list`) with every ui-menus action.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a
@@ -384,6 +386,52 @@ PR 1 once the core exists.
 3. Push: kn-notify's APNs channel and device registry, the app's registration and the service
    extension, plus `apple-release.yml` (R52–R59; security).
 4. The watch (W1–W6; security).
+
+**PR 1b's plan** (implementer, 2026-11-29). The core (p2/46) and native sign-in (p8/03 PR 1, 2)
+are merged, so PR 1b joins them:
+- **The binding (R4, R5).** `scripts/build-core.sh` builds `kn-ui-core-ffi` for the four slices
+  (`--host` builds this Mac's only, for a quick `swift test`), generates the Swift with the FFI
+  crate's own `uniffi-bindgen` binary (feature `bindgen`, so no other build gets the CLI) in
+  library mode, and makes the framework. The Apple targets are added by the script, as the WASM
+  build adds its own, not to `rust-toolchain.toml`: every Linux Rust job would download them for
+  nothing. `KeltaCore` (the generated Swift) compiles in Swift 5 mode, because uniffi's async
+  callbacks fail Swift 6's region checks; KeltaKit, which wraps every call, stays Swift 6.
+- **The Swift runner** (R60, p2/46 R55): every render fixture through the binding, patches and
+  effects compared; then the Swift tree store, fed the same patches, equals the core's `tree`.
+- **The host locale (R11).** `AppleLocale` draws `format` with Foundation (`Decimal` format
+  styles, so a long decimal stays exact; `DateFormatter` templates, the ICU skeletons `Intl`
+  picks) and passes kn-protocol's `format/specs.json` like the web. Two ICU differences are
+  undone to match `Intl`: a medium datetime uses the plain `{1}, {0}` glue, not newer ICUs'
+  `atTime` ("at"), and the `time` style keeps a one-letter hour. Swift has no public CLDR
+  plural API, so `plural` asks Foundation through a stringsdict whose categories map to their
+  own names. Foundation reads the number, not the digits written, so a whole value written with
+  fraction digits ("1.0") is asked as a value with a fraction; and the stringsdict has no `zero`
+  key (Foundation reads it as the value 0 in every language), so the few languages with a CLDR
+  `zero` category get `other` there. An exact `=0` message case still matches. ICU through
+  `dlopen` was rejected: it is not public API on iOS.
+- **The session (R9–R13).** One `UiCore` per signed-in workspace (the catalog is
+  `@kn/blocks`' `compiled.json`, bundled by symlink; the manifest as read), driven by the FFI
+  driver's `run` on its own task; the host answers `http` through `WorkspaceHttp`, `timer`,
+  `confirm`, and carries out `navigate`, `openExternal`, `toast`, `focus`, `theme.apply`,
+  `realtime.send` and `signedOut`. A `TreeStore` per session on the main actor applies the
+  patches; each SwiftUI node view observes its own record.
+- **The chrome (R38) and the manifest read (R49)**: the menus as tabs or a sidebar, the home
+  route first, a route as a session; **realtime (R48)**, because an app view opens only after
+  its watch's ack.
+- **The first claim set**: the layout and display keys (`kn.page`, `kn.page-header`,
+  `kn.section`, `kn.stack`, `kn.grid`, `kn.empty-state`, `kn.button`, the `kn.table` family,
+  `kn.property-list`), each with its render fixtures' accessibility snapshot. Records, inputs,
+  trees, charts, rich text, files and html-document are PR 2 with R39 (Mac commands) and R41
+  (windows).
+- **What PR 1b moved** (implementer, 2026-11-29). `kn.stat` moves to PR 2: its fixtures carry a
+  trend and a sparkline that need the chart views. The route pages `shell.view` and
+  `shell.app-home` are not claimed: the chrome opens a route straight as a core view session, and
+  a claimed route page would add nothing a test could see until PR 2's records. Once apple claims
+  a key, ops/ui-portability R14c needs every ui-menus action, so PR 1b also builds
+  `shell.density` (the roaming setting `ui.density`, written as the caller's own value: create,
+  or change the stored one on a `409`) and `shell.api-tokens` (the `core.account.tokens` web
+  page, opened in the browser). `kn.property-list` goes to 1.1.0 (a new renderer is a minor
+  version, K8).
 
 ## 8. Docs to update
 
