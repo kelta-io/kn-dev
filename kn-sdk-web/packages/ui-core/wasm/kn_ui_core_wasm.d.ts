@@ -13,9 +13,22 @@ export class UiCore {
      */
     handle(input: string, now?: string | null): string;
     /**
-     * A core for the compiled catalog (an array of entries), the UI manifest and R10's context.
+     * Pasted HTML as a canonical `rich-text.v1` document, as JSON (R49).
      */
-    constructor(catalog: string, manifest: string, context: string);
+    importHtml(html: string): string;
+    /**
+     * A web path to `{route, params}` or `{notFound: true}`, as JSON (R36).
+     */
+    matchRoute(path: string): string;
+    /**
+     * A core for the compiled catalog (an array of entries), the UI manifest and R10's context,
+     * formatting through `locale` (R11); without one, the fixture locale (R52).
+     */
+    constructor(catalog: string, manifest: string, context: string, locale?: any | null);
+    /**
+     * The workspace's look (R50, `theme.apply`'s `resolved`) as JSON: what the host draws at start.
+     */
+    theme(): string;
     /**
      * The current tree of `session`, as JSON, for a host that mounts late.
      */
@@ -28,12 +41,17 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_uicore_free: (a: number, b: number) => void;
     readonly uicore_handle: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
-    readonly uicore_new: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly uicore_importHtml: (a: number, b: number, c: number) => [number, number];
+    readonly uicore_matchRoute: (a: number, b: number, c: number) => [number, number];
+    readonly uicore_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
+    readonly uicore_theme: (a: number) => [number, number];
     readonly uicore_tree: (a: number, b: number, c: number) => [number, number];
-    readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
+    readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
