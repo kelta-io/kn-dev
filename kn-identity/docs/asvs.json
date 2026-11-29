@@ -1222,7 +1222,11 @@
     },
     {
       "id": "V7.4.5",
-      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): an administrator ends one user's sessions or everyone's (the revoke procedure's admin-reset reason). Meanwhile deactivating and reactivating a user ends all of their sessions and grants and revives nothing (V7.4.2, 09b C12)."
+      "tests": [
+        "kn-identity::it::audit::device_session_revoked_by_admin",
+        "kn-identity::it::audit::another_users_session_is_not_found"
+      ],
+      "note": "An administrator with MANAGE_USERS lists a user's device sessions, ends one (admin-revoke) or signs the user out everywhere (signed-out-everywhere), under the user lock (kn-dev spec p8/03 R21–R23)."
     },
     {
       "id": "V7.5.1",
@@ -1462,7 +1466,8 @@
         "kn-identity::it::concurrent_redemptions_one_wins_then_both_end",
         "kn-identity::store::kv::tests::code_redeemed_once_under_race",
         "kn-identity::it::headless::parallel_redemptions_issue_one_grant",
-        "kn-identity::it::headless::reuse_by_another_client_revokes_nothing"
+        "kn-identity::it::headless::reuse_by_another_client_revokes_nothing",
+        "kn-identity::it::dpop::replayed_jti_is_refused"
       ]
     },
     {
@@ -1490,7 +1495,11 @@
         "kn-identity::it::refresh::reuse_marks_every_live_access_token",
         "kn-identity::it::refresh::revoke_during_rotation_marks_the_new_token",
         "kn-identity::it::refresh::code_reuse_revokes_refreshed_tokens_too",
-        "kn-identity::it::revoke::revoking_a_rotated_refresh_token_ends_the_live_family"
+        "kn-identity::it::revoke::revoking_a_rotated_refresh_token_ends_the_live_family",
+        "kn-identity::it::refresh::dpop_mismatch_writes_the_containment_event",
+        "kn-identity::it::refresh::retry_supersedes_the_successor_under_the_lock",
+        "kn-identity::it::refresh::concurrent_retry_and_rotation_one_wins",
+        "kn-identity::it::device::approved_code_redeems_once_and_the_second_revokes"
       ],
       "note": "Every refresh token works once: spending one issues the next generation; presenting a spent one revokes the whole grant (refresh-reuse) and marks its live access tokens (09b C1)."
     },
@@ -1528,7 +1537,11 @@
     },
     {
       "id": "V10.4.9",
-      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): a user revokes a client's grants from kn-identity's interface. Meanwhile a client revokes its own tokens at /oauth2/revoke (RFC 7009) and a password change revokes every other grant."
+      "tests": [
+        "kn-identity::it::audit::device_session_revoked_by_admin",
+        "kn-identity::it::consent::withdraw_revokes_only_that_client"
+      ],
+      "note": "A user ends a first-party client's session from the account page (DELETE I/device-sessions/{id}, kn-dev spec p8/03 R22) and withdraws a third-party app's consent (I/app-consents, p5/09); both revoke the grants through the revoke procedure."
     },
     {
       "id": "V10.4.10",

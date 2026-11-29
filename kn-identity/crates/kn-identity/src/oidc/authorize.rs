@@ -125,7 +125,7 @@ pub fn check_with(
     let Some(client) = values.client(client_id).or_else(|| apps(client_id)) else {
         return Err(AuthError::Page(NOT_VALID));
     };
-    if !clients::redirect_allowed(&client, slug, redirect_uri) {
+    if !clients::redirect_allowed_in(&client, slug, redirect_uri, &values.native_schemes()) {
         return Err(AuthError::Page(NOT_VALID));
     }
 
@@ -217,6 +217,15 @@ pub fn check_with(
             "code_challenge must be 43 base64url characters.",
         ));
     }
+    // kn-dev spec p8/03 R4: a DPoP client names its key.
+    let dpop_jkt = get("dpop_jkt");
+    if client.require_dpop && !dpop_jkt.is_some_and(super::dpop::is_jkt) {
+        return Err(fail(
+            &state,
+            "invalid_request",
+            "dpop_jkt must be the 43-character thumbprint of the DPoP key.",
+        ));
+    }
     let limit = values.max_parameter_bytes();
     if pairs
         .iter()
@@ -256,6 +265,7 @@ pub fn check_with(
             nonce: get("nonce").map(str::to_owned),
             code_challenge: challenge.map(str::to_owned),
             acr_requested,
+            dpop_jkt: dpop_jkt.filter(|_| client.require_dpop).map(str::to_owned),
         },
         client,
         prompt,

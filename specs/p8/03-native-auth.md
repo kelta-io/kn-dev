@@ -1,6 +1,6 @@
 # P8.03 — Native sign-in: the native public client, DPoP-bound refresh, device sessions and the watch hand-over
 
-> **Status:** 🟡 Spec reviewed (2026-11-28). §5 answered by Craig (2026-11-28), each as recommended. Security slice (rule 10): every PR waits for
+> **Status:** 🟡 PR 1 (server and web: kn-identity, kn-protocol, kn-shell, the acceptance suites) built 2026-11-28; PR 2 (the Apple app) next; PR 3 (the watch) waits on p8/02 PR 4. §5 answered by Craig (2026-11-28), each as recommended. Security slice (rule 10): every PR waits for
 > Craig, and the spec gets the reviewer bot.
 > **Repos:** kn-dev (`kn-identity/`, `kn-protocol/`, `kn-apple/`, `kn-shell/`, `acceptance/`,
 > `scripts/`) · **Extractor session:** the session that adds this file · **Implementer session:**
@@ -253,15 +253,15 @@ the web (C7); a Secure Enclave key per workspace (R30); no shared keychain group
 | Rule | Test | Where |
 |---|---|---|
 | R1, R2 | `clients::tests::native_app_scheme_needs_dpop_refresh_and_no_uris`, `::device_grant_needs_a_public_dpop_client`, `::seeded_native_client`, `::existing_clients_keep_their_defaults`; `settings::tests::seeded_clients_refresh_fields` (the native entry) | kn-identity unit, negative on purpose |
-| R3 | `acceptance/identity/tests/native-client.spec.ts` (new) `› the app scheme of a listed bundle id is accepted`, `› an unlisted scheme shows the 400 page and never redirects`, `› https, loopback, two slashes, a query or a fragment on the scheme are refused`, `› another tenant's slug in the path is refused`, `› an app id added to native.apple.app-ids signs in without a restart` (trusted SQL on the setting, then the `ConfigChanged` delivery); `clients::tests::scheme_from_app_ids` (upper case lowered, a scheme without a dot skipped) | black-box; kn-identity unit |
+| R3 | `acceptance/identity/tests/native-client.spec.ts` (new) `› the app scheme of a listed bundle id is accepted`, `› an unlisted scheme shows the 400 page and never redirects`, `› https, loopback, two slashes, a query or a fragment on the scheme are refused`, `› another tenant's slug in the path is refused`; the app id read from the settings registry, changed only in its `ConfigChanged` handler (the black-box case "an app id added without a restart" waits for a trusted-SQL fixture: PR 1 note in §7); `clients::tests::scheme_from_app_ids` (upper case lowered, a scheme without a dot skipped) | black-box; kn-identity unit |
 | R4 | `native-client.spec.ts › authorize without dpop_jkt is invalid_request`, `› PKCE plain is refused` | black-box |
 | R6 | `native-client.spec.ts › redemption without a proof is invalid_dpop_proof`, `› a proof by another key is invalid_grant and revokes`, `› the answer holds a refresh token and token_type Bearer` | black-box |
 | R7 | `oidc::dpop::tests::*`: `wrong_typ`, `alg_none_and_hs256_refused`, `private_jwk_refused`, `htu_with_query_refused`, `htm_get_refused`, `iat_too_old_and_too_new`, `jti_length`; `it::dpop::replayed_jti_is_refused`, `::kv_failure_is_503_and_spends_nothing`; `native-client.spec.ts › a replayed proof is invalid_dpop_proof` | kn-identity unit, integration; black-box |
 | R8 | `acceptance/identity/tests/refresh.spec.ts` `› a bound family refuses a refresh without a proof and spends nothing`, `› a proof by another key revokes the family`; `it::refresh::dpop_mismatch_writes_the_containment_event` | black-box; integration |
-| R9 | `refresh.spec.ts › a spent token with the family's key is retried while its successor is unused`, `› once the successor is used, the spent token is reuse and revokes`, `› without the key a spent token is reuse`, `› after the retry window it is reuse`, `› a retry window of 0 turns it off`; `it::refresh::retry_supersedes_the_successor_under_the_lock`, `::concurrent_retry_and_rotation_one_wins` | black-box; integration |
+| R9 | `refresh.spec.ts › a spent token with the family's key is retried while its successor is unused`, `› once the successor is used, the spent token is reuse and revokes`, `› without the key a spent token is reuse`, `it::refresh::after_the_retry_window_it_is_reuse`, `::a_retry_window_of_zero_turns_it_off` (the window needs the test clock or a platform setting change: integration, not black-box), `::retry_supersedes_the_successor_under_the_lock`, `::concurrent_retry_and_rotation_one_wins` | black-box; integration |
 | R10 | `it::refresh::native_family_follows_the_tenant_limits` | integration |
 | R11 | `native-client.spec.ts › end-session in the browser leaves the native grant live`, `› a reuse on the native family leaves the browser session`, `› a password change revokes the native family` | black-box |
-| R12 | `it::store::grant_records_user_agent_cut_and_cleaned`, `::last_used_at_moves_at_rotation`; migration test `migrations::tests::0016_backfills_last_used_at` | integration |
+| R12 | `it::store::grant_records_user_agent_cut_and_cleaned`, `::last_used_at_moves_at_rotation`; migration test `it::store::migrate_0016_backfills_last_used_at` | integration |
 | R13 | `acceptance/identity/tests/revocation.spec.ts › the native client revokes its family without a proof` | black-box |
 | R14 | `oidc::tests::discovery_lists_dpop_and_the_device_endpoint`; `conformance/` run (Basic, Config OP plans stay green) | unit; conformance (nightly, by hand for this PR) |
 | R15 | `it::refresh::native_client_has_no_origin_rule` | integration |
@@ -336,6 +336,27 @@ implementer's PR** that creates the file (the list's convention: an entry must m
 fails): `/kn-shell/src/account/DeviceSessions.tsx` (spec p8/03; reason: it revokes grants and
 approves devices). `kn-protocol/openapi/identity/` is not a security path today, like the rest of
 kn-protocol; no change.
+
+**As built (PR 1, server and web, 2026-11-28).** Where the build differs from or settles the
+text above:
+- The device code's redemption runs the user check against core before the compare-and-swap
+  that spends the code, so a deactivated user's approved code stays unspent and answers
+  `invalid_grant` (R18).
+- `native.apple.app-ids` and `native.android.app-ids` are kn-edge's package settings (p8/02 PR 2
+  had not landed); kn-identity reads them through its settings registry.
+- The audit subjects add `kn.audit.*.device-session.>`, `kn.audit.*.device-authorization.>` and
+  `kn.audit.*.user.>`; the last prefix is shared with core's user events.
+- The approval form (R49) cannot show the client's name before the decision: there is no lookup
+  of a user code (a lookup would let a code be probed). The name shows in the decision's outcome
+  (`device-approvals`' `clientName`).
+- R50's admin side is two setup record actions on the user page, `core.users.sessions` (the list
+  and one sign-out per row) and `core.users.sign-out-everywhere`, through `@kn/shell-api`'s
+  `listDeviceSessions`, `deleteDeviceSession`, `signOutEverywhere`. The bundle cannot import the
+  shell's component, so the list is the dialog's own.
+- R9's "after the window" and "window 0" cases are integration tests (the test clock, a platform
+  setting), not black-box. R3's "an app id added without a restart" black-box case is not
+  written: it needs a trusted-SQL setting fixture the suite does not have; the registry rule is
+  covered by `clients::tests::scheme_from_app_ids` and the settings handler's tests.
 
 ## 8. Docs to update
 

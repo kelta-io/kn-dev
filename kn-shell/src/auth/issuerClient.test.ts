@@ -207,6 +207,50 @@ describe('the issuer client', () => {
     expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(['Bearer tok', 'Bearer tok', 'Bearer tok']);
   });
 
+  it('the device-session commands carry Authorization only on their paths (kn-dev spec p8/03 R17, R21–R23)', async () => {
+    const ID = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
+    for (const url of [
+      `${ISSUER}/device-sessions`,
+      `${ISSUER}/device-sessions?filter%5Buser%5D=${ID}&page%5Bafter%5D=1.x`,
+      `${ISSUER}/device-sessions/${ID}`,
+      `${ISSUER}/user-sign-outs`,
+      `${ISSUER}/device-approvals`,
+    ]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(true);
+    }
+    for (const url of [
+      `${ISSUER}/device-sessions?include=user`,
+      `${ISSUER}/device-sessions/${ID}?x=1`,
+      `${ISSUER}/device-sessions/${ID}/extra`,
+      `${ISSUER}/user-sign-outs?x=1`,
+      `${ISSUER}/oauth2/device_authorization`,
+      `https://evil.example.com/${SLUG}/device-sessions`,
+    ]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(false);
+    }
+    const { fetch, calls } = fakeFetch({
+      [`${ISSUER}/device-sessions`]: () => json(200, { data: [] }),
+      [`${ISSUER}/device-sessions/g1`]: () => new Response(null, { status: 204 }),
+      [`${ISSUER}/user-sign-outs`]: () => json(201, { data: { type: 'user-sign-outs', id: 'x' } }),
+      [`${ISSUER}/device-approvals`]: () => json(201, { data: { type: 'device-approvals', id: 'y' } }),
+    });
+    const client = createIssuerClient(CONFIG, SLUG, { fetch, timeoutMs: () => 1_000, accessToken: () => 'tok' });
+    await expect(client.listDeviceSessions(undefined, undefined)).resolves.toMatchObject({ status: 200 });
+    await expect(client.listDeviceSessions(ID, '1.x')).resolves.toMatchObject({ status: 200 });
+    await expect(client.deleteDeviceSession('g1')).resolves.toMatchObject({ status: 204 });
+    await expect(client.signOutEverywhere(ID, false)).resolves.toMatchObject({ status: 201 });
+    await expect(client.decideDevice('BCDF-GHJK', 'approve')).resolves.toMatchObject({ status: 201 });
+    expect(calls.map((c) => [c.method, c.url.replace(ISSUER, '')])).toEqual([
+      ['GET', '/device-sessions'],
+      ['GET', `/device-sessions?filter%5Buser%5D=${ID}&page%5Bafter%5D=1.x`],
+      ['DELETE', '/device-sessions/g1'],
+      ['POST', '/user-sign-outs'],
+      ['POST', '/device-approvals'],
+    ]);
+    expect(calls.every((c) => c.headers.get('Authorization') === 'Bearer tok')).toBe(true);
+    expect(calls.map((c) => c.credentials)).toEqual(['omit', 'omit', 'omit', 'omit', 'omit']);
+  });
+
   it('credentials are included only on the token and revocation endpoints', async () => {
     const now = Date.now();
     const { fetch, calls } = fakeFetch({

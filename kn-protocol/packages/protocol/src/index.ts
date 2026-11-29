@@ -398,7 +398,7 @@ export type RichTextDocument = {
 /**
  * Shell config v1
  *
- * The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): the deploy-time facts the shell needs before it can call anything. The image writes it at container start from `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, and refuses to start on a missing or invalid value (https, or http on a loopback host only). Nothing else goes here: every other knob is a tenant or platform setting the shell reads after sign-in.
+ * The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): the deploy-time facts the shell needs before it can call anything. The image writes it at container start from `KELTA_AUTH_ISSUER_URI`, `KN_SHELL_CLIENT_ID` and `KN_SHELL_NATIVE_CLIENT_ID`, and refuses to start on a missing or invalid value (https, or http on a loopback host only). Nothing else goes here: every other knob is a tenant or platform setting the shell reads after sign-in.
  *
  * Source: `schemas/ui/shell-config.v1.schema.json`.
  */
@@ -407,6 +407,8 @@ export type ShellConfig = {
   issuerBase: string;
   /** The OAuth client of the shell; default `kelta-platform`, the seeded SPA client. */
   clientId: string;
+  /** The OAuth client of the native apps (kn-dev spec p8/03 R1), read by the apple renderer before sign-in; default `kelta-native`, the seeded native public client. Optional: an older image omits it, and a reader then uses the default. */
+  nativeClientId?: string;
   /** The image's version. */
   version: string;
 };
@@ -1929,7 +1931,7 @@ export type IdentitySecurityAdmissionRequest = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS";
   target: {
     tenantId: string;
     resource: ({
@@ -1955,7 +1957,7 @@ export type IdentitySecurityAdmission = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS";
   target: {
     tenantId: string;
     resource: ({

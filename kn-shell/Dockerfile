@@ -2,7 +2,7 @@
 #
 # The kn-shell image (spec p1/11 → Serving; Q7): the hashed assets on unprivileged nginx, both
 # pinned by digest. It holds no secret and calls nothing; the entrypoint writes config.json from
-# KELTA_AUTH_ISSUER_URI and KN_SHELL_CLIENT_ID, then starts nginx on :8080.
+# KELTA_AUTH_ISSUER_URI, KN_SHELL_CLIENT_ID and KN_SHELL_NATIVE_CLIENT_ID, then starts nginx on :8080.
 #
 # The build context is the repository root (kn-dev spec ops/monorepo D10), so the @kn/* packages
 # are the workspace's own (`workspace:*`): nothing private is fetched, and no secret or SSH agent

@@ -231,8 +231,8 @@ pub async fn grant(
 ) -> Response {
     let cookie = RefreshCookie::of(state, ctx);
     match run(state, ctx, headers, client, &cookie, presented_param, scope_param).await {
-        Ok(response) => {
-            crate::metrics::refresh("rotated");
+        Ok((response, retried)) => {
+            crate::metrics::refresh(if retried { "retried" } else { "rotated" });
             response
         }
         Err(Refused::Error { error, outcome }) => {
@@ -257,7 +257,7 @@ async fn run(
     cookie: &RefreshCookie,
     presented_param: Option<Secret<String>>,
     scope_param: Option<&str>,
-) -> Result<Response, Refused> {
+) -> Result<(Response, bool), Refused> {
     // 2. The client may refresh.
     if !client.refresh_tokens {
         return Err(bad_request(
@@ -305,7 +305,32 @@ async fn run(
         tracing::info!(target: "security", action = "refresh.revoked_grant_presented", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %grant.client_id, grant_id = %grant.id, "a refresh token of a revoked grant was presented");
         return Err(dead());
     }
-    if row.rotated_at.is_some() {
+    // 6a. A bound family's proof (kn-dev spec p8/03 R8), before anything is spent: none, or a
+    // bad one, spends nothing; another key's on a live, unspent token ends the family.
+    let same_key = match grant.dpop_jkt.as_deref() {
+        None => None,
+        Some(jkt) => {
+            let presented = super::token::dpop_proof(state, ctx, headers)
+                .await
+                .map_err(|error| Refused::Error {
+                    outcome: error.outcome(),
+                    error,
+                })?;
+            Some(crate::util::ct_eq(presented.as_bytes(), jkt.as_bytes()))
+        }
+    };
+    if same_key == Some(false) && row.rotated_at.is_none() && !expired(&row, now) {
+        mismatch(state, ctx, &row).await?;
+        return Err(Refused::Error {
+            error: TokenError::BadRequest("invalid_grant", DEAD_TOKEN),
+            outcome: "dpop_mismatch",
+        });
+    }
+    // 6b. A spent token is reuse, except a bound family's retry by its own key (R9), which
+    // step 9 decides under the lock.
+    let window = state.settings.platform().refresh_retry_window();
+    let retry = same_key == Some(true) && row.rotated_at.is_some() && !window.is_zero();
+    if row.rotated_at.is_some() && !retry {
         reuse(state, ctx, &row).await?;
         return Err(Refused::Error {
             error: TokenError::BadRequest("invalid_grant", DEAD_TOKEN),
@@ -368,15 +393,28 @@ async fn run(
     if locked.grant.revoked_at.is_some() {
         return Err(dead());
     }
-    if locked.rotated_at.is_some() {
-        // A concurrent rotation won: this is a reuse.
-        reuse_locked(state, ctx, &locked, tx, lock).await?;
-        return Err(Refused::Error {
-            error: TokenError::BadRequest("invalid_grant", DEAD_TOKEN),
-            outcome: "reuse",
-        });
-    }
     let issued_at = sql::now(&mut tx).await.map_err(|_| unavailable())?;
+    // The generation this rotation spends: the presented one, or a retry's unused successor.
+    let mut spent = (row.token_id, locked.generation);
+    if locked.rotated_at.is_some() {
+        let successor = if retry {
+            retry_successor(&mut tx, &lock, &locked, issued_at, window).await?
+        } else {
+            None
+        };
+        let Some(successor) = successor else {
+            // A concurrent rotation won, or the retry's conditions do not hold: this is a reuse.
+            reuse_locked(state, ctx, &locked, tx, lock).await?;
+            return Err(Refused::Error {
+                error: TokenError::BadRequest("invalid_grant", DEAD_TOKEN),
+                outcome: "reuse",
+            });
+        };
+        sql::supersede(&mut tx, &lock, successor.token_id)
+            .await
+            .map_err(|_| unavailable())?;
+        spent = (successor.token_id, successor.generation);
+    }
     // The expiry again, idle and absolute, on the database clock under the lock: step 6 read
     // it on this process's clock before the core calls of step 8.
     if expired(&locked, issued_at) {
@@ -426,9 +464,9 @@ async fn run(
         &mut tx,
         &lock,
         &NextGeneration {
-            spent: row.token_id,
+            spent: spent.0,
             grant: grant.id,
-            generation: locked.generation + 1,
+            generation: spent.1 + 1,
             access_jti: tokens.access_jti,
             access_expires_at: tokens.access_expires_at,
             refresh_hash: Secret::new(*next.hash.expose()),
@@ -457,14 +495,44 @@ async fn run(
         crate::metrics::connected_app_token("refresh_token", "issued");
     }
     // 10. The answer.
-    Ok(token_answer(
-        client,
-        cookie,
-        &tokens,
-        &token_scope,
-        Some((&next, refresh_expires_at)),
-        issued_at,
+    let retried = spent.0 != row.token_id;
+    Ok((
+        token_answer(
+            client,
+            cookie,
+            &tokens,
+            &token_scope,
+            Some((&next, refresh_expires_at)),
+            issued_at,
+        ),
+        retried,
     ))
+}
+
+/// R9 of kn-dev spec p8/03, under the user lock: the successor a spent token of a bound family
+/// may rotate from, when the presented token was never superseded, every later generation but the
+/// newest was superseded by a retry, and the newest was never presented and was issued less than
+/// `window` before `now` (database clock). `None` means the presentation is reuse.
+async fn retry_successor(
+    tx: &mut kn_db::TenantTx<'_>,
+    lock: &sql::UserLock,
+    presented: &RefreshRow,
+    now: Timestamp,
+    window: std::time::Duration,
+) -> Result<Option<sql::Successor>, Refused> {
+    let (superseded, later) = sql::successors_for_update(tx, lock, presented.grant.id, presented.generation)
+        .await
+        .map_err(|_| unavailable())?;
+    let Some((newest, between)) = later.split_last() else {
+        return Ok(None);
+    };
+    let fresh = now.duration_since(newest.created_at) < jiff::SignedDuration::try_from(window).unwrap_or_default();
+    let holds = superseded.is_none()
+        && newest.rotated_at.is_none()
+        && newest.superseded_at.is_none()
+        && between.iter().all(|s| s.superseded_at.is_some())
+        && fresh;
+    Ok(holds.then(|| newest.clone()))
 }
 
 /// The token's own expiry or its family's end has passed.
@@ -475,7 +543,7 @@ fn expired(row: &RefreshRow, now: Timestamp) -> bool {
 /// Step 8: the principal (`ACTIVE`, no status change since the grant began), the tenant's
 /// status change, then the lookup by the principal's current email for the claims (C4). `Ok(Err)`
 /// names the revoke reason; `Err` is a core failure or timeout.
-async fn current_subject(
+pub(crate) async fn current_subject(
     state: &Identity,
     ctx: &TenantCtx,
     user: Uuid,
@@ -592,6 +660,62 @@ async fn reuse_locked(
         .await
         .map_err(|_| refused())?;
     log_reuse(ctx, row);
+    Ok(())
+}
+
+/// The catalog name of the DPoP mismatch event.
+const DPOP_MISMATCH: &str = "token.dpop-mismatch";
+
+/// R8 of kn-dev spec p8/03: a bound family's live token with another key's proof left its
+/// device. Under the user lock, in one transaction: the grant revoked (`dpop-mismatch`) and
+/// `token.dpop-mismatch` on the containment lane. If the revoke found no live grant a concurrent
+/// presentation won, and this one writes nothing. Any failure answers `503` with the grant live.
+async fn mismatch(state: &Identity, ctx: &TenantCtx, row: &RefreshRow) -> Result<(), Refused> {
+    let grant = &row.grant;
+    let scope = ctx.scope().ok_or_else(unavailable)?;
+    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let lock = sql::lock_user(&mut tx, grant.user_id)
+        .await
+        .map_err(|_| unavailable())?;
+    let mut revocations = Revocations::new();
+    let revoked = revocations
+        .revoke(
+            &state.outbox,
+            &mut tx,
+            &lock,
+            Selector::Grant(grant.id),
+            Reason::DpopMismatch,
+        )
+        .await
+        .map_err(|_| unavailable())?;
+    if revoked == 0 {
+        tx.rollback().await.map_err(|_| unavailable())?;
+        return Ok(());
+    }
+    let refused = || {
+        state.audit.capacity().containment_refused(ctx.id(), DPOP_MISMATCH);
+        unavailable()
+    };
+    let event = events::dpop_mismatch(
+        grant.user_id,
+        grant.id,
+        &grant.client_id,
+        u32::try_from(revoked).unwrap_or(u32::MAX),
+    )
+    .client(Some(kn_audit::Client::new(ctx.assertion.client_ip, None)))
+    .build()
+    .map_err(|_| refused())?;
+    let mut audit = Staged::new();
+    match audit.enqueue(&state.audit, &mut tx, event).await {
+        Ok(()) => {}
+        Err(kn_audit::AuditError::LaneClosed(_)) => return Err(unavailable()),
+        Err(_) => return Err(refused()),
+    }
+    revocations
+        .commit_audited(&state.outbox, tx, Vec::new(), audit, &state.audit)
+        .await
+        .map_err(|_| refused())?;
+    tracing::warn!(target: "security", action = "refresh.dpop_key_mismatch", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %grant.client_id, grant_id = %grant.id, "a bound refresh token was presented with another key's proof; its grant is revoked");
     Ok(())
 }
 

@@ -124,6 +124,39 @@ pub fn problems(value: &Value) -> Vec<Violation> {
                 );
             }
         }
+        // kn-dev spec p8/03 R2: the native client's rule, the device grant and DPoP.
+        let dpop = flag(client, "requireDpop", false);
+        if text(client, "redirectRule") == Some("native-app-scheme")
+            && (!public
+                || !dpop
+                || !refresh
+                || flag(client, "refreshTokenCookie", false)
+                || !list(client, "redirectUris").is_empty())
+        {
+            report(
+                "redirectRule",
+                "enum",
+                "native-app-scheme needs a public client with requireDpop and refreshTokens, no refreshTokenCookie and no redirectUris"
+                    .into(),
+            );
+        }
+        if flag(client, "deviceGrant", false) && (!public || !dpop || !refresh) {
+            report(
+                "deviceGrant",
+                "enum",
+                "deviceGrant needs a public client with requireDpop and refreshTokens".into(),
+            );
+        }
+        if dpop && !public {
+            report("requireDpop", "enum", "requireDpop needs a public client".into());
+        }
+        if !flag(client, "browserSessionBound", true) && !dpop {
+            report(
+                "browserSessionBound",
+                "enum",
+                "browserSessionBound false needs requireDpop".into(),
+            );
+        }
     }
     violations
 }
@@ -363,6 +396,44 @@ mod tests {
                 ("/1/postLogoutRedirectUris", "required"),
                 ("/2/refreshTokens", "required"),
                 ("/3/refreshTokenCookie", "enum"),
+            ])
+        );
+    }
+
+    /// kn-dev spec p8/03 R2 (kn-identity's `clients::problems` keeps the same list): the native
+    /// rule, the device grant, DPoP and a grant without a browser session.
+    #[test]
+    fn native_client_rules() {
+        let native = json!({
+            "clientId": "kelta-native", "name": "App", "type": "public", "redirectRule": "native-app-scheme",
+            "redirectUris": [], "scopes": ["openid"], "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 1800,
+            "refreshTokens": true, "requireDpop": true, "deviceGrant": true, "browserSessionBound": false
+        });
+        assert_eq!(found(&json!([native.clone()])), []);
+        let value = json!([
+            with(
+                native.clone(),
+                json!({"clientId": "a", "redirectUris": ["https://x.test/cb"]})
+            ),
+            with(
+                native.clone(),
+                json!({"clientId": "b", "requireDpop": null, "deviceGrant": null, "browserSessionBound": null})
+            ),
+            with(
+                public_client("c"),
+                json!({"type": "confidential", "tokenEndpointAuthMethods": ["client_secret_basic"], "requireDpop": true}),
+            ),
+            with(public_client("d"), json!({"browserSessionBound": false})),
+            with(public_client("e"), json!({"deviceGrant": true, "requireDpop": true})),
+        ]);
+        assert_eq!(
+            found(&value),
+            pairs(&[
+                ("/0/redirectRule", "enum"),
+                ("/1/redirectRule", "enum"),
+                ("/2/requireDpop", "enum"),
+                ("/3/browserSessionBound", "enum"),
+                ("/4/deviceGrant", "enum"),
             ])
         );
     }

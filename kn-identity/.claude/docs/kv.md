@@ -40,3 +40,14 @@ Rules for every call (`store::kv`):
 - **Timeouts**: every call is bounded by `identity.kv.timeout-ms`. A failure or timeout answers
   `503` and never signs anyone in or issues a token.
 - KV writes are the protocol's own ephemeral state: written directly, not through the outbox.
+
+## Native sign-in keys (kn-dev spec p8/03)
+
+- `KN_IDENTITY_CHALLENGES` `p.<sha256(jti)>`: a DPoP proof's `jti`, taken once (create, never
+  update), TTL `identity.dpop.proof-max-age-seconds` plus the clock skew. A KV failure is `503`
+  and spends nothing.
+- `KN_IDENTITY_PENDING` `dc.<sha256(device_code)>` (the device authorization: client, scope,
+  `dpop_jkt`, state, the deciding user, the last poll), `uc.<sha256(normalized user code)>` (a
+  pointer to it), both with TTL `identity.device-code.ttl-seconds`; `da.<tenant>.<user>`, the
+  failed approvals in `identity.device-code.failure-window-seconds`. Every change is a
+  compare-and-swap on the entry's revision (`.claude/docs/native.md`).

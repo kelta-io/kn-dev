@@ -4,6 +4,7 @@ import { createTranslate, type PluralMessage, THEME_MODES } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { API_TOKEN_MESSAGES } from '../account/ApiTokens.tsx';
 import { APP_CONSENT_MESSAGES } from '../account/AppConsents.tsx';
+import { DEVICE_SESSION_MESSAGES } from '../account/DeviceSessions.tsx';
 import { APPROVAL_COPY_KEYS } from '../approvals/kinds.ts';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
@@ -83,6 +84,7 @@ describe('i18n/messages', () => {
       ...MESSAGES,
       ...API_TOKEN_MESSAGES,
       ...APP_CONSENT_MESSAGES,
+      ...DEVICE_SESSION_MESSAGES,
       ...Object.fromEntries(APPROVAL_COPY_KEYS.map((key) => [key, key])),
     };
     const missing = [...used].filter((key) => !Object.hasOwn(known, key)).sort();

@@ -15,6 +15,7 @@ import {
   Browser,
   WAITS_09B,
   cli,
+  codeFlow,
   edgeChecks,
   edgeStatus,
   expectInvalidGrant,
@@ -31,6 +32,8 @@ import {
   userinfo,
   type Fetched,
 } from '../support/sessions';
+import { forSlice } from '../support/slices';
+import { DpopKey, NATIVE_APP_SCHEME, NATIVE_CLIENT_ID, WAITS_P8, nativeRedeem, nativeRedirect, nativeRefresh, nextRefresh } from '../support/native';
 
 // 09b on top of 09a; 10 is not in the gate (09a review 2026-11-01, finding 11): `edgeChecks()`
 gateOnIdentitySlices('09b');
@@ -168,4 +171,21 @@ test('revoking a rotated refresh token ends the live family', async ({ playwrigh
   } finally {
     await browser.dispose();
   }
+});
+
+test.describe('P8.03 native revocation', forSlice('p8/03'), () => {
+  test('the native client revokes its family without a proof', async ({ playwright, request }) => {
+    const scheme = need(NATIVE_APP_SCHEME, WAITS_P8.scheme);
+    const key = new DpopKey();
+    const browser = await Browser.open(playwright);
+    try {
+      const flow = await codeFlow(browser, { clientId: NATIVE_CLIENT_ID, redirectUri: nativeRedirect(scheme), extra: [['dpop_jkt', key.jkt]] });
+      const token = nextRefresh(await nativeRedeem(browser.request, flow.code, flow.verifier, flow.params.redirectUri, key));
+      // R13: RFC 7009 needs no proof; whoever holds the token may end it.
+      expectRevoked(await revoke(request, { token, client_id: NATIVE_CLIENT_ID }));
+      expectInvalidGrant(await nativeRefresh(request, token, key));
+    } finally {
+      await browser.dispose();
+    }
+  });
 });

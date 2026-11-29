@@ -319,11 +319,15 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
         Some(crate::connected_apps::CLIENT_CREDENTIALS) => {
             return crate::connected_apps::token::grant(state, ctx, headers, &form).await;
         }
+        // kn-dev spec p8/03 R18.
+        Some(crate::oidc::device::DEVICE_CODE_GRANT) => {
+            return super::device::grant(state, ctx, headers, &form).await;
+        }
         None => return Err(TokenError::BadRequest("invalid_request", "grant_type is required.")),
         Some(_) => {
             return Err(TokenError::BadRequest(
                 "unsupported_grant_type",
-                "Only authorization_code, refresh_token and client_credentials are supported.",
+                "Only authorization_code, refresh_token, client_credentials and device_code are supported.",
             ));
         }
     };
@@ -379,7 +383,66 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
         field("redirect_uri")?,
         field("code_verifier")?,
     )?;
-    redeem(state, ctx, &client, read, &key, &code_hash).await
+    // kn-dev spec p8/03 R6: a DPoP client's code redeems only with a proof by the key its
+    // authorization request named. No proof or a bad one spends nothing; another key's proof
+    // spends the code.
+    let dpop_jkt = if client.require_dpop {
+        let jkt = dpop_proof(state, ctx, headers).await?;
+        if read.value.grant.dpop_jkt.as_deref() != Some(jkt.as_str()) {
+            spend_code(state, &read, &key).await?;
+            return Err(INVALID_GRANT);
+        }
+        Some(jkt)
+    } else {
+        None
+    };
+    let user_agent = sql::user_agent(headers);
+    let device = sql::DeviceFields {
+        dpop_jkt: dpop_jkt.as_deref(),
+        user_agent: user_agent.as_deref(),
+        device_code: false,
+    };
+    redeem(state, ctx, &client, read, &key, &code_hash, device).await
+}
+
+/// The token endpoint's public URL, a DPoP proof's `htu` (kn-dev spec p8/03 R7).
+pub fn token_endpoint(ctx: &TenantCtx) -> String {
+    format!("{}/oauth2/token", ctx.issuer)
+}
+
+/// A valid, unseen DPoP proof for the token endpoint: its key's thumbprint (kn-dev spec p8/03 R7).
+///
+/// # Errors
+///
+/// `invalid_dpop_proof`, or `503` when the replay check cannot run.
+pub async fn dpop_proof(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) -> Result<String, TokenError> {
+    let max_age = state.settings.platform().dpop_proof_max_age();
+    super::dpop::verify(&state.kv, headers, &token_endpoint(ctx), state.clock.now(), max_age)
+        .await
+        .map_err(super::dpop::Refused::token_error)
+}
+
+/// Marks a code redeemed with no grant: a later redemption is reuse (kn-dev spec p8/03 R6).
+async fn spend_code(state: &Identity, read: &Read<Code>, key: &str) -> Result<(), TokenError> {
+    let spent = Code {
+        state: CodeState::Redeemed,
+        grant_id: None,
+        ..read.value.clone()
+    };
+    let ttl = read
+        .value
+        .expires_at
+        .duration_since(state.clock.now())
+        .unsigned_abs()
+        .max(std::time::Duration::from_secs(1));
+    match state
+        .kv
+        .update(Bucket::Codes, key, &spent, read.revision, ttl, CODE_MAX_BYTES)
+        .await
+    {
+        Ok(_) | Err(KvError::Conflict) => Ok(()),
+        Err(_) => Err(TokenError::Unavailable),
+    }
 }
 
 /// C13: a second use revokes the grant of the code, under the user lock.
@@ -403,6 +466,7 @@ async fn redeem(
     read: Read<Code>,
     key: &str,
     code_hash: &Secret<[u8; 32]>,
+    device: sql::DeviceFields<'_>,
 ) -> Result<Response, TokenError> {
     let code = read.value;
     let user = code.subject.user_id;
@@ -469,7 +533,7 @@ async fn redeem(
             subject: &code.subject,
             auth_time: code.auth_time,
             nonce: code.grant.nonce.as_deref(),
-            sid: Some(code.public_sid),
+            sid: client.browser_session_bound.then_some(code.public_sid),
             acr: code.acr.as_deref(),
             amr: &code.amr,
             issued_at,
@@ -482,7 +546,8 @@ async fn redeem(
         &NewGrant {
             id: grant_id,
             client_id: &client.client_id,
-            session_sid: Some(code.public_sid),
+            // kn-dev spec p8/03 R11: a native grant is not bound to the browser session.
+            session_sid: client.browser_session_bound.then_some(code.public_sid),
             code_hash: Some(code_hash),
             scope: &code.grant.scope,
             auth_time: code.auth_time,
@@ -497,6 +562,7 @@ async fn redeem(
                     expires_at: *expires_at,
                     family_expires_at: *family_expires_at,
                 }),
+            device,
         },
     )
     .await;
@@ -598,6 +664,7 @@ mod tests {
                 nonce: None,
                 code_challenge: challenge.map(str::to_owned),
                 acr_requested: false,
+                dpop_jkt: None,
             },
             subject: subject(),
             auth_time: Timestamp::now(),
@@ -876,7 +943,12 @@ mod tests {
         let document = crate::oidc::discovery_document("https://auth.example.test/acme");
         assert_eq!(
             document["grant_types_supported"],
-            json!(["authorization_code", "refresh_token", "client_credentials"])
+            json!([
+                "authorization_code",
+                "refresh_token",
+                "client_credentials",
+                crate::oidc::device::DEVICE_CODE_GRANT
+            ])
         );
         let h = harness(lazy_db()).await;
         let tenant = h.tenant("acme").await;
@@ -890,7 +962,12 @@ mod tests {
         let served_document: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(
             served_document["grant_types_supported"],
-            json!(["authorization_code", "refresh_token", "client_credentials"])
+            json!([
+                "authorization_code",
+                "refresh_token",
+                "client_credentials",
+                crate::oidc::device::DEVICE_CODE_GRANT
+            ])
         );
         served.stop().await;
     }

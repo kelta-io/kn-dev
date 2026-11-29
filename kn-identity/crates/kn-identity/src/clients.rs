@@ -47,6 +47,9 @@ pub enum RedirectRule {
     OriginTenantCallback,
     /// `http://127.0.0.1` or `http://[::1]`, any port, path `/{slug}/auth/callback`.
     LoopbackTenantCallback,
+    /// `<app scheme>:/{slug}/auth/callback` exactly, for an app scheme derived from the platform's
+    /// `native.apple.app-ids` and `native.android.app-ids` (kn-dev spec p8/03 R3, RFC 8252 §7.1).
+    NativeAppScheme,
 }
 
 /// 09b's post-logout redirect rule; 09a validates it only.
@@ -113,6 +116,17 @@ pub struct Client {
     /// the source of a delegated token. Seeded `true` for `kelta-platform` and `kelta-cli` only.
     #[serde(default)]
     pub first_party: bool,
+    /// Every use of the client's refresh tokens, and its code redemption, needs a DPoP proof
+    /// (kn-dev spec p8/03 R4, R6–R8).
+    #[serde(default)]
+    pub require_dpop: bool,
+    /// The client may use the device authorization grant (kn-dev spec p8/03 R16–R19).
+    #[serde(default)]
+    pub device_grant: bool,
+    /// A grant of the client records the browser session it came from (kn-dev spec p8/03 R11):
+    /// `true` for every client but the native one.
+    #[serde(default = "yes")]
+    pub browser_session_bound: bool,
     /// The connected app this client was mapped from (kn-dev spec p5/08 C9); none for a client of
     /// `identity.clients`, which can never set it.
     #[serde(skip)]
@@ -287,8 +301,62 @@ pub fn problems(clients: &[Client]) -> Vec<String> {
         if client.refresh_token_cookie && (!client.refresh_tokens || client.client_type != ClientType::Public) {
             report("refreshTokenCookie needs refreshTokens on a public client".into());
         }
+        // kn-dev spec p8/03 R2.
+        let public = client.client_type == ClientType::Public;
+        if client.redirect_rule == RedirectRule::NativeAppScheme
+            && (!public
+                || !client.require_dpop
+                || !client.refresh_tokens
+                || client.refresh_token_cookie
+                || !client.redirect_uris.is_empty())
+        {
+            report(
+                "native-app-scheme needs a public client with requireDpop and refreshTokens, no refreshTokenCookie and no redirectUris"
+                    .into(),
+            );
+        }
+        if client.device_grant && (!public || !client.require_dpop || !client.refresh_tokens) {
+            report("deviceGrant needs a public client with requireDpop and refreshTokens".into());
+        }
+        if client.require_dpop && !public {
+            report("requireDpop needs a public client".into());
+        }
+        if !client.browser_session_bound && !client.require_dpop {
+            report("browserSessionBound false needs requireDpop".into());
+        }
     }
     problems
+}
+
+/// The app schemes of the platform's app ids (kn-dev spec p8/03 R3): each `<TEAMID>.<bundle id>`
+/// of `apple` gives its bundle id, each package name of `android` itself, lower-cased. A scheme
+/// that is no reverse domain name (`^[a-z][a-z0-9.+-]*$` with a `.`) is skipped with an ERROR line.
+pub fn native_schemes<'a>(
+    apple: impl IntoIterator<Item = &'a str>,
+    android: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut schemes = Vec::new();
+    let apple = apple
+        .into_iter()
+        .map(|id| ("native.apple.app-ids", id.split_once('.').map(|(_, bundle)| bundle)));
+    let android = android.into_iter().map(|id| ("native.android.app-ids", Some(id)));
+    for (setting, scheme) in apple.chain(android) {
+        let Some(scheme) = scheme.map(str::to_ascii_lowercase).filter(|s| is_app_scheme(s)) else {
+            tracing::error!(setting, "an app id gives no app scheme; skipped");
+            continue;
+        };
+        if !schemes.contains(&scheme) {
+            schemes.push(scheme);
+        }
+    }
+    schemes
+}
+
+fn is_app_scheme(scheme: &str) -> bool {
+    let mut chars = scheme.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '+' | '-'))
+        && scheme.contains('.')
 }
 
 /// The clients of a setting value: those that parse and pass [`problems`]. Each one left out is
@@ -379,6 +447,18 @@ fn odd_spelling(raw: &str) -> Option<&'static str> {
 /// Whether `redirect_uri` passes `client`'s rule for the tenant `slug` (spec p1/09a → Redirect
 /// URI rules; C2: a tenant callback must name the issuer's slug).
 pub fn redirect_allowed(client: &Client, slug: &str, redirect_uri: &str) -> bool {
+    redirect_allowed_in(client, slug, redirect_uri, &[])
+}
+
+/// [`redirect_allowed`] with the platform's app schemes ([`native_schemes`]), which the rule
+/// `native-app-scheme` needs (kn-dev spec p8/03 R3): exactly `<scheme>:/{slug}/auth/callback`,
+/// compared as a raw string.
+pub fn redirect_allowed_in(client: &Client, slug: &str, redirect_uri: &str, schemes: &[String]) -> bool {
+    if client.redirect_rule == RedirectRule::NativeAppScheme {
+        return redirect_uri.split_once(':').is_some_and(|(scheme, rest)| {
+            schemes.iter().any(|s| s == scheme) && rest == format!("/{slug}/auth/callback")
+        });
+    }
     if client.redirect_uris.iter().any(|u| u == redirect_uri)
         && client.redirect_rule != RedirectRule::LoopbackTenantCallback
     {
@@ -389,7 +469,7 @@ pub fn redirect_allowed(client: &Client, slug: &str, redirect_uri: &str) -> bool
     }
     let callback = format!("/{slug}/auth/callback");
     match client.redirect_rule {
-        RedirectRule::Exact => false,
+        RedirectRule::Exact | RedirectRule::NativeAppScheme => false,
         RedirectRule::OriginTenantCallback => {
             let Some(url) = strict_parse(redirect_uri) else {
                 return false;
@@ -862,5 +942,143 @@ mod tests {
         ]);
         let ids: Vec<String> = usable(&value).into_iter().map(|c| c.client_id).collect();
         assert_eq!(ids, ["good"]);
+    }
+
+    fn native() -> Client {
+        serde_json::from_value(json!({
+            "clientId": "n", "name": "N", "type": "public", "redirectRule": "native-app-scheme",
+            "scopes": ["openid", "profile", "email"], "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 1800,
+            "apiAccess": true, "refreshTokens": true, "firstParty": true,
+            "requireDpop": true, "deviceGrant": true, "browserSessionBound": false,
+        }))
+        .unwrap()
+    }
+
+    /// kn-dev spec p8/03 R2: the native rule needs a public DPoP client with refresh tokens in the
+    /// body and no registered URI.
+    #[test]
+    fn native_app_scheme_needs_dpop_refresh_and_no_uris() {
+        assert!(problems(&[native()]).is_empty());
+        let rule = "client n: native-app-scheme needs a public client with requireDpop and refreshTokens, no refreshTokenCookie and no redirectUris";
+        let mut c = native();
+        c.redirect_uris = vec!["https://x.test/cb".into()];
+        assert_eq!(problems(&[c]), [rule], "a redirect URI");
+        let mut c = native();
+        c.refresh_token_cookie = true;
+        assert!(problems(&[c]).iter().any(|p| p == rule), "a refresh cookie");
+        let mut c = native();
+        c.require_dpop = false;
+        c.device_grant = false;
+        c.browser_session_bound = true;
+        assert_eq!(problems(&[c]), [rule], "no DPoP");
+        let mut c = native();
+        c.refresh_tokens = false;
+        assert!(problems(&[c]).iter().any(|p| p == rule), "no refresh tokens");
+        let mut c = native();
+        c.require_dpop = false;
+        c.device_grant = false;
+        assert!(
+            problems(&[c])
+                .iter()
+                .any(|p| p == "client n: browserSessionBound false needs requireDpop"),
+            "a grant without a session needs a bound family"
+        );
+    }
+
+    /// kn-dev spec p8/03 R2: the device grant and DPoP are for public clients only.
+    #[test]
+    fn device_grant_needs_a_public_dpop_client() {
+        let mut c = client(RedirectRule::Exact, &["https://x.test/cb"]);
+        c.refresh_tokens = true;
+        c.device_grant = true;
+        assert_eq!(
+            problems(&[c.clone()]),
+            ["client c: deviceGrant needs a public client with requireDpop and refreshTokens"]
+        );
+        c.require_dpop = true;
+        assert!(problems(&[c.clone()]).is_empty());
+        c.client_type = ClientType::Confidential;
+        c.require_pkce = true;
+        c.token_endpoint_auth_methods = vec![AuthMethod::ClientSecretBasic];
+        let found = problems(&[c]);
+        assert!(
+            found.iter().any(|p| p.ends_with("requireDpop needs a public client")),
+            "{found:?}"
+        );
+        assert!(found.iter().any(|p| p.contains("deviceGrant needs")), "{found:?}");
+    }
+
+    /// kn-dev spec p8/03 R2: a client written before the fields keeps today's behaviour.
+    #[test]
+    fn existing_clients_keep_their_defaults() {
+        let c = client(RedirectRule::Exact, &["https://x.test/cb"]);
+        assert!(!c.require_dpop && !c.device_grant && c.browser_session_bound);
+    }
+
+    /// kn-dev spec p8/03 R1: the seeded native client is valid and has R1's fields.
+    #[test]
+    fn seeded_native_client() {
+        let definitions: serde_json::Value =
+            serde_json::from_str(include_str!("../package/platform/setting-definitions.json")).unwrap();
+        let seed = definitions["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["key"] == "identity.clients")
+            .unwrap()["default"]
+            .clone();
+        let clients = usable(&seed);
+        let n = clients.iter().find(|c| c.client_id == "kelta-native").unwrap();
+        assert_eq!(n.client_type, ClientType::Public);
+        assert_eq!(n.redirect_rule, RedirectRule::NativeAppScheme);
+        assert!(n.redirect_uris.is_empty());
+        assert_eq!(n.scopes, ["openid", "profile", "email"]);
+        assert_eq!((n.access_token_ttl_seconds, n.id_token_ttl_seconds), (900, 1800));
+        assert!(n.require_pkce && n.api_access && n.refresh_tokens && n.first_party);
+        assert!(!n.refresh_token_cookie && n.post_logout_redirect_rule.is_none());
+        assert!(n.require_dpop && n.device_grant && !n.browser_session_bound);
+        for other in clients.iter().filter(|c| c.client_id != "kelta-native") {
+            assert!(!other.require_dpop && !other.device_grant && other.browser_session_bound);
+        }
+    }
+
+    /// kn-dev spec p8/03 R3: app ids give lower-cased schemes; one with no dot is skipped; only
+    /// `<scheme>:/<slug>/auth/callback` passes.
+    #[test]
+    fn scheme_from_app_ids() {
+        let schemes = native_schemes(
+            ["ABCDE12345.IO.Kelta.App", "ABCDE12345.nodot", "nobundle"],
+            ["com.example.android", "Bad_Name.x"],
+        );
+        assert_eq!(schemes, ["io.kelta.app", "com.example.android"]);
+        let c = native();
+        assert!(redirect_allowed_in(
+            &c,
+            "acme",
+            "io.kelta.app:/acme/auth/callback",
+            &schemes
+        ));
+        assert!(redirect_allowed_in(
+            &c,
+            "acme",
+            "com.example.android:/acme/auth/callback",
+            &schemes
+        ));
+        for refused in [
+            "io.kelta.other:/acme/auth/callback",
+            "io.kelta.app:/other/auth/callback",
+            "io.kelta.app://acme/auth/callback",
+            "io.kelta.app:/acme/auth/callback?x=1",
+            "io.kelta.app:/acme/auth/callback#f",
+            "IO.KELTA.APP:/acme/auth/callback",
+            "https://acme.test/acme/auth/callback",
+            "http://127.0.0.1:5000/acme/auth/callback",
+        ] {
+            assert!(!redirect_allowed_in(&c, "acme", refused, &schemes), "{refused}");
+        }
+        assert!(
+            !redirect_allowed(&c, "acme", "io.kelta.app:/acme/auth/callback"),
+            "no schemes, no redirect"
+        );
     }
 }

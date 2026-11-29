@@ -318,6 +318,9 @@ pub fn client_of(app: &ConnectedApp) -> Client {
         post_logout_redirect_uris: Vec::new(),
         refresh_token_cookie: false,
         first_party: false,
+        require_dpop: false,
+        device_grant: false,
+        browser_session_bound: true,
         app: Some(AppLink {
             app_id: app.app_id,
             tenant_id: app.tenant_id,

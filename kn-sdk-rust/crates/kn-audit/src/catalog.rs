@@ -174,6 +174,46 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-identity"],
     },
     CatalogEntry {
+        name: "token.dpop-mismatch",
+        category: "session",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "device-session.revoked",
+        category: "session",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "user.signed-out-everywhere",
+        category: "session",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "device-authorization.approved",
+        category: "session",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "device-authorization.denied",
+        category: "session",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
         name: "password.changed",
         category: "credential",
         severity: Severity::Info,
@@ -1080,7 +1120,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 115);
+        assert_eq!(file.len(), 120);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -1100,7 +1140,7 @@ mod tests {
     #[test]
     fn triggerable_entries_carry_their_permission_and_input() {
         let triggerable: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.triggerable).collect();
-        assert_eq!(triggerable.len(), 14);
+        assert_eq!(triggerable.len(), 19);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.
@@ -1136,6 +1176,7 @@ mod tests {
             containment,
             [
                 "token.reuse-detected",
+                "token.dpop-mismatch",
                 "password.changed",
                 "claim-link.revoked",
                 "pat.revoked",

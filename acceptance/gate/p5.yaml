@@ -32,7 +32,7 @@ suites:                                # in run order
   # it off at 584 of 592 at the old 2400 s.
   - { id: kn-api,      dir: acceptance/api,      cases: 617, timeout: 3600 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 85,  timeout: 1200 }
-  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 147, timeout: 1800 }
+  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 181, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
   # case that needs it off, and back on (env.sh).
   - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
@@ -41,7 +41,7 @@ suites:                                # in run order
   - { id: kn-authz,    dir: acceptance/authz,    cases: 167, timeout: 1800 }
   - { id: kn-authz-runtime, dir: acceptance/authz, config: playwright.runtime.config.ts, cases: 1, timeout: 1200 }
   - { id: kn-config,   dir: acceptance/config,   cases: 123, timeout: 2400 }
-  - { id: kn-ui,       dir: acceptance/ui,       cases: 192, timeout: 3300 }   # its globalTimeout is 50 min
+  - { id: kn-ui,       dir: acceptance/ui,       cases: 193, timeout: 3300 }   # its globalTimeout is 50 min
   - { id: kn-ui-runtime, dir: acceptance/ui-runtime, grepInvert: "P2\\.41 admin as views|UI portability", cases: 182, timeout: 3300 }
   # Admin as views (p2/41) mutates and resets the shared setup rows: a pass of its own, after the
   # rest of the suite, as the limited author (LIMITED_AUTHOR_TOKEN) and tenant A's admin.

@@ -126,8 +126,10 @@ pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
 pub const OWNER: &str = "module:kn-identity";
 /// The prefixes kn-identity reads from core's layers: its own keys, plus the service, cache and
 /// telemetry knobs every process reads (spec p1/04), and the config subscription's knobs.
-pub const PREFIXES: [&str; 10] = [
+pub const PREFIXES: [&str; 11] = [
     "identity.",
+    // The native app builds (kn-edge's keys, kn-dev spec p8/03 R3): the native client's schemes.
+    "native.",
     // The outbound guard's policy (kn-dev spec p3/05 C18), core's keys: the federation's token
     // request and JWKS fetch go through kn-egress (spec p5/06 C18).
     "net.egress.",
@@ -180,7 +182,7 @@ pub const REFRESH_IDLE: &str = "identity.refresh.idle-timeout-seconds";
 /// `identity.refresh.max-age-seconds` (spec 09b P1).
 pub const REFRESH_MAX_AGE: &str = "identity.refresh.max-age-seconds";
 /// The lifetimes a tenant may only shorten (spec 09b finding 19).
-pub const SHORTEN_ONLY: [&str; 8] = [
+pub const SHORTEN_ONLY: [&str; 9] = [
     SESSION_MAX_AGE,
     SESSION_IDLE,
     REFRESH_IDLE,
@@ -192,6 +194,8 @@ pub const SHORTEN_ONLY: [&str; 8] = [
     // kn-dev spec p5/11 → Settings: a tenant may only lower its signup caps.
     PORTAL_SIGNUP_TENANT_MAX_PER_HOUR,
     PORTAL_SIGNUP_MAX_PENDING,
+    // kn-dev spec p8/03 R16: a tenant may only shorten a device code's lifetime.
+    DEVICE_CODE_TTL,
 ];
 /// `identity.outbox.relay.tasks` and the other relay knobs of kn-identity's own outbox.
 pub const RELAY_TASKS: &str = "identity.outbox.relay.tasks";
@@ -373,6 +377,22 @@ pub const CONNECTED_APP_SETTINGS: [&str; 6] = [
 ];
 /// Core's `platform.ui-base-url` (X4 e): the claim page's "Continue to sign in" link.
 pub const UI_BASE_URL: &str = "platform.ui-base-url";
+/// kn-edge's `native.apple.app-ids` (kn-dev spec p8/02 R51, p8/03 R3).
+pub const APPLE_APP_IDS: &str = "native.apple.app-ids";
+/// kn-edge's `native.android.app-ids` (kn-dev spec p8/03 R3).
+pub const ANDROID_APP_IDS: &str = "native.android.app-ids";
+/// `identity.dpop.proof-max-age-seconds` (kn-dev spec p8/03 R7).
+pub const DPOP_PROOF_MAX_AGE: &str = "identity.dpop.proof-max-age-seconds";
+/// `identity.refresh.retry-window-seconds` (kn-dev spec p8/03 R9).
+pub const REFRESH_RETRY_WINDOW: &str = "identity.refresh.retry-window-seconds";
+/// `identity.device-code.ttl-seconds` (kn-dev spec p8/03 R16), shortened only.
+pub const DEVICE_CODE_TTL: &str = "identity.device-code.ttl-seconds";
+/// `identity.device-code.interval-seconds` (kn-dev spec p8/03 R16).
+pub const DEVICE_CODE_INTERVAL: &str = "identity.device-code.interval-seconds";
+/// `identity.device-code.max-failed-approvals` (kn-dev spec p8/03 R17).
+pub const DEVICE_MAX_FAILED_APPROVALS: &str = "identity.device-code.max-failed-approvals";
+/// `identity.device-code.failure-window-seconds` (kn-dev spec p8/03 R17).
+pub const DEVICE_FAILURE_WINDOW: &str = "identity.device-code.failure-window-seconds";
 
 #[derive(Deserialize)]
 struct DefinitionFile {
@@ -629,6 +649,35 @@ impl Values {
     /// issued.
     pub fn refresh_idle(&self) -> Duration {
         self.shortened(REFRESH_IDLE)
+    }
+
+    /// `identity.dpop.proof-max-age-seconds` (kn-dev spec p8/03 R7).
+    pub fn dpop_proof_max_age(&self) -> Duration {
+        Duration::from_secs(self.get_u64(DPOP_PROOF_MAX_AGE))
+    }
+
+    /// `identity.refresh.retry-window-seconds` (kn-dev spec p8/03 R9); zero turns the retry off.
+    pub fn refresh_retry_window(&self) -> Duration {
+        Duration::from_secs(self.get_u64(REFRESH_RETRY_WINDOW))
+    }
+
+    /// `identity.device-code.ttl-seconds`, shortened only (kn-dev spec p8/03 R16).
+    pub fn device_code_ttl(&self) -> Duration {
+        self.shortened(DEVICE_CODE_TTL)
+    }
+
+    /// `identity.device-code.interval-seconds` (kn-dev spec p8/03 R16).
+    pub fn device_code_interval(&self) -> Duration {
+        Duration::from_secs(self.get_u64(DEVICE_CODE_INTERVAL))
+    }
+
+    /// `identity.device-code.max-failed-approvals` and `.failure-window-seconds` (kn-dev spec
+    /// p8/03 R17).
+    pub fn device_approval_failures(&self) -> (u64, Duration) {
+        (
+            self.get_u64(DEVICE_MAX_FAILED_APPROVALS),
+            Duration::from_secs(self.get_u64(DEVICE_FAILURE_WINDOW)),
+        )
     }
 
     /// `identity.refresh.max-age-seconds`, shortened only; read when a family starts.
@@ -988,6 +1037,13 @@ impl Values {
         )
     }
 
+    /// The app schemes of the platform's native app ids (kn-dev spec p8/03 R3).
+    pub fn native_schemes(&self) -> Vec<String> {
+        let ids = |key: &str| self.view.get::<Vec<String>>(key).unwrap_or_default();
+        let (apple, android) = (ids(APPLE_APP_IDS), ids(ANDROID_APP_IDS));
+        clients::native_schemes(apple.iter().map(String::as_str), android.iter().map(String::as_str))
+    }
+
     /// UI link base, falling back to the public platform base; blank means no link.
     pub fn ui_base_url(&self) -> Option<String> {
         [UI_BASE_URL, PUBLIC_BASE_URL].into_iter().find_map(|key| {
@@ -1168,6 +1224,16 @@ pub(crate) mod tests {
         // Borrowed platform/edge keys arrive from core's layers, never Identity's package.
         for (key, default, schema) in [
             (UI_BASE_URL, json!(""), json!({"type": "string"})),
+            (
+                APPLE_APP_IDS,
+                json!([]),
+                json!({"type": "array", "items": {"type": "string"}}),
+            ),
+            (
+                ANDROID_APP_IDS,
+                json!([]),
+                json!({"type": "array", "items": {"type": "string"}}),
+            ),
             (PUBLIC_BASE_URL, json!(""), json!({"type": "string"})),
             (MAX_BODY_BYTES, json!(10485760), json!({"type": "integer"})),
             ("retention.batch-size", json!(1000), json!({"type": "integer"})),
@@ -1641,6 +1707,11 @@ pub(crate) mod tests {
         assert!(cli.post_logout_redirect_rule.is_none());
         assert!(cli.post_logout_redirect_uris.is_empty());
         assert!(spa.first_party && cli.first_party, "kn-dev spec p5/01 C8 (11)");
+        // kn-dev spec p8/03 R1: the native client's refresh tokens are in the body, DPoP-bound.
+        let native = values.client("kelta-native").unwrap();
+        assert!(native.refresh_tokens && !native.refresh_token_cookie && native.require_dpop);
+        assert!(native.first_party && !native.browser_session_bound && native.device_grant);
+        assert_eq!(native.access_token_ttl_seconds, 900);
         assert!(clients::problems(&values.clients()).is_empty());
     }
 

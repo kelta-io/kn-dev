@@ -137,17 +137,18 @@ fn packages_pass_their_checks() {
             package.key()
         );
     }
-    for (package, namespace) in packages[1..].iter().zip(["edge", "identity"]) {
-        assert_eq!(package.manifest.setting_namespaces, [namespace]);
+    // kn-edge also owns `native` (kn-dev spec p8/03 R2: the native apps' redirect schemes).
+    for (package, namespaces) in packages[1..].iter().zip([&["edge", "native"][..], &["identity"][..]]) {
+        assert_eq!(package.manifest.setting_namespaces, namespaces);
         let definitions = core_settings::definitions::of_package(package);
         assert!(!definitions.is_empty());
         let owner = format!("module:{}", package.key());
-        let prefix = format!("{namespace}.");
-        assert!(
-            definitions
-                .iter()
-                .all(|d| d.owner == owner && d.key.starts_with(&prefix))
-        );
+        assert!(definitions.iter().all(|d| {
+            d.owner == owner
+                && namespaces
+                    .iter()
+                    .any(|namespace| d.key.starts_with(&format!("{namespace}.")))
+        }));
     }
 }
 

@@ -625,6 +625,20 @@ impl MemoryKv {
             .count()
     }
 
+    /// Every live key of `bucket` and its value, for tests that look for a stored secret
+    /// (kn-dev spec p8/03 R16).
+    #[cfg(test)]
+    pub(crate) fn dump(&self, bucket: Bucket) -> Vec<(String, Vec<u8>)> {
+        let now = tokio::time::Instant::now();
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|((b, _), (_, _, until))| *b == bucket && *until > now)
+            .map(|((_, key), (value, _, _))| (key.clone(), value.to_vec()))
+            .collect()
+    }
+
     /// Whether no bucket holds a live key.
     pub fn is_empty(&self) -> bool {
         Bucket::ALL.iter().all(|b| self.len(*b) == 0)

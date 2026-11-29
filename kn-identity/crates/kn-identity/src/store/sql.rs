@@ -12,6 +12,7 @@ use crate::util::sha256;
 
 pub mod apps;
 pub mod consent;
+pub mod device;
 pub mod federation;
 pub mod history;
 
@@ -853,6 +854,40 @@ pub struct NewGrant<'a> {
     pub access_expires_at: Timestamp,
     /// The generation-0 refresh token, for a client with `refreshTokens`.
     pub refresh: Option<NewRefresh>,
+    /// What a native or device grant records (kn-dev spec p8/03 R6, R12, R18).
+    pub device: DeviceFields<'a>,
+}
+
+/// The fields of a grant a device session lists, and its key (kn-dev spec p8/03 R12).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DeviceFields<'a> {
+    /// The DPoP key's thumbprint a bound family's refreshes need.
+    pub dpop_jkt: Option<&'a str>,
+    /// The request's `User-Agent`, cut and cleaned ([`user_agent`]).
+    pub user_agent: Option<&'a str>,
+    /// The grant came from the device authorization grant (`grant_type` `device_code`).
+    pub device_code: bool,
+}
+
+/// The longest `User-Agent` a grant keeps, in bytes (kn-dev spec p8/03 R12).
+pub const MAX_USER_AGENT_BYTES: usize = 256;
+
+/// A request's `User-Agent` as a grant keeps it (kn-dev spec p8/03 R12): control characters
+/// replaced by U+FFFD, then at most [`MAX_USER_AGENT_BYTES`] bytes cut at a character boundary.
+/// `None` for no header or an empty one.
+pub fn user_agent(headers: &axum::http::HeaderMap) -> Option<String> {
+    let raw = headers.get(axum::http::header::USER_AGENT)?;
+    let text = String::from_utf8_lossy(raw.as_bytes());
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+        .collect();
+    let mut end = cleaned.len().min(MAX_USER_AGENT_BYTES);
+    while !cleaned.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = cleaned[..end].trim();
+    (!cut.is_empty()).then(|| cut.to_owned())
 }
 
 /// A refresh token to store: only its hash (spec 09b C2).
@@ -896,10 +931,12 @@ pub async fn insert_grant(
         .map_or(grant.access_expires_at, |r| r.expires_at.max(grant.access_expires_at));
     let result = sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, session_sid, code_hash, scope, \
-         auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type, amr) \
+         auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type, amr, dpop_jkt, user_agent, \
+         last_used_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::double precision / 1000000), $9, \
          to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now(), \
-         CASE WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END, $12)",
+         CASE WHEN $15 THEN 'device_code' WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END, \
+         $12, $13, $14, now())",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -913,6 +950,9 @@ pub async fn insert_grant(
     .bind(micros_f64(grant_expires))
     .bind(grant.refresh.as_ref().map(|r| micros_f64(r.family_expires_at)))
     .bind(grant.amr)
+    .bind(grant.device.dpop_jkt)
+    .bind(grant.device.user_agent)
+    .bind(grant.device.device_code)
     .execute(tx.conn())
     .await;
     match result {
@@ -1001,6 +1041,8 @@ pub struct GrantRow {
     pub revoked_at: Option<Timestamp>,
     /// When it was made (database clock).
     pub created_at: Timestamp,
+    /// The DPoP key a bound family's refreshes need (kn-dev spec p8/03 R8).
+    pub dpop_jkt: Option<String>,
 }
 
 fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
@@ -1016,6 +1058,7 @@ fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
         refresh_expires_at: ts(row.try_get("family_expires_us")?),
         revoked_at: ts(row.try_get("revoked_us")?),
         created_at: ts(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
+        dpop_jkt: row.try_get("dpop_jkt")?,
     })
 }
 
@@ -1034,7 +1077,7 @@ pub async fn refresh_token(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Re
     const SQL: &str = "SELECT t.id AS token_id, t.generation, \
          (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
          (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
-         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
@@ -1059,7 +1102,7 @@ pub async fn refresh_token_for_update(
     const SQL: &str = "SELECT t.id AS token_id, t.generation, \
          (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
          (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
-         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
@@ -1124,7 +1167,7 @@ pub async fn rotate(tx: &mut TenantTx<'_>, lock: &UserLock, next: &NextGeneratio
     let newest = next.refresh_expires_at.max(next.access_expires_at);
     sqlx::query(
         "UPDATE identity.grant SET expires_at = greatest(expires_at, to_timestamp($3::double precision / 1000000)), \
-         updated_at = now() WHERE tenant_id = $1 AND id = $2",
+         updated_at = now(), last_used_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant)
     .bind(next.grant)
@@ -1134,9 +1177,85 @@ pub async fn rotate(tx: &mut TenantTx<'_>, lock: &UserLock, next: &NextGeneratio
     Ok(())
 }
 
+/// A later generation of a family, as the bound family's retry reads it (kn-dev spec p8/03 R9).
+#[derive(Clone, Debug)]
+pub struct Successor {
+    /// The grant token's id.
+    pub token_id: Uuid,
+    /// Its generation.
+    pub generation: i32,
+    /// When it was presented, if it was.
+    pub rotated_at: Option<Timestamp>,
+    /// When a retry superseded it, if one did.
+    pub superseded_at: Option<Timestamp>,
+    /// When it was issued (database clock).
+    pub created_at: Timestamp,
+}
+
+/// Every generation of `grant` after `generation`, oldest first, `FOR UPDATE`, and the
+/// presented token's own `superseded_at`; under the user lock (kn-dev spec p8/03 R9).
+pub async fn successors_for_update(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    grant: Uuid,
+    generation: i32,
+) -> Result<(Option<Timestamp>, Vec<Successor>), sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let rows = sqlx::query(
+        "SELECT id, generation, \
+         (extract(epoch FROM rotated_at) * 1000000)::bigint AS rotated_us, \
+         (extract(epoch FROM superseded_at) * 1000000)::bigint AS superseded_us, \
+         (extract(epoch FROM created_at) * 1000000)::bigint AS created_us \
+         FROM identity.grant_token WHERE tenant_id = $1 AND grant_id = $2 AND generation >= $3 \
+         ORDER BY generation FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(grant)
+    .bind(generation)
+    .fetch_all(tx.conn())
+    .await?;
+    let mut presented = None;
+    let mut later = Vec::new();
+    for row in &rows {
+        let found = Successor {
+            token_id: row.try_get("id")?,
+            generation: row.try_get("generation")?,
+            rotated_at: ts(row.try_get("rotated_us")?),
+            superseded_at: ts(row.try_get("superseded_us")?),
+            created_at: ts(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
+        };
+        if found.generation == generation {
+            presented = found.superseded_at;
+        } else {
+            later.push(found);
+        }
+    }
+    Ok((presented, later))
+}
+
+/// Marks a never-presented successor superseded (kn-dev spec p8/03 R9): it is never accepted
+/// again. [`rotate`] then spends it.
+pub async fn supersede(tx: &mut TenantTx<'_>, lock: &UserLock, token_id: Uuid) -> Result<(), sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let done = sqlx::query(
+        "UPDATE identity.grant_token SET superseded_at = now() \
+         WHERE tenant_id = $1 AND id = $2 AND rotated_at IS NULL AND superseded_at IS NULL",
+    )
+    .bind(tenant)
+    .bind(token_id)
+    .execute(tx.conn())
+    .await?;
+    if done.rows_affected() != 1 {
+        return Err(sqlx::Error::Protocol("the successor was presented concurrently".into()));
+    }
+    Ok(())
+}
+
 /// The grant of an access token's `jti`, revoked or not (the revocation endpoint).
 pub async fn grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<GrantRow>, sqlx::Error> {
-    const SQL: &str = "SELECT g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, \
+    const SQL: &str = "SELECT g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \

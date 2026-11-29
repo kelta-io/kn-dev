@@ -51,6 +51,7 @@ describe('user menu', () => {
   it.each([
     ['tokens', 'api-tokens-page'],
     ['apps', 'app-consents-page'],
+    ['devices', 'device-sessions-page'],
     ['password', 'change-password-page'],
   ])('renders the %s account page inside the hierarchy frame', async (item, page) => {
     const rows = SEED_ROUTES.map((row) =>

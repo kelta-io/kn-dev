@@ -1107,6 +1107,50 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "native.apple.app-ids",
+      "label": "Apple app ids",
+      "description": "The native Apple app builds of this platform, as <TEAMID>.<bundle id> (kn-dev spec p8/02 R51): the association file lists them, and each bundle id, lower-cased, is an app scheme the native client may redirect to (kn-dev spec p8/03 R3).",
+      "category": "native",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{10}\\.[A-Za-z0-9.-]+$",
+          "maxLength": 255
+        },
+        "uniqueItems": true,
+        "maxItems": 100
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "native.android.app-ids",
+      "label": "Android app ids",
+      "description": "The native Android app builds of this platform, as package names: each, lower-cased, is an app scheme the native client may redirect to (kn-dev spec p8/03 R3, R29).",
+      "category": "native",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$",
+          "maxLength": 255
+        },
+        "uniqueItems": true,
+        "maxItems": 100
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
     }
   ]
 }

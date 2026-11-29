@@ -1012,6 +1012,74 @@
             "keys": "Escape"
           }
         ],
+        "notes": "Returns focus to the record action menu.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_USERS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Lists a user's device sessions (the app, its user agent, when it signed in and was last active) and signs one out after confirmation (kn-dev spec p8/03 R50).",
+      "displayName": "Sessions",
+      "events": [],
+      "icon": "key",
+      "key": "core.users.sessions",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown while the sessions are read.",
+            "id": "user-sessions-loading"
+          },
+          {
+            "description": "The sessions could not be read.",
+            "id": "user-sessions-read-error"
+          },
+          {
+            "description": "The user is signed in nowhere.",
+            "id": "user-sessions-empty"
+          },
+          {
+            "description": "The user's sessions, each with Sign out.",
+            "id": "user-sessions-list"
+          },
+          {
+            "description": "What a sign-out does, shown before the confirm.",
+            "id": "user-sessions-effect"
+          },
+          {
+            "description": "Confirms one sign-out; disabled while pending.",
+            "id": "user-sessions-confirm"
+          },
+          {
+            "description": "Closes, or cancels the confirm, without another command.",
+            "id": "user-sessions-close"
+          }
+        ],
+        "root": "user-sessions-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
         "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
         "pattern": "dialog"
       },
@@ -1053,6 +1121,58 @@
           }
         ],
         "root": "sign-in-link-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Returns focus to the record action menu; the outcome is a live status.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_USERS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Signs a user out of every app, browser and device after confirmation, and shows how many sessions ended (kn-dev spec p8/03 R50).",
+      "displayName": "Sign out everywhere",
+      "events": [],
+      "icon": "key",
+      "key": "core.users.sign-out-everywhere",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms the sign-out; disabled while pending.",
+            "id": "user-sign-out-everywhere-confirm"
+          },
+          {
+            "description": "Closes without another command.",
+            "id": "user-sign-out-everywhere-close"
+          },
+          {
+            "description": "How many sessions ended, a live status.",
+            "id": "user-sign-out-everywhere-outcome"
+          }
+        ],
+        "root": "user-sign-out-everywhere-dialog"
       },
       "version": "1.0.0"
     },
@@ -14639,6 +14759,130 @@
           }
         ],
         "root": "change-password-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Approves the code in the field.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "One h1, the page title; the outcome is a live status.",
+        "pattern": "none"
+      },
+      "category": "pages",
+      "codeExport": null,
+      "description": "Approves or denies a device's sign-in to the signed-in user's account by the code it shows, prefilled from the code query parameter, with a warning to approve only a device the user holds.",
+      "displayName": "Approve a device",
+      "events": [],
+      "icon": "key",
+      "key": "shell.device-approval",
+      "placements": [
+        "route"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Approve only a device you are holding.",
+            "id": "device-approval-warning"
+          },
+          {
+            "description": "The user code, prefilled from ?code=.",
+            "id": "device-approval-code"
+          },
+          {
+            "description": "Approves the device.",
+            "id": "device-approval-approve"
+          },
+          {
+            "description": "Denies the device.",
+            "id": "device-approval-deny"
+          },
+          {
+            "description": "An unknown or expired code, or a refusal.",
+            "id": "device-approval-error"
+          },
+          {
+            "description": "The decision, with the client's name; a live status.",
+            "id": "device-approval-outcome"
+          }
+        ],
+        "root": "device-approval-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the confirmation.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "One h1, the page title; focus moves to it after navigation. Each confirmation is a WAI-ARIA alert dialog that returns focus to its opener; the raw user agent is the platform text's title.",
+        "pattern": "none"
+      },
+      "category": "pages",
+      "codeExport": null,
+      "description": "The signed-in user's device sessions: each app or browser with its platform, when it signed in and was last active, and This device; Sign out per device and Sign out everywhere else.",
+      "displayName": "Devices",
+      "events": [],
+      "icon": "key",
+      "key": "shell.device-sessions",
+      "placements": [
+        "route"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when the user is signed in nowhere.",
+            "id": "device-sessions-empty"
+          },
+          {
+            "description": "Shown when the list could not be read.",
+            "id": "device-sessions-error"
+          },
+          {
+            "description": "The user's sessions.",
+            "id": "device-sessions-table"
+          },
+          {
+            "description": "Asks to sign out of every other session.",
+            "id": "device-sessions-everywhere"
+          },
+          {
+            "description": "Confirms the sign-out everywhere else.",
+            "id": "device-sessions-everywhere-confirm"
+          },
+          {
+            "description": "Confirms one session's sign-out.",
+            "id": "device-session-sign-out-confirm"
+          }
+        ],
+        "root": "device-sessions-page"
       },
       "version": "1.0.0"
     },

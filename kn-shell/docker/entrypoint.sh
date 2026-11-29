@@ -113,11 +113,12 @@ check_issuer() {
   esac
 }
 
+# check_client_id <variable name> <value>
 check_client_id() {
-  case $1 in
-    '' | *[!A-Za-z0-9._-]*) fail "KN_SHELL_CLIENT_ID may hold only letters, digits, '.', '_' and '-'" ;;
+  case $2 in
+    '' | *[!A-Za-z0-9._-]*) fail "$1 may hold only letters, digits, '.', '_' and '-'" ;;
   esac
-  [ ${#1} -le 128 ] || fail "KN_SHELL_CLIENT_ID must be at most 128 characters"
+  [ ${#2} -le 128 ] || fail "$1 must be at most 128 characters"
 }
 
 check_version() {
@@ -129,11 +130,13 @@ check_version() {
 # Every value is checked against a character set with no quote or backslash, so it needs no
 # JSON escaping.
 config_json() {
-  printf '{"issuerBase":"%s","clientId":"%s","version":"%s"}\n' "$1" "$2" "$3"
+  printf '{"issuerBase":"%s","clientId":"%s","nativeClientId":"%s","version":"%s"}\n' "$1" "$2" "$3" "$4"
 }
 
 issuer=${KELTA_AUTH_ISSUER_URI-}
 client_id=${KN_SHELL_CLIENT_ID:-kelta-platform}
+# The native apps' client (kn-dev spec p8/03 R1), for the apple renderer before sign-in.
+native_client_id=${KN_SHELL_NATIVE_CLIENT_ID:-kelta-native}
 
 if [ "${1-}" = --print ]; then
   version=${2-}
@@ -143,17 +146,18 @@ else
 fi
 
 check_issuer "$issuer"
-check_client_id "$client_id"
+check_client_id KN_SHELL_CLIENT_ID "$client_id"
+check_client_id KN_SHELL_NATIVE_CLIENT_ID "$native_client_id"
 check_version "$version"
 
 if [ "${1-}" = --print ]; then
-  config_json "$issuer" "$client_id" "$version"
+  config_json "$issuer" "$client_id" "$native_client_id" "$version"
   exit 0
 fi
 
 mkdir -p "$CONFIG_DIR"
 tmp=$(mktemp "$CONFIG_DIR/config.json.XXXXXX")
-config_json "$issuer" "$client_id" "$version" > "$tmp"
+config_json "$issuer" "$client_id" "$native_client_id" "$version" > "$tmp"
 chmod 0644 "$tmp"
 mv -f "$tmp" "$CONFIG_DIR/config.json"
 

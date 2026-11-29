@@ -61,7 +61,8 @@
             "VIEW_DELIVERY_WORK",
             "ACCOUNT_UNLOCK",
             "EMAIL_VERIFICATION",
-            "MFA_RESET"
+            "MFA_RESET",
+            "DEVICE_SESSIONS"
           ]
         },
         "target": {
@@ -268,7 +269,8 @@
             "VIEW_DELIVERY_WORK",
             "ACCOUNT_UNLOCK",
             "EMAIL_VERIFICATION",
-            "MFA_RESET"
+            "MFA_RESET",
+            "DEVICE_SESSIONS"
           ]
         },
         "target": {

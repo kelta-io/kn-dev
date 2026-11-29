@@ -2322,6 +2322,74 @@
                 "keys": "Escape"
               }
             ],
+            "notes": "Returns focus to the record action menu.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "Lists a user's device sessions (the app, its user agent, when it signed in and was last active) and signs one out after confirmation (kn-dev spec p8/03 R50).",
+          "displayName": "Sessions",
+          "events": [],
+          "icon": "key",
+          "key": "core.users.sessions",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Shown while the sessions are read.",
+                "id": "user-sessions-loading"
+              },
+              {
+                "description": "The sessions could not be read.",
+                "id": "user-sessions-read-error"
+              },
+              {
+                "description": "The user is signed in nowhere.",
+                "id": "user-sessions-empty"
+              },
+              {
+                "description": "The user's sessions, each with Sign out.",
+                "id": "user-sessions-list"
+              },
+              {
+                "description": "What a sign-out does, shown before the confirm.",
+                "id": "user-sessions-effect"
+              },
+              {
+                "description": "Confirms one sign-out; disabled while pending.",
+                "id": "user-sessions-confirm"
+              },
+              {
+                "description": "Closes, or cancels the confirm, without another command.",
+                "id": "user-sessions-close"
+              }
+            ],
+            "root": "user-sessions-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
             "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
             "pattern": "dialog"
           },
@@ -2363,6 +2431,58 @@
               }
             ],
             "root": "sign-in-link-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Returns focus to the record action menu; the outcome is a live status.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "Signs a user out of every app, browser and device after confirmation, and shows how many sessions ended (kn-dev spec p8/03 R50).",
+          "displayName": "Sign out everywhere",
+          "events": [],
+          "icon": "key",
+          "key": "core.users.sign-out-everywhere",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms the sign-out; disabled while pending.",
+                "id": "user-sign-out-everywhere-confirm"
+              },
+              {
+                "description": "Closes without another command.",
+                "id": "user-sign-out-everywhere-close"
+              },
+              {
+                "description": "How many sessions ended, a live status.",
+                "id": "user-sign-out-everywhere-outcome"
+              }
+            ],
+            "root": "user-sign-out-everywhere-dialog"
           },
           "version": "1.0.0"
         },
@@ -15956,6 +16076,130 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Approves the code in the field.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "One h1, the page title; the outcome is a live status.",
+            "pattern": "none"
+          },
+          "category": "pages",
+          "codeExport": null,
+          "description": "Approves or denies a device's sign-in to the signed-in user's account by the code it shows, prefilled from the code query parameter, with a warning to approve only a device the user holds.",
+          "displayName": "Approve a device",
+          "events": [],
+          "icon": "key",
+          "key": "shell.device-approval",
+          "placements": [
+            "route"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Approve only a device you are holding.",
+                "id": "device-approval-warning"
+              },
+              {
+                "description": "The user code, prefilled from ?code=.",
+                "id": "device-approval-code"
+              },
+              {
+                "description": "Approves the device.",
+                "id": "device-approval-approve"
+              },
+              {
+                "description": "Denies the device.",
+                "id": "device-approval-deny"
+              },
+              {
+                "description": "An unknown or expired code, or a refusal.",
+                "id": "device-approval-error"
+              },
+              {
+                "description": "The decision, with the client's name; a live status.",
+                "id": "device-approval-outcome"
+              }
+            ],
+            "root": "device-approval-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the confirmation.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "One h1, the page title; focus moves to it after navigation. Each confirmation is a WAI-ARIA alert dialog that returns focus to its opener; the raw user agent is the platform text's title.",
+            "pattern": "none"
+          },
+          "category": "pages",
+          "codeExport": null,
+          "description": "The signed-in user's device sessions: each app or browser with its platform, when it signed in and was last active, and This device; Sign out per device and Sign out everywhere else.",
+          "displayName": "Devices",
+          "events": [],
+          "icon": "key",
+          "key": "shell.device-sessions",
+          "placements": [
+            "route"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Shown when the user is signed in nowhere.",
+                "id": "device-sessions-empty"
+              },
+              {
+                "description": "Shown when the list could not be read.",
+                "id": "device-sessions-error"
+              },
+              {
+                "description": "The user's sessions.",
+                "id": "device-sessions-table"
+              },
+              {
+                "description": "Asks to sign out of every other session.",
+                "id": "device-sessions-everywhere"
+              },
+              {
+                "description": "Confirms the sign-out everywhere else.",
+                "id": "device-sessions-everywhere-confirm"
+              },
+              {
+                "description": "Confirms one session's sign-out.",
+                "id": "device-session-sign-out-confirm"
+              }
+            ],
+            "root": "device-sessions-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Clears the search text.",
                 "keys": "Escape"
               }
@@ -18090,6 +18334,1108 @@
           "since": "p2/11",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.token.reuse-detected",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A DPoP-bound refresh family's live token was presented with another key's proof: the token left its device, and its grant was revoked (kn-dev spec p8/03 R8). The target is the grant; no key, thumbprint or proof is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "grantsRevoked": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "clientId",
+              "grantsRevoked"
+            ],
+            "type": "object"
+          },
+          "displayName": "DPoP key mismatch",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "grantsRevoked": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "clientId",
+                  "grantsRevoked"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "containment",
+          "name": "token.dpop-mismatch",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.token.dpop-mismatch",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A device session (a first-party refresh family) was ended from the device-session list, by its user or by an admin with MANAGE_USERS (kn-dev spec p8/03 R22). The target is the grant; `user` is its owner.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "user",
+                  "admin"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Device session revoked",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "reason": {
+                    "enum": [
+                      "user",
+                      "admin"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "device-session.revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.device-session.revoked",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "Every grant and browser session of a user was ended, by the user (their current session kept unless asked) or by an admin with MANAGE_USERS (kn-dev spec p8/03 R23). The target is the user.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "byAdmin": {
+                "type": "boolean"
+              },
+              "grantsRevoked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sessionsEnded": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "grantsRevoked",
+              "sessionsEnded",
+              "byAdmin"
+            ],
+            "type": "object"
+          },
+          "displayName": "Signed out everywhere",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "byAdmin": {
+                    "type": "boolean"
+                  },
+                  "grantsRevoked": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sessionsEnded": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "grantsRevoked",
+                  "sessionsEnded",
+                  "byAdmin"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "user.signed-out-everywhere",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.user.signed-out-everywhere",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A user approved a device's sign-in request (RFC 8628, kn-dev spec p8/03 R17). The target is the client; no device or user code is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Device authorization approved",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "device-authorization.approved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.device-authorization.approved",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A user denied a device's sign-in request (RFC 8628, kn-dev spec p8/03 R17). The target is the client; no device or user code is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Device authorization denied",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "device-authorization.denied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.device-authorization.denied",
           "triggerable": true
         },
         {
@@ -27280,6 +28626,34 @@
           "chrome": "app",
           "enabled": true,
           "icon": "key",
+          "name": "core.account.devices",
+          "path": "/account/devices",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "shell.device-sessions"
+          },
+          "title": "Devices"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.account.devices.approve",
+          "path": "/account/devices/approve",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "shell.device-approval"
+          },
+          "title": "Approve a device"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "key",
           "name": "core.account.tokens",
           "path": "/account/tokens",
           "sortOrder": 0,
@@ -29265,6 +30639,10 @@
             {
               "key": "apps",
               "route": "core.account.apps"
+            },
+            {
+              "key": "devices",
+              "route": "core.account.devices"
             },
             {
               "areas": [
@@ -32670,6 +34048,90 @@
           "key": "core.credentialTest.unconfirmed",
           "locale": "en",
           "text": "The test result could not be confirmed."
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.action",
+          "locale": "en",
+          "text": "Sessions"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.dates",
+          "locale": "en",
+          "text": "Signed in {signedIn} · Last active {lastActive}"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.empty",
+          "locale": "en",
+          "text": "This user is not signed in on any device."
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.loading",
+          "locale": "en",
+          "text": "Loading sessions…"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.pending",
+          "locale": "en",
+          "text": "Signing out…"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.readFailed",
+          "locale": "en",
+          "text": "The sessions could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.signOut",
+          "locale": "en",
+          "text": "Sign out"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.signOutConfirm",
+          "locale": "en",
+          "text": "Sign out"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.signOutEffect",
+          "locale": "en",
+          "text": "{name} is signed out at once and must sign in again."
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.signOutFailed",
+          "locale": "en",
+          "text": "Sign-out refused"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.title",
+          "locale": "en",
+          "text": "Sessions"
+        },
+        {
+          "area": "setup",
+          "key": "core.deviceSessions.unconfirmed",
+          "locale": "en",
+          "text": "The sign-out could not be confirmed."
         },
         {
           "area": "setup",
@@ -36300,6 +37762,69 @@
           "key": "core.signInLink.unavailable",
           "locale": "en",
           "text": "The sign-in service could not be reached. Try again."
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.action",
+          "locale": "en",
+          "text": "Sign out everywhere"
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.confirm",
+          "locale": "en",
+          "text": "Sign out everywhere"
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.done",
+          "locale": "en",
+          "text": {
+            "one": "Signed out of {count} session.",
+            "other": "Signed out of {count} sessions."
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.effect",
+          "locale": "en",
+          "text": "Every app, browser and device of this user is signed out at once and must sign in again. The user's password and personal access tokens are not changed."
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.failed",
+          "locale": "en",
+          "text": "Sign-out refused"
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.pending",
+          "locale": "en",
+          "text": "Signing out…"
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.title",
+          "locale": "en",
+          "text": "Sign this user out everywhere?"
+        },
+        {
+          "area": "setup",
+          "key": "core.signOutEverywhere.unconfirmed",
+          "locale": "en",
+          "text": "The sign-out could not be confirmed."
         },
         {
           "area": "setup",
@@ -40934,6 +42459,8 @@
                     "core.users.reset-password",
                     "core.users.unlock",
                     "core.users.mfa",
+                    "core.users.sessions",
+                    "core.users.sign-out-everywhere",
                     "core.users.api-tokens"
                   ],
                   "collection": "users",

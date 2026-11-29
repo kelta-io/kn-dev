@@ -18,6 +18,7 @@ pub mod core_client;
 pub mod core_keys;
 pub mod delegation;
 pub mod delivery;
+pub mod device_sessions;
 pub mod direct;
 pub mod federation;
 pub mod headless;

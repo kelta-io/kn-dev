@@ -4027,12 +4027,17 @@
   decisionSource: reviewed
   why: "Kelta Next only: today's Capacitor shell signs in through the SPA flow in a WebView. Native apps sign in in the system browser (RFC 8252) with a private-use app scheme from the app-id settings, PKCE S256 and a refresh family bound to a device key (RFC 9449); the watch gets its own grant through RFC 8628"
   target: { repo: kn-identity, phase: 8 }
-  status: missing
+  status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/identity/tests/native-client.spec.ts"
+    - "kn-dev:acceptance/identity/tests/device-grant.spec.ts"
+    - "kn-dev:acceptance/identity/tests/refresh.spec.ts › P8.03 bound refresh families › *"
+    - "kn-dev:acceptance/identity/tests/revocation.spec.ts › P8.03 native revocation › *"
   notes: |
+    partial (2026-11-28): the server side is built (PR 1 of slice p8/03: the client, DPoP, the retry, the device grant); the Apple app's sign-in is PR 2, the watch's PR 3 (after p8/02 PR 4). The black-box cases are tagged `forSlice('p8/03')` and have not run on a stack yet.
     planned: slice p8/03 (spec specs/p8/03-native-auth.md): the seeded `kelta-native` client, the `native-app-scheme` redirect rule over `native.apple.app-ids` and `native.android.app-ids`, `dpop_jkt` and DPoP proofs at the token endpoint, the bound family's retry, grants not bound to the browser session, `I/oauth2/device_authorization` and `I/device-approvals`; the Apple app's keychain record, Secure Enclave key and Auth port.
     Black-box (planned): `acceptance/identity/tests/native-client.spec.ts`, `device-grant.spec.ts`, and new cases in `refresh.spec.ts` and `revocation.spec.ts`.
 
@@ -4043,12 +4048,15 @@
   decisionSource: reviewed
   why: "Today's Kelta ends a user's sessions only through an internal route (`POST /internal/tenants/{tenantId}/users/{userId}/revoke-sessions`, not ported by p1/09b). Native apps make 'where am I signed in' a user job; JSON:API on the issuer base like I/app-consents"
   target: { repo: kn-identity, phase: 8 }
-  status: missing
+  status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/identity/tests/device-sessions.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/device-sessions.spec.ts"
   notes: |
+    partial (2026-11-28): built in PR 1 of slice p8/03 (the routes, the audit events, kn-shell's `core.account.devices` and approve pages, the setup actions `core.users.sessions` and `core.users.sign-out-everywhere`); complete once the black-box cases pass on a stack.
     planned: slice p8/03 (spec specs/p8/03-native-auth.md): `GET`/`DELETE I/device-sessions`, `POST I/user-sign-outs`, the audit events `device-session.revoked`, `user.signed-out-everywhere`; kn-shell's account page `core.account.devices` and the setup user page's "Sign out everywhere".
     Black-box (planned): `acceptance/identity/tests/device-sessions.spec.ts`, `acceptance/ui/tests/end-user/device-sessions.spec.ts`.
 

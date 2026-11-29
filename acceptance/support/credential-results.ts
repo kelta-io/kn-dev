@@ -116,7 +116,7 @@ export interface CredentialResponse {
 const methods = new WeakMap<object, string>();
 function credentialPath(url: string): boolean {
   return (
-    /\/(?:oauth2\/(?:token|authorize)|auth\/|login(?:\/|$)|claim(?:-links)?(?:\/|$))/.test(
+    /\/(?:oauth2\/(?:token|authorize|device_authorization)|auth\/|login(?:\/|$)|claim(?:-links)?(?:\/|$))/.test(
       new URL(url).pathname,
     ) ||
     /\/api\/(?:me|admin\/users\/[^/]+)\/tokens(?:\/[^/]+)?$/.test(

@@ -103,3 +103,11 @@ floor of at least 100 ms and a window cap of at least 10.
 `audit::it`, `audit::coalesce::it`, `audit::pending::it`, `audit::capacity::{it,tests}`,
 `audit::admission::tests`, `audit::tests`, `audit::it::an_expired_sign_in_records_password_expired`, `audit::it::an_unlock_records_account_unlocked`; `it::failure_timing_is_equal`, and the nightly
 `it::failure_rate_is_equal`; kn-identity-admin's `bootstrap::tests`.
+
+## Native sign-in events (kn-dev spec p8/03 R24)
+
+`token.dpop-mismatch` (containment, with the revoke), `device-authorization.approved`,
+`device-authorization.denied`, `device-session.revoked` (`reason` `user` or `admin`),
+`user.signed-out-everywhere` (the counts). Their subjects add `kn.audit.*.device-session.>`,
+`kn.audit.*.device-authorization.>` and `kn.audit.*.user.>` (shared with core's user events) to
+`PUBLISH_SUBJECTS`. No event holds a token, a code or a thumbprint.

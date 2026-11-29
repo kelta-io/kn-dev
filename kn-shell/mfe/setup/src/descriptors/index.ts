@@ -73,6 +73,7 @@ import { usersApiTokensDescriptor } from './users-api-tokens.ts';
 import { usersInviteDescriptor } from './users-invite.ts';
 import { usersMfaDescriptor } from './users-mfa.ts';
 import { usersResetPasswordDescriptor } from './users-reset-password.ts';
+import { usersSessionsDescriptor, usersSignOutEverywhereDescriptor } from './users-sessions.ts';
 import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
 import { usersUnlockDescriptor } from './users-unlock.ts';
 
@@ -104,6 +105,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   usersResetPasswordDescriptor,
   usersUnlockDescriptor,
   usersMfaDescriptor,
+  usersSessionsDescriptor,
+  usersSignOutEverywhereDescriptor,
   // Spec p5/08: the connected-app record actions.
   connectedAppsSecretsDescriptor,
   connectedAppsGrantsDescriptor,

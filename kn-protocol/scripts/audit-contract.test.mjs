@@ -37,10 +37,12 @@ test('the digest separates every field', () => {
 test('the catalog names the spec\'s lanes', () => {
   const audit = catalog.eventTypes.filter((entry) => entry.audit)
   // Kn-dev spec p6/12 C36: document.generated, document.downloaded, document.viewed, document.deleted.
-  assert.equal(audit.length, 115)
+  // Kn-dev spec p8/03 R24: token.dpop-mismatch, device-session.revoked, user.signed-out-everywhere,
+  // device-authorization.approved and .denied.
+  assert.equal(audit.length, 120)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
-  assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.reuse-detected', 'user.status-changed'])
+  assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.dpop-mismatch', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 82)
+  assert.equal(lane('ordinary').length, 86)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })

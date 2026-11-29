@@ -2,10 +2,11 @@
 
 use kn_audit::details::{
     AccountLocked, AccountUnlocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
-    DelegatedTokenIssued, DelegationSource, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
+    DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved, DeviceAuthorizationDenied,
+    DeviceSessionRevoked, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
     FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed, PasswordChanged,
     PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
-    TokenReuseDetected,
+    TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -355,6 +356,87 @@ pub fn token_reuse(user: Uuid, grant: Uuid, client_id: &str, grants_revoked: u32
             client_id: client_id.to_owned(),
             grants_revoked,
         })
+}
+
+/// `token.dpop-mismatch` (kn-dev spec p8/03 R8): anonymous, like reuse.
+pub fn dpop_mismatch(user: Uuid, grant: Uuid, client_id: &str, grants_revoked: u32) -> AuditEventBuilder {
+    AuditEvent::builder("token.dpop-mismatch")
+        .actor(Actor::anonymous())
+        .user(Some(user))
+        .target(Some(Target::new("grant", grant.to_string(), None)))
+        .details(&TokenDpopMismatch {
+            client_id: client_id.to_owned(),
+            grants_revoked,
+        })
+}
+
+/// `device-session.revoked` (kn-dev spec p8/03 R22): `actor` the caller, `user` the owner.
+pub fn device_session_revoked(
+    actor: Actor,
+    owner: Uuid,
+    grant: Uuid,
+    client_id: &str,
+    by_admin: bool,
+) -> AuditEventBuilder {
+    AuditEvent::builder("device-session.revoked")
+        .actor(actor)
+        .user(Some(owner))
+        .target(Some(Target::new("grant", grant.to_string(), None)))
+        .details(&DeviceSessionRevoked {
+            client_id: client_id.to_owned(),
+            reason: if by_admin { "admin" } else { "user" }.to_owned(),
+        })
+}
+
+/// `user.signed-out-everywhere` (kn-dev spec p8/03 R23).
+pub fn signed_out_everywhere(
+    actor: Actor,
+    user: Uuid,
+    grants_revoked: u32,
+    sessions_ended: u32,
+    by_admin: bool,
+) -> AuditEventBuilder {
+    AuditEvent::builder("user.signed-out-everywhere")
+        .actor(actor)
+        .user(Some(user))
+        .target(Some(Target::new("user", user.to_string(), None)))
+        .details(&UserSignedOutEverywhere {
+            grants_revoked,
+            sessions_ended,
+            by_admin,
+        })
+}
+
+/// `device-authorization.approved` or `.denied` (kn-dev spec p8/03 R17).
+pub fn device_authorization(
+    actor: Actor,
+    user: Uuid,
+    client_id: &str,
+    client_name: &str,
+    approved: bool,
+) -> AuditEventBuilder {
+    let target = Some(Target::new(
+        "oauth-client",
+        client_id.to_owned(),
+        Some(client_name.to_owned()),
+    ));
+    if approved {
+        AuditEvent::builder("device-authorization.approved")
+            .actor(actor)
+            .user(Some(user))
+            .target(target)
+            .details(&DeviceAuthorizationApproved {
+                client_id: client_id.to_owned(),
+            })
+    } else {
+        AuditEvent::builder("device-authorization.denied")
+            .actor(actor)
+            .user(Some(user))
+            .target(target)
+            .details(&DeviceAuthorizationDenied {
+                client_id: client_id.to_owned(),
+            })
+    }
 }
 
 /// `password.changed`; `via` is `PASSWORD_RESET` for a reset link (kn-dev spec p5/03 C7).

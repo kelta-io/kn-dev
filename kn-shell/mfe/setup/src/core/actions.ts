@@ -9,6 +9,7 @@ import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/a
 import { SETUP_MESSAGES } from '../i18n.ts';
 import { ConnectedAppGrantsDialog, ConnectedAppSecretsDialog } from './connectedApps.tsx';
 import { CredentialTestRecordDialog } from './credentialTest.tsx';
+import { UserSessionsDialog, UserSignOutEverywhereDialog } from './deviceSessions.tsx';
 import { UserMfaDialog } from './mfa.tsx';
 import { SignInLinkDialog } from './signInLink.tsx';
 import { UserUnlockDialog } from './unlock.tsx';
@@ -63,6 +64,25 @@ export const userMfaAction: RecordAction & { readonly messages: Messages } = {
   labelKey: 'core.mfa.action',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
   Dialog: UserMfaDialog,
+  messages: SETUP_MESSAGES,
+};
+/**
+ * `core.users.sessions` (kn-dev spec p8/03 R50): a user's device sessions, and one's sign-out
+ * after a confirm; the issuer decides.
+ */
+export const userSessionsAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.sessions',
+  labelKey: 'core.deviceSessions.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: UserSessionsDialog,
+  messages: SETUP_MESSAGES,
+};
+/** `core.users.sign-out-everywhere` (kn-dev spec p8/03 R50): every session of a user ends, after a confirm. */
+export const userSignOutEverywhereAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.sign-out-everywhere',
+  labelKey: 'core.signOutEverywhere.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: UserSignOutEverywhereDialog,
   messages: SETUP_MESSAGES,
 };
 

@@ -34,6 +34,16 @@
     "entry": "src/core/actions.ts",
     "export": "userMfaAction"
   },
+  "core.users.sessions": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userSessionsAction"
+  },
+  "core.users.sign-out-everywhere": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userSignOutEverywhereAction"
+  },
   "core.connected-apps.secrets": {
     "kind": "action",
     "entry": "src/core/actions.ts",

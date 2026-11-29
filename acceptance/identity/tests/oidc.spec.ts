@@ -102,7 +102,15 @@ test.describe('discovery and keys', () => {
     expect(document.scopes_supported).toEqual(withConnectedApps ? ['openid', 'profile', 'email', 'api'] : ['openid', 'profile', 'email']);
     // C9
     const grants = with09b ? ['authorization_code', 'refresh_token'] : ['authorization_code'];
-    expect(document.grant_types_supported).toEqual(withConnectedApps ? [...grants, 'client_credentials'] : grants);
+    const withApps = withConnectedApps ? [...grants, 'client_credentials'] : grants;
+    // Kn-dev spec p8/03 R14: the device grant, its endpoint and DPoP's one algorithm from Phase 8.
+    expect(document.grant_types_supported).toEqual(
+      KN_PHASE >= 8 ? [...withApps, 'urn:ietf:params:oauth:grant-type:device_code'] : withApps,
+    );
+    if (KN_PHASE >= 8) {
+      expect(document.device_authorization_endpoint).toBe(`${env.issuer}/oauth2/device_authorization`);
+      expect(document.dpop_signing_alg_values_supported).toEqual(['ES256']);
+    }
     expect(document.response_types_supported).toEqual(['code']);
     expect(document.response_modes_supported).toEqual(['query']);
     expect(document.code_challenge_methods_supported).toEqual(['S256']);

@@ -18,7 +18,9 @@
       "core.users.invite",
       "core.users.mfa",
       "core.users.reset-password",
+      "core.users.sessions",
       "core.users.sign-in-link",
+      "core.users.sign-out-everywhere",
       "core.users.unlock"
     ],
     "route": [
@@ -30,6 +32,8 @@
       "shell.app-consents",
       "shell.app-home",
       "shell.change-password",
+      "shell.device-approval",
+      "shell.device-sessions",
       "shell.search-results",
       "shell.view"
     ],

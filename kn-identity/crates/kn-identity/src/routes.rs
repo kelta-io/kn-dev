@@ -44,6 +44,10 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/mfa-factors/{id}",
     "/{slug}/app-consents",
     "/{slug}/app-consents/{id}",
+    "/{slug}/device-sessions",
+    "/{slug}/device-sessions/{id}",
+    "/{slug}/user-sign-outs",
+    "/{slug}/device-approvals",
     "/{slug}/sign-in-links",
     "/{slug}/portal-signups",
     "/{slug}/bot-challenges",
@@ -170,6 +174,16 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("GET", "/{slug}/app-consents/{id}", Credential::OidcAssertion),
     ("DELETE", "/{slug}/app-consents/{id}", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/app-consents/{id}", Credential::NoBearer),
+    ("POST", "/{slug}/oauth2/device_authorization", Credential::NoBearer),
+    ("GET", "/{slug}/device-sessions", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/device-sessions", Credential::NoBearer),
+    ("GET", "/{slug}/device-sessions/{id}", Credential::OidcAssertion),
+    ("DELETE", "/{slug}/device-sessions/{id}", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/device-sessions/{id}", Credential::NoBearer),
+    ("POST", "/{slug}/user-sign-outs", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/user-sign-outs", Credential::NoBearer),
+    ("POST", "/{slug}/device-approvals", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/device-approvals", Credential::NoBearer),
 ];
 
 /// The JSON:API routes that take no query parameter.
@@ -187,6 +201,9 @@ static IDENTITIES_QUERY: Policy = Policy::NONE.filter();
 static CONSENTS_QUERY: Policy = Policy::NONE.fields().sort().cursor();
 /// One consent: `fields[app-consents]` (kn-dev spec p5/09 C11).
 static CONSENT_QUERY: Policy = Policy::NONE.fields();
+/// The device sessions list: `filter[user]`, `sort=-lastUsedAt`, `page[after]`, `page[size]`,
+/// `fields[device-sessions]` (kn-dev spec p8/03 R21).
+static DEVICE_SESSIONS_QUERY: Policy = Policy::NONE.filter().fields().sort().cursor();
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
@@ -319,6 +336,33 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .get_api("/{slug}/app-consents/{id}", &CONSENT_QUERY, crate::consent::api::get)
         .delete_api("/{slug}/app-consents/{id}", &NO_QUERY, crate::consent::api::delete)
         .options("/{slug}/app-consents/{id}", preflight::connected_app_item)
+        // kn-dev spec p8/03.
+        .post("/{slug}/oauth2/device_authorization", oidc::device::authorization)
+        .get_api(
+            "/{slug}/device-sessions",
+            &DEVICE_SESSIONS_QUERY,
+            crate::device_sessions::list,
+        )
+        .options("/{slug}/device-sessions", preflight::device_sessions)
+        .get_api(
+            "/{slug}/device-sessions/{id}",
+            &CONSENT_QUERY,
+            crate::device_sessions::get,
+        )
+        .delete_api(
+            "/{slug}/device-sessions/{id}",
+            &NO_QUERY,
+            crate::device_sessions::delete,
+        )
+        .options("/{slug}/device-sessions/{id}", preflight::connected_app_item)
+        .post_api(
+            "/{slug}/user-sign-outs",
+            &NO_QUERY,
+            crate::device_sessions::sign_out_everywhere,
+        )
+        .options("/{slug}/user-sign-outs", preflight::user_sign_outs)
+        .post_api("/{slug}/device-approvals", &NO_QUERY, oidc::device::approvals)
+        .options("/{slug}/device-approvals", preflight::device_approvals)
         .method_not_allowed_fallback(method_not_allowed)
 }
 
@@ -415,6 +459,7 @@ mod tests {
                         || *path == "/{slug}/federated-identities"
                         || *path == "/{slug}/mfa-factors"
                         || *path == "/{slug}/app-consents"
+                        || *path == "/{slug}/device-sessions"
                         || path.ends_with("/{id}")
                     {
                         "GET"

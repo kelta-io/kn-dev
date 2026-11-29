@@ -90,6 +90,15 @@ pub enum Reason {
     ConsentWithdrawn,
     /// A refresh of an app that requires consent found none for the grant's scopes (C9).
     ConsentMissing,
+    /// A bound family's live token was presented with another key's DPoP proof (kn-dev spec
+    /// p8/03 R8).
+    DpopMismatch,
+    /// The user ended one of their device sessions (kn-dev spec p8/03 R22).
+    UserRevoke,
+    /// "Sign out everywhere" (kn-dev spec p8/03 R23).
+    SignedOutEverywhere,
+    /// An approved device code redeemed a second time (kn-dev spec p8/03 R18).
+    DeviceCodeReuse,
 }
 
 impl Reason {
@@ -113,6 +122,10 @@ impl Reason {
             Self::MfaReset => "mfa-reset",
             Self::ConsentWithdrawn => "consent-withdrawn",
             Self::ConsentMissing => "consent-missing",
+            Self::DpopMismatch => "dpop-mismatch",
+            Self::UserRevoke => "user-revoke",
+            Self::SignedOutEverywhere => "signed-out-everywhere",
+            Self::DeviceCodeReuse => "device-code-reuse",
         }
     }
 }

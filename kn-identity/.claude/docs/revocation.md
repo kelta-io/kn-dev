@@ -119,3 +119,11 @@ principal's `kn-module-host` grant and raises the grant's `expires_at`, so the u
 | C11 `identity_oidc::it::code_reuse_revokes_refreshed_tokens_too` | `it::refresh::code_reuse_revokes_refreshed_tokens_too` |
 | The lock is checked at run time | `it::store::lock_of_another_transaction_is_refused` |
 | Relay isolation (C18, finding 4) | `it::outbox::bucket_failure_stalls_only_the_identity_relay` (`outbox.md`) |
+
+## Native sign-in reasons (kn-dev spec p8/03)
+
+`dpop-mismatch` (a bound family's refresh without its key), `user-revoke` (a user's own device
+session ended, `DELETE I/device-sessions/{id}`; `admin-revoke` for another user's),
+`signed-out-everywhere` (`POST I/user-sign-outs`: selector `User`, or `UserExcept` the caller's
+current grant), `device-code-reuse` (a device code redeemed twice: the grant it made). Each runs
+the procedure above under the owner's lock; a web grant's browser session is purged with it.
