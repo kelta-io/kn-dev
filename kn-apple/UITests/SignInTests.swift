@@ -48,13 +48,14 @@ enum Flow {
         tap(button)
         let signedIn = app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10)
         let error = app.staticTexts["sign-in-error"]
-        XCTAssertTrue(signedIn, error.exists ? "sign-in failed: \(error.label)" : "not signed in: \(app.debugDescription)")
+        XCTAssertTrue(signedIn, error.exists ? "sign-in failed: \(text(error))" : "not signed in: \(app.debugDescription)")
     }
 
     /// A user menu item: an identified button on iOS, a menu item on macOS.
     static func menu(_ app: XCUIApplication, _ identifier: String, title: String) {
-        let menu = app.buttons["user-menu"].exists ? app.buttons["user-menu"] : app.popUpButtons["user-menu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        // A SwiftUI `Menu` is a button on iOS and a menu button on macOS.
+        let menu = app.descendants(matching: .any).matching(identifier: "user-menu").firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
         tap(menu)
         let candidates = [app.buttons[identifier], app.menuItems[identifier], app.buttons[title], app.menuItems[title]]
         for candidate in candidates where candidate.waitForExistence(timeout: 2) {
@@ -64,13 +65,19 @@ enum Flow {
         XCTFail("no menu item \(identifier)")
     }
 
+    /// A static text's string: its label on iOS, its value on macOS.
+    static func text(_ element: XCUIElement) -> String {
+        if !element.label.isEmpty { return element.label }
+        return (element.value as? String) ?? ""
+    }
+
     static func scan(_ app: XCUIApplication) -> String {
         let button = app.buttons["debug-secret-scan"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         tap(button)
         let result = app.staticTexts["debug-secret-scan-result"]
         XCTAssertTrue(result.waitForExistence(timeout: 10))
-        return result.label
+        return text(result)
     }
 }
 
@@ -83,7 +90,7 @@ final class SignInTests: XCTestCase {
     func testSignInThroughTheFixtureIssuer() {
         let app = Flow.launch()
         Flow.signIn(app)
-        XCTAssertEqual(app.staticTexts["signed-in-workspace"].label, "https://kelta.test/acme")
+        XCTAssertEqual(Flow.text(app.staticTexts["signed-in-workspace"]), "https://kelta.test/acme")
         // shell.sign-out: back to sign-in for the workspace.
         Flow.menu(app, "menu-sign-out", title: "Sign out")
         XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 10))
