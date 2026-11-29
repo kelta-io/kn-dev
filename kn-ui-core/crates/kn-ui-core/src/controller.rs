@@ -40,6 +40,8 @@ pub(crate) struct Env<'a> {
     pub(crate) slug: &'a str,
     /// The host's `format` and `plural` (R11).
     pub(crate) locale: &'a dyn Locale,
+    /// The core's memo of formatted cell texts (R58).
+    pub(crate) cells: &'a crate::models::data_table::CellMemo,
 }
 
 impl Env<'_> {
@@ -712,22 +714,32 @@ impl Controller {
 
     /// The whole normalized result of a source, or why there is none.
     pub(crate) fn source_status(&self, name: &str) -> Resolved {
+        match self.source_ref(name) {
+            Ok(value) => Resolved::Value(value.clone()),
+            Err(status) => status,
+        }
+    }
+
+    /// A ready source's value, borrowed (a 1,000-row page is not copied per projection, R58);
+    /// otherwise its status, as `source_status` answers it.
+    pub(crate) fn source_ref(&self, name: &str) -> Result<&Value, Resolved> {
+        static NULL: Value = Value::Null;
         let Some(entry) = self.entries.get(name) else {
-            return Resolved::Missing;
+            return Err(Resolved::Missing);
         };
         let Some(key) = &entry.key else {
-            return match entry.blocked {
+            return Err(match entry.blocked {
                 Blocked::Missing => Resolved::Missing,
                 Blocked::Error => Resolved::Error,
                 _ => Resolved::Pending,
-            };
+            });
         };
         match self.reads.iter().find(|read| &read.key == key) {
             Some(read) if read.status == ReadStatus::Ready => {
-                Resolved::Value(read.value.clone().unwrap_or(Value::Null))
+                Ok(read.value.as_ref().unwrap_or(&NULL))
             }
-            Some(read) if read.status == ReadStatus::Error => Resolved::Error,
-            _ => Resolved::Pending,
+            Some(read) if read.status == ReadStatus::Error => Err(Resolved::Error),
+            _ => Err(Resolved::Pending),
         }
     }
 

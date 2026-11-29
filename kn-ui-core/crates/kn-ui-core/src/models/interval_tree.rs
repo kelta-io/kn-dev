@@ -176,7 +176,7 @@ pub(crate) fn interval_tree_model(
         SourceData::Error => return object([("data", Value::from("error"))]),
         SourceData::Ready(result) => result,
     };
-    let (rows, span) = layout(rows_of(&result), props);
+    let (rows, span) = layout(rows_of(result), props);
     let selectable = props.get("select").is_some_and(Value::is_string);
     let duration_text = |ms: &Value| cell_text(Some(ms), "duration", time_zone, locale);
     let rows: Vec<Value> = rows

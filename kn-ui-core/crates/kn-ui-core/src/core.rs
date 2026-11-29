@@ -17,7 +17,7 @@ use crate::io::{
     ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, TimerCont,
 };
 use crate::json::{as_f64, empty_object, members, object, str_of};
-use crate::project::{STATE_INPUTS, project};
+use crate::project::{STATE_INPUTS, project, project_holds};
 use crate::theme;
 
 const ROOT: &str = "$root";
@@ -96,6 +96,8 @@ pub struct UiCore {
     next_session: u64,
     /// The host's `format` and `plural` (R11).
     locale: Box<dyn Locale + Send + Sync>,
+    /// The cell texts already formatted (R58).
+    cells: crate::models::data_table::CellMemo,
     /// The look last resolved (R50), which `theme.apply` sends again when it changes.
     theme: Value,
     /// A manifest re-read is out (R40); `manifest_again`: a `manifest.changed` came during it.
@@ -160,6 +162,7 @@ struct Shared<'a> {
     week_start: i64,
     now: &'a str,
     locale: &'a dyn Locale,
+    cells: &'a crate::models::data_table::CellMemo,
 }
 
 impl Shared<'_> {
@@ -172,6 +175,7 @@ impl Shared<'_> {
             week_start: self.week_start,
             slug: str_of(self.context, "slug").unwrap_or_default(),
             locale: self.locale,
+            cells: self.cells,
         }
     }
 
@@ -222,6 +226,7 @@ impl UiCore {
             sessions: Vec::new(),
             next_session: 0,
             locale,
+            cells: Default::default(),
             theme: Value::Null,
             manifest_reading: false,
             manifest_again: false,
@@ -303,6 +308,7 @@ impl UiCore {
             week_start: self.week_start,
             now: &self.now,
             locale: &*self.locale,
+            cells: &self.cells,
         };
         for session in &mut self.sessions {
             let tree = tree_of(session, &shared);
@@ -607,6 +613,7 @@ impl UiCore {
                     week_start: self.week_start,
                     now: &self.now,
                     locale: &*self.locale,
+                    cells: &self.cells,
                 };
                 let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
@@ -649,6 +656,7 @@ impl UiCore {
                     week_start: self.week_start,
                     now: &self.now,
                     locale: &*self.locale,
+                    cells: &self.cells,
                 };
                 let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
@@ -709,6 +717,7 @@ impl UiCore {
                     week_start: self.week_start,
                     now: &self.now,
                     locale: &*self.locale,
+                    cells: &self.cells,
                 };
                 let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
@@ -724,6 +733,7 @@ impl UiCore {
                     week_start: self.week_start,
                     now: &self.now,
                     locale: &*self.locale,
+                    cells: &self.cells,
                 };
                 let env = shared.env();
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
@@ -764,6 +774,7 @@ impl UiCore {
             week_start: self.week_start,
             now: &self.now,
             locale: &*self.locale,
+            cells: &self.cells,
         };
         let env = shared.env();
         let session = &mut self.sessions[index];
@@ -815,6 +826,7 @@ impl UiCore {
                 week_start: self.week_start,
                 now: &self.now,
                 locale: &*self.locale,
+                cells: &self.cells,
             };
             let env = shared.env();
             for session in &mut self.sessions {
@@ -873,6 +885,7 @@ impl UiCore {
             week_start: self.week_start,
             now: &self.now,
             locale: &*self.locale,
+            cells: &self.cells,
         };
         let env = shared.env();
         let io = &mut self.io;
@@ -1031,6 +1044,7 @@ impl UiCore {
             week_start: self.week_start,
             now: &self.now,
             locale: &*self.locale,
+            cells: &self.cells,
         };
         let env = shared.env();
         let io = &mut self.io;
@@ -1072,7 +1086,7 @@ impl UiCore {
                 let Some(controller) = session.controller.as_mut() else {
                     continue;
                 };
-                let projection = project(controller, &env, shared.renderer(), session.setup);
+                let projection = project_holds(controller, &env, shared.renderer(), session.setup);
                 let stale: Vec<String> = session
                     .holds
                     .iter()

@@ -20,3 +20,7 @@ unicode-normalization = { workspace = true }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "core"
+harness = false

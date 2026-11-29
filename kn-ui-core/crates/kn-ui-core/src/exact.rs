@@ -183,15 +183,6 @@ impl Decimal {
         }
     }
 
-    pub(crate) fn add(&self, other: &Self) -> Self {
-        let scale = self.scale.max(other.scale);
-        Self {
-            coefficient: self.rescaled(scale) + other.rescaled(scale),
-            scale,
-        }
-        .normalized()
-    }
-
     pub(crate) fn subtract(&self, other: &Self) -> Self {
         let scale = self.scale.max(other.scale);
         Self {
@@ -276,6 +267,7 @@ impl Decimal {
     }
 
     /// The integer part, toward negative infinity.
+    #[cfg(test)]
     pub(crate) fn floor(&self) -> Self {
         let divisor = ten_pow(self.scale);
         let mut quotient = &self.coefficient / &divisor;

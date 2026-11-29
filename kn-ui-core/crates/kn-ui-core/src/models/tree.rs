@@ -75,11 +75,13 @@ pub(crate) fn node_key(level: &str, id: &str) -> String {
     format!("{level}/{id}")
 }
 
+#[cfg(test)]
 fn text(value: &Value, name: &str) -> Option<String> {
     value.get(name).and_then(Value::as_str).map(str::to_owned)
 }
 
 impl TreeNode {
+    #[cfg(test)]
     pub(crate) fn from_json(value: &Value) -> Option<Self> {
         let level = text(value, "level")?;
         let id = text(value, "id")?;
@@ -96,6 +98,7 @@ impl TreeNode {
 }
 
 impl ChildList {
+    #[cfg(test)]
     pub(crate) fn from_json(value: &Value) -> Self {
         Self {
             nodes: value["nodes"]
@@ -114,6 +117,7 @@ impl ChildList {
 
 impl TreeData {
     /// The fixtures' shape: `{nodes: [node…], children: {parent: list}, counts: {key: n}}`.
+    #[cfg(test)]
     pub(crate) fn from_json(value: &Value) -> Self {
         Self {
             nodes: value["nodes"]
@@ -358,6 +362,7 @@ pub(crate) enum KeyEffect {
 }
 
 impl KeyEffect {
+    #[cfg(test)]
     pub(crate) fn to_json(&self) -> Value {
         match self {
             Self::Focus(index) => serde_json::json!({"type": "focus", "index": index}),

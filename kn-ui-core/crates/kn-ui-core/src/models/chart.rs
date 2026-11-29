@@ -352,10 +352,10 @@ pub(crate) fn chart_summary(model: &Value, kind: &str) -> Value {
 
 /// Where a block's own source stands (R25): its model says it, so a renderer draws a skeleton,
 /// the failure with a retry, or the data.
-pub(crate) enum SourceData {
+pub(crate) enum SourceData<'a> {
     Pending,
     Error,
-    Ready(Value),
+    Ready(&'a Value),
 }
 
 /// `kn.chart`'s model (`render-models/kn.chart.v1`, R25, R33): the source's status, and once it
@@ -374,7 +374,7 @@ pub(crate) fn chart_model(
         SourceData::Ready(result) => result,
     };
     let props = Value::Object(props.clone());
-    let mut model = chart_series(&result, &props);
+    let mut model = chart_series(result, &props);
     let empty = chart_is_empty(&model);
     let kind = props.get("kind").and_then(Value::as_str).unwrap_or("bar");
     let summary = chart_summary(&model, kind);

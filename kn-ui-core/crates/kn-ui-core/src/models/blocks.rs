@@ -241,7 +241,7 @@ pub(crate) fn event(
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
             {
                 crate::models::chart::SourceData::Ready(result) => {
-                    crate::models::chart::chart_series(&result, &Value::Object(props.clone()))
+                    crate::models::chart::chart_series(result, &Value::Object(props.clone()))
                         ["series"]
                         .as_array()
                         .into_iter()
@@ -267,7 +267,7 @@ pub(crate) fn event(
             let crate::models::chart::SourceData::Ready(result) = data else {
                 return false;
             };
-            let rows = crate::models::data_table::rows_of(&result).to_vec();
+            let rows = crate::models::data_table::rows_of(result).to_vec();
             row_actions::event(controller, io, env, node, props, &rows, name, payload)
         }
         _ => false,

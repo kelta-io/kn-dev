@@ -35,6 +35,8 @@ struct Context<'a, 'b> {
     env: &'a Env<'b>,
     renderer: &'a str,
     setup: bool,
+    /// Whether component models are drawn: the settle loop needs only the holds and blocks.
+    models: bool,
     holds: BTreeMap<String, Vec<String>>,
     blocks: BTreeMap<String, (String, Map<String, Value>)>,
 }
@@ -46,11 +48,33 @@ pub(crate) fn project(
     renderer: &str,
     setup: bool,
 ) -> Projection {
+    project_with(controller, env, renderer, setup, true)
+}
+
+/// The projection's holds and blocks without the component models, which are pure reads of the
+/// controller (R58: a settle pass does not format a 1,000-row table it never draws).
+pub(crate) fn project_holds(
+    controller: &Controller,
+    env: &Env<'_>,
+    renderer: &str,
+    setup: bool,
+) -> Projection {
+    project_with(controller, env, renderer, setup, false)
+}
+
+fn project_with(
+    controller: &Controller,
+    env: &Env<'_>,
+    renderer: &str,
+    setup: bool,
+    models: bool,
+) -> Projection {
     let mut context = Context {
         controller,
         env,
         renderer,
         setup,
+        models,
         holds: BTreeMap::new(),
         blocks: BTreeMap::new(),
     };
@@ -364,13 +388,13 @@ fn failure_of(failure: &Value, env: &Env<'_>) -> Value {
 }
 
 /// A block's own source (an `x-kn-source` prop) as its model sees it.
-pub(crate) fn source_data(controller: &Controller, name: Option<&Value>) -> SourceData {
+pub(crate) fn source_data<'a>(controller: &'a Controller, name: Option<&Value>) -> SourceData<'a> {
     match name
         .and_then(Value::as_str)
-        .map(|name| controller.source_status(name))
+        .map(|name| controller.source_ref(name))
     {
-        Some(Resolved::Value(value)) => SourceData::Ready(value),
-        Some(Resolved::Pending) => SourceData::Pending,
+        Some(Ok(value)) => SourceData::Ready(value),
+        Some(Err(Resolved::Pending)) => SourceData::Pending,
         _ => SourceData::Error,
     }
 }
@@ -437,147 +461,13 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
     }
     let key = str_of(node, "type").unwrap_or_default();
     let mut model = Map::new();
-    if STATE_INPUTS.contains(&key)
-        && let Some(state) = props.get("state").and_then(Value::as_str)
-    {
-        model.insert(
-            "value".to_owned(),
-            controller
-                .state_value(state)
-                .cloned()
-                .unwrap_or(Value::Null),
-        );
-    }
     if crate::models::blocks::has_reads(key) {
         context
             .blocks
             .insert(id.clone(), (key.to_owned(), props.clone()));
-        if let Value::Object(block) =
-            crate::models::blocks::block_model(controller, &id, key, &props, context.env)
-        {
-            model.extend(block);
-        }
     }
-    if key == "kn.stat" {
-        let compare = match node.get("props").and_then(|props| props.get("compare")) {
-            None => Compare::None,
-            Some(value) if is_binding(value) => match controller.resolve(value, context.env) {
-                Resolved::Value(value) => Compare::Value(value),
-                Resolved::Pending => Compare::Pending,
-                // A failed or missing comparison hides only the delta (p2/43 R26).
-                Resolved::Missing | Resolved::Error => Compare::Error,
-            },
-            Some(value) => Compare::Value(value.clone()),
-        };
-        let stat = stat_model(&props, compare, context.env.time_zone, context.env.locale);
-        if let Value::Object(stat) = stat {
-            model.extend(stat);
-        }
-    }
-    if key == "kn.chart" {
-        let data = source_data(controller, props.get("source"));
-        let bucket = match &data {
-            SourceData::Ready(result) => result
-                .pointer("/data/attributes/timeBucket")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            _ => None,
-        };
-        let mut chart = chart_model(&props, data, context.env.time_zone, context.env.locale);
-        if chart["data"] == "ready" {
-            let hidden = crate::models::chart_axes::hidden_of(controller.local(&id, "hidden"));
-            crate::models::chart_axes::with_axes(
-                &mut chart,
-                &props,
-                bucket.as_deref(),
-                &hidden,
-                context.env.time_zone,
-                context.env.locale,
-            );
-        }
-        if let Value::Object(chart) = chart {
-            model.extend(chart);
-        }
-    }
-    if key == "kn.interval-tree" {
-        let selected = props
-            .get("select")
-            .and_then(Value::as_str)
-            .and_then(|state| controller.state_value(state));
-        let tree = interval_tree_model(
-            &props,
-            source_data(controller, props.get("source")),
-            selected,
-            context.env.time_zone,
-            context.env.locale,
-        );
-        if let Value::Object(tree) = tree {
-            model.extend(tree);
-        }
-    }
-    if key == "kn.data-table" {
-        let source = props
-            .get("source")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let (more, loading, failed) = controller.paging(source);
-        let selected = props
-            .get("select")
-            .and_then(Value::as_str)
-            .and_then(|state| controller.state_value(state));
-        let table = data_table_model(
-            &props,
-            source_data(controller, props.get("source")),
-            selected,
-            &PagingState {
-                more,
-                loading,
-                failed,
-            },
-            context.env.time_zone,
-            context.env.locale,
-        );
-        if let Value::Object(table) = table {
-            model.extend(table);
-        }
-        crate::models::row_actions::with_row_actions(
-            controller,
-            &id,
-            &props,
-            context.env,
-            source_data(controller, props.get("source")),
-            &mut model,
-        );
-    }
-    if key == "kn.date-range-input"
-        && let Value::Object(range) = date_range_model(controller, &id, &props, context.env)
-    {
-        model.extend(range);
-    }
-    if key == "kn.html-document"
-        && let Value::Object(document) =
-            crate::models::html_document::html_document_model(controller, &id, &props)
-    {
-        model.extend(document);
-    }
-    if key == "kn.property-list"
-        && let Value::Object(list) = property_list_model(props.get("value"))
-    {
-        model.extend(list);
-    }
-    if key == "kn.record-detail" {
-        let groups: Vec<Value> = node
-            .get("slots")
-            .and_then(|slots| slots.get("tabs"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|group| is_tab_group(group))
-            .map(|group| group.get("id").cloned().unwrap_or(Value::Null))
-            .collect();
-        if !groups.is_empty() {
-            model.insert("groups".to_owned(), Value::Array(groups));
-        }
+    if context.models {
+        draw_model(node, &id, key, &props, context, &mut model);
     }
     let busy = members(node.get("events")).any(|(event, _)| controller.is_pending(&id, event));
     let label = label_of(entry, &props);
@@ -613,6 +503,158 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         }
     }
     out
+}
+
+/// A component's model (`render-models/<key>`): pure reads of the controller.
+fn draw_model(
+    node: &Value,
+    id: &str,
+    key: &str,
+    props: &Map<String, Value>,
+    context: &mut Context<'_, '_>,
+    model: &mut Map<String, Value>,
+) {
+    let controller = context.controller;
+    let id = id.to_owned();
+    if STATE_INPUTS.contains(&key)
+        && let Some(state) = props.get("state").and_then(Value::as_str)
+    {
+        model.insert(
+            "value".to_owned(),
+            controller
+                .state_value(state)
+                .cloned()
+                .unwrap_or(Value::Null),
+        );
+    }
+    if crate::models::blocks::has_reads(key)
+        && let Value::Object(block) =
+            crate::models::blocks::block_model(controller, &id, key, props, context.env)
+    {
+        model.extend(block);
+    }
+    if key == "kn.stat" {
+        let compare = match node.get("props").and_then(|props| props.get("compare")) {
+            None => Compare::None,
+            Some(value) if is_binding(value) => match controller.resolve(value, context.env) {
+                Resolved::Value(value) => Compare::Value(value),
+                Resolved::Pending => Compare::Pending,
+                // A failed or missing comparison hides only the delta (p2/43 R26).
+                Resolved::Missing | Resolved::Error => Compare::Error,
+            },
+            Some(value) => Compare::Value(value.clone()),
+        };
+        let stat = stat_model(props, compare, context.env.time_zone, context.env.locale);
+        if let Value::Object(stat) = stat {
+            model.extend(stat);
+        }
+    }
+    if key == "kn.chart" {
+        let data = source_data(controller, props.get("source"));
+        let bucket = match &data {
+            SourceData::Ready(result) => result
+                .pointer("/data/attributes/timeBucket")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            _ => None,
+        };
+        let mut chart = chart_model(props, data, context.env.time_zone, context.env.locale);
+        if chart["data"] == "ready" {
+            let hidden = crate::models::chart_axes::hidden_of(controller.local(&id, "hidden"));
+            crate::models::chart_axes::with_axes(
+                &mut chart,
+                props,
+                bucket.as_deref(),
+                &hidden,
+                context.env.time_zone,
+                context.env.locale,
+            );
+        }
+        if let Value::Object(chart) = chart {
+            model.extend(chart);
+        }
+    }
+    if key == "kn.interval-tree" {
+        let selected = props
+            .get("select")
+            .and_then(Value::as_str)
+            .and_then(|state| controller.state_value(state));
+        let tree = interval_tree_model(
+            props,
+            source_data(controller, props.get("source")),
+            selected,
+            context.env.time_zone,
+            context.env.locale,
+        );
+        if let Value::Object(tree) = tree {
+            model.extend(tree);
+        }
+    }
+    if key == "kn.data-table" {
+        let source = props
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let (more, loading, failed) = controller.paging(source);
+        let selected = props
+            .get("select")
+            .and_then(Value::as_str)
+            .and_then(|state| controller.state_value(state));
+        let table = data_table_model(
+            props,
+            source_data(controller, props.get("source")),
+            selected,
+            &PagingState {
+                more,
+                loading,
+                failed,
+            },
+            context.env.time_zone,
+            context.env.locale,
+            context.env.cells,
+        );
+        if let Value::Object(table) = table {
+            model.extend(table);
+        }
+        crate::models::row_actions::with_row_actions(
+            controller,
+            &id,
+            props,
+            context.env,
+            source_data(controller, props.get("source")),
+            model,
+        );
+    }
+    if key == "kn.date-range-input"
+        && let Value::Object(range) = date_range_model(controller, &id, props, context.env)
+    {
+        model.extend(range);
+    }
+    if key == "kn.html-document"
+        && let Value::Object(document) =
+            crate::models::html_document::html_document_model(controller, &id, props)
+    {
+        model.extend(document);
+    }
+    if key == "kn.property-list"
+        && let Value::Object(list) = property_list_model(props.get("value"))
+    {
+        model.extend(list);
+    }
+    if key == "kn.record-detail" {
+        let groups: Vec<Value> = node
+            .get("slots")
+            .and_then(|slots| slots.get("tabs"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|group| is_tab_group(group))
+            .map(|group| group.get("id").cloned().unwrap_or(Value::Null))
+            .collect();
+        if !groups.is_empty() {
+            model.insert("groups".to_owned(), Value::Array(groups));
+        }
+    }
 }
 
 fn text_node(node: &Value, context: &mut Context<'_, '_>) -> Value {

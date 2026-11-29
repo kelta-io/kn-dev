@@ -322,7 +322,7 @@ pub(crate) fn with_row_actions(
     let SourceData::Ready(result) = data else {
         return;
     };
-    let rows = rows_of(&result);
+    let rows = rows_of(result);
     let errors = controller.local(node, "errors");
     let list = actions(props);
     if let Some(shown) = model.get_mut("rows").and_then(Value::as_array_mut) {

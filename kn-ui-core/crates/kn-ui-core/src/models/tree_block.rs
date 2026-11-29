@@ -1175,6 +1175,7 @@ fn finish_search(state: &mut TreeState, levels: &[Level]) {
 }
 
 /// A search read's answer: a `403` level is empty; any other failure fails the search.
+#[allow(clippy::too_many_arguments)]
 fn search_answered(
     controller: &mut Controller,
     io: &mut Io,

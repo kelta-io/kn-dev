@@ -52,6 +52,7 @@ pub(crate) fn is_name(text: &str) -> bool {
 }
 
 /// `^[a-z][a-z0-9_-]*$`: a collection name in `fields[…]`.
+#[cfg(test)]
 fn is_type_name(text: &str) -> bool {
     let mut bytes = text.bytes();
     bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
@@ -148,6 +149,7 @@ pub(crate) fn filter_pairs(criteria: &Criteria) -> Option<Vec<Pair>> {
     Some(pairs)
 }
 
+#[cfg(test)]
 fn positive_integer(value: &Value) -> Option<u64> {
     // `Number.isSafeInteger(value) && value > 0`: a JSON integer (or a whole float) in range.
     let float = value.as_f64()?;
@@ -159,6 +161,7 @@ fn positive_integer(value: &Value) -> Option<u64> {
 
 /// `@kn/sdk`'s `query`: the pairs of a structured query, in the order filter, sort, page, fields,
 /// include, params; `None` for invalid grammar.
+#[cfg(test)]
 pub(crate) fn query(input: &Value) -> Option<Vec<Pair>> {
     let mut pairs = filter_pairs(&criteria_of(input.get("filter")))?;
     if let Some(sort) = input.get("sort") {
@@ -489,6 +492,7 @@ pub(crate) fn parse_sort(text: &str) -> Vec<Value> {
     levels
 }
 
+#[cfg(test)]
 pub(crate) fn write_sort(levels: &[Value]) -> String {
     levels
         .iter()
@@ -564,6 +568,7 @@ pub(crate) fn parse_url(read: impl Fn(&str) -> Option<String>) -> Map<String, Va
 }
 
 /// `JSON.stringify` of conditions, members in `{field, op, value}` order.
+#[cfg(test)]
 fn conditions_json(conditions: &[Value]) -> String {
     let items: Vec<String> = conditions
         .iter()
@@ -583,6 +588,7 @@ fn conditions_json(conditions: &[Value]) -> String {
 }
 
 /// The query string of a state (text values); members left out are not written.
+#[cfg(test)]
 pub(crate) fn write_url(state: &Map<String, Value>) -> Map<String, Value> {
     let mut query = Map::new();
     let mut put = |name: &str, text: String| {

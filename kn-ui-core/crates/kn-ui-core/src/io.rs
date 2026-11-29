@@ -219,11 +219,6 @@ impl Io {
         }
     }
 
-    /// Every collection held now.
-    pub(crate) fn held_collections(&self) -> Vec<String> {
-        self.collections.keys().cloned().collect()
-    }
-
     fn realtime_send(&mut self, kind: &str, collection: &str) {
         self.effects.push(object([
             ("kind", Value::from("realtime.send")),
