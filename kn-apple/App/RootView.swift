@@ -173,6 +173,8 @@ struct SignedInScreen: View {
                     homeTitle: String(localized: "shell.native.home"),
                     moreTitle: String(localized: "shell.native.more")
                 ) { userMenu }
+                // Density changes list rows only on touch (R30).
+                .environment(\.defaultMinListRowHeight, session.density.rowHeight)
             } else {
                 NavigationStack { panel.toolbar { ToolbarItem(placement: .automatic) { userMenu } } }
             }
@@ -236,17 +238,68 @@ struct SignedInScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    /// The user menu: the manifest's personal menu rows when the workspace is read (R17, R38),
+    /// else the native actions alone.
     private var userMenu: some View {
         Menu {
-            ThemeModePicker(model: model)
-            Button("shell.menu.switchWorkspace") { model.switchWorkspace() }
-                .accessibilityIdentifier("menu-switch-workspace")
-            Button("auth.signOut", role: .destructive) { Task { await model.signOut() } }
-                .accessibilityIdentifier("menu-sign-out")
+            if let session, let rows = session.manifest?.userMenus.flatMap(\.items), !rows.isEmpty {
+                ForEach(rows) { row in userRow(row, session) }
+            } else {
+                ThemeModePicker(model: model)
+                switchWorkspace
+                signOut
+            }
         } label: {
             Label("shell.native.userMenu", systemImage: "person.crop.circle")
         }
         .accessibilityIdentifier("user-menu")
+    }
+
+    @ViewBuilder
+    private func userRow(_ row: MenuEntry, _ session: WorkspaceSession) -> some View {
+        switch row {
+        case let .link(key, label, _, route, params):
+            Button(label) { session.navigation = (RouteRef(route: route, params: params), false) }
+                .accessibilityIdentifier("user-menu-\(key)")
+        case let .action(key, _, _, action):
+            switch action {
+            case "shell.theme-mode": ThemeModePicker(model: model)
+            case "shell.density": DensityPicker(session: session)
+            case "shell.switch-workspace": switchWorkspace
+            case "shell.sign-out": signOut
+            case "shell.api-tokens":
+                if let url = session.apiTokensURL {
+                    Button("shell.menu.apiTokens") { openURL(url) }.accessibilityIdentifier("user-menu-\(key)")
+                }
+            default: EmptyView()
+            }
+        case .group:
+            EmptyView()
+        }
+    }
+
+    private var switchWorkspace: some View {
+        Button("shell.menu.switchWorkspace") { model.switchWorkspace() }
+            .accessibilityIdentifier("menu-switch-workspace")
+    }
+
+    private var signOut: some View {
+        Button("auth.signOut", role: .destructive) { Task { await model.signOut() } }
+            .accessibilityIdentifier("menu-sign-out")
+    }
+}
+
+/// `shell.density` (R30): compact, normal or comfortable list rows; the choice roams.
+struct DensityPicker: View {
+    @Bindable var session: WorkspaceSession
+
+    var body: some View {
+        Picker("shell.menu.density", selection: Binding(get: { session.density }, set: { session.chooseDensity($0) })) {
+            Text("shell.density.compact").tag(Density.compact)
+            Text("shell.density.normal").tag(Density.normal)
+            Text("shell.density.comfortable").tag(Density.comfortable)
+        }
+        .accessibilityIdentifier("density")
     }
 }
 

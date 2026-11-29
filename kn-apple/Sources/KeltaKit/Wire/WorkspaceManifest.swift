@@ -82,6 +82,8 @@ public struct WorkspaceManifest: Sendable, Equatable {
     /// The personal menu's (`user` region, or none) items, for the user menu.
     public var userMenus: [AppMenu]
     public var settings: [String: JSONValue]
+    /// Each route's path by its name (`ui-routes` of `included`).
+    public var routePaths: [String: String]
 
     /// Reads a `GET /api/ui/manifest` document; `settings` are the caller's effective client
     /// settings (`GET /api/me/settings`, by key).
@@ -113,6 +115,13 @@ public struct WorkspaceManifest: Sendable, Equatable {
             )
         }
         .sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
+        var paths: [String: String] = [:]
+        for resource in document["included"]?.array ?? [] where resource["type"]?.string == "ui-routes" {
+            if let name = resource["attributes"]?["name"]?.string, let path = resource["attributes"]?["path"]?.string {
+                paths[name] = path
+            }
+        }
+        routePaths = paths
         appMenus = menus.filter { $0.region == "app" }
         userMenus = menus.filter { $0.region == "user" || $0.region == nil }
     }

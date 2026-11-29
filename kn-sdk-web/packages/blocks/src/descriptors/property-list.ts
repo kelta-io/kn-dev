@@ -7,10 +7,10 @@ export const propertyListDescriptor: ComponentDescriptor = {
   description: 'The name and value pairs of an object, by name, every value as plain text.',
   category: 'display',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'PropertyList' },
   propsSchema: {
     type: 'object',

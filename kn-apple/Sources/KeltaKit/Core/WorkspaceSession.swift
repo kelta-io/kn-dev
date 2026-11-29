@@ -43,6 +43,8 @@ public final class WorkspaceSession: CoreEffects {
     public private(set) var focusRequest: (node: String, field: String?)?
     /// The workspace's message catalog, which overrides the renderer's own copy (R36).
     public private(set) var messages: [String: JSONValue] = [:]
+    /// The caller's density (`shell.density`, the roaming setting `ui.density`, R30).
+    public private(set) var density: Density = .normal
 
     @ObservationIgnored private let http: any HttpPort
     @ObservationIgnored private let auth: any AuthPort
@@ -90,6 +92,7 @@ public final class WorkspaceSession: CoreEffects {
         let manifest = try await readManifest()
         let messages = try? await get("/api/ui/messages")
         self.manifest = manifest
+        density = manifest.settings["ui.density"]?.string.flatMap(Density.init(rawValue:)) ?? .normal
         readAt = clock.now()
         let runtime = try CoreRuntime(
             catalog: try catalog(),
@@ -145,6 +148,48 @@ public final class WorkspaceSession: CoreEffects {
             guard next.version != self.manifest?.version else { return }
             self.manifest = next
             try? self.runtime?.send(["kind": "manifest", "document": next.document])
+        }
+    }
+
+    /// `shell.density`: the choice shows at once and roams as the caller's own `ui.density`
+    /// value (p2/23 C6: create it, or on a `409` `CONFLICT` change the stored one named in
+    /// `meta.id`; last write wins).
+    public func chooseDensity(_ next: Density) {
+        density = next
+        Task { try? await self.writeOwnSetting("ui.density", .string(next.rawValue)) }
+    }
+
+    /// `shell.api-tokens` (R17): the web page of personal tokens, an admin-like job (§4), opened
+    /// in the browser; none when the manifest has no such route.
+    public var apiTokensURL: URL? {
+        guard let path = manifest?.routePaths["core.account.tokens"], !path.contains(":") else { return nil }
+        return workspace.url(path: "/\(workspace.slug)\(path)")
+    }
+
+    func writeOwnSetting(_ key: String, _ value: JSONValue) async throws {
+        let path = "/api/me/setting-values"
+        let create: JSONValue = ["data": ["type": "setting-values", "attributes": ["key": .string(key), "value": value]]]
+        let created = try await send("POST", path, create)
+        guard created.status == 409 else { return }
+        let document = try? JSONValue.parse(data: created.body)
+        guard let error = document?["errors"]?[0], error["code"]?.string == "CONFLICT",
+              let id = error["meta"]?["id"]?.string, !id.isEmpty,
+              let escaped = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"]))
+        else { return }
+        let update: JSONValue = ["data": ["type": "setting-values", "id": .string(id), "attributes": ["value": value]]]
+        _ = try await send("PATCH", "\(path)/\(escaped)", update)
+    }
+
+    private func send(_ method: String, _ path: String, _ body: JSONValue) async throws -> HttpResponse {
+        guard let url = URL(string: "\(workspace.origin)/\(workspace.slug)\(path)") else {
+            throw WorkspaceSessionError.read(path, nil)
+        }
+        do {
+            return try await http.send(HttpRequest(
+                method: method, url: url, headers: ["Content-Type": "application/vnd.api+json"], body: body.data, timeoutMs: 30_000
+            ))
+        } catch {
+            throw WorkspaceSessionError.read(path, nil)
         }
     }
 

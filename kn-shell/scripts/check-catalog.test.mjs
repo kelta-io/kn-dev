@@ -191,7 +191,11 @@ describe('catalog', () => {
         assert.deepEqual(entry.renderers, ['web'], entry.key);
       } else {
         assert.equal(entry.surface, 'runtime', entry.key);
-        assert.deepEqual(entry.renderers, ['web'], entry.key);
+        // A key the apple renderer draws adds `apple` (kn-dev spec p8/02 R16).
+        assert.ok(
+          [['web'], ['web', 'apple']].some((renderers) => JSON.stringify(renderers) === JSON.stringify(entry.renderers)),
+          entry.key,
+        );
       }
     }
     for (const entry of records.filter((entry) => entry.placements.length === 0)) {

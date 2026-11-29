@@ -13,10 +13,12 @@ import { api, attributes, definition, expect, heading, render, test, validate, t
 import { Owned, errorOf, expectFieldError, expectViewDiagnostic, key, makeView, routeRow, segment, update, write } from '../support/routing';
 
 const KEY = 'ui.portability.required-renderers';
-// Every web catalog key is web only today (kn-shell/catalog/renderer-web.json), so these are
-// runtime keys that lack `apple`.
+// Runtime keys that lack `apple` (kn-apple/catalog/renderer-apple.json claims the layout keys,
+// `kn.button`, the `kn.table` family and `kn.property-list`).
 const action = (label: string) => ({ kind: 'component', ref: 'kn.action-button', params: { label, route: 'core.app' } });
 const recordList = { kind: 'component', ref: 'kn.record-list', params: { collection: 'users' } };
+// A view node of a key without `apple`.
+const stat: Json = { kind: 'component', id: 'stat', type: 'kn.stat', componentVersion: '1.0.0', props: { label: 'Open', value: 1 }, slots: {}, events: {} };
 // A setup-bundle block: `surface: authoring` (R6).
 const palette: Json = { kind: 'component', id: 'palette', type: 'kn.builder-palette', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
 
@@ -63,11 +65,19 @@ test.describe('UI portability', () => {
   test('a view naming a key without a required renderer answers 422 VIEW_RENDERER_MISSING', async ({ request }) => {
     const stored = await makeView(request, owned);
     await setRequired(['web', 'apple']);
-    const reply = await write(request, 'ui-views', { name: key(), displayName: 'Portable', active: true, published: true, definition: definition() });
+    const reply = await write(request, 'ui-views', { name: key(), displayName: 'Portable', active: true, published: true, definition: definition([stat]) });
     expectViewDiagnostic(reply, 'VIEW_RENDERER_MISSING');
     // An edit of a stored view is a publish too.
-    const edit = await update(request, 'ui-views', stored.id, { definition: definition([heading('Edited')]) });
+    const edit = await update(request, 'ui-views', stored.id, { definition: definition([heading('Edited'), stat]) });
     expectViewDiagnostic(edit, 'VIEW_RENDERER_MISSING');
+  });
+
+  test('a view of keys the apple renderer draws publishes under [web, apple]', async ({ request }) => {
+    // Kn-dev spec p8/02 R16: a claimed key passes the publish check.
+    await setRequired(['web', 'apple']);
+    const reply = await write(request, 'ui-views', { name: key(), displayName: 'Portable', active: true, published: true, definition: definition() });
+    expect(reply.status).toBe(201);
+    owned.add('ui-views', String((reply.body.data as Json).id));
   });
 
   test('raising the setting fails no read of a stored view', async ({ request }) => {
@@ -80,7 +90,7 @@ test.describe('UI portability', () => {
 
   test('ui-view-validations reports VIEW_RENDERER_MISSING without writing', async ({ request }) => {
     await setRequired(['web', 'apple']);
-    const result = await validate(request, definition());
+    const result = await validate(request, definition([stat]));
     expect(result.status).toBe(201);
     expect(attributes(result.body).valid).toBe(false);
     expect(attributes(result.body).diagnostics).toEqual(expect.arrayContaining([

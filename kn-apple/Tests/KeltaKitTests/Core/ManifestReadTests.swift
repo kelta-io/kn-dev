@@ -133,4 +133,35 @@ final class ManualClock: ClockPort {
         #expect(many.tabs.map(\.id) == ["$home", "m1", "m2"])
         #expect(many.more.map(\.name) == ["m3", "m4", "m5", "m6"])
     }
+
+    @Test func densityRoamsAsTheCallersOwnSetting() async throws {
+        let (session, http, _) = Self.make()
+        try await session.start()
+        defer { session.stop() }
+        http.set("/acme/api/me/setting-values", HttpResponse(status: 409, body: ([
+            "errors": [["status": "409", "code": "CONFLICT", "meta": ["id": "v-1"]]],
+        ] as JSONValue).data))
+        http.set("/acme/api/me/setting-values/v-1", HttpResponse(status: 200))
+        try await session.writeOwnSetting("ui.density", "compact")
+        let writes = http.asked.withLock { $0.filter { $0.method != "GET" } }
+        #expect(writes.map(\.method) == ["POST", "PATCH"])
+        #expect(writes.last?.url.path() == "/acme/api/me/setting-values/v-1")
+        let patch = try JSONValue.parse(data: try #require(writes.last?.body))
+        #expect(patch == ["data": ["type": "setting-values", "id": "v-1", "attributes": ["value": "compact"]]])
+    }
+
+    @Test func apiTokensOpensItsWebPage() async throws {
+        let (session, http, _) = Self.make()
+        #expect(session.apiTokensURL == nil)
+        var document = try JSONValue.parse(data: try #require(http.answers.withLock { $0[Self.manifestPath]?.body }))
+        if case .object(var root) = document, case .array(var included)? = root["included"] {
+            included.append(["type": "ui-routes", "id": "r1", "attributes": ["name": "core.account.tokens", "path": "/account/tokens"]])
+            root["included"] = .array(included)
+            document = .object(root)
+        }
+        http.set(Self.manifestPath, HttpResponse(status: 200, body: document.data))
+        try await session.start()
+        defer { session.stop() }
+        #expect(session.apiTokensURL?.absoluteString == "https://kn.example.test/acme/account/tokens")
+    }
 }

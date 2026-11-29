@@ -22,6 +22,15 @@ public enum ThemeMode: String, Codable, Sendable, CaseIterable {
 /// The user's density choice (`shell.density`, p2/23 R7). On touch it changes list row height only (R30).
 public enum Density: String, Codable, Sendable, CaseIterable {
     case compact, normal, comfortable
+
+    /// A list row's minimum height.
+    public var rowHeight: CGFloat {
+        switch self {
+        case .compact: 36
+        case .normal: 44
+        case .comfortable: 56
+        }
+    }
 }
 
 /// Every colour token of `ui-theme-tokens.v1`'s `colorMap`, by its token name.

@@ -93,6 +93,12 @@ jobs = ["tooling", "ui-core-wasm"]
 glob = ["kn-apple/**", "scripts/apple_hygiene.py", "scripts/test_apple_hygiene.py"]
 jobs = ["apple"]
 
+# The compiled catalogs the app bundles by symlink (spec p8/02 R13): the core admits every node
+# against them.
+[[path]]
+glob = ["kn-sdk-web/packages/blocks/src/view-runtime/compiled.json", "kn-shell/src/views/compiled.json"]
+jobs = ["apple"]
+
 # The UI contracts the apple renderer reads in place (theme tokens and scale, the menu actions,
 # the conformance fixtures): the protocol job, and the macOS job.
 [[path]]

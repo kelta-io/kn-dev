@@ -21,6 +21,8 @@
     ]
   },
   "menuActions": [
+    "shell.api-tokens",
+    "shell.density",
     "shell.sign-out",
     "shell.switch-workspace",
     "shell.theme-mode"

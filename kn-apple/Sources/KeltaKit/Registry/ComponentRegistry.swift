@@ -38,12 +38,14 @@ public enum ComponentRegistry {
     }
 }
 
-/// The `ui-menu-items.v1` actions the app implements (R17): the theme mode, and native sign-in's
-/// `shell.sign-out` and `shell.switch-workspace` (kn-dev spec p8/03 R34, R44). The rest need the
-/// manifest's route table (`shell.api-tokens` opens its web page, `shell.density` changes list
-/// rows), so they join with the core.
+/// The `ui-menu-items.v1` actions the app implements (R17): the theme mode, the density (the
+/// roaming `ui.density`, list rows only on touch), native sign-in's `shell.sign-out` and
+/// `shell.switch-workspace` (kn-dev spec p8/03 R34, R44), and `shell.api-tokens`, which opens its
+/// web page in the browser.
 public enum MenuActionTable {
-    public static let implemented: [String] = ["shell.sign-out", "shell.switch-workspace", "shell.theme-mode"]
+    public static let implemented: [String] = [
+        "shell.api-tokens", "shell.density", "shell.sign-out", "shell.switch-workspace", "shell.theme-mode",
+    ]
 }
 
 /// `renderer-manifest.v1` for one renderer, in kn-dev's canonical pretty form.
