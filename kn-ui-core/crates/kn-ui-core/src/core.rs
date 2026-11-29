@@ -644,6 +644,7 @@ impl UiCore {
         );
         controller.area = if session.setup { "setup" } else { "app" };
         controller.query = session.query.clone();
+        controller.view = session.view.clone();
         controller.start(&mut self.io);
         session.controller = Some(controller);
     }

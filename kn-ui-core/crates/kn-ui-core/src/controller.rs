@@ -236,6 +236,9 @@ pub(crate) struct Controller {
     queue: Vec<u64>,
     holds: BTreeMap<String, u32>,
     nodes: BTreeMap<String, Value>,
+    /// Each slotted node's parent and the slot it is in (a record page block reads its ancestor's
+    /// record, spec p2/34 R4).
+    parents: BTreeMap<String, (String, String)>,
     dialogs: BTreeSet<String>,
     /// What a block's node keeps between events (a date range's choice, its problem).
     locals: BTreeMap<String, Map<String, Value>>,
@@ -253,6 +256,8 @@ pub(crate) struct Controller {
     pub(crate) area: &'static str,
     /// The session's query (`open`'s `target.query`): a views-mode list's URL state.
     pub(crate) query: Map<String, Value>,
+    /// The view's name: a section's collapse state is kept under `<view>/<node>`.
+    pub(crate) view: String,
     /// A collection's id by name, from its definition's `relationships.collection`.
     collection_ids: BTreeMap<String, String>,
     dialog_targets: BTreeSet<String>,
@@ -327,9 +332,18 @@ impl Controller {
             })
             .collect();
         let mut nodes = BTreeMap::new();
+        let mut parents = BTreeMap::new();
         for node in walk_nodes(definition.get("nodes")) {
             if let Some(id) = node.get("id").and_then(Value::as_str) {
                 nodes.insert(id.to_owned(), node.clone());
+                for (slot, children) in members(node.get("slots").filter(|slots| slots.is_object()))
+                {
+                    for child in children.as_array().into_iter().flatten() {
+                        if let Some(child) = str_of(child, "id") {
+                            parents.insert(child.to_owned(), (id.to_owned(), slot.clone()));
+                        }
+                    }
+                }
             }
         }
         let dialog_targets = members(definition.get("actions"))
@@ -358,7 +372,9 @@ impl Controller {
             trees: BTreeMap::new(),
             collection_holds: BTreeMap::new(),
             catalogs: BTreeMap::new(),
+            parents,
             query: Map::new(),
+            view: String::new(),
             collection_ids: BTreeMap::new(),
             area: "app",
             dialog_targets,
@@ -433,6 +449,32 @@ impl Controller {
 
     pub(crate) fn node(&self, id: &str) -> Option<&Value> {
         self.nodes.get(id)
+    }
+
+    /// The mounted blocks that have their own reads.
+    pub(crate) fn block_nodes(&self) -> Vec<String> {
+        self.blocks.keys().cloned().collect()
+    }
+
+    /// A node's parent and the slot it is in.
+    pub(crate) fn parent_of(&self, id: &str) -> Option<(&str, &str)> {
+        self.parents
+            .get(id)
+            .map(|(parent, slot)| (parent.as_str(), slot.as_str()))
+    }
+
+    /// The nearest ancestor of `id` whose type is one of `keys`.
+    pub(crate) fn ancestor(&self, id: &str, keys: &[&str]) -> Option<String> {
+        let mut current = id;
+        for _ in 0..crate::check::MAX_WALK_DEPTH {
+            let (parent, _) = self.parent_of(current)?;
+            let kind = self.node(parent).and_then(|node| str_of(node, "type"));
+            if kind.is_some_and(|kind| keys.contains(&kind)) {
+                return Some(parent.to_owned());
+            }
+            current = parent;
+        }
+        None
     }
 
     pub(crate) fn top_nodes(&self) -> Vec<Value> {

@@ -1,0 +1,1078 @@
+//! The record page blocks in `kn.record-detail`'s slots (kn-dev spec p2/34 R4–R9, p2/46 R27, R46;
+//! the ports of `RecordField.tsx`, `RecordHeader.tsx`, `RecordSection.tsx`, `RelatedList.tsx`
+//! and `section-content.ts`). Each reads the record of its nearest `kn.record-detail`, never its
+//! own; a field's inline edit is the detail's (`record_detail::field_event`). A related list reads
+//! its children with the child's own authorization: `filter[<field>][eq]=<record id>`.
+//!
+//! Related lists keep, per node and under a prefix (`""` for a `kn.related-list`, `related:<i>:`
+//! for the detail's default lists): `<p>rows` (the page), `<p>status`, `<p>page`, `<p>plain`,
+//! `<p>error`. A section keeps `collapsed` and its write of `ui.layout.collapsed`.
+
+use serde_json::{Map, Value};
+
+use crate::controller::{Catalog, Controller, Env, Resolved, encode_component};
+use crate::display::{field_display, message, record_route};
+use crate::egress::Request;
+use crate::fields::{
+    collection_label, display_value, field_label, field_value, field_visibility, is_sortable,
+    list_columns, name_of, object_permission, readable_fields,
+};
+use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
+use crate::json::{object, str_of};
+use crate::models::own_setting::{self, Outcome};
+use crate::models::record_detail::{
+    self, KEY as DETAIL_KEY, record_of, references_of, schema_types, shown_field,
+};
+use crate::models::record_list::{error_of, link, pagination_model};
+use crate::models::record_write;
+
+pub(crate) const SECTION_KEY: &str = "kn.record-section";
+pub(crate) const FIELD_KEY: &str = "kn.record-field";
+pub(crate) const RELATED_KEY: &str = "kn.related-list";
+const CONTROL_KEY: &str = "kn.record-control";
+const LAYOUT_COLLAPSED: &str = "ui.layout.collapsed";
+const MAX_COLLAPSED: usize = 500;
+const MAX_INCLUDE: usize = 10;
+const DEFAULT_LIMIT: u64 = 5;
+
+fn detail_of(controller: &Controller, node: &str) -> Option<String> {
+    controller.ancestor(node, &[DETAIL_KEY])
+}
+
+fn text_prop<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+    props.get(name).and_then(Value::as_str)
+}
+
+// ---- whether a section shows (`sectionContent`) ----
+
+/// A child of a section as `sectionChildren` reads it: `None` when the view hides it.
+enum Child {
+    Field(String),
+    Control,
+    Related(String, String),
+    Section(Vec<Child>),
+    Block,
+}
+
+fn child_of(controller: &Controller, env: &Env<'_>, node: &Value) -> Option<Child> {
+    match controller.visibility(node, env) {
+        Resolved::Value(Value::Bool(true)) => {}
+        Resolved::Pending => return Some(Child::Block),
+        _ => return None,
+    }
+    let text = |name: &str| match node["props"].get(name) {
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(value) => match controller.resolve(value, env) {
+            Resolved::Value(Value::String(text)) => Some(text),
+            _ => None,
+        },
+        None => None,
+    };
+    match str_of(node, "type") {
+        Some(SECTION_KEY) => Some(Child::Section(children_of(
+            controller,
+            env,
+            node["slots"]["children"]
+                .as_array()
+                .map_or(&[], Vec::as_slice),
+        ))),
+        Some(FIELD_KEY) => Some(text("field").map_or(Child::Block, Child::Field)),
+        Some(CONTROL_KEY) => Some(Child::Control),
+        Some(RELATED_KEY) => Some(match (text("collection"), text("field")) {
+            (Some(collection), Some(field)) => Child::Related(collection, field),
+            _ => Child::Block,
+        }),
+        _ => Some(Child::Block),
+    }
+}
+
+fn children_of(controller: &Controller, env: &Env<'_>, nodes: &[Value]) -> Vec<Child> {
+    nodes
+        .iter()
+        .filter_map(|node| child_of(controller, env, node))
+        .collect()
+}
+
+/// The fields one record block serves the caller.
+struct Served {
+    collection: String,
+    defined: Vec<String>,
+    served: Vec<String>,
+}
+
+fn served_of(controller: &Controller, env: &Env<'_>, detail: &str) -> Option<Served> {
+    let props = controller.block_props(detail).cloned().unwrap_or_default();
+    let (schema, _) = schema_types(controller, &props)?;
+    Some(Served {
+        collection: record_detail::collection_of(&props)
+            .unwrap_or_default()
+            .to_owned(),
+        defined: crate::fields::fields_of(&schema)
+            .iter()
+            .map(|field| name_of(field).to_owned())
+            .collect(),
+        served: readable_fields(&schema, env)
+            .into_iter()
+            .map(|field| name_of(field).to_owned())
+            .collect(),
+    })
+}
+
+fn field_shown(served: Option<&Served>, env: &Env<'_>, name: &str) -> bool {
+    let Some(served) = served else {
+        return true;
+    };
+    field_visibility(env, &served.collection, name) != "HIDDEN"
+        && (served.served.iter().any(|each| each == name)
+            || !served.defined.iter().any(|each| each == name))
+}
+
+fn shows(child: &Child, served: Option<&Served>, env: &Env<'_>) -> bool {
+    match child {
+        Child::Field(name) => field_shown(served, env, name),
+        // The form's own controls come with kn.record-form; outside one a control shows.
+        Child::Control => true,
+        Child::Related(collection, field) => {
+            served.is_some()
+                && object_permission(env, collection).read
+                && field_visibility(env, collection, field) != "HIDDEN"
+        }
+        Child::Section(children) => children.iter().any(|child| shows(child, served, env)),
+        Child::Block => true,
+    }
+}
+
+/// Whether one of `nodes` shows (a section's children, the detail's rail).
+pub(crate) fn any_shows(controller: &Controller, env: &Env<'_>, nodes: &[Value]) -> bool {
+    let detail = nodes
+        .first()
+        .and_then(|node| str_of(node, "id"))
+        .and_then(|id| detail_of(controller, id));
+    let served = detail
+        .as_deref()
+        .and_then(|detail| served_of(controller, env, detail));
+    children_of(controller, env, nodes)
+        .iter()
+        .any(|child| shows(child, served.as_ref(), env))
+}
+
+// ---- kn.record-field ----
+
+fn field_props(
+    controller: &Controller,
+    env: &Env<'_>,
+    detail: &str,
+    props: &Map<String, Value>,
+) -> Option<(Value, bool)> {
+    let detail_props = controller.block_props(detail).cloned().unwrap_or_default();
+    let (schema, _) = schema_types(controller, &detail_props)?;
+    let name = text_prop(props, "field")?;
+    let field = shown_field(
+        &schema,
+        env,
+        name,
+        text_prop(props, "label"),
+        props.get("required") == Some(&Value::Bool(true)),
+    )?;
+    Some((field, props.get("readOnly") != Some(&Value::Bool(true))))
+}
+
+pub(crate) fn field_model(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Value {
+    let Some(detail) = detail_of(controller, node) else {
+        return object([("status", Value::from("noRecord"))]);
+    };
+    let detail_props = controller.block_props(&detail).cloned().unwrap_or_default();
+    let Some((schema, _)) = schema_types(controller, &detail_props) else {
+        return object([("status", Value::from("loading"))]);
+    };
+    if record_of(controller, &detail).is_none() {
+        return object([("status", Value::from("loading"))]);
+    }
+    let name = text_prop(props, "field").unwrap_or_default();
+    let collection = str_of(&schema, "name").unwrap_or_default();
+    if field_visibility(env, collection, name) == "HIDDEN" {
+        return object([("status", Value::from("hidden"))]);
+    }
+    let Some((field, editable)) = field_props(controller, env, &detail, props) else {
+        let defined = crate::fields::field_named(&schema, name).is_some();
+        return if defined {
+            object([("status", Value::from("hidden"))])
+        } else {
+            object([
+                ("status", Value::from("unknown")),
+                (
+                    "errorText",
+                    Value::from(message(env, "blocks.record.unknownField", &[])),
+                ),
+            ])
+        };
+    };
+    let mut model = record_detail::field_model(controller, env, &detail, &field, editable);
+    model["status"] = Value::from("ready");
+    model["span"] = props.get("span").cloned().unwrap_or(Value::from(1));
+    model["help"] = props.get("help").cloned().unwrap_or(Value::Null);
+    model
+}
+
+pub(crate) fn field_event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    name: &str,
+    payload: &Value,
+) -> bool {
+    let Some(detail) = detail_of(controller, node) else {
+        return false;
+    };
+    let Some((field, editable)) = field_props(controller, env, &detail, props) else {
+        return true;
+    };
+    record_detail::field_event(
+        controller, io, env, &detail, &field, editable, name, payload,
+    )
+}
+
+// ---- kn.record-header ----
+
+fn is_empty(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::String(text)) => text.is_empty(),
+        Some(Value::Array(items)) => items.is_empty(),
+        _ => false,
+    }
+}
+
+pub(crate) fn header_model(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Value {
+    let Some(detail) = detail_of(controller, node) else {
+        return object([("status", Value::from("noRecord"))]);
+    };
+    let detail_props = controller.block_props(&detail).cloned().unwrap_or_default();
+    let (Some((schema, types)), Some(record)) = (
+        schema_types(controller, &detail_props),
+        record_of(controller, &detail),
+    ) else {
+        return object([("status", Value::from("loading"))]);
+    };
+    let fields = readable_fields(&schema, env);
+    let record = &record;
+    let names = |name: &str| -> Vec<String> {
+        props
+            .get(name)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    let pick = |names: &[String]| -> Vec<&Value> {
+        names
+            .iter()
+            .flat_map(|name| {
+                fields.iter().copied().filter(move |field| {
+                    name_of(field) == name && !is_empty(field_value(record, name))
+                })
+            })
+            .collect()
+    };
+    let joined = pick(&names("titleFields"))
+        .iter()
+        .map(|field| crate::fields::as_text(field_value(record, name_of(field))))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title = if joined.is_empty() {
+        display_value(record, Some(&schema))
+    } else {
+        joined
+    };
+    let avatar = props
+        .get("avatarField")
+        .and_then(Value::as_str)
+        .map(|name| pick(&[name.to_owned()]))
+        .unwrap_or_default();
+    let references = references_of(controller, &detail);
+    let meta: Vec<Value> = pick(&names("metaFields"))
+        .iter()
+        .map(|field| {
+            object([
+                ("field", Value::from(name_of(field))),
+                ("label", Value::from(field_label(field))),
+                (
+                    "value",
+                    field_display(
+                        env,
+                        controller.area,
+                        field,
+                        record,
+                        &types,
+                        &references,
+                        false,
+                        true,
+                    ),
+                ),
+            ])
+        })
+        .collect();
+    object([
+        ("status", Value::from("ready")),
+        ("title", Value::from(title)),
+        (
+            "avatar",
+            avatar.first().map_or(Value::Null, |field| {
+                Value::from(crate::fields::as_text(field_value(record, name_of(field))))
+            }),
+        ),
+        ("meta", Value::Array(meta)),
+    ])
+}
+
+// ---- kn.record-section ----
+
+fn pref_key(controller: &Controller, node: &str) -> String {
+    format!("{}/{node}", controller.view)
+}
+
+fn in_tabs(controller: &Controller, node: &str) -> bool {
+    controller.parent_of(node).is_some_and(|(parent, slot)| {
+        slot == "tabs"
+            && controller
+                .node(parent)
+                .and_then(|node| str_of(node, "type"))
+                == Some(DETAIL_KEY)
+    })
+}
+
+pub(crate) fn section_model(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Value {
+    let title = props.get("title").and_then(Value::as_str);
+    let columns = props
+        .get("columns")
+        .and_then(Value::as_u64)
+        .filter(|n| (1..=4).contains(n))
+        .unwrap_or(2);
+    let children = controller
+        .node(node)
+        .and_then(|definition| definition["slots"]["children"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    let stored = env
+        .setting(LAYOUT_COLLAPSED)
+        .and_then(|prefs| prefs.get(pref_key(controller, node)))
+        .and_then(Value::as_bool);
+    let collapsed = controller
+        .local(node, "collapsed")
+        .and_then(Value::as_bool)
+        .or(stored)
+        .unwrap_or(props.get("collapsed") == Some(&Value::Bool(true)));
+    let mut model = object([
+        ("title", title.map_or(Value::Null, Value::from)),
+        ("columns", Value::from(columns)),
+        ("shows", Value::Bool(any_shows(controller, env, &children))),
+    ]);
+    if in_tabs(controller, node) {
+        model["tab"] = Value::from(node);
+        return model;
+    }
+    model["collapsed"] = Value::Bool(collapsed);
+    if let Some(title) = title {
+        model["toggleLabel"] = Value::from(message(
+            env,
+            if collapsed {
+                "blocks.section.expand"
+            } else {
+                "blocks.section.collapse"
+            },
+            &[("section", Value::from(title))],
+        ));
+    }
+    model
+}
+
+fn with_collapsed(stored: &Value, key: &str, collapsed: bool) -> Value {
+    let mut entries: Vec<(String, Value)> = stored
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(each, value)| *each != key && value.is_boolean())
+        .map(|(each, value)| (each.clone(), value.clone()))
+        .collect();
+    entries.push((key.to_owned(), Value::Bool(collapsed)));
+    let skip = entries.len().saturating_sub(MAX_COLLAPSED);
+    Value::Object(entries.into_iter().skip(skip).collect())
+}
+
+pub(crate) fn section_event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    name: &str,
+) -> bool {
+    if name != "toggle" || in_tabs(controller, node) || props.get("title").is_none() {
+        return name == "toggle";
+    }
+    let model = section_model(controller, node, props, env);
+    let next = model["collapsed"] != Value::Bool(true);
+    controller.set_local(io, node, "collapsed", Value::Bool(next));
+    // A failed write loses only the preference (ops/ui-portability R20).
+    if !controller.block_busy(node, "collapse:read")
+        && !controller.block_busy(node, "collapse:patch")
+    {
+        own_setting::start(controller, io, node, "collapse", LAYOUT_COLLAPSED);
+    }
+    true
+}
+
+pub(crate) fn section_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) {
+    if !own_setting::owns("collapse", step) {
+        return;
+    }
+    let key = pref_key(controller, node);
+    let collapsed = controller
+        .local(node, "collapsed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let update = move |stored: &Value| with_collapsed(stored, &key, collapsed);
+    let _: Outcome = own_setting::answered(
+        controller,
+        io,
+        node,
+        "collapse",
+        LAYOUT_COLLAPSED,
+        step,
+        reply,
+        &update,
+    );
+}
+
+// ---- related lists ----
+
+/// What one related list shows: from a `kn.related-list`'s props or a definition's
+/// `relatedLists` entry.
+struct Related {
+    collection: String,
+    field: String,
+    columns: Option<Vec<String>>,
+    sort: Option<(String, bool)>,
+    limit: u64,
+    title: Option<String>,
+}
+
+fn related_of(props: &Map<String, Value>) -> Option<Related> {
+    Some(Related {
+        collection: text_prop(props, "collection")?.to_owned(),
+        field: text_prop(props, "field")?.to_owned(),
+        columns: props.get("columns").and_then(Value::as_array).map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        }),
+        sort: text_prop(props, "sortField").map(|field| {
+            (
+                field.to_owned(),
+                text_prop(props, "sortDirection") == Some("desc"),
+            )
+        }),
+        limit: props
+            .get("limit")
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=200).contains(n))
+            .unwrap_or(DEFAULT_LIMIT),
+        title: text_prop(props, "title").map(str::to_owned),
+    })
+}
+
+fn default_related(schema: &Value) -> Vec<Related> {
+    schema["relatedLists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(Related {
+                collection: str_of(entry, "collection")?.to_owned(),
+                field: str_of(entry, "field")?.to_owned(),
+                columns: None,
+                sort: None,
+                limit: DEFAULT_LIMIT,
+                title: str_of(entry, "displayName").map(str::to_owned),
+            })
+        })
+        .collect()
+}
+
+fn readable(env: &Env<'_>, related: &Related) -> bool {
+    object_permission(env, &related.collection).read
+        && field_visibility(env, &related.collection, &related.field) != "HIDDEN"
+}
+
+fn shown_columns(schema: &Value, env: &Env<'_>, related: &Related) -> Vec<Value> {
+    list_columns(schema, env, related.columns.as_deref())
+        .into_iter()
+        .filter(|column| related.columns.is_some() || name_of(column) != related.field)
+        .cloned()
+        .collect()
+}
+
+/// Reads one related list's page (`node` holds it under `prefix`).
+fn related_read(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    prefix: &str,
+    related: &Related,
+    parent: &str,
+) {
+    if !readable(env, related) {
+        controller.set_local(io, node, &format!("{prefix}status"), Value::from("hidden"));
+        return;
+    }
+    let schema = match controller.collection_schema(io, node, &related.collection) {
+        Catalog::Pending => {
+            controller.set_local(io, node, &format!("{prefix}status"), Value::from("loading"));
+            return;
+        }
+        Catalog::Error(status) => {
+            let hidden = matches!(status, Some(403 | 404));
+            controller.set_local(
+                io,
+                node,
+                &format!("{prefix}status"),
+                Value::from(if hidden { "hidden" } else { "error" }),
+            );
+            controller.set_local(
+                io,
+                node,
+                &format!("{prefix}error"),
+                object([("status", status.map_or(Value::Null, Value::from))]),
+            );
+            return;
+        }
+        Catalog::Ready(schema) => schema,
+    };
+    let page = controller
+        .local(node, &format!("{prefix}page"))
+        .and_then(Value::as_u64)
+        .unwrap_or(1);
+    let mut query = vec![(format!("filter[{}][eq]", related.field), parent.to_owned())];
+    if let Some((field, desc)) = &related.sort
+        && is_sortable(crate::fields::field_named(&schema, field))
+    {
+        query.push((
+            "sort".to_owned(),
+            if *desc {
+                format!("-{field}")
+            } else {
+                field.clone()
+            },
+        ));
+    }
+    query.push(("page[number]".to_owned(), page.to_string()));
+    query.push(("page[size]".to_owned(), related.limit.to_string()));
+    // A self-reference may point to primary data, which JSON:API leaves out of `included`.
+    let include: Vec<String> = shown_columns(&schema, env, related)
+        .iter()
+        .filter(|column| {
+            str_of(&column["reference"], "target").is_some_and(|target| {
+                target != related.collection && object_permission(env, target).read
+            })
+        })
+        .map(|column| name_of(column).to_owned())
+        .take(MAX_INCLUDE)
+        .collect();
+    if !include.is_empty()
+        && controller.local(node, &format!("{prefix}plain")) != Some(&Value::Bool(true))
+    {
+        query.push(("include".to_owned(), include.join(",")));
+    }
+    if controller
+        .local(node, &format!("{prefix}rows"))
+        .is_none_or(Value::is_null)
+    {
+        controller.set_local(io, node, &format!("{prefix}status"), Value::from("loading"));
+    }
+    let path = format!("/api/{}", encode_component(&related.collection));
+    if !controller.block_http(
+        io,
+        node,
+        &format!("{prefix}rows"),
+        Request::get(path, query, REQUEST_TIMEOUT_MS),
+    ) {
+        controller.set_local(io, node, &format!("{prefix}status"), Value::from("error"));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn related_answer(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    prefix: &str,
+    related: &Related,
+    parent: &str,
+    reply: &Reply,
+) {
+    let plain = format!("{prefix}plain");
+    if record_write::include_refused(reply)
+        && controller.local(node, &plain) != Some(&Value::Bool(true))
+    {
+        controller.set_local(io, node, &plain, Value::Bool(true));
+        related_read(controller, io, env, node, prefix, related, parent);
+        return;
+    }
+    match reply.ok_body().filter(|body| body["data"].is_array()) {
+        Some(document) => {
+            let document = document.clone();
+            controller.set_local(io, node, &format!("{prefix}rows"), document);
+            controller.set_local(io, node, &format!("{prefix}status"), Value::from("ready"));
+        }
+        None => {
+            // The child answered that the caller may not have it: as without read permission.
+            let hidden = matches!(reply.error_status(), Some(403 | 404));
+            controller.set_local(
+                io,
+                node,
+                &format!("{prefix}status"),
+                Value::from(if hidden { "hidden" } else { "error" }),
+            );
+            controller.set_local(io, node, &format!("{prefix}error"), error_of(reply));
+        }
+    }
+}
+
+fn parent_id(controller: &Controller, detail: &str) -> Option<String> {
+    record_of(controller, detail).and_then(|record| str_of(&record, "id").map(str::to_owned))
+}
+
+/// The detail's default related lists, once its record is read.
+pub(crate) fn start_default_related(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    schema: &Value,
+) {
+    let Some(parent) = parent_id(controller, node) else {
+        return;
+    };
+    let defaults = if record_detail::has_body(controller, node) {
+        Vec::new()
+    } else {
+        default_related(schema)
+    };
+    for (index, related) in defaults.iter().enumerate() {
+        related_read(
+            controller,
+            io,
+            env,
+            node,
+            &format!("related:{index}:"),
+            related,
+            &parent,
+        );
+    }
+    // The related lists in the slots read once the record is known.
+    for block in controller.block_nodes() {
+        let is_related = controller
+            .node(&block)
+            .and_then(|definition| str_of(definition, "type"))
+            == Some(RELATED_KEY);
+        if is_related && detail_of(controller, &block).as_deref() == Some(node) {
+            let props = controller.block_props(&block).cloned().unwrap_or_default();
+            related_start(controller, io, env, &block, &props);
+        }
+    }
+}
+
+/// A `related:<i>:rows` answer of the detail's default lists.
+pub(crate) fn related_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) -> bool {
+    let Some(index) = step
+        .strip_prefix("related:")
+        .and_then(|rest| rest.strip_suffix(":rows"))
+        .and_then(|index| index.parse::<usize>().ok())
+    else {
+        return false;
+    };
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    let (Some((schema, _)), Some(parent)) = (
+        schema_types(controller, &props),
+        parent_id(controller, node),
+    ) else {
+        return true;
+    };
+    if let Some(related) = default_related(&schema).get(index) {
+        related_answer(
+            controller,
+            io,
+            env,
+            node,
+            &format!("related:{index}:"),
+            related,
+            &parent,
+            reply,
+        );
+    }
+    true
+}
+
+/// `relatedPage {list, number}` and `retryRelated {list}` of the detail's default lists.
+pub(crate) fn related_event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    name: &str,
+    payload: &Value,
+) -> bool {
+    if !matches!(name, "relatedPage" | "retryRelated") {
+        return false;
+    }
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    let (Some((schema, _)), Some(parent)) = (
+        schema_types(controller, &props),
+        parent_id(controller, node),
+    ) else {
+        return true;
+    };
+    let index = payload.get("list").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let Some(related) = default_related(&schema).into_iter().nth(index) else {
+        return true;
+    };
+    let prefix = format!("related:{index}:");
+    if name == "relatedPage" {
+        let Some(number) = payload
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)
+        else {
+            return true;
+        };
+        controller.set_local(io, node, &format!("{prefix}page"), Value::from(number));
+    }
+    related_read(controller, io, env, node, &prefix, &related, &parent);
+    true
+}
+
+fn related_model(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    prefix: &str,
+    related: &Related,
+    list_route: Option<&str>,
+) -> Value {
+    let status = controller
+        .local(node, &format!("{prefix}status"))
+        .and_then(Value::as_str)
+        .unwrap_or(if readable(env, related) {
+            "loading"
+        } else {
+            "hidden"
+        });
+    let mut model = object([("status", Value::from(status))]);
+    let Some(schema) = controller.schema_of(&related.collection).cloned() else {
+        return model;
+    };
+    let title = related
+        .title
+        .clone()
+        .unwrap_or_else(|| collection_label(&schema));
+    model["title"] = Value::from(title.clone());
+    match status {
+        "error" => {
+            model["error"] = controller
+                .local(node, &format!("{prefix}error"))
+                .cloned()
+                .unwrap_or_else(|| object([]));
+            return model;
+        }
+        "ready" => {}
+        _ => return model,
+    }
+    let document = controller
+        .local(node, &format!("{prefix}rows"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let records = document["data"].as_array().cloned().unwrap_or_default();
+    let shown = shown_columns(&schema, env, related);
+    let types = controller.known_field_types();
+    let references = crate::models::record_list::references_in(controller, node, &document);
+    let display = str_of(&schema, "displayField");
+    model["columns"] = Value::Array(
+        shown
+            .iter()
+            .map(|column| {
+                object([
+                    ("field", Value::from(name_of(column))),
+                    ("label", Value::from(field_label(column))),
+                ])
+            })
+            .collect(),
+    );
+    model["rows"] = Value::Array(
+        records
+            .iter()
+            .map(|record| {
+                let id = str_of(record, "id").unwrap_or_default();
+                let target = record_route(env, controller.area, &related.collection, id);
+                let cells: Vec<Value> = shown
+                    .iter()
+                    .enumerate()
+                    .map(|(position, column)| {
+                        if position == 0 && Some(name_of(column)) == display {
+                            object([("text", Value::from(display_value(record, Some(&schema))))])
+                        } else {
+                            field_display(
+                                env,
+                                controller.area,
+                                column,
+                                record,
+                                &types,
+                                &references,
+                                false,
+                                position != 0 || target.is_none(),
+                            )
+                        }
+                    })
+                    .collect();
+                object([
+                    ("key", Value::from(id)),
+                    ("link", target.unwrap_or(Value::Null)),
+                    ("cells", Value::Array(cells)),
+                ])
+            })
+            .collect(),
+    );
+    if records.is_empty() {
+        model["emptyText"] = Value::from(message(env, "blocks.related.empty", &[]));
+    }
+    let more = document["meta"]["page"]["totalPages"].as_u64().unwrap_or(1) > 1;
+    if more {
+        if let Some(pagination) = pagination_model(&document) {
+            model["pagination"] = pagination;
+        }
+        let target = link(
+            env,
+            list_route,
+            Map::from_iter([(
+                "collection".to_owned(),
+                Value::from(related.collection.as_str()),
+            )]),
+        );
+        if !target.is_null() {
+            model["more"] = object([
+                ("link", target),
+                (
+                    "label",
+                    Value::from(message(
+                        env,
+                        "blocks.related.all",
+                        &[("collection", Value::from(title))],
+                    )),
+                ),
+            ]);
+        }
+    }
+    model
+}
+
+/// The detail's default related lists' models.
+pub(crate) fn default_related_models(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    schema: &Value,
+) -> Vec<Value> {
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    let list = crate::models::record_list::route_name(&props, "list");
+    default_related(schema)
+        .iter()
+        .enumerate()
+        .filter(|(_, related)| readable(env, related))
+        .map(|(index, related)| {
+            let mut model = related_model(
+                controller,
+                env,
+                node,
+                &format!("related:{index}:"),
+                related,
+                list,
+            );
+            model["list"] = Value::from(index);
+            model
+        })
+        .collect()
+}
+
+/// A `kn.related-list` in the detail's slots.
+pub(crate) fn related_start(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    let (Some(related), Some(detail)) = (related_of(props), detail_of(controller, node)) else {
+        return;
+    };
+    if let Some(parent) = parent_id(controller, &detail) {
+        related_read(controller, io, env, node, "", &related, &parent);
+    }
+}
+
+pub(crate) fn related_list_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) {
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    let (Some(related), Some(detail)) = (related_of(&props), detail_of(controller, node)) else {
+        return;
+    };
+    match step {
+        "rows" => {
+            if let Some(parent) = parent_id(controller, &detail) {
+                related_answer(controller, io, env, node, "", &related, &parent, reply);
+            }
+        }
+        _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
+    }
+}
+
+pub(crate) fn related_list_event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    name: &str,
+    payload: &Value,
+) -> bool {
+    let (Some(related), Some(detail)) = (related_of(props), detail_of(controller, node)) else {
+        return false;
+    };
+    let Some(parent) = parent_id(controller, &detail) else {
+        return true;
+    };
+    match name {
+        "page" => {
+            let Some(number) = payload
+                .get("number")
+                .and_then(Value::as_u64)
+                .filter(|n| *n > 0)
+            else {
+                return true;
+            };
+            controller.set_local(io, node, "page", Value::from(number));
+        }
+        "retry" => {}
+        _ => return false,
+    }
+    related_read(controller, io, env, node, "", &related, &parent);
+    true
+}
+
+pub(crate) fn related_list_model(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Value {
+    let Some(detail) = detail_of(controller, node) else {
+        return object([("status", Value::from("hidden"))]);
+    };
+    let Some(related) = related_of(props) else {
+        return object([("status", Value::from("hidden"))]);
+    };
+    let detail_props = controller.block_props(&detail).cloned().unwrap_or_default();
+    related_model(
+        controller,
+        env,
+        node,
+        "",
+        &related,
+        crate::models::record_list::route_name(&detail_props, "list"),
+    )
+}
+
+/// A held child collection changed: the related list reads its page again.
+pub(crate) fn related_resume(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    if controller
+        .node(node)
+        .and_then(|definition| str_of(definition, "type"))
+        == Some(DETAIL_KEY)
+    {
+        let (Some((schema, _)), Some(parent)) = (
+            schema_types(controller, &props),
+            parent_id(controller, node),
+        ) else {
+            return;
+        };
+        for (index, related) in default_related(&schema).iter().enumerate() {
+            let prefix = format!("related:{index}:");
+            let loading = controller
+                .local(node, &format!("{prefix}status"))
+                .and_then(Value::as_str)
+                == Some("loading");
+            if loading && !controller.block_busy(node, &format!("{prefix}rows")) {
+                related_read(controller, io, env, node, &prefix, related, &parent);
+            }
+        }
+        return;
+    }
+    if !controller.block_busy(node, "rows") {
+        related_start(controller, io, env, node, &props);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collapsed_keeps_the_newest_last() {
+        let stored = serde_json::json!({"v/a": true, "v/b": "x", "v/c": false});
+        assert_eq!(
+            with_collapsed(&stored, "v/a", false),
+            serde_json::json!({"v/c": false, "v/a": false})
+        );
+    }
+}

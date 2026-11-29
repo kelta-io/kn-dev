@@ -553,29 +553,39 @@ pub(crate) fn answered(
             read_references(controller, io, env, node, &props);
         }
         DELETE_STEP => delete_answered(controller, io, env, node, &props, reply),
-        _ => {
-            if let Some(target) = step
-                .strip_prefix("refs:")
-                .and_then(|rest| rest.rsplit_once(':'))
-            {
-                let Some(rows) = reply.ok_body().and_then(|body| body["data"].as_array()) else {
-                    return;
-                };
-                let mut refs = local_map(controller, node, "refs");
-                let entry = refs
-                    .entry(target.0.to_owned())
-                    .or_insert_with(|| Value::Object(Map::new()));
-                if let Some(entry) = entry.as_object_mut() {
-                    for row in rows {
-                        if let Some(id) = str_of(row, "id") {
-                            entry.insert(id.to_owned(), row.clone());
-                        }
-                    }
-                }
-                controller.set_local(io, node, "refs", Value::Object(refs));
+        _ => refs_answered(controller, io, node, step, reply),
+    }
+}
+
+/// A `refs:<target>:<batch>` read's rows, kept by target and id.
+pub(crate) fn refs_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) {
+    let Some(target) = step
+        .strip_prefix("refs:")
+        .and_then(|rest| rest.rsplit_once(':'))
+    else {
+        return;
+    };
+    let Some(rows) = reply.ok_body().and_then(|body| body["data"].as_array()) else {
+        return;
+    };
+    let mut refs = local_map(controller, node, "refs");
+    let entry = refs
+        .entry(target.0.to_owned())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if let Some(entry) = entry.as_object_mut() {
+        for row in rows {
+            if let Some(id) = str_of(row, "id") {
+                entry.insert(id.to_owned(), row.clone());
             }
         }
     }
+    controller.set_local(io, node, "refs", Value::Object(refs));
 }
 
 /// The reference columns' targets not labelled by the server, read in batches by target
@@ -671,11 +681,16 @@ pub(crate) fn read_reference_targets(
 
 /// The labels of the references the page shows: the server's, the included rows', the reads'.
 pub(crate) fn references(controller: &Controller, node: &str) -> References {
-    let mut labels: References = BTreeMap::new();
     let document = controller
         .local(node, "list")
         .cloned()
         .unwrap_or(Value::Null);
+    references_in(controller, node, &document)
+}
+
+/// The labels of `document`'s references: its included rows', then the node's `refs` reads'.
+pub(crate) fn references_in(controller: &Controller, node: &str, document: &Value) -> References {
+    let mut labels: References = BTreeMap::new();
     for row in document["included"].as_array().into_iter().flatten() {
         let (Some(kind), Some(id)) = (str_of(row, "type"), str_of(row, "id")) else {
             continue;

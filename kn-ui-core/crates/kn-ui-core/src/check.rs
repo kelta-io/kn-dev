@@ -12,7 +12,7 @@ use crate::json::{is_binding, is_safe_integer, is_user_token, members};
 use crate::values::value_problem;
 
 /// A nesting no bounded view has, refused before a recursive walk could exhaust the stack.
-const MAX_WALK_DEPTH: usize = 256;
+pub(crate) const MAX_WALK_DEPTH: usize = 256;
 pub(crate) const MEASURES: [&str; 4] = ["sumOf", "avgOf", "minOf", "maxOf"];
 
 /// Whether a source runs with no consumer (`activation: control`).

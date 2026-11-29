@@ -7,13 +7,24 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
-use crate::models::{favorites, menu_tree, record_list, tree_block, upload_button};
+use crate::models::{
+    favorites, menu_tree, record_detail, record_list, record_page, tree_block, upload_button,
+};
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
 pub(crate) fn has_reads(key: &str) -> bool {
     matches!(
         key,
-        "kn.favorite-toggle" | "kn.menu-tree" | "kn.record-list" | "kn.tree" | "kn.upload-button"
+        "kn.favorite-toggle"
+            | "kn.menu-tree"
+            | "kn.record-list"
+            | "kn.tree"
+            | "kn.upload-button"
+            | "kn.record-detail"
+            | "kn.record-field"
+            | "kn.record-header"
+            | "kn.record-section"
+            | "kn.related-list"
     )
 }
 
@@ -31,6 +42,11 @@ pub(crate) fn block_model(
         "kn.record-list" => record_list::model(controller, node, props, env),
         "kn.tree" => tree_block::model(controller, node, props),
         "kn.upload-button" => upload_button::model(controller, node, props, env),
+        "kn.record-detail" => record_detail::model(controller, node, props, env),
+        "kn.record-field" => record_page::field_model(controller, node, props, env),
+        "kn.record-header" => record_page::header_model(controller, node, props, env),
+        "kn.record-section" => record_page::section_model(controller, node, props, env),
+        "kn.related-list" => record_page::related_list_model(controller, node, props, env),
         _ => Value::Null,
     }
 }
@@ -40,7 +56,12 @@ pub(crate) fn block_model(
 pub(crate) fn restarts(key: &str) -> bool {
     matches!(
         key,
-        "kn.favorite-toggle" | "kn.menu-tree" | "kn.record-list" | "kn.tree"
+        "kn.favorite-toggle"
+            | "kn.menu-tree"
+            | "kn.record-list"
+            | "kn.tree"
+            | "kn.record-detail"
+            | "kn.related-list"
     )
 }
 
@@ -58,6 +79,8 @@ pub(crate) fn start(
         "kn.menu-tree" => menu_tree::start(controller, io, node, props),
         "kn.record-list" => record_list::start(controller, io, env, node, props),
         "kn.tree" => tree_block::start(controller, io, env, node, props),
+        "kn.record-detail" => record_detail::start(controller, io, env, node, props),
+        "kn.related-list" => record_page::related_start(controller, io, env, node, props),
         _ => {}
     }
 }
@@ -78,6 +101,11 @@ pub(crate) fn answered(
         "kn.record-list" => record_list::answered(controller, io, env, node, step, reply),
         "kn.tree" => tree_block::answered(controller, io, env, node, step, reply),
         "kn.upload-button" => upload_button::answered(controller, io, env, node, step, reply),
+        "kn.record-detail" => record_detail::answered(controller, io, env, node, step, reply),
+        "kn.record-section" => record_page::section_answered(controller, io, node, step, reply),
+        "kn.related-list" => {
+            record_page::related_list_answered(controller, io, env, node, step, reply);
+        }
         _ => {}
     }
 }
@@ -90,9 +118,15 @@ pub(crate) fn resume(
     node: &str,
     key: &str,
 ) {
-    if key == "kn.record-list" {
-        let props = controller.block_props(node).cloned().unwrap_or_default();
-        record_list::resume(controller, io, env, node, &props);
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    match key {
+        "kn.record-list" => record_list::resume(controller, io, env, node, &props),
+        "kn.record-detail" => {
+            record_detail::resume(controller, io, env, node, &props);
+            record_page::related_resume(controller, io, env, node);
+        }
+        "kn.related-list" => record_page::related_resume(controller, io, env, node),
+        _ => {}
     }
 }
 
@@ -109,6 +143,8 @@ pub(crate) fn changed(
     match key {
         "kn.tree" => tree_block::changed(controller, io, env, node, collection, record),
         "kn.record-list" => record_list::changed(controller, io, env, node),
+        "kn.record-detail" => record_detail::changed(controller, io, env, node, record),
+        "kn.related-list" => record_page::related_resume(controller, io, env, node),
         _ => {}
     }
 }
@@ -162,6 +198,14 @@ pub(crate) fn event(
         "kn.record-list" => record_list::event(controller, io, env, node, props, name, payload),
         "kn.tree" => tree_block::event(controller, io, env, node, props, name, payload),
         "kn.upload-button" => upload_button::event(controller, io, env, node, props, name),
+        "kn.record-detail" => record_detail::event(controller, io, env, node, props, name, payload),
+        "kn.record-field" => {
+            record_page::field_event(controller, io, env, node, props, name, payload)
+        }
+        "kn.record-section" => record_page::section_event(controller, io, env, node, props, name),
+        "kn.related-list" => {
+            record_page::related_list_event(controller, io, env, node, props, name, payload)
+        }
         _ => false,
     }
 }
