@@ -1,11 +1,10 @@
 # 2.46 — The shared UI core: `kn-ui-core`, the render tree, patches and `ViewSession`
 
-> **Status:** 🟡 Spec reviewed (2026-11-28). §5 answered by Craig (2026-11-28): "Yes to all", each as
-> recommended (Q1 no fallback switch, Q2 the WASM budget of R56, Q3 the host's ICU, R33). Ready
-> for an implementer session (§7's three PRs). **Building:** §7 PR 1 (contracts and fixtures
-> against today's TS) merged; PR 2 (the Rust core) merged; PR 2b (the key models and the core-only
-> fixtures, §7 → What PR 2b recorded) merged; PR 3 (the web switch and the
-> deletion, §7 → What PR 3 recorded) implemented, awaiting Craig's review.
+> **Status:** ✅ Built: §7 PR 1 (#884), PR 2 (#886), PR 2b (#888) and PR 3 (#891), merged
+> 2026-11-28 and 2026-11-29. §5 answered by Craig (2026-11-28): "Yes to all", each as recommended
+> (Q1 no fallback switch, Q2 the WASM budget of R56, Q3 the host's ICU, R33). The unchanged
+> black-box suites `acceptance/ui-runtime` and `acceptance/ui` run at the next gate (C2, C6); the
+> open gaps are listed under §7 → What PR 3 recorded.
 > **Repos:** kn-dev (new `kn-ui-core/`, `kn-protocol/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`
 > as the first native consumer, `scripts/`, `monorepo/`, `.github/`) ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W3) ·
