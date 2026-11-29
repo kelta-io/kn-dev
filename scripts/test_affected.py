@@ -29,6 +29,7 @@ class AffectedTest(unittest.TestCase):
     def test_kn_db_affects_every_rust_group(self):
         res = affected.compute(["kn-sdk-rust/crates/kn-db/src/lib.rs"])
         self.assertFalse(res.everything)
+        # Every group but ui-core: the UI core is pure and never reaches kn-db (spec p2/46 R2).
         self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "observability", "mcp", "files", "kn"})
         self.assertIn("sdk", res.jobs)
         self.assertEqual(res.pnpm, set())
@@ -55,7 +56,7 @@ class AffectedTest(unittest.TestCase):
             with self.subTest(path=path):
                 res = affected.compute([path])
                 self.assertTrue(res.everything)
-                self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "observability", "mcp", "files", "kn"})
+                self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "observability", "mcp", "files", "ui-core", "kn"})
                 self.assertTrue(res.pnpm)
                 self.assertEqual(res.kept, {})
 
@@ -102,6 +103,27 @@ class AffectedTest(unittest.TestCase):
         self.assertIn("core-documents", res.rust)
         # Its WIT.
         self.assertIn("renderer", affected.compute(["kn-protocol/wit/kn-render/render.wit"]).jobs)
+
+    def test_a_kn_ui_core_change_runs_ui_core_ui_core_wasm_and_apple(self):
+        # Spec p2/46 R7: the crate's shard, the WASM job and the macOS job.
+        res = affected.compute(["kn-ui-core/crates/kn-ui-core/src/core.rs"])
+        self.assertFalse(res.everything)
+        self.assertTrue({"kn-ui-core", "kn-ui-core-wasm", "kn-ui-core-ffi"} <= res.rust)
+        self.assertTrue({"ui-core-wasm", "apple"} <= res.jobs)
+        self.assertIn("@kn/ui-core", affected.compute(["kn-sdk-web/packages/ui-core/src/driver.ts"]).pnpm)
+        res = affected.compute(["kn-ui-core/scripts/build-wasm.sh"])
+        self.assertIn("kn-ui-core-wasm", res.rust)
+        self.assertIn("ui-core-wasm", res.jobs)
+
+    def test_a_core_views_change_runs_ui_core(self):
+        res = affected.compute(["kn-core/crates/core-views/src/definition.rs"])
+        self.assertTrue({"kn-ui-core", "kn-ui-core-wasm", "kn-ui-core-ffi"} <= res.rust)
+
+    def test_a_render_fixture_change_runs_ui_core_wasm_and_apple(self):
+        res = affected.compute(["kn-protocol/ui/conformance/render/actions/navigate.json"])
+        self.assertFalse(res.everything)
+        self.assertIn("kn-ui-core", res.rust)
+        self.assertTrue({"protocol", "ui-core-wasm", "apple"} <= res.jobs)
 
     def test_the_apple_renderer_runs_its_own_job(self):
         # kn-apple is a Swift package and an Xcode project, outside both workspaces (spec p8/02 R61).

@@ -73,6 +73,7 @@ jobs:
       wasm_guests: ${{ steps.affected.outputs.job_wasm_guests }}
       renderer: ${{ steps.affected.outputs.job_renderer }}
       apple: ${{ steps.affected.outputs.job_apple }}
+      ui_core_wasm: ${{ steps.affected.outputs.job_ui_core_wasm }}
       images_matrix: ${{ steps.affected.outputs.images_matrix }}
       images: ${{ steps.affected.outputs.images }}
       images_kept: ${{ steps.affected.outputs.images_kept }}
@@ -282,7 +283,7 @@ jobs:
           fi
       - name: Tooling unit tests
         timeout-minutes: 3
-        run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py
+        run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py scripts/test_ui_core_deps.py
       # kn-apple's hygiene and source guard (spec p8/02 R3, R4, R7, R55, R63): no bundle id, team or
       # signing material in the repo, minimum OS 26, and no Swift file that decides data.
       - name: Apple hygiene
@@ -988,6 +989,72 @@ jobs:
           path: ${{ env.OUT }}/
           retention-days: 14
 
+  ui-core-wasm:
+    name: UI core WASM
+    needs: changes
+    # @kn/ui-core ships kn-ui-core as WASM (kn-dev spec p2/46 R4, R55, R56): this rebuilds it from
+    # kn-ui-core-wasm in the same commit with kn-ui-core/scripts/build-wasm.sh, checks the core's
+    # dependency graph (R2), replays every render fixture on the built files and checks the size
+    # budget (kn-ui-core/scripts/ui-core-wasm-proof.mjs), and fails unless they equal the committed
+    # kn-sdk-web/packages/ui-core/wasm/. The rebuilt files are kept as an artifact to commit.
+    if: >-
+      needs.changes.outputs.ui_core_wasm == 'true'
+      || contains(format('{0} ', needs.changes.outputs.rust_packages), '-p kn-ui-core-wasm ')
+      || contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter @kn/ui-core ')
+    runs-on: kelta-medium
+    timeout-minutes: 40
+    env:
+      OUT: ${{ github.workspace }}/target/ui-core-wasm
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      # No sccache: the artifact's bytes are compared.
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: wasm-bindgen@0.2.130
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - name: The core is pure (R2)
+        timeout-minutes: 5
+        run: python3 scripts/ui_core_deps.py
+      - name: Build the WASM
+        timeout-minutes: 20
+        run: kn-ui-core/scripts/build-wasm.sh "$OUT"
+      - name: Verify the built files (the render fixtures, the size budget)
+        timeout-minutes: 5
+        run: node kn-ui-core/scripts/ui-core-wasm-proof.mjs "$OUT" "$(git rev-parse HEAD)"
+      - name: They are the committed asset
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          committed=kn-sdk-web/packages/ui-core/wasm
+          bad=0
+          for f in kn_ui_core_wasm.d.ts kn_ui_core_wasm.js kn_ui_core_wasm_bg.wasm kn_ui_core_wasm_bg.wasm.d.ts; do
+            cmp -s "$OUT/$f" "$committed/$f" || { echo "::error::$committed/$f differs from the build."; bad=1; }
+          done
+          # sourceCommit names the commit a manifest was built at; everything else must agree.
+          if ! diff <(jq -S 'del(.sourceCommit)' "$OUT/manifest.json") <(jq -S 'del(.sourceCommit)' "$committed/manifest.json"); then
+            echo "::error::$committed/manifest.json differs from the build."; bad=1
+          fi
+          if [ "$bad" = 1 ]; then
+            echo "::error::Commit the rebuilt files: download the artifact ui-core-wasm-${GITHUB_SHA} into $committed/."
+          fi
+          exit $bad
+      - uses: actions/upload-artifact@v7
+        if: always()
+        timeout-minutes: 3
+        with:
+          name: ui-core-wasm-${{ github.sha }}
+          path: ${{ env.OUT }}/
+          retention-days: 14
+
   cli-binaries:
     name: CLI binaries
     needs: changes
@@ -1286,6 +1353,7 @@ jobs:
       - renderer
       - apple
       - formula-wasm
+      - ui-core-wasm
       - cli-binaries
       - stand-in
       - clock

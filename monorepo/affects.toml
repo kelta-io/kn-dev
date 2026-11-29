@@ -65,6 +65,28 @@ glob = [
 ]
 jobs = ["protocol", "tooling", "apple"]
 
+# The shared UI core (kn-dev spec p2/46 R7): its crates run their Rust shard through the Cargo
+# graph; any file under kn-ui-core/ also runs the WASM job (the committed build must still match)
+# and the macOS job (the core's native boundary). The render fixtures, the view corpus and the
+# date-range presets are data the core embeds from kn-protocol.
+[[path]]
+glob = ["kn-ui-core/**"]
+rust = ["kn-ui-core"]
+jobs = ["ui-core-wasm", "apple"]
+
+[[path]]
+glob = [
+  "kn-protocol/ui/conformance/render/**", "kn-protocol/schemas/ui/view-corpus.v1.json",
+  "kn-protocol/ui/date-range-presets.json", "kn-protocol/ui/conformance/date-range/**",
+]
+rust = ["kn-ui-core"]
+jobs = ["protocol", "ui-core-wasm", "apple"]
+
+# The core's dependency guard (R2): its tests in tooling, the guard itself in the WASM job.
+[[path]]
+glob = ["scripts/ui_core_deps.py", "scripts/test_ui_core_deps.py"]
+jobs = ["tooling", "ui-core-wasm"]
+
 # The apple renderer (spec p8/02 R61): its package, app and manifest run the macOS job; the
 # hygiene guard (scripts/apple_hygiene.py) runs in Guards on every PR.
 [[path]]
@@ -159,6 +181,11 @@ postgres = true
 nats = false
 [groups.mcp]
 area = "kn-mcp"
+partitions = 1
+postgres = false
+nats = false
+[groups.ui-core]
+area = "kn-ui-core"
 partitions = 1
 postgres = false
 nats = false
