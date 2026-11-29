@@ -49,7 +49,10 @@ struct Stand {
     func signedIn(now: @escaping @Sendable () -> Date = { Date() }) async throws -> WorkspaceAuth {
         let context = try await context()
         let auth = auth(context, now: now)
-        let signedIn = try await SignIn(context: context, transport: transport, keys: softwareKeys).run(with: FixtureBrowser(issuer: fixture))
+        // The same clock as the session: the token's expiry is stamped from it, so a slow run
+        // cannot move the deadline the test advances to.
+        let signedIn = try await SignIn(context: context, transport: transport, keys: softwareKeys, now: now)
+            .run(with: FixtureBrowser(issuer: fixture))
         try await auth.adopt(signedIn)
         return auth
     }
