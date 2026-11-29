@@ -25,8 +25,8 @@ export interface DriverOptions {
 }
 
 export interface Driver {
-  /** Hands one input to the core and carries out what it asks for. */
-  send(input: CoreInput): void;
+  /** Hands one input to the core and carries out what it asks for; answers the core's output. */
+  send(input: CoreInput): CoreOutput;
   /** Aborts every pending effect and stops answering. */
   dispose(): void;
 }
@@ -80,11 +80,12 @@ export function createDriver(options: DriverOptions): Driver {
     }
   }
 
-  function send(input: CoreInput): void {
-    if (disposed) return;
+  function send(input: CoreInput): CoreOutput {
+    if (disposed) return { patches: [], effects: [] } as unknown as CoreOutput;
     const output = JSON.parse(options.core.handle(JSON.stringify(input), now())) as CoreOutput;
     for (const patch of output.patches) options.onPatch(patch);
     for (const effect of output.effects) run(effect);
+    return output;
   }
 
   return {

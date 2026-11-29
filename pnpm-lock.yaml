@@ -192,6 +192,9 @@ importers:
       '@kn/ui':
         specifier: workspace:*
         version: link:../ui
+      '@kn/ui-core':
+        specifier: workspace:*
+        version: link:../ui-core
 
   kn-sdk-web/packages/extension:
     dependencies:
@@ -308,6 +311,9 @@ importers:
       '@kn/ui':
         specifier: workspace:*
         version: link:../kn-sdk-web/packages/ui
+      '@kn/ui-core':
+        specifier: workspace:*
+        version: link:../kn-sdk-web/packages/ui-core
       '@tanstack/react-query':
         specifier: 5.104.5
         version: 5.104.5(@types/react@19.2.18)(react@19.2.9)

@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadUiCore } from './index.ts';
+import { TreeStore } from './store.ts';
+import type { RenderPatch } from './types.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // kn-protocol `ui/conformance/render/` through the symlink (monorepo/symlinks.txt), so the mirror's export has it.
@@ -39,12 +41,25 @@ describe('render fixtures on the committed WASM', () => {
     it(path.relative(corpus, file), async () => {
       const fixture = JSON.parse(readFileSync(file, 'utf8')) as Fixture;
       const core = await loadUiCore(fixture.catalog, fixture.manifest, fixture.context, bytes);
+      const stores = new Map<string, TreeStore>();
       for (const [index, step] of fixture.steps.entries()) {
         const output = JSON.parse(core.handle(JSON.stringify(step.input), step.now));
         expect(output, `step ${index} (${step.note ?? ''})`).toEqual({
           patches: step.expect.patches,
           effects: step.expect.effects,
         });
+        // The store's tree, built from the patches alone, is the core's own (R31).
+        for (const patch of output.patches as RenderPatch[]) {
+          let store = stores.get(patch.session);
+          if (store === undefined) {
+            store = new TreeStore(patch.session);
+            stores.set(patch.session, store);
+          }
+          store.apply(patch);
+          expect(store.tree(), `step ${index}: the store's tree of ${patch.session}`).toEqual(
+            JSON.parse(core.tree(patch.session) as string),
+          );
+        }
       }
       core.free?.();
     });

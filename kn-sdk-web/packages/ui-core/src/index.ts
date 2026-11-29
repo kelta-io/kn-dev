@@ -17,6 +17,8 @@ export {
   uploadAllowed,
 } from './host/index.ts';
 export { type CoreLocale, type FormatSpec, formatSpec, intlLocale, pluralOf } from './locale.ts';
+export { CoreRuntime, type CoreRuntimeOptions, type OpenOptions, type OpenTarget } from './runtime.ts';
+export { type NodeRecord, TreeStore } from './store.ts';
 export type {
   AnswerResult,
   CoreEffect,

@@ -61,32 +61,32 @@ export type TableRole = 'section' | 'row' | 'cell';
 /** What a table part expects of its children. */
 export type TableContext = 'table' | 'rows' | 'cells' | null;
 
-export interface ViewComponentProps {
+/**
+ * What a block gets from the shared core's render tree (kn-dev spec p2/46 R24–R30): everything
+ * it shows is decided there. A block draws `props` and `model` and reports what the user did
+ * through `dispatch`; it reads nothing and decides nothing itself.
+ */
+export interface ViewComponentProps<Model = Readonly<Record<string, unknown>>> {
   /** The node's `view-node-<id>`; a table part carries it itself, since no wrapper fits a table. */
   readonly testId: string;
   /** The node's id. */
   readonly nodeId: string;
-  /** Tenant, view and node id, for what a browser keeps per node. */
-  readonly storageKey: string;
-  /**
-   * `<view>/<node>`: the node's key in a user preference (`ui.layout.collapsed`, kn-dev spec
-   * ops/ui-portability R20). Given to the blocks that keep one (`kn.record-section`).
-   */
-  readonly prefKey?: string | undefined;
-  /**
-   * The children of the slots a block decides from, as data (R18): `kn.record-section`'s
-   * `children` and `kn.record-detail`'s `rail`. Only those blocks get it.
-   */
-  readonly contents?: Readonly<Record<string, readonly SectionChild[]>> | undefined;
-  /** Resolved and checked against the component's schema. */
+  /** Resolved and checked against the component's schema (R24). */
   readonly props: Readonly<Record<string, unknown>>;
-  /** The rendered children of each slot the node fills. */
+  /** The key's derived data, `render-models/<key>.v1` (R25); absent for a key with none. */
+  readonly model?: Model | undefined;
+  /** The drawn children of each slot the node fills. */
   readonly slots: Readonly<Record<string, ReactNode>>;
-  /** Handlers of the events the node wires. */
+  /** The child ids of each slot, for a block that places its children itself. */
+  readonly slotIds: Readonly<Record<string, readonly string[]>>;
+  /** Handlers of the events the node wires, without a payload. */
   readonly on: Readonly<Record<string, () => void>>;
+  /** Sends one event of this node to the core (R29): a widget's interaction, with its payload. */
+  readonly dispatch: (name: string, payload?: unknown) => void;
   /** An action of this node is running: a second activation does nothing. */
   readonly pending: boolean;
-  readonly form: RecordFormControls;
+  /** The core's accessibility of the node (R28). */
+  readonly a11y?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export interface ViewRegistryEntry extends ViewComponentContract {
@@ -94,12 +94,6 @@ export interface ViewRegistryEntry extends ViewComponentContract {
   readonly bundle: 'setup' | null;
   readonly role?: TableRole;
   readonly children?: TableContext;
-  /**
-   * Props passed as written, bindings unresolved: the block reads them through the source port,
-   * so a failure there stays inside the block (kn-dev spec p2/43 R26: a comparison that fails
-   * hides only the delta).
-   */
-  readonly deferred?: readonly string[];
   readonly Component: ComponentType<ViewComponentProps>;
 }
 
@@ -110,7 +104,7 @@ const as = <T,>(value: unknown): T => value as T;
 const IMPLEMENTATIONS: Readonly<
   Record<
     string,
-    Pick<ViewRegistryEntry, 'Component'> & Partial<Pick<ViewRegistryEntry, 'role' | 'children' | 'deferred'>>
+    Pick<ViewRegistryEntry, 'Component'> & Partial<Pick<ViewRegistryEntry, 'role' | 'children'>>
   >
 > = {
   'kn.page': { Component: ({ slots }) => <Page>{slots.children}</Page> },

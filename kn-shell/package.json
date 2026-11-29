@@ -24,6 +24,7 @@
     "@kn/sdk": "workspace:*",
     "@kn/shell-api": "workspace:*",
     "@kn/ui": "workspace:*",
+    "@kn/ui-core": "workspace:*",
     "@tanstack/react-query": "5.104.5",
     "@xyflow/react": "12.12.0",
     "oauth4webapi": "3.8.8",
