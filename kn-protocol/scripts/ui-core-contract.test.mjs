@@ -20,7 +20,7 @@ const RENDER = 'ui/conformance/render'
 // Rust core (spec p2/46 §7 PR 2), as `runners: ["core"]` fixtures. PR 2 empties this list.
 const READY_WITH_THE_CORE = new Set([
   'kn.record-control', 'kn.record-detail',
-  'kn.record-field', 'kn.record-form', 'kn.record-header', 'kn.record-input', 'kn.record-list',
+  'kn.record-field', 'kn.record-form', 'kn.record-header', 'kn.record-input',
   'kn.record-section', 'kn.related-list',
 ])
 

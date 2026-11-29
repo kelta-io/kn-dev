@@ -7,13 +7,13 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
-use crate::models::{favorites, menu_tree, tree_block, upload_button};
+use crate::models::{favorites, menu_tree, record_list, tree_block, upload_button};
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
 pub(crate) fn has_reads(key: &str) -> bool {
     matches!(
         key,
-        "kn.favorite-toggle" | "kn.menu-tree" | "kn.tree" | "kn.upload-button"
+        "kn.favorite-toggle" | "kn.menu-tree" | "kn.record-list" | "kn.tree" | "kn.upload-button"
     )
 }
 
@@ -28,6 +28,7 @@ pub(crate) fn block_model(
     match key {
         "kn.favorite-toggle" => favorites::model(controller, node, props, env),
         "kn.menu-tree" => menu_tree::model(controller, node),
+        "kn.record-list" => record_list::model(controller, node, props, env),
         "kn.tree" => tree_block::model(controller, node, props),
         "kn.upload-button" => upload_button::model(controller, node, props, env),
         _ => Value::Null,
@@ -37,7 +38,10 @@ pub(crate) fn block_model(
 /// Whether a block reads again from the start when its props change, or on `$retry` after its
 /// read failed: the blocks whose reads its props name.
 pub(crate) fn restarts(key: &str) -> bool {
-    matches!(key, "kn.favorite-toggle" | "kn.menu-tree" | "kn.tree")
+    matches!(
+        key,
+        "kn.favorite-toggle" | "kn.menu-tree" | "kn.record-list" | "kn.tree"
+    )
 }
 
 /// A newly shown block's first reads.
@@ -52,6 +56,7 @@ pub(crate) fn start(
     match key {
         "kn.favorite-toggle" => favorites::start(controller, io, env, node, props),
         "kn.menu-tree" => menu_tree::start(controller, io, node, props),
+        "kn.record-list" => record_list::start(controller, io, env, node, props),
         "kn.tree" => tree_block::start(controller, io, env, node, props),
         _ => {}
     }
@@ -70,6 +75,7 @@ pub(crate) fn answered(
     match key {
         "kn.favorite-toggle" => favorites::answered(controller, io, env, node, step, reply),
         "kn.menu-tree" => menu_tree::answered(controller, io, env, node, step, reply),
+        "kn.record-list" => record_list::answered(controller, io, env, node, step, reply),
         "kn.tree" => tree_block::answered(controller, io, env, node, step, reply),
         "kn.upload-button" => upload_button::answered(controller, io, env, node, step, reply),
         _ => {}
@@ -84,7 +90,10 @@ pub(crate) fn resume(
     node: &str,
     key: &str,
 ) {
-    let _ = (controller, io, env, node, key);
+    if key == "kn.record-list" {
+        let props = controller.block_props(node).cloned().unwrap_or_default();
+        record_list::resume(controller, io, env, node, &props);
+    }
 }
 
 /// A collection the block holds changed (R40).
@@ -97,8 +106,10 @@ pub(crate) fn changed(
     collection: &str,
     record: Option<&str>,
 ) {
-    if key == "kn.tree" {
-        tree_block::changed(controller, io, env, node, collection, record);
+    match key {
+        "kn.tree" => tree_block::changed(controller, io, env, node, collection, record),
+        "kn.record-list" => record_list::changed(controller, io, env, node),
+        _ => {}
     }
 }
 
@@ -111,8 +122,10 @@ pub(crate) fn fired(
     key: &str,
     step: &str,
 ) {
-    if key == "kn.tree" {
-        tree_block::fired(controller, io, env, node, step);
+    match key {
+        "kn.tree" => tree_block::fired(controller, io, env, node, step),
+        "kn.record-list" => record_list::fired(controller, io, env, node, step),
+        _ => {}
     }
 }
 
@@ -146,6 +159,7 @@ pub(crate) fn event(
     match key {
         "kn.favorite-toggle" => favorites::event(controller, io, env, node, props, name),
         "kn.menu-tree" => menu_tree::event(controller, io, node, props, name, payload),
+        "kn.record-list" => record_list::event(controller, io, env, node, props, name, payload),
         "kn.tree" => tree_block::event(controller, io, env, node, props, name, payload),
         "kn.upload-button" => upload_button::event(controller, io, env, node, props, name),
         _ => false,

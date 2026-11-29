@@ -29,7 +29,7 @@ pub(crate) struct Reference {
 /// Target collection → id → its reference.
 pub(crate) type References = BTreeMap<String, BTreeMap<String, Reference>>;
 
-fn message(env: &Env<'_>, key: &str, values: &[(&str, Value)]) -> String {
+pub(crate) fn message(env: &Env<'_>, key: &str, values: &[(&str, Value)]) -> String {
     let values: Map<String, Value> = values
         .iter()
         .map(|(name, value)| ((*name).to_owned(), value.clone()))
@@ -236,7 +236,8 @@ pub(crate) fn field_display(
         ]);
     }
     let number = |spec: Value| format_value(&value, Some(&spec), env.time_zone, env.locale);
-    let two = serde_json::json!({"kind": "currency", "digits": 2});
+    // `TWO_DECIMALS`: exactly two fractional digits.
+    let two = serde_json::json!({"kind": "number", "digits": 2, "style": "fixed"});
     match formatter_of(field, types) {
         "picklist" | "multi_picklist" => {
             let options = field["picklist"]["values"].as_array();
@@ -308,19 +309,16 @@ pub(crate) fn field_display(
                         .and_then(Value::as_str)
                 })
                 .filter(|code| !code.is_empty());
-            let mut spec = two;
-            if let Some(code) = code {
-                spec["currency"] = Value::from(code);
-            }
-            let shown = number(spec);
-            // A code the core cannot format (not three letters): the amount and the code.
+            // A three-letter code is the locale's currency format; another code is the amount and
+            // the code as written; none is the amount alone.
             match code {
-                Some(code)
-                    if !(code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic())) =>
-                {
-                    text(format!("{shown} {code}"))
+                Some(code) if code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic()) => {
+                    text(number(
+                        serde_json::json!({"kind": "currency", "currency": code, "digits": 2}),
+                    ))
                 }
-                _ => text(shown),
+                Some(code) => text(format!("{} {code}", number(two))),
+                None => text(number(two)),
             }
         }
         "percent" => {

@@ -1632,6 +1632,34 @@ impl Controller {
         self.changed(io);
     }
 
+    /// A catalog's state as last read, without asking for it.
+    pub(crate) fn catalog_status(&self, key: &str) -> Option<&Catalog> {
+        self.catalogs.get(key).map(|read| &read.status)
+    }
+
+    /// A collection's definition when it has been read.
+    pub(crate) fn schema_of(&self, name: &str) -> Option<&Value> {
+        match self.catalog_status(&format!("collection:{name}")) {
+            Some(Catalog::Ready(schema)) => Some(schema),
+            _ => None,
+        }
+    }
+
+    /// The field types as read so far; a failed read is an empty catalog.
+    pub(crate) fn known_field_types(&self) -> crate::fields::FieldTypes {
+        match self.catalog_status("field-types") {
+            Some(Catalog::Ready(rows)) => {
+                crate::fields::field_types_of(rows.as_array().map_or(&[], Vec::as_slice))
+            }
+            _ => crate::fields::FieldTypes::new(),
+        }
+    }
+
+    /// The session's route parameters.
+    pub(crate) fn route_params(&self) -> &Map<String, Value> {
+        &self.route
+    }
+
     /// A failed catalog is read again on the next ask (a block's `$retry`).
     pub(crate) fn forget_failed_catalogs(&mut self) {
         self.catalogs

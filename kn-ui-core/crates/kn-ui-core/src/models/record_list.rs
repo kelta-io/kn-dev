@@ -1,0 +1,1550 @@
+//! `kn.record-list` without `views` (kn-dev spec p1/11 → Record list, p2/46 R25; the port of
+//! `RecordList.tsx`'s `RecordListBody`): a collection's records with server-side search, the
+//! route's filters, one sort level, pages, row links and the delete confirmation. Its fixed
+//! filters go with every read; one that cannot be sent shows `misconfigured` and reads nothing. A
+//! `{"$user": "id"}` value with nobody signed in shows the list empty and reads nothing. It holds
+//! its collection on the socket (R40), so a change reads the page again.
+//!
+//! Kept per node (`Controller::local`): `phase`, `search`, `filterState`, `filterInput`,
+//! `filterText`, `sort`, `page`, `fixed`, `list`, `listStatus`, `listError`, `refs`, `deleting`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+
+use crate::controller::{Catalog, Controller, Env, encode_component};
+use crate::display::{Reference, References, field_display, message};
+use crate::egress::{Request, route_listed};
+use crate::fields::{
+    collection_label, display_value, field_label, field_named, field_value, fields_of,
+    is_queryable, is_sortable, list_columns, name_of, object_permission, operand_of,
+    readable_fields, renderer_of,
+};
+use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
+use crate::json::{object, str_of};
+use crate::query::{
+    Criteria, QueryField, criteria_json, criteria_of, filter_pairs, fixed_criteria,
+    is_filter_operator, route_filters, user_filters,
+};
+
+/// The delay before a filter's typed text is applied (`TextFilter`'s 300 ms).
+const FILTER_DELAY_MS: u64 = 300;
+const LIST_STEP: &str = "list";
+const DELETE_STEP: &str = "delete";
+
+fn collection_of(props: &Map<String, Value>) -> Option<&str> {
+    props
+        .get("collection")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+}
+
+fn strings(value: Option<&Value>) -> Option<Vec<String>> {
+    value.and_then(Value::as_array).map(|items| {
+        items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
+/// `columnLayout`'s fields, else `columns`.
+fn column_names(props: &Map<String, Value>) -> Option<Vec<String>> {
+    match props.get("columnLayout").and_then(Value::as_array) {
+        Some(layout) => Some(
+            layout
+                .iter()
+                .filter_map(|column| str_of(column, "field"))
+                .map(str::to_owned)
+                .collect(),
+        ),
+        None => strings(props.get("columns")),
+    }
+}
+
+fn filters_of(props: &Map<String, Value>) -> &[Value] {
+    props
+        .get("filters")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+fn local_map(controller: &Controller, node: &str, name: &str) -> Map<String, Value> {
+    controller
+        .local(node, name)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn phase<'a>(controller: &'a Controller, node: &str) -> &'a str {
+    controller
+        .local(node, "phase")
+        .and_then(Value::as_str)
+        .unwrap_or("loading")
+}
+
+pub(crate) fn start(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    controller.forget_failed_catalogs();
+    let Some(collection) = collection_of(props).map(str::to_owned) else {
+        controller.set_local(io, node, "phase", Value::from("misconfigured"));
+        return;
+    };
+    controller.hold_collections(io, node, BTreeSet::from([collection.clone()]));
+    controller.set_local(io, node, "page", Value::from(1));
+    let sort = props
+        .get("defaultSort")
+        .and_then(Value::as_str)
+        .map_or(Value::Null, |text| match text.strip_prefix('-') {
+            Some(field) => object([("field", Value::from(field)), ("desc", Value::Bool(true))]),
+            None => object([("field", Value::from(text)), ("desc", Value::Bool(false))]),
+        });
+    controller.set_local(io, node, "sort", sort);
+    let mut state = Map::new();
+    for filter in filters_of(props) {
+        let field = str_of(filter, "field").unwrap_or_default().to_owned();
+        let value = match str_of(filter, "control") {
+            Some("toggle") => Value::Bool(false),
+            Some("select") => filter["options"][0]
+                .get("value")
+                .cloned()
+                .unwrap_or_else(|| Value::from("")),
+            _ => Value::from(""),
+        };
+        state.insert(field, value);
+    }
+    controller.set_local(io, node, "filterState", Value::Object(state));
+    resume(controller, io, env, node, props);
+}
+
+/// The fixed filters with the route's and the user's values; `None` when one needs a user and
+/// nobody is signed in.
+fn fixed_filters(
+    controller: &Controller,
+    env: &Env<'_>,
+    props: &Map<String, Value>,
+) -> Option<Vec<Value>> {
+    let filters = props
+        .get("fixedFilters")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let params = Value::Object(controller.route_params().clone());
+    let routed = route_filters(filters, Some(&params));
+    let user = env
+        .manifest
+        .get("principal")
+        .and_then(|principal| str_of(principal, "id"));
+    user_filters(routed, user)
+}
+
+/// The related columns (`relationship.field` on a to-one reference): path → (relationship, target
+/// collection, the target's field). `None` while a target's definition is read.
+fn related_columns(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    schema: &Value,
+    columns: Option<&[String]>,
+) -> Option<BTreeMap<String, (String, String, Value)>> {
+    let mut found = BTreeMap::new();
+    let mut waiting = false;
+    for path in columns.unwrap_or_default() {
+        let parts: Vec<&str> = path.split('.').collect();
+        let [relationship, field] = parts[..] else {
+            continue;
+        };
+        if relationship.is_empty() || field.is_empty() {
+            continue;
+        }
+        let target = readable_fields(schema, env)
+            .into_iter()
+            .find(|each| name_of(each) == relationship)
+            .and_then(|each| each.get("reference"))
+            .and_then(|reference| str_of(reference, "target"))
+            .map(str::to_owned);
+        let Some(target) = target else { continue };
+        if !object_permission(env, &target).read {
+            continue;
+        }
+        match controller.collection_schema(io, node, &target) {
+            Catalog::Pending => waiting = true,
+            Catalog::Error(_) => {}
+            Catalog::Ready(target_schema) => {
+                let column = readable_fields(&target_schema, env)
+                    .into_iter()
+                    .find(|each| name_of(each) == field && each.get("reference").is_none())
+                    .cloned();
+                if let Some(column) = column {
+                    found.insert(path.clone(), (relationship.to_owned(), target, column));
+                }
+            }
+        }
+    }
+    (!waiting).then_some(found)
+}
+
+/// Once the definition and the field types are read: the fixed filters checked, then the first
+/// page. A block waiting on a catalog comes back here.
+pub(crate) fn resume(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    if phase(controller, node) != "loading" {
+        return;
+    }
+    let Some(collection) = collection_of(props).map(str::to_owned) else {
+        return;
+    };
+    let Some(fixed) = fixed_filters(controller, env, props) else {
+        controller.set_local(io, node, "phase", Value::from("noUser"));
+        return;
+    };
+    let schema = controller.collection_schema(io, node, &collection);
+    let types = controller.field_types(io, node);
+    let schema = match schema {
+        Catalog::Pending => return,
+        Catalog::Error(status) => {
+            controller.set_local(
+                io,
+                node,
+                "schemaError",
+                status.map_or(Value::Null, Value::from),
+            );
+            controller.set_local(io, node, "phase", Value::from("error"));
+            return;
+        }
+        Catalog::Ready(schema) => schema,
+    };
+    if types.is_none() {
+        return;
+    }
+    let columns = column_names(props);
+    if related_columns(controller, io, env, node, &schema, columns.as_deref()).is_none() {
+        return;
+    }
+    let fields: Vec<QueryField> = fields_of(&schema)
+        .iter()
+        .filter_map(QueryField::from_json)
+        .collect();
+    let Some(criteria) = fixed_criteria(&fixed, &fields) else {
+        controller.set_local(io, node, "phase", Value::from("misconfigured"));
+        return;
+    };
+    controller.set_local(io, node, "fixed", criteria_json(&criteria));
+    controller.set_local(io, node, "phase", Value::from("ready"));
+    read(controller, io, env, node, props);
+}
+
+/// The search of the list: the display field by `icontains` when it is text, `id` by `eq`
+/// without a display field, else none.
+fn search_of(schema: &Value, types: &crate::fields::FieldTypes) -> Option<(String, &'static str)> {
+    match str_of(schema, "displayField") {
+        None => Some(("id".to_owned(), "eq")),
+        Some(name) => {
+            let field = field_named(schema, name)?;
+            (is_queryable(Some(field), Some("icontains"))
+                && matches!(renderer_of(field, types), "text" | "textarea"))
+            .then(|| (name.to_owned(), "icontains"))
+        }
+    }
+}
+
+/// A JSON array of strings, as `string-array` operands are typed.
+fn string_array(text: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    value
+        .as_array()?
+        .iter()
+        .all(Value::is_string)
+        .then_some(value)
+}
+
+fn merge(criteria: &mut Criteria, field: &str, operator: &str, value: Value) {
+    match criteria.iter_mut().find(|(name, _)| name == field) {
+        Some((_, operations)) => match operations.iter_mut().find(|(name, _)| name == operator) {
+            Some((_, current)) => *current = value,
+            None => operations.push((operator.to_owned(), value)),
+        },
+        None => criteria.push((field.to_owned(), vec![(operator.to_owned(), value)])),
+    }
+}
+
+/// The criteria of the filters' current values (`filterCriteria`).
+fn filter_criteria(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    schema: &Value,
+) -> Criteria {
+    let state = local_map(controller, node, "filterState");
+    let text = local_map(controller, node, "filterText");
+    let mut found: Criteria = Vec::new();
+    for filter in filters_of(props) {
+        let (Some(name), Some(operator)) = (str_of(filter, "field"), str_of(filter, "op")) else {
+            continue;
+        };
+        let field = field_named(schema, name);
+        if !is_filter_operator(operator) || !is_queryable(field, Some(operator)) {
+            continue;
+        }
+        let value = match str_of(filter, "control") {
+            Some("text") => text
+                .get(name)
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(Value::from),
+            Some("select") => filter["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|option| option.get("value") == state.get(name))
+                .and_then(|option| option.get("filterValue"))
+                .cloned(),
+            Some("toggle") => (state.get(name) != Some(&Value::Bool(true)))
+                .then(|| filter.get("whenOff").cloned())
+                .flatten(),
+            _ => None,
+        };
+        let Some(value) = value else { continue };
+        let shown = match &value {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        if operand_of(field, operator) == Some("string-array") {
+            if let Some(parsed) = string_array(&shown) {
+                merge(&mut found, name, operator, parsed);
+            }
+            continue;
+        }
+        if operator == "in" {
+            let mut items: Vec<Value> = found
+                .iter()
+                .find(|(each, _)| each == name)
+                .and_then(|(_, operations)| operations.iter().find(|(op, _)| op == "in"))
+                .and_then(|(_, value)| value.as_array().cloned())
+                .unwrap_or_default();
+            items.extend(
+                shown
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|item| !item.is_empty())
+                    .map(Value::from),
+            );
+            merge(&mut found, name, operator, Value::Array(items));
+        } else {
+            merge(&mut found, name, operator, value);
+        }
+    }
+    found
+}
+
+/// The page's read: search, the filters, then the fixed filters (which win), one sort, the page.
+fn read(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    let Some(collection) = collection_of(props).map(str::to_owned) else {
+        return;
+    };
+    let Some(schema) = controller.schema_of(&collection).cloned() else {
+        return;
+    };
+    let types = controller.known_field_types();
+    let mut criteria: Criteria = Vec::new();
+    let search = controller
+        .local(node, "search")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if let (Some((field, operator)), false) = (search_of(&schema, &types), search.is_empty()) {
+        merge(&mut criteria, &field, operator, Value::from(search));
+    }
+    let fixed = criteria_of(controller.local(node, "fixed"));
+    for (field, operations) in filter_criteria(controller, node, props, &schema)
+        .into_iter()
+        .chain(fixed)
+    {
+        for (operator, value) in operations {
+            merge(&mut criteria, &field, &operator, value);
+        }
+    }
+    let Some(mut query) = filter_pairs(&criteria) else {
+        controller.set_local(io, node, "phase", Value::from("misconfigured"));
+        return;
+    };
+    let columns = column_names(props);
+    let related =
+        related_columns(controller, io, env, node, &schema, columns.as_deref()).unwrap_or_default();
+    if let Some(sort) = controller
+        .local(node, "sort")
+        .filter(|sort| sort.is_object())
+    {
+        let name = str_of(sort, "field").unwrap_or_default();
+        let field = related
+            .get(name)
+            .map(|(_, _, field)| field)
+            .or_else(|| field_named(&schema, name));
+        if is_sortable(field) {
+            let desc = sort["desc"] == Value::Bool(true);
+            query.push((
+                "sort".to_owned(),
+                if desc {
+                    format!("-{name}")
+                } else {
+                    name.to_owned()
+                },
+            ));
+        }
+    }
+    let page = controller
+        .local(node, "page")
+        .and_then(Value::as_u64)
+        .unwrap_or(1);
+    query.push(("page[number]".to_owned(), page.to_string()));
+    let include: BTreeSet<&str> = related
+        .values()
+        .map(|(relationship, _, _)| relationship.as_str())
+        .collect();
+    if !include.is_empty() {
+        query.push((
+            "include".to_owned(),
+            include.into_iter().collect::<Vec<_>>().join(","),
+        ));
+    }
+    if controller.local(node, "list").is_none() {
+        controller.set_local(io, node, "listStatus", Value::from("loading"));
+    }
+    controller.set_local(io, node, "fetching", Value::Bool(true));
+    let path = format!("/api/{}", encode_component(&collection));
+    if !controller.block_http(
+        io,
+        node,
+        LIST_STEP,
+        Request::get(path, query, REQUEST_TIMEOUT_MS),
+    ) {
+        controller.set_local(io, node, "fetching", Value::Bool(false));
+        controller.set_local(io, node, "listStatus", Value::from("error"));
+    }
+}
+
+/// An error answer's parts the renderer shows: its status, code, detail and request id.
+fn error_of(reply: &Reply) -> Value {
+    match reply {
+        Reply::Answer { status, body, .. } => {
+            let first = body
+                .as_ref()
+                .and_then(|body| body.get("errors"))
+                .and_then(|errors| errors.get(0))
+                .cloned()
+                .unwrap_or(Value::Null);
+            object([
+                ("status", Value::from(*status)),
+                ("code", first.get("code").cloned().unwrap_or(Value::Null)),
+                (
+                    "detail",
+                    first.get("detail").cloned().unwrap_or(Value::Null),
+                ),
+                (
+                    "requestId",
+                    first
+                        .get("meta")
+                        .and_then(|meta| meta.get("requestId"))
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                ),
+            ])
+        }
+        Reply::Failed(failure) => object([(
+            "kind",
+            Value::from(match failure {
+                crate::io::Failure::Timeout => "timeout",
+                _ => "network",
+            }),
+        )]),
+    }
+}
+
+/// Whether an error is `busy` (`classifyError`): a timeout, the network, or a `503`.
+fn busy(error: &Value) -> bool {
+    error.get("kind").is_some() || error["status"] == 503
+}
+
+pub(crate) fn answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) {
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    match step {
+        LIST_STEP => {
+            controller.set_local(io, node, "fetching", Value::Bool(false));
+            let Some(document) = reply
+                .ok_body()
+                .filter(|body| body["data"].is_array())
+                .cloned()
+            else {
+                controller.set_local(io, node, "listError", error_of(reply));
+                controller.set_local(io, node, "listStatus", Value::from("error"));
+                return;
+            };
+            let pages = document["meta"]["page"]["totalPages"].as_u64().unwrap_or(0);
+            let page = controller
+                .local(node, "page")
+                .and_then(Value::as_u64)
+                .unwrap_or(1);
+            controller.set_local(io, node, "list", document);
+            controller.set_local(io, node, "listStatus", Value::from("ready"));
+            // A page past the end (after a delete) moves back to the last page.
+            if pages > 0 && page > pages {
+                controller.set_local(io, node, "page", Value::from(pages));
+                read(controller, io, env, node, &props);
+                return;
+            }
+            read_references(controller, io, env, node, &props);
+        }
+        DELETE_STEP => delete_answered(controller, io, env, node, &props, reply),
+        _ => {
+            if let Some(target) = step
+                .strip_prefix("refs:")
+                .and_then(|rest| rest.rsplit_once(':'))
+            {
+                let Some(rows) = reply.ok_body().and_then(|body| body["data"].as_array()) else {
+                    return;
+                };
+                let mut refs = local_map(controller, node, "refs");
+                let entry = refs
+                    .entry(target.0.to_owned())
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(entry) = entry.as_object_mut() {
+                    for row in rows {
+                        if let Some(id) = str_of(row, "id") {
+                            entry.insert(id.to_owned(), row.clone());
+                        }
+                    }
+                }
+                controller.set_local(io, node, "refs", Value::Object(refs));
+            }
+        }
+    }
+}
+
+/// The reference columns' targets not labelled by the server, read in batches by target
+/// collection (`useReferenceLabels`): `filter[id][in]`, one page of the batch's size.
+fn read_references(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    let Some(collection) = collection_of(props) else {
+        return;
+    };
+    let Some(schema) = controller.schema_of(collection).cloned() else {
+        return;
+    };
+    let document = controller
+        .local(node, "list")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let records = document["data"].as_array().map_or(&[][..], Vec::as_slice);
+    let included = document["included"].as_array();
+    let columns = column_names(props);
+    let known = local_map(controller, node, "refs");
+    let mut targets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for field in list_columns(&schema, env, columns.as_deref()) {
+        if field.get("reference").is_none() {
+            continue;
+        }
+        for record in records {
+            let Some((target, id)) = crate::display::linkage_of(field, record) else {
+                continue;
+            };
+            let in_included = included.is_some_and(|rows| {
+                rows.iter().any(|row| {
+                    str_of(row, "type") == Some(&target) && str_of(row, "id") == Some(&id)
+                })
+            });
+            if crate::display::projected_label(field, record).is_some()
+                || in_included
+                || known.get(&target).and_then(|ids| ids.get(&id)).is_some()
+            {
+                continue;
+            }
+            targets.entry(target).or_default().insert(id);
+        }
+    }
+    // The included rows a label needs the definition of.
+    for row in included.into_iter().flatten() {
+        if row["meta"]["displayLabel"].is_null() {
+            if let Some(kind) = str_of(row, "type") {
+                let _ = controller.collection_schema(io, node, kind);
+            }
+        }
+    }
+    let size = records.len().max(1);
+    for (target, ids) in targets {
+        let _ = controller.collection_schema(io, node, &target);
+        let ids: Vec<String> = ids.into_iter().collect();
+        for (index, batch) in ids.chunks(size).enumerate() {
+            let query = vec![
+                ("filter[id][in]".to_owned(), batch.join(",")),
+                ("page[number]".to_owned(), "1".to_owned()),
+                ("page[size]".to_owned(), batch.len().to_string()),
+            ];
+            let path = format!("/api/{}", encode_component(&target));
+            let step = format!("refs:{target}:{index}");
+            let _ = controller.block_http(
+                io,
+                node,
+                &step,
+                Request::get(path, query, REQUEST_TIMEOUT_MS),
+            );
+        }
+    }
+}
+
+/// The labels of the references the page shows: the server's, the included rows', the reads'.
+fn references(controller: &Controller, node: &str) -> References {
+    let mut labels: References = BTreeMap::new();
+    let document = controller
+        .local(node, "list")
+        .cloned()
+        .unwrap_or(Value::Null);
+    for row in document["included"].as_array().into_iter().flatten() {
+        let (Some(kind), Some(id)) = (str_of(row, "type"), str_of(row, "id")) else {
+            continue;
+        };
+        let label = match row["meta"]["displayLabel"].as_str() {
+            Some(label) => label.to_owned(),
+            None => display_value(row, controller.schema_of(kind)),
+        };
+        labels.entry(kind.to_owned()).or_default().insert(
+            id.to_owned(),
+            Reference {
+                label,
+                collection: kind.to_owned(),
+                id: id.to_owned(),
+                label_only: false,
+            },
+        );
+    }
+    for (target, rows) in local_map(controller, node, "refs") {
+        let schema = controller.schema_of(&target);
+        for (id, row) in rows.as_object().into_iter().flatten() {
+            labels.entry(target.clone()).or_default().insert(
+                id.clone(),
+                Reference {
+                    label: display_value(row, schema),
+                    collection: target.clone(),
+                    id: id.clone(),
+                    label_only: false,
+                },
+            );
+        }
+    }
+    labels
+}
+
+/// A row's link parameters (`rowLinkParams`): `collection` and `id`, then each `rowParams` entry
+/// from a field of the row; an unset field fills `''`.
+fn link_params(collection: &str, record: &Value, row_params: Option<&Value>) -> Map<String, Value> {
+    let id = str_of(record, "id").unwrap_or_default();
+    let mut params = Map::from_iter([
+        ("collection".to_owned(), Value::from(collection)),
+        ("id".to_owned(), Value::from(id)),
+    ]);
+    for (param, field) in row_params.and_then(Value::as_object).into_iter().flatten() {
+        let Some(field) = field.as_str() else {
+            continue;
+        };
+        let own = field_value(record, field)
+            .or_else(|| record["relationships"][field]["data"].get("id"))
+            .filter(|value| !value.is_null());
+        let value = match own {
+            None if field == "id" => Value::from(id),
+            None => Value::from(""),
+            Some(Value::String(text)) => Value::from(text.clone()),
+            Some(other) => Value::from(other.to_string()),
+        };
+        params.insert(param.clone(), value);
+    }
+    params
+}
+
+fn route_name<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+    props
+        .get("routes")
+        .and_then(|routes| routes.get(name))
+        .and_then(Value::as_str)
+}
+
+fn link(env: &Env<'_>, route: Option<&str>, params: Map<String, Value>) -> Value {
+    match route.filter(|route| route_listed(env.manifest, route)) {
+        Some(route) => object([
+            ("route", Value::from(route)),
+            ("params", Value::Object(params)),
+        ]),
+        None => Value::Null,
+    }
+}
+
+struct Allowed {
+    create: bool,
+    edit: bool,
+    delete: bool,
+}
+
+fn allowed(env: &Env<'_>, props: &Map<String, Value>, schema: &Value, collection: &str) -> Allowed {
+    let permission = object_permission(env, collection);
+    let writable = schema.get("readOnly") != Some(&Value::Bool(true));
+    let actions = strings(props.get("rowActions")).unwrap_or_default();
+    Allowed {
+        create: writable && permission.create && route_name(props, "new").is_some(),
+        edit: writable
+            && permission.edit
+            && actions.iter().any(|action| action == "edit")
+            && route_name(props, "edit").is_some(),
+        delete: writable && permission.delete && actions.iter().any(|action| action == "delete"),
+    }
+}
+
+fn records_of(controller: &Controller, node: &str) -> Vec<Value> {
+    controller
+        .local(node, "list")
+        .and_then(|list| list["data"].as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The model (`render-models/kn.record-list.v1`).
+pub(crate) fn model(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Value {
+    let collection = collection_of(props).unwrap_or_default();
+    let schema = controller.schema_of(collection);
+    let label = schema.map(collection_label).unwrap_or_default();
+    let title = props
+        .get("title")
+        .and_then(Value::as_str)
+        .map_or_else(|| label.clone(), str::to_owned);
+    let status = phase(controller, node);
+    let mut model = object([
+        ("status", Value::from(status)),
+        ("title", Value::from(title.clone())),
+    ]);
+    let text = |key: &str| Value::from(message(env, key, &[]));
+    match status {
+        "loading" => {
+            model["loadingText"] = text("blocks.list.loading");
+            return model;
+        }
+        "noUser" => {
+            model["emptyText"] = text("blocks.list.empty");
+            return model;
+        }
+        "misconfigured" => {
+            model["errorText"] = text("blocks.list.misconfigured");
+            return model;
+        }
+        "error" => {
+            model["error"] = object([(
+                "status",
+                controller
+                    .local(node, "schemaError")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            )]);
+            return model;
+        }
+        _ => {}
+    }
+    let Some(schema) = schema else {
+        return model;
+    };
+    let types = controller.known_field_types();
+    let permitted = allowed(env, props, schema, collection);
+    model["create"] = if permitted.create {
+        let target = link(
+            env,
+            route_name(props, "new"),
+            Map::from_iter([("collection".to_owned(), Value::from(collection))]),
+        );
+        if target.is_null() {
+            Value::Null
+        } else {
+            object([("link", target), ("label", text("blocks.list.new"))])
+        }
+    } else {
+        Value::Null
+    };
+    model["search"] = match search_of(schema, &types) {
+        Some(_) => object([
+            (
+                "label",
+                Value::from(message(
+                    env,
+                    "blocks.list.search",
+                    &[("collection", Value::from(label.clone()))],
+                )),
+            ),
+            ("placeholder", text("blocks.list.searchPlaceholder")),
+            (
+                "text",
+                controller
+                    .local(node, "search")
+                    .cloned()
+                    .unwrap_or_else(|| Value::from("")),
+            ),
+        ]),
+        None => Value::Null,
+    };
+    let state = local_map(controller, node, "filterState");
+    let input = local_map(controller, node, "filterInput");
+    model["filters"] = Value::Array(
+        filters_of(props)
+            .iter()
+            .filter(|filter| {
+                is_queryable(
+                    field_named(schema, str_of(filter, "field").unwrap_or_default()),
+                    str_of(filter, "op"),
+                )
+            })
+            .map(|filter| {
+                let name = str_of(filter, "field").unwrap_or_default();
+                let typed = input.get(name).and_then(Value::as_str).unwrap_or_default();
+                let takes_array = operand_of(
+                    field_named(schema, name),
+                    str_of(filter, "op").unwrap_or_default(),
+                ) == Some("string-array");
+                let invalid =
+                    takes_array && !typed.trim().is_empty() && string_array(typed.trim()).is_none();
+                let options: Vec<Value> = filter["options"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|option| {
+                        object([
+                            ("value", option.get("value").cloned().unwrap_or(Value::Null)),
+                            ("label", option.get("label").cloned().unwrap_or(Value::Null)),
+                        ])
+                    })
+                    .collect();
+                object([
+                    ("field", Value::from(name)),
+                    (
+                        "control",
+                        filter.get("control").cloned().unwrap_or(Value::Null),
+                    ),
+                    ("label", filter.get("label").cloned().unwrap_or(Value::Null)),
+                    ("options", Value::Array(options)),
+                    (
+                        "value",
+                        state.get(name).cloned().unwrap_or_else(|| Value::from("")),
+                    ),
+                    ("text", Value::from(typed)),
+                    (
+                        "error",
+                        if invalid {
+                            text("blocks.filter.stringArray")
+                        } else {
+                            Value::Null
+                        },
+                    ),
+                ])
+            })
+            .collect(),
+    );
+    model["filtersLabel"] = text("blocks.list.filters");
+    let list_status = controller
+        .local(node, "listStatus")
+        .and_then(Value::as_str)
+        .unwrap_or("loading");
+    model["list"] = object([
+        ("status", Value::from(list_status)),
+        (
+            "fetching",
+            Value::Bool(controller.local(node, "fetching") == Some(&Value::Bool(true))),
+        ),
+        (
+            "error",
+            if list_status == "error" {
+                controller
+                    .local(node, "listError")
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            } else {
+                Value::Null
+            },
+        ),
+    ]);
+    if list_status != "ready" {
+        return model;
+    }
+    let records = records_of(controller, node);
+    let filtered = !controller
+        .local(node, "search")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .is_empty()
+        || !filter_criteria(controller, node, props, schema).is_empty();
+    if records.is_empty() {
+        model["emptyText"] = text(if filtered {
+            "blocks.list.emptyFiltered"
+        } else {
+            "blocks.list.empty"
+        });
+    }
+    let columns = column_names(props);
+    let headings: BTreeMap<String, String> = props
+        .get("columnLayout")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|column| {
+            Some((
+                str_of(column, "field")?.to_owned(),
+                str_of(column, "label")?.to_owned(),
+            ))
+        })
+        .collect();
+    let direct = list_columns(schema, env, columns.as_deref());
+    let related = related_known(controller, env, schema, columns.as_deref());
+    // `(name, field, related relationship)` in the columns' order.
+    let shown: Vec<(String, Value, Option<String>)> = match &columns {
+        Some(columns) if !related.is_empty() => columns
+            .iter()
+            .flat_map(|name| match related.get(name) {
+                Some((relationship, field)) => {
+                    vec![(name.clone(), field.clone(), Some(relationship.clone()))]
+                }
+                None => direct
+                    .iter()
+                    .filter(|field| name_of(field) == name)
+                    .map(|field| (name.clone(), (*field).clone(), None))
+                    .collect(),
+            })
+            .collect(),
+        _ => direct
+            .iter()
+            .map(|field| (name_of(field).to_owned(), (*field).clone(), None))
+            .collect(),
+    };
+    let sort = controller
+        .local(node, "sort")
+        .cloned()
+        .unwrap_or(Value::Null);
+    model["columns"] = Value::Array(
+        shown
+            .iter()
+            .map(|(name, field, _)| {
+                let direction = if str_of(&sort, "field") == Some(name) {
+                    Value::from(if sort["desc"] == Value::Bool(true) {
+                        "desc"
+                    } else {
+                        "asc"
+                    })
+                } else {
+                    Value::Null
+                };
+                object([
+                    ("field", Value::from(name.clone())),
+                    (
+                        "label",
+                        Value::from(
+                            headings
+                                .get(name)
+                                .cloned()
+                                .unwrap_or_else(|| field_label(field)),
+                        ),
+                    ),
+                    ("sortable", Value::Bool(is_sortable(Some(field)))),
+                    ("sort", direction),
+                ])
+            })
+            .collect(),
+    );
+    let references = references(controller, node);
+    let document = controller
+        .local(node, "list")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let included: BTreeMap<(String, String), &Value> = document["included"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some((
+                (
+                    str_of(row, "type")?.to_owned(),
+                    str_of(row, "id")?.to_owned(),
+                ),
+                row,
+            ))
+        })
+        .collect();
+    let detail = route_name(props, "detail");
+    let row_params = props.get("rowParams");
+    model["rows"] = Value::Array(
+        records
+            .iter()
+            .map(|record| {
+                let params = link_params(collection, record, row_params);
+                let name = display_value(record, Some(schema));
+                let cells: Vec<Value> = shown
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (_, field, relationship))| match relationship {
+                        None => field_display(
+                            env,
+                            controller.area,
+                            field,
+                            record,
+                            &types,
+                            &references,
+                            false,
+                            index != 0,
+                        ),
+                        Some(relationship) => {
+                            let linkage = &record["relationships"][relationship]["data"];
+                            let source = match (str_of(linkage, "type"), str_of(linkage, "id")) {
+                                (Some(kind), Some(id)) => {
+                                    included.get(&(kind.to_owned(), id.to_owned())).copied()
+                                }
+                                _ => None,
+                            };
+                            let row = source
+                                .cloned()
+                                .unwrap_or_else(|| object([("attributes", object([]))]));
+                            field_display(
+                                env,
+                                controller.area,
+                                field,
+                                &row,
+                                &types,
+                                &references,
+                                false,
+                                index != 0,
+                            )
+                        }
+                    })
+                    .collect();
+                let mut row = object([
+                    ("key", record.get("id").cloned().unwrap_or(Value::Null)),
+                    ("link", link(env, detail, params.clone())),
+                    ("cells", Value::Array(cells)),
+                ]);
+                if permitted.edit {
+                    let target = link(env, route_name(props, "edit"), params);
+                    if !target.is_null() {
+                        row["edit"] = object([
+                            ("link", target),
+                            (
+                                "label",
+                                Value::from(message(
+                                    env,
+                                    "blocks.list.edit",
+                                    &[("name", Value::from(name.clone()))],
+                                )),
+                            ),
+                        ]);
+                    }
+                }
+                if permitted.delete {
+                    row["delete"] = object([(
+                        "label",
+                        Value::from(message(
+                            env,
+                            "blocks.list.delete",
+                            &[("name", Value::from(name))],
+                        )),
+                    )]);
+                }
+                row
+            })
+            .collect(),
+    );
+    if permitted.edit || permitted.delete {
+        model["actionsLabel"] = text("blocks.list.actions");
+    }
+    let page = &document["meta"]["page"];
+    if page.is_object() {
+        model["pagination"] = object([
+            ("page", page.get("number").cloned().unwrap_or(Value::Null)),
+            (
+                "pages",
+                page.get("totalPages").cloned().unwrap_or(Value::Null),
+            ),
+            ("total", page.get("total").cloned().unwrap_or(Value::Null)),
+            (
+                "clampedSize",
+                if page["clamped"] == Value::Bool(true) {
+                    page.get("size").cloned().unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                },
+            ),
+        ]);
+    }
+    if let Some(deleting) = controller
+        .local(node, "deleting")
+        .filter(|value| value.is_object())
+    {
+        let cascade = str_of(deleting, "stage") == Some("cascade");
+        let error = &deleting["error"];
+        model["deleting"] = object([
+            ("key", deleting.get("id").cloned().unwrap_or(Value::Null)),
+            (
+                "stage",
+                deleting.get("stage").cloned().unwrap_or(Value::Null),
+            ),
+            (
+                "title",
+                text(if cascade {
+                    "blocks.delete.cascadeTitle"
+                } else {
+                    "blocks.delete.title"
+                }),
+            ),
+            (
+                "description",
+                if cascade {
+                    Value::from(message(
+                        env,
+                        "blocks.delete.cascade",
+                        &[(
+                            "count",
+                            deleting.get("count").cloned().unwrap_or(Value::from(0)),
+                        )],
+                    ))
+                } else {
+                    text("blocks.delete.description")
+                },
+            ),
+            ("confirmLabel", text("blocks.delete.confirm")),
+            (
+                "busy",
+                Value::Bool(controller.block_busy(node, DELETE_STEP)),
+            ),
+            (
+                "error",
+                if error.is_object() {
+                    object([
+                        (
+                            "title",
+                            text(if busy(error) {
+                                "blocks.error.busy"
+                            } else {
+                                "blocks.error.title"
+                            }),
+                        ),
+                        (
+                            "detail",
+                            error.get("detail").cloned().unwrap_or(Value::Null),
+                        ),
+                        (
+                            "requestId",
+                            error.get("requestId").cloned().unwrap_or(Value::Null),
+                        ),
+                    ])
+                } else {
+                    Value::Null
+                },
+            ),
+        ]);
+    }
+    model
+}
+
+/// The related columns whose target definitions are read: path → (relationship, field).
+fn related_known(
+    controller: &Controller,
+    env: &Env<'_>,
+    schema: &Value,
+    columns: Option<&[String]>,
+) -> BTreeMap<String, (String, Value)> {
+    let mut found = BTreeMap::new();
+    for path in columns.unwrap_or_default() {
+        let parts: Vec<&str> = path.split('.').collect();
+        let [relationship, field] = parts[..] else {
+            continue;
+        };
+        let target = readable_fields(schema, env)
+            .into_iter()
+            .find(|each| name_of(each) == relationship)
+            .and_then(|each| each.get("reference"))
+            .and_then(|reference| str_of(reference, "target"));
+        let Some(target) = target.filter(|target| object_permission(env, target).read) else {
+            continue;
+        };
+        let Some(target_schema) = controller.schema_of(target) else {
+            continue;
+        };
+        if let Some(column) = readable_fields(target_schema, env)
+            .into_iter()
+            .find(|each| name_of(each) == field && each.get("reference").is_none())
+        {
+            found.insert(path.clone(), (relationship.to_owned(), column.clone()));
+        }
+    }
+    found
+}
+
+/// The record a row's event names by `key`.
+fn record_by_key(controller: &Controller, node: &str, payload: &Value) -> Option<Value> {
+    let key = payload.get("key")?.as_str()?;
+    records_of(controller, node)
+        .into_iter()
+        .find(|record| str_of(record, "id") == Some(key))
+}
+
+fn first_page(controller: &mut Controller, io: &mut Io, node: &str) {
+    controller.set_local(io, node, "page", Value::from(1));
+}
+
+/// Events: `search {text}`, `filter {field, value}`, `filterText {field, text}`, `sort {field}`,
+/// `page {number}`, `open {key}`, `delete {key}`, `confirmDelete`, `cancelDelete`, `retryList`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    name: &str,
+    payload: &Value,
+) -> bool {
+    let ready = phase(controller, node) == "ready";
+    match name {
+        "search" => {
+            if !ready {
+                return true;
+            }
+            let text = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            controller.set_local(io, node, "search", Value::from(text));
+            first_page(controller, io, node);
+            read(controller, io, env, node, props);
+        }
+        "filter" => {
+            let Some(field) = payload.get("field").and_then(Value::as_str) else {
+                return true;
+            };
+            if !ready {
+                return true;
+            }
+            let mut state = local_map(controller, node, "filterState");
+            state.insert(
+                field.to_owned(),
+                payload.get("value").cloned().unwrap_or(Value::Null),
+            );
+            controller.set_local(io, node, "filterState", Value::Object(state));
+            first_page(controller, io, node);
+            read(controller, io, env, node, props);
+        }
+        "filterText" => {
+            let Some(field) = payload.get("field").and_then(Value::as_str) else {
+                return true;
+            };
+            if !ready {
+                return true;
+            }
+            let typed = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let mut input = local_map(controller, node, "filterInput");
+            input.insert(field.to_owned(), Value::from(typed));
+            controller.set_local(io, node, "filterInput", Value::Object(input));
+            let step = format!("filter:{field}");
+            controller.block_cancel(io, node, &step);
+            let schema = collection_of(props)
+                .and_then(|name| controller.schema_of(name))
+                .cloned();
+            let operator = filters_of(props)
+                .iter()
+                .find(|filter| str_of(filter, "field") == Some(field))
+                .and_then(|filter| str_of(filter, "op"))
+                .unwrap_or_default();
+            let takes_array = schema.as_ref().is_some_and(|schema| {
+                operand_of(field_named(schema, field), operator) == Some("string-array")
+            });
+            let trimmed = typed.trim();
+            let invalid = takes_array && !trimmed.is_empty() && string_array(trimmed).is_none();
+            let applied = local_map(controller, node, "filterText");
+            if invalid
+                || applied
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    == trimmed
+            {
+                return true;
+            }
+            controller.block_timer(io, node, &step, FILTER_DELAY_MS);
+        }
+        "sort" => {
+            let Some(field) = payload.get("field").and_then(Value::as_str) else {
+                return true;
+            };
+            if !ready {
+                return true;
+            }
+            let current = controller
+                .local(node, "sort")
+                .cloned()
+                .unwrap_or(Value::Null);
+            let desc =
+                str_of(&current, "field") == Some(field) && current["desc"] != Value::Bool(true);
+            controller.set_local(
+                io,
+                node,
+                "sort",
+                object([("field", Value::from(field)), ("desc", Value::Bool(desc))]),
+            );
+            first_page(controller, io, node);
+            read(controller, io, env, node, props);
+        }
+        "page" => {
+            let Some(number) = payload
+                .get("number")
+                .and_then(Value::as_u64)
+                .filter(|n| *n > 0)
+            else {
+                return true;
+            };
+            if !ready {
+                return true;
+            }
+            controller.set_local(io, node, "page", Value::from(number));
+            read(controller, io, env, node, props);
+        }
+        "open" => {
+            let (Some(record), Some(route)) = (
+                record_by_key(controller, node, payload),
+                route_name(props, "detail"),
+            ) else {
+                return true;
+            };
+            let collection = collection_of(props).unwrap_or_default();
+            let params = link_params(collection, &record, props.get("rowParams"));
+            io.navigate(env.manifest, route, params, false);
+        }
+        "delete" => {
+            let Some(record) = record_by_key(controller, node, payload) else {
+                return true;
+            };
+            let collection = collection_of(props).unwrap_or_default();
+            let Some(schema) = controller.schema_of(collection) else {
+                return true;
+            };
+            if !allowed(env, props, schema, collection).delete {
+                return true;
+            }
+            controller.set_local(
+                io,
+                node,
+                "deleting",
+                object([
+                    ("id", record.get("id").cloned().unwrap_or(Value::Null)),
+                    ("stage", Value::from("confirm")),
+                ]),
+            );
+        }
+        "confirmDelete" => {
+            let Some(deleting) = controller
+                .local(node, "deleting")
+                .filter(|value| value.is_object())
+                .cloned()
+            else {
+                return true;
+            };
+            if controller.block_busy(node, DELETE_STEP) {
+                return true;
+            }
+            let collection = collection_of(props).unwrap_or_default();
+            let id = str_of(&deleting, "id").unwrap_or_default();
+            let mut kept = deleting.clone();
+            kept["error"] = Value::Null;
+            controller.set_local(io, node, "deleting", kept);
+            let mut request = Request::get(
+                format!(
+                    "/api/{}/{}",
+                    encode_component(collection),
+                    encode_component(id)
+                ),
+                if str_of(&deleting, "stage") == Some("cascade") {
+                    vec![("confirmDestructive".to_owned(), "true".to_owned())]
+                } else {
+                    Vec::new()
+                },
+                REQUEST_TIMEOUT_MS,
+            );
+            request.method = "DELETE";
+            if !controller.block_http(io, node, DELETE_STEP, request) {
+                let mut failed = deleting;
+                failed["error"] = object([("kind", Value::from("network"))]);
+                controller.set_local(io, node, "deleting", failed);
+            }
+        }
+        "cancelDelete" => {
+            controller.block_cancel(io, node, DELETE_STEP);
+            controller.set_local(io, node, "deleting", Value::Null);
+        }
+        "retryList" => {
+            if ready {
+                read(controller, io, env, node, props);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn delete_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    reply: &Reply,
+) {
+    let Some(deleting) = controller
+        .local(node, "deleting")
+        .filter(|value| value.is_object())
+        .cloned()
+    else {
+        return;
+    };
+    if reply.ok_body().is_some() {
+        controller.set_local(io, node, "deleting", Value::Null);
+        io.push(object([
+            ("kind", Value::from("toast")),
+            ("severity", Value::from("success")),
+            ("text", Value::from(message(env, "blocks.delete.done", &[]))),
+        ]));
+        read(controller, io, env, node, props);
+        return;
+    }
+    let error = error_of(reply);
+    let code = str_of(&error, "code");
+    if error["status"] == 409
+        && code == Some("CONFIRMATION_REQUIRED")
+        && str_of(&deleting, "stage") == Some("confirm")
+    {
+        let count = match reply {
+            Reply::Answer {
+                body: Some(body), ..
+            } => body["errors"][0]["meta"]["records"].as_u64().unwrap_or(0),
+            _ => 0,
+        };
+        let mut next = deleting;
+        next["stage"] = Value::from("cascade");
+        next["count"] = Value::from(count);
+        controller.set_local(io, node, "deleting", next);
+        return;
+    }
+    if error["status"] == 403 && code == Some("READ_ONLY_COLLECTION") {
+        controller.set_local(io, node, "deleting", Value::Null);
+        let text = str_of(&error, "detail")
+            .map(str::to_owned)
+            .unwrap_or_else(|| message(env, "blocks.error.title", &[]));
+        io.push(object([
+            ("kind", Value::from("toast")),
+            ("severity", Value::from("danger")),
+            ("text", Value::from(text)),
+        ]));
+        return;
+    }
+    let mut failed = deleting;
+    failed["error"] = error;
+    controller.set_local(io, node, "deleting", failed);
+}
+
+/// A filter's typed text, applied after its delay.
+pub(crate) fn fired(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    step: &str,
+) {
+    let Some(field) = step.strip_prefix("filter:") else {
+        return;
+    };
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    let typed = local_map(controller, node, "filterInput")
+        .get(field)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let mut applied = local_map(controller, node, "filterText");
+    applied.insert(field.to_owned(), Value::from(typed));
+    controller.set_local(io, node, "filterText", Value::Object(applied));
+    controller.set_local(io, node, "page", Value::from(1));
+    read(controller, io, env, node, &props);
+}
+
+/// The held collection changed: the page is read again (realtime, R40).
+pub(crate) fn changed(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+    if phase(controller, node) != "ready" {
+        return;
+    }
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    read(controller, io, env, node, &props);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_params_fill_from_attributes_relationships_and_the_id() {
+        let record = serde_json::json!({
+            "id": "r1",
+            "attributes": {"code": 7, "empty": null},
+            "relationships": {"parent": {"data": {"type": "things", "id": "p9"}}}
+        });
+        let params = link_params(
+            "items",
+            &record,
+            Some(
+                &serde_json::json!({"code": "code", "parent": "parent", "self": "id", "gone": "empty"}),
+            ),
+        );
+        assert_eq!(
+            Value::Object(params),
+            serde_json::json!({"collection": "items", "id": "r1", "code": "7", "parent": "p9", "self": "r1", "gone": ""})
+        );
+    }
+
+    #[test]
+    fn a_string_array_operand_is_json_strings_only() {
+        assert!(string_array("[\"a,b\", \"ü\"]").is_some());
+        assert!(string_array("[1]").is_none());
+        assert!(string_array("a,b").is_none());
+    }
+}

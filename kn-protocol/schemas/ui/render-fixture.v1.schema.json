@@ -46,7 +46,28 @@
       "additionalProperties": false,
       "description": "The parts of the UI manifest and message catalog the fixture uses.",
       "properties": {
-        "messages": { "type": "object", "additionalProperties": { "type": "string" } },
+        "messages": {
+          "type": "object",
+          "description": "`ui-messages` texts by key; a plural message is one text per CLDR category the host's `plural` names (`other` required).",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["other"],
+                "additionalProperties": false,
+                "properties": {
+                  "zero": { "type": "string" },
+                  "one": { "type": "string" },
+                  "two": { "type": "string" },
+                  "few": { "type": "string" },
+                  "many": { "type": "string" },
+                  "other": { "type": "string" }
+                }
+              }
+            ]
+          }
+        },
         "moduleRoutes": { "type": "array", "items": { "type": "object" } },
         "routes": { "type": "array", "items": { "type": "object" } },
         "principal": {

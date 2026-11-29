@@ -1,0 +1,482 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json",
+  "title": "kn.record-list render model v1",
+  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete.",
+  "type": "object",
+  "required": [
+    "status",
+    "title"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "link": {
+      "type": "object",
+      "required": [
+        "route",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "A destination as `{route, params}` (R44): a route the manifest lists."
+    },
+    "display": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "How one value shows: `text`, and `href` (phone, email, an http(s)/ftp url), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty`, `multiline` (textarea), `code` (json).",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string"
+        },
+        "link": {
+          "$ref": "#/$defs/link"
+        },
+        "unavailable": {
+          "type": "string"
+        },
+        "richText": {
+          "type": "object"
+        },
+        "error": {
+          "type": "string"
+        },
+        "empty": {
+          "const": true
+        },
+        "multiline": {
+          "const": true
+        },
+        "code": {
+          "const": true
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "description": "A failed read: an answer's `status`, `code`, `detail`, `requestId`, or `kind` (`network`, `timeout`) without one.",
+      "properties": {
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "network",
+            "timeout"
+          ]
+        }
+      }
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "error",
+        "misconfigured",
+        "noUser",
+        "ready"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "loadingText": {
+      "type": "string"
+    },
+    "emptyText": {
+      "type": "string"
+    },
+    "errorText": {
+      "type": "string"
+    },
+    "error": {
+      "$ref": "#/$defs/error"
+    },
+    "create": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "link",
+            "label"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "link": {
+              "$ref": "#/$defs/link"
+            },
+            "label": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "search": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "placeholder",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "filters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "control",
+          "label",
+          "options",
+          "value",
+          "text",
+          "error"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "control": {
+            "enum": [
+              "text",
+              "select",
+              "toggle"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {},
+                "label": {}
+              }
+            }
+          },
+          "value": {
+            "type": [
+              "string",
+              "boolean"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "filtersLabel": {
+      "type": "string"
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "status",
+        "fetching",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "error",
+            "ready"
+          ]
+        },
+        "fetching": {
+          "type": "boolean"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "label",
+          "sortable",
+          "sort"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "sortable": {
+            "type": "boolean"
+          },
+          "sort": {
+            "enum": [
+              "asc",
+              "desc",
+              null
+            ]
+          }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "link",
+          "cells"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/link"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/display"
+            }
+          },
+          "edit": {
+            "type": "object",
+            "required": [
+              "link",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "link": {
+                "$ref": "#/$defs/link"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          },
+          "delete": {
+            "type": "object",
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "actionsLabel": {
+      "type": "string"
+    },
+    "pagination": {
+      "type": "object",
+      "required": [
+        "page",
+        "pages",
+        "total",
+        "clampedSize"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "clampedSize": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "deleting": {
+      "type": "object",
+      "required": [
+        "key",
+        "stage",
+        "title",
+        "description",
+        "confirmLabel",
+        "busy",
+        "error"
+      ],
+      "additionalProperties": false,
+      "description": "The delete confirmation (spec p1/11 → Errors): `confirm`, then `cascade` with the count after a 409 CONFIRMATION_REQUIRED.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "confirm",
+            "cascade"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "confirmLabel": {
+          "type": "string"
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "title",
+                "detail",
+                "requestId"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "requestId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
