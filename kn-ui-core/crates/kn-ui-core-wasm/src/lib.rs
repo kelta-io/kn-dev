@@ -157,4 +157,10 @@ impl UiCore {
     pub fn match_route(&self, path: &str) -> String {
         self.core.match_route(path).to_string()
     }
+
+    /// Pasted HTML as a canonical `rich-text.v1` document, as JSON (R49).
+    #[wasm_bindgen(js_name = importHtml)]
+    pub fn import_html(&self, html: &str) -> String {
+        self.core.import_html(html).to_string()
+    }
 }

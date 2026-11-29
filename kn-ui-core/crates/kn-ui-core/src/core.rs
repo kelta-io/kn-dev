@@ -258,6 +258,12 @@ impl UiCore {
         )
     }
 
+    /// Pasted HTML as a canonical `rich-text.v1` document (R49): what a rich-text editor inserts
+    /// at its cursor. Pure; it touches no session.
+    pub fn import_html(&self, html: &str) -> Value {
+        crate::rich_text::import_html(html)
+    }
+
     /// The session's current tree (`render-tree.v1`), as last sent.
     pub fn tree(&self, session: &str) -> Option<&Value> {
         self.sessions

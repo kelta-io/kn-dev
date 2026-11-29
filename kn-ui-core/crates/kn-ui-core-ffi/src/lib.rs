@@ -123,6 +123,12 @@ impl UiCore {
         let core = self.core.lock().map_err(|_| CoreError::Poisoned)?;
         Ok(core.match_route(&path).to_string())
     }
+
+    /// Pasted HTML as a canonical `rich-text.v1` document, as JSON (R49).
+    pub fn import_html(&self, html: String) -> Result<String, CoreError> {
+        let core = self.core.lock().map_err(|_| CoreError::Poisoned)?;
+        Ok(core.import_html(&html).to_string())
+    }
 }
 
 #[cfg(test)]

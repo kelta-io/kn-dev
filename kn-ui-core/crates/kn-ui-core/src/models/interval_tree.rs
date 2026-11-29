@@ -183,7 +183,7 @@ pub(crate) fn interval_tree_model(
         .into_iter()
         .map(|mut row| {
             if let Some(map) = row.as_object_mut() {
-                let text = duration_text(&map["duration"]);
+                let text = duration_text(map.get("duration").unwrap_or(&Value::Null));
                 let chosen = selectable && selected == map.get("key");
                 map.insert("durationText".into(), Value::from(text));
                 map.insert("selected".into(), Value::Bool(chosen));

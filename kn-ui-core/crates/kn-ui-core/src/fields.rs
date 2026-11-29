@@ -698,7 +698,21 @@ pub(crate) fn from_control_value(
     }
     if renderer == "rich_text" {
         // A rich-text-v1 document, never HTML (ops/ui-portability R32); an empty one is no value.
-        let text = control.as_str().map_or(Value::Null, Value::from);
+        let text = match control {
+            Value::Object(_) => control.clone(),
+            other => other.as_str().map_or(Value::Null, Value::from),
+        };
+        let parsed = match &text {
+            Value::String(json) => serde_json::from_str::<Value>(json)
+                .ok()
+                .filter(Value::is_object),
+            Value::Object(_) => Some(text.clone()),
+            _ => None,
+        };
+        if parsed.is_some_and(|document| kn_rich_text::check(&document).is_err()) {
+            // A document the check refuses (R44: an `href` that is not allowed) is not saved.
+            return fail("blocks.check.pattern", &[]);
+        }
         return match document_of(&text) {
             Some(document) => ok(document),
             None if required => fail("blocks.check.required", &[]),

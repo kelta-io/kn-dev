@@ -22,7 +22,12 @@ export async function loadUiCore(
   bytes?: Uint8Array,
   locale?: CoreLocale,
 ): Promise<
-  CoreHandle & { tree(session: string): string | undefined; theme(): string; matchRoute(path: string): string }
+  CoreHandle & {
+    tree(session: string): string | undefined;
+    theme(): string;
+    matchRoute(path: string): string;
+    importHtml(html: string): string;
+  }
 > {
   const module = await import('../wasm/kn_ui_core_wasm.js');
   await module.default(bytes === undefined ? {} : { module_or_path: bytes.slice() });

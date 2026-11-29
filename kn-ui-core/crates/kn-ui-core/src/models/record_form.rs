@@ -257,8 +257,10 @@ fn reset_values(
                 companion_values(&field, companions_of(&field, &types), record),
             ),
             None => (
-                props["fieldControls"][&name]
-                    .get("value")
+                props
+                    .get("fieldControls")
+                    .and_then(|controls| controls.get(&name))
+                    .and_then(|control| control.get("value"))
                     .or_else(|| field.get("default"))
                     .cloned()
                     .unwrap_or(Value::Null),
@@ -927,6 +929,12 @@ fn change(
     if controller.block_busy(node, SAVE_STEP) {
         return;
     }
+    // R49: the editor's document comes back in canonical form, a paste's HTML imported.
+    let value = if renderer_of(shown, &types) == "rich_text" {
+        crate::rich_text::control(&value)
+    } else {
+        value
+    };
     let mut values = local_object(controller, node, "values");
     values.insert(field.to_owned(), value.clone());
     controller.set_local(io, node, "values", Value::Object(values));
@@ -1012,7 +1020,9 @@ fn search(
             }
         }
     }
-    for (name, wanted) in props["fieldControls"][field]["filter"]
+    for (name, wanted) in props
+        .get("fieldControls")
+        .map_or(&Value::Null, |controls| &controls[field]["filter"])
         .as_object()
         .into_iter()
         .flatten()
