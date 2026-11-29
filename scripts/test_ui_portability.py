@@ -61,8 +61,41 @@ class Coverage(unittest.TestCase):
         self.assertTrue(problems[0].startswith('R14b: the web manifest lists kn.action-button for slot'), problems)
 
     def test_a_manifest_missing_a_menu_action_fails(self):
-        problems = self.check([], {'web': manifest(menu=[a for a in ACTIONS if a != 'shell.density'])})
+        problems = self.check([entry('kn.stack')], {'web': manifest(view=['kn.stack'], menu=[a for a in ACTIONS if a != 'shell.density'])})
         self.assertEqual(problems, ['R14c: the web manifest lacks the ui-menus action shell.density'])
+
+    # Spec p8/02 R16, C7: the apple renderer's manifest is kn-apple/catalog/renderer-apple.json.
+
+    def test_an_unclaimed_renderers_manifest_may_lack_menu_actions(self):
+        manifests = {'web': manifest(view=['kn.stack']), 'apple': manifest(renderer='apple', menu=['shell.theme-mode'])}
+        self.assertEqual(self.check([entry('kn.stack')], manifests), [])
+
+    def test_from_its_first_claim_a_renderer_needs_every_menu_action(self):
+        records = [entry('kn.stack', renderers=('web', 'apple'))]
+        manifests = {'web': manifest(view=['kn.stack']), 'apple': manifest(view=['kn.stack'], renderer='apple', menu=['shell.theme-mode'])}
+        problems = self.check(records, manifests)
+        self.assertEqual(problems, [f'R14c: the apple manifest lacks the ui-menus action {a}' for a in ACTIONS if a != 'shell.theme-mode'])
+
+    def test_an_apple_claim_passes_with_renderer_apple_json(self):
+        records = [entry('kn.stack', renderers=('web', 'apple'))]
+        manifests = {'web': manifest(view=['kn.stack']), 'apple': manifest(view=['kn.stack'], renderer='apple')}
+        self.assertEqual(self.check(records, manifests), [])
+
+    def test_an_apple_claim_missing_from_renderer_apple_json_fails(self):
+        records = [entry('kn.stack', renderers=('web', 'apple')), entry('kn.alert', renderers=('web', 'apple'))]
+        manifests = {'web': manifest(view=['kn.alert', 'kn.stack']), 'apple': manifest(view=['kn.stack'], renderer='apple')}
+        problems = self.check(records, manifests)
+        self.assertEqual(problems, ['R14a: kn.alert claims apple for view, but the apple manifest lacks it there'])
+
+    def test_an_apple_manifest_key_not_claimed_fails(self):
+        manifests = {'web': manifest(view=['kn.stack']), 'apple': manifest(view=['kn.stack'], renderer='apple')}
+        problems = self.check([entry('kn.stack')], manifests)
+        self.assertEqual(problems, ['R14b: the apple manifest lists kn.stack for view, but its descriptor does not claim apple there'])
+
+    def test_the_checkout_reads_the_apple_manifest(self):
+        self.assertEqual(up.MANIFESTS['apple'], ROOT / 'kn-apple/catalog/renderer-apple.json')
+        apple = json.loads(up.MANIFESTS['apple'].read_text())
+        self.assertEqual(apple['renderer'], 'apple')
 
     def test_claim_of_a_renderer_without_a_manifest_fails(self):
         records = [entry('kn.stack', renderers=('web', 'apple'))]

@@ -3,9 +3,11 @@
 
 Renderer coverage (R14): for each renderer, the keys the catalog's descriptors claim per placement
 (`renderers` holds the renderer) equal the keys of that renderer's manifest
-(`renderer-manifest.v1`), and the manifest holds every action of `ui-menu-items.v1`'s closed
-`action` enum. A claimed renderer with no manifest fails, so until a native renderer ships, any
-claim of `apple`, `android` or `desktop` fails.
+(`renderer-manifest.v1`), and the manifest of a renderer that at least one key claims holds every
+action of `ui-menu-items.v1`'s closed `action` enum (a renderer that draws nothing yet, such as
+`apple` before kn-ui-core, may implement fewer: spec p8/02 R16). A claimed renderer with no
+manifest fails: a claim of `android` or `desktop` fails until that renderer ships, and a claim of
+`apple` is checked against `kn-apple/catalog/renderer-apple.json` (spec p8/02 R15).
 
 Descriptor fields (R1–R3): a placed descriptor has `surface` and `renderers`, a code-only one
 neither; `renderers` holds `web`; an `authoring` descriptor is drawn by `web` only; a setup-bundle
@@ -32,7 +34,10 @@ from typing import Dict, Iterable, List
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / 'kn-shell/catalog/components.json'
 # Each renderer's manifest. A native renderer adds its generated manifest here when it ships.
-MANIFESTS = {'web': ROOT / 'kn-shell/catalog/renderer-web.json'}
+MANIFESTS = {
+    'web': ROOT / 'kn-shell/catalog/renderer-web.json',
+    'apple': ROOT / 'kn-apple/catalog/renderer-apple.json',
+}
 MENU_SCHEMA = ROOT / 'kn-protocol/schemas/ui/ui-menu-items.v1.schema.json'
 
 PLACEMENTS = ('record-action', 'route', 'slot', 'view')
@@ -87,6 +92,10 @@ def coverage_problems(records: List[dict], manifests: Dict[str, dict], actions: 
                 problems.append(f'R14a: {key} claims {renderer} for {placement}, but the {renderer} manifest lacks it there')
             for key in sorted(have - want):
                 problems.append(f'R14b: the {renderer} manifest lists {key} for {placement}, but its descriptor does not claim {renderer} there')
+        if not claimed.get(renderer):
+            # R14 (c) holds from a renderer's first claim: one that draws nothing yet has no
+            # menus to show (spec p8/02 R16; ops/ui-portability R14).
+            continue
         missing = sorted(set(actions) - set(manifest.get('menuActions', [])))
         for action in missing:
             problems.append(f'R14c: the {renderer} manifest lacks the ui-menus action {action}')

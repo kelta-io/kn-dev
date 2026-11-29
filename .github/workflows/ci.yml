@@ -72,6 +72,7 @@ jobs:
       clock: ${{ steps.affected.outputs.job_clock }}
       wasm_guests: ${{ steps.affected.outputs.job_wasm_guests }}
       renderer: ${{ steps.affected.outputs.job_renderer }}
+      apple: ${{ steps.affected.outputs.job_apple }}
       images_matrix: ${{ steps.affected.outputs.images_matrix }}
       images: ${{ steps.affected.outputs.images }}
       images_kept: ${{ steps.affected.outputs.images_kept }}
@@ -282,6 +283,11 @@ jobs:
       - name: Tooling unit tests
         timeout-minutes: 3
         run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py
+      # kn-apple's hygiene and source guard (spec p8/02 R3, R4, R7, R55, R63): no bundle id, team or
+      # signing material in the repo, minimum OS 26, and no Swift file that decides data.
+      - name: Apple hygiene
+        timeout-minutes: 2
+        run: python3 scripts/apple_hygiene.py && python3 -m unittest scripts/test_apple_hygiene.py
 
   # Lint and the test build start once Guards pass; the test shards start once both are green, so a
   # format, clippy or guard failure costs no test runner.
@@ -830,6 +836,90 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  apple:
+    name: Apple
+    needs: changes
+    # The apple renderer (spec p8/02 R61): KeltaKit's tests, the renderer manifest by diff, the
+    # app built for iOS and macOS, and its UI tests on an iPhone and an iPad simulator and on
+    # macOS. GitHub-hosted: Xcode needs macOS. The framework build (R4) joins when kn-ui-core
+    # exists (spec p8/02 §9).
+    if: needs.changes.outputs.apple == 'true'
+    # GitHub's Xcode 27 image (macOS 27, Xcode 27.0–27.2 and their simulators); `macos-26` ships
+    # Xcode 26 only. The step below selects .xcode-version and fails if the image lacks it.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: kn-apple
+    env:
+      # An unsigned CI build's bundle id: no operator's id is in the repo or in CI (R55).
+      KN_BUNDLE_ID: test.kn-apple.unsigned
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Xcode from .xcode-version (R5)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          want="$(tr -d '[:space:]' < .xcode-version)"
+          app="/Applications/Xcode_${want}.app"
+          if [ ! -d "$app" ]; then
+            echo "::error::Xcode ${want} (kn-apple/.xcode-version) is not on this runner image. Installed:"
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+      - name: KeltaKit tests (unit and conformance)
+        timeout-minutes: 15
+        run: swift test
+      - name: renderer-apple.json equals the registry (R15)
+        timeout-minutes: 5
+        run: swift run kn-apple-manifest --check catalog/renderer-apple.json
+      - name: Build for macOS, iOS and the iOS simulator
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          for destination in 'platform=macOS' 'generic/platform=iOS' 'generic/platform=iOS Simulator'; do
+            xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination "$destination" \
+              -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO KN_BUNDLE_ID="$KN_BUNDLE_ID" build -quiet
+          done
+      - name: UI tests on macOS
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo automationmodetool enable-automationmode-without-authentication
+          xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
+      - name: KeltaKit tests and UI tests on an iPhone and an iPad simulator
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          # The newest available iPhone and iPad of the image's iOS runtime.
+          pick() {
+            xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          family = sys.argv[1]
+          runtimes = json.load(sys.stdin)["devices"]
+          versions = {r: [int(p) for p in m.group(1).split("-")] for r in runtimes if (m := re.search(r"\.iOS-(\d+(?:-\d+)*)$", r))}
+          ios = sorted(versions, key=versions.get)
+          names = [d["udid"] for d in (runtimes[ios[-1]] if ios else []) if d["name"].startswith(family)]
+          print(names[-1] if names else "")' "$1"
+          }
+          for family in iPhone iPad; do
+            udid="$(pick "$family")"
+            if [ -z "$udid" ]; then echo "::error::no $family simulator on this image"; exit 1; fi
+            xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination "id=$udid" \
+              -derivedDataPath "$RUNNER_TEMP/dd" KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
+          done
+          # The package's own tests on iOS: the project shadows the package's scheme, so open the
+          # package alone through the workspace Xcode generates for it (gitignored).
+          mkdir -p .swiftpm/xcode/package.xcworkspace
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version = "1.0">\n<FileRef location = "self:"></FileRef>\n</Workspace>\n' \
+            > .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+          xcodebuild -workspace .swiftpm/xcode/package.xcworkspace -scheme KeltaKit-Package \
+            -destination "id=$(pick iPhone)" -derivedDataPath "$RUNNER_TEMP/dd-package" test -quiet
+
   formula-wasm:
     name: Formula WASM
     needs: changes
@@ -1194,6 +1284,7 @@ jobs:
       - browser
       - wasm-guests
       - renderer
+      - apple
       - formula-wasm
       - cli-binaries
       - stand-in
