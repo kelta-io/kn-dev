@@ -7411,7 +7411,7 @@
   decision: change
   decisionSource: reviewed
   why: "Craig 2026-11-27 and 2026-11-28: fully native renderers over one shared Rust UI core; the web view runtime's logic moves out of TypeScript so every renderer runs one implementation, proven by shared render fixtures"
-  target: { repo: kn-ui-core, phase: 2 }
+  target: { repo: kn-ui-core, phase: 6 }
   status: planned
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }

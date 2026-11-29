@@ -2,7 +2,7 @@
 
 Scope and gate: `ROADMAP.md` → Phases → Phase 2. Every slice below gets its spec from
 [`../_template.md`](../_template.md) just before it is built (extractor ≠ implementer). Inventory
-rows are the 53 `target.phase: 2` rows of `inventory/features.yaml`; each maps to exactly one
+rows are the 52 `target.phase: 2` rows of `inventory/features.yaml`; each maps to exactly one
 slice (its `planned: slice p2/<n>` note says which).
 
 **Scope.** Today's core jobs beyond the walking skeleton, each with the simplest design that does
