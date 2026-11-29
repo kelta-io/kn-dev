@@ -7,19 +7,22 @@ import KeltaCore
 import Synchronization
 import Testing
 
-/// An HTTP port that answers from a table by path and records what it was asked.
+/// An HTTP port that answers from a table by path (a test may change it) and records what it was asked.
 final class TableHttp: HttpPort {
-    let answers: [String: HttpResponse]
+    let answers: Mutex<[String: HttpResponse]>
     let asked = Mutex<[HttpRequest]>([])
 
     init(_ answers: [String: HttpResponse]) {
-        self.answers = answers
+        self.answers = Mutex(answers)
     }
+
+    func set(_ path: String, _ response: HttpResponse) { answers.withLock { $0[path] = response } }
+
+    func reads(_ path: String) -> Int { asked.withLock { $0.filter { $0.url.path() == path }.count } }
 
     func send(_ request: HttpRequest) async throws(HttpPortError) -> HttpResponse {
         asked.withLock { $0.append(request) }
-        guard let answer = answers[request.url.path()] else { return HttpResponse(status: 404) }
-        return answer
+        return answers.withLock { $0[request.url.path()] } ?? HttpResponse(status: 404)
     }
 
     func upload(_ request: HttpRequest, allowedOrigins: Set<String>) async throws(HttpPortError) -> HttpResponse {

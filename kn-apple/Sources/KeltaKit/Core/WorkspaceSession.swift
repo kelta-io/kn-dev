@@ -1,0 +1,259 @@
+// One signed-in workspace (kn-dev spec p8/02 R9, R38, R48, R49): the reads the app needs before a
+// page (the manifest, the caller's client settings, the message catalog), the UI core over them,
+// the realtime socket, and the state the chrome observes. The manifest is read at sign-in, on
+// `manifest.changed` and when the app returns to the foreground after more than 5 minutes; it is
+// kept in memory only. The core's one-way effects land here, and the chrome draws them.
+import Foundation
+import Observation
+
+/// The catalog every renderer reads (R13): `@kn/blocks`' and the shell's compiled descriptors,
+/// bundled from the checkout by symlink, so one commit is one catalog.
+public enum CoreCatalog {
+    public static func bundled() throws -> String {
+        var entries: [JSONValue] = []
+        for name in ["catalog-blocks", "catalog-shell"] {
+            guard let url = Bundle.module.url(forResource: name, withExtension: "json") else { continue }
+            entries += try JSONValue.parse(data: Data(contentsOf: url)).array ?? []
+        }
+        return JSONValue.array(entries).text
+    }
+}
+
+public enum WorkspaceSessionError: Error, Equatable {
+    case read(String, Int?)
+    case notAManifest
+}
+
+/// A confirm the core asked for, until the user answers it.
+public struct PendingConfirm: Identifiable {
+    public let id = UUID()
+    public let prompt: ConfirmPrompt
+    let answer: CheckedContinuation<Bool, Never>
+}
+
+@MainActor @Observable
+public final class WorkspaceSession: CoreEffects {
+    public let workspace: WorkspaceURL
+    public private(set) var manifest: WorkspaceManifest?
+    public private(set) var runtime: CoreRuntime?
+    /// The route the core asked for (`navigate`), until the chrome takes it.
+    public var navigation: (route: RouteRef, replace: Bool)?
+    public var confirming: PendingConfirm?
+    public private(set) var theme: JSONValue?
+    public private(set) var focusRequest: (node: String, field: String?)?
+
+    @ObservationIgnored private let http: any HttpPort
+    @ObservationIgnored private let auth: any AuthPort
+    @ObservationIgnored private let clock: any ClockPort
+    @ObservationIgnored private let locale: AppleLocale?
+    @ObservationIgnored private let catalog: () throws -> String
+    @ObservationIgnored private let transport: any RealtimeTransport
+    @ObservationIgnored private let toasts: ToastCenter
+    @ObservationIgnored private let openURL: @MainActor (URL) -> Void
+    @ObservationIgnored private let onSignedOut: @MainActor () -> Void
+    @ObservationIgnored private var socket: RealtimeSocket?
+    @ObservationIgnored private var readAt: Date?
+    @ObservationIgnored private var reading: Task<Void, Never>?
+
+    /// The foreground re-read's age (R49).
+    public static let staleAfter: TimeInterval = 5 * 60
+    static let maxSettingsPages = 20
+
+    public init(
+        workspace: WorkspaceURL,
+        http: any HttpPort,
+        auth: any AuthPort,
+        clock: any ClockPort = SystemClock(),
+        locale: AppleLocale? = AppleLocale(),
+        catalog: @escaping () throws -> String = CoreCatalog.bundled,
+        transport: any RealtimeTransport = URLSessionRealtime(),
+        toasts: ToastCenter,
+        openURL: @escaping @MainActor (URL) -> Void,
+        onSignedOut: @escaping @MainActor () -> Void
+    ) {
+        self.workspace = workspace
+        self.http = http
+        self.auth = auth
+        self.clock = clock
+        self.locale = locale
+        self.catalog = catalog
+        self.transport = transport
+        self.toasts = toasts
+        self.openURL = openURL
+        self.onSignedOut = onSignedOut
+    }
+
+    /// Reads the workspace, starts its core and opens the socket.
+    public func start() async throws {
+        let manifest = try await readManifest()
+        let messages = try? await get("/api/ui/messages")
+        self.manifest = manifest
+        readAt = clock.now()
+        let runtime = try CoreRuntime(
+            catalog: try catalog(),
+            manifest: manifest.document.text,
+            context: context(manifest).text,
+            locale: locale,
+            http: http,
+            workspace: workspace,
+            clock: clock,
+            effects: self
+        )
+        try runtime.start()
+        if let messages, let texts = WorkspaceManifest.messages(messages) {
+            try? runtime.send(["kind": "messages", "messages": texts])
+        }
+        self.runtime = runtime
+        let socket = RealtimeSocket(workspace: workspace, auth: auth, transport: transport) { [weak self] frame in
+            self?.heard(frame)
+        }
+        self.socket = socket
+        socket.resume()
+    }
+
+    /// Ends the workspace: the socket closes and the core stops.
+    public func stop() {
+        socket?.suspend()
+        socket = nil
+        runtime?.stop()
+        runtime = nil
+        reading?.cancel()
+    }
+
+    /// The app came to the foreground: the socket reopens, and a manifest older than 5 minutes is read again.
+    public func foreground() {
+        socket?.resume()
+        if let readAt, clock.now().timeIntervalSince(readAt) > Self.staleAfter { reloadManifest() }
+    }
+
+    /// The app went to the background: the socket closes.
+    public func background() {
+        socket?.suspend()
+    }
+
+    /// Reads the manifest again (single flight); a changed version reaches the core and the chrome.
+    public func reloadManifest() {
+        guard reading == nil else { return }
+        reading = Task { [weak self] in
+            guard let self else { return }
+            defer { self.reading = nil }
+            guard let next = try? await self.readManifest() else { return }
+            self.readAt = self.clock.now()
+            guard next.version != self.manifest?.version else { return }
+            self.manifest = next
+            try? self.runtime?.send(["kind": "manifest", "document": next.document])
+        }
+    }
+
+    /// Waits for a running re-read, for tests.
+    func settled() async {
+        await reading?.value
+    }
+
+    private func heard(_ frame: JSONValue) {
+        if frame["type"]?.string == "manifest.changed" { reloadManifest() }
+        try? runtime?.send(["kind": "realtime", "frame": frame])
+    }
+
+    /// The core's host context (p2/46 R11): the caller's locale and zone, the renderer, the slug.
+    private func context(_ manifest: WorkspaceManifest) -> JSONValue {
+        let weekStart = manifest.settings["calendar.week-start"]?.number ?? 1
+        return [
+            "now": .string(clock.now().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))),
+            "timeZone": .string(clock.deviceTimeZone()),
+            "locale": .string((locale?.locale ?? .autoupdatingCurrent).identifier(.bcp47)),
+            "weekStart": .number(weekStart),
+            "renderer": "apple",
+            "capabilities": [],
+            "slug": .string(workspace.slug),
+            "safeMode": false,
+        ]
+    }
+
+    private func readManifest() async throws -> WorkspaceManifest {
+        let document = try await get("/api/ui/manifest")
+        var settings: [String: JSONValue] = [:]
+        var page: JSONValue? = try? await get("/api/me/settings")
+        var pages = 0
+        while let current = page, pages < Self.maxSettingsPages {
+            settings.merge(WorkspaceManifest.settings(current)) { _, last in last }
+            pages += 1
+            page = nil
+            // The next page, only on this workspace's own API.
+            if let next = current["links"]?["next"]?.string, let url = URL(string: next),
+               Origin(url) == workspace.origin
+            {
+                let prefix = "/\(workspace.slug)"
+                let path = url.path(percentEncoded: true)
+                if path.hasPrefix(prefix + "/api/") {
+                    let query = url.query(percentEncoded: true).map { "?\($0)" } ?? ""
+                    page = try? await get(String(path.dropFirst(prefix.count)) + query)
+                }
+            }
+        }
+        guard let manifest = WorkspaceManifest(document: document, settings: settings) else {
+            throw WorkspaceSessionError.notAManifest
+        }
+        return manifest
+    }
+
+    /// A JSON:API read of `path` (with its query) on the workspace (`/{slug}` + `path`).
+    private func get(_ path: String) async throws -> JSONValue {
+        guard let url = URL(string: "\(workspace.origin)/\(workspace.slug)\(path)") else {
+            throw WorkspaceSessionError.read(path, nil)
+        }
+        let response: HttpResponse
+        do {
+            response = try await http.send(HttpRequest(method: "GET", url: url, timeoutMs: 30_000))
+        } catch {
+            throw WorkspaceSessionError.read(path, nil)
+        }
+        guard (200 ..< 300).contains(response.status) else { throw WorkspaceSessionError.read(path, response.status) }
+        return try JSONValue.parse(data: response.body)
+    }
+
+    // MARK: CoreEffects
+
+    public func navigate(_ to: RouteRef, replace: Bool) {
+        navigation = (to, replace)
+    }
+
+    public func openExternal(_ url: URL) {
+        openURL(url)
+    }
+
+    public func toast(_ toast: Toast) {
+        let toasts = toasts
+        Task { await toasts.show(toast) }
+    }
+
+    public func focus(node: String, field: String?) {
+        focusRequest = (node, field)
+    }
+
+    public func applyTheme(_ resolved: JSONValue) {
+        theme = resolved
+    }
+
+    public func realtimeSend(_ frame: JSONValue) {
+        socket?.send(frame)
+    }
+
+    public func signedOut() {
+        onSignedOut()
+    }
+
+    public func confirm(_ prompt: ConfirmPrompt) async -> Bool {
+        // A second confirm answers the first `false`: one dialog at a time.
+        confirming?.answer.resume(returning: false)
+        return await withCheckedContinuation { continuation in
+            confirming = PendingConfirm(prompt: prompt, answer: continuation)
+        }
+    }
+
+    /// The user's answer to the shown confirm.
+    public func answerConfirm(_ confirmed: Bool) {
+        confirming?.answer.resume(returning: confirmed)
+        confirming = nil
+    }
+}
