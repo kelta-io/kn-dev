@@ -4,8 +4,10 @@
 > recommended. PR 1a is built: the parts that stand without `kn-ui-core` (W3) and native sign-in
 > (W7). They are the package, the project, the host ports with the HTTP port, the theme, the size
 > class, the workspace screen, an empty registry and manifest, the accessibility snapshot, the
-> `Apple` CI job and the hygiene guard. Everything that draws a render tree, signs in or claims a
-> key waits for those two slices (§9).
+> `Apple` CI job and the hygiene guard. PR 1b (2026-11-29, awaiting Craig's review) joins the core
+> and sign-in: the uniffi binding and `scripts/build-core.sh`, the core's host, the host locale,
+> the realtime socket, the manifest read, the chrome, and the first claim set (the layout keys,
+> `kn.button`, the `kn.table` family, `kn.property-list`) with every ui-menus action.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a
@@ -418,9 +420,18 @@ are merged, so PR 1b joins them:
   its watch's ack.
 - **The first claim set**: the layout and display keys (`kn.page`, `kn.page-header`,
   `kn.section`, `kn.stack`, `kn.grid`, `kn.empty-state`, `kn.button`, the `kn.table` family,
-  `kn.property-list`, `kn.stat`) and the route pages `shell.view` and `shell.app-home`, each with
-  its render fixtures' accessibility snapshot. Records, inputs, trees, charts, rich text, files
-  and html-document are PR 2 with R39 (Mac commands) and R41 (windows).
+  `kn.property-list`), each with its render fixtures' accessibility snapshot. Records, inputs,
+  trees, charts, rich text, files and html-document are PR 2 with R39 (Mac commands) and R41
+  (windows).
+- **What PR 1b moved** (implementer, 2026-11-29). `kn.stat` moves to PR 2: its fixtures carry a
+  trend and a sparkline that need the chart views. The route pages `shell.view` and
+  `shell.app-home` are not claimed: the chrome opens a route straight as a core view session, and
+  a claimed route page would add nothing a test could see until PR 2's records. Once apple claims
+  a key, ops/ui-portability R14c needs every ui-menus action, so PR 1b also builds
+  `shell.density` (the roaming setting `ui.density`, written as the caller's own value: create,
+  or change the stored one on a `409`) and `shell.api-tokens` (the `core.account.tokens` web
+  page, opened in the browser). `kn.property-list` goes to 1.1.0 (a new renderer is a minor
+  version, K8).
 
 ## 8. Docs to update
 

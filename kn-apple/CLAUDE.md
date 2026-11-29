@@ -13,16 +13,22 @@ bearer token (R20), the app will hold the session's tokens (R21), and it will ho
 ## What is built, and what waits
 
 The renderer draws a **render tree** that the shared Rust UI core (`kn-ui-core`, plan W3) hands it.
-The core (spec p2/46) is not wired in yet. Native sign-in (spec p8/03) is built.
-So this directory holds:
+The core (spec p2/46) is wired in through uniffi (`KeltaCore`, PR 1b), and native sign-in
+(spec p8/03) is built. So this directory holds:
 
-- the host ports as Swift protocols, with the HTTP port implemented;
+- the host ports as Swift protocols, with the HTTP port and the realtime socket implemented;
+- the core's host (`Core/`): its answers to effects, the host locale, the session runtime and
+  the tree store;
+- one `WorkspaceSession` per signed-in workspace: the manifest read, the core, the socket;
+- the views of the first claim set (`Render/`), the chrome from the manifest's menus;
 - the theme on SwiftUI and the size class;
 - the workspace URL and the shell-config probe;
-- an empty component registry and the generated manifest;
+- the component registry and the generated manifest;
 - the accessibility snapshot;
-- native sign-in: `Auth/`, the sign-in screen, `shell.sign-out` and `shell.switch-workspace`;
-- the app's first screen.
+- native sign-in: `Auth/`, the sign-in screen, and the user menu's five `shell.*` actions.
+
+Inputs, records, trees, charts, rich text, files, html-document, the Mac commands and windows
+are PR 2 (the spec's §7).
 
 **Never add a Swift copy of the core's logic** (R8): no binding, `visible` rule, formula, tree
 model, chart series, date range or format in Swift. If a control needs one, it waits for the core.
@@ -33,15 +39,19 @@ the render tree, with its render fixture (R16).
 
 | Path | Owns |
 |---|---|
-| `Package.swift` | The Swift package **KeltaKit**: the library `KeltaKit`, the tool `kn-apple-manifest`, the test doubles `KeltaKitTesting` (all `#if DEBUG`, p8/03 R41), the tests `KeltaKitTests`. iOS and macOS 26, Swift 6 language mode. `KeltaCore` (uniffi bindings over `KnUiCore.xcframework`, R4) joins with the core. |
+| `Package.swift` | The Swift package **KeltaKit**: the library `KeltaKit`, the tool `kn-apple-manifest`, the test doubles `KeltaKitTesting` (all `#if DEBUG`, p8/03 R41), the tests `KeltaKitTests`. iOS and macOS 26, Swift 6 language mode. `KeltaCore` is the uniffi bindings over the binary target `KnUiCore.xcframework` (R4), in Swift 5 mode (uniffi's async callbacks fail Swift 6's region checks); both are built by `scripts/build-core.sh` and never committed. |
 | `Sources/KeltaKit/Ports/` | The host ports (§2.D). `HttpPort.swift` (R20) is `WorkspaceHttp`: one ephemeral `URLSession` per workspace, its own origin only (`Origin`), the core's timeout enforced, bearer from `AuthPort`, JSON:API `Accept` unless the core names one, `Accept-Language`, a `User-Agent` of app, version and OS, no cookie or URL cache; `upload` is one `PUT` to a presigned link on `https` in the allowed origins, with only its listed headers. `AuthPort.swift` (R21) is the protocol native sign-in implements: `accessToken`, `rejected(token:)`, `unauthorized`; on a `401` `WorkspaceHttp` asks `rejected` and resends once, and a second `401` calls `unauthorized`. `HostPorts.swift` covers Navigate, External, Confirm, Clock, Files and Theme (`RouteRef`, `PickedFile.describe` reads the size before the bytes). `DeviceState.swift` (R22, R47) holds the closed `DeviceKey`s only: the last workspace, the theme mode and the install marker (p8/03: a reinstall wipes the keychain's records). |
+| `Sources/KeltaKit/Ports/RealtimeSocket.swift` | The realtime socket (R48): `wss://…/{slug}/ws/realtime`, subprotocol `kn.realtime.v1`, the bearer in the header only. Frames pass to and from the core unchanged; the host keeps reconnects (1–30 s full jitter, `1012` with 0–5 s jitter, `4001` after `AuthPort.rejected`), the held `subscribe` frames replayed then `resync`, and the host events `disconnected` and `credentialsLost`. `URLSessionRealtime` is the transport (ephemeral, no cookies). |
+| `Sources/KeltaKit/Core/` | The core's host (R9–R13). `CoreHost` (the uniffi `Host`: `http` through `HttpPort` on the workspace's own `/{slug}/api` paths, `timer`, `confirm`, `files.pick`; everything else a network failure), `CoreRuntime` (`@MainActor`: one `UiCore`, `run` on its own task, `open`/`close` of view sessions, `send` of inputs, the one-way effects to `CoreEffects`), `TreeStore` (the patches applied; each node a record its view observes), `AppleLocale` (the host `Locale`, R11: Foundation formats and the stringsdict plural, passing `format/specs.json`), `WorkspaceSession` (the manifest and `GET /api/me/settings` read at sign-in, on `manifest.changed` and after 5 min in the background; the message catalog; the socket; `ui.density` written back as the caller's own setting; `shell.api-tokens`' web page). |
+| `Sources/KeltaKit/Render/` | The SwiftUI side of the render tree: `NodeView` (status, error, unsupported placeholder naming its key, dialog sheets, `a11y` to accessibility), `ComponentViews.table` (one entry per claimed key; the registry's entries come from it), `CoreScreen` (one route as a view session, its size class from the column), `WorkspaceChrome` (tabs when compact: home and four at most, then More; a split view otherwise; the core's `navigate` and `confirm`), `RenderSession` and `RendererCopy` (server messages before `Renderer.strings`). |
+| `Sources/KeltaKit/Resources/` | `catalog-blocks.json` and `catalog-shell.json` (symlinks to kn-sdk-web's and kn-shell's `compiled.json`, so one commit is one catalog), `en.lproj/Renderer.strings` (the renderer's copy, keyed like the web's), `en.lproj/Plural.stringsdict` (the plural categories; no `zero` key). |
 | `Sources/KeltaKit/Auth/` | Native sign-in (spec p8/03 §2.D): `JOSE` (base64url, PKCE, JWK thumbprint, compact JWS, ID-token claims), `DPoPSigner` (Secure Enclave key; software keys in Debug only), `Issuer` (discovery, `URLSessionIssuerTransport` with its 10 s deadline), `SessionStore` (`KeychainSessionStore`: the record and the `revoke-pending` items), `SignIn` (authorize URL, callback check, code redemption), `WorkspaceAuth` (the `AuthPort` actor: single-flight refresh, offline, sign-out) and `AuthSessions` (one per workspace). The one other place `JSONDecoder` and `JSONSerialization` may appear; no logging (R39). |
 | `Sources/KeltaKitTesting/` | `FixtureIssuer` (an in-process issuer behind a `URLProtocol`: discovery, token, revoke, DPoP proof checks), `StubAuth`, `InMemoryKeychain`, `FixtureBrowser`. Every file is `#if DEBUG`. |
 | `Sources/KeltaKit/Theme/` | `ui-theme-tokens.v1` on SwiftUI (R30, R32, R33): `AppleTheme` (both modes complete, as the core will hand it), `ColorToken`, `RGB` (lower-case `#rrggbb` only), `TokenMap`, `ThemeScale`, `ChartPalette`; `ThemeColor` is a `ShapeStyle` resolved against the environment's colour scheme, so a mode switch needs no new theme, with the system's colours before any theme; `ThemeTypography` and `.themeText(_:)` map size steps to text styles that grow with Dynamic Type. |
 | `Sources/KeltaKit/Layout/SizeClass.swift` | `ContainerSizeClass(width:)`: compact under 600, medium to 839, expanded from 840 (R37); `.onContainerSizeClassChange` measures a column with `onGeometryChange`. Never `horizontalSizeClass`. |
 | `Sources/KeltaKit/Workspace/WorkspaceURL.swift` | `@kn/sdk`'s `parseBaseUrl` rule (R57); `http` on loopback only in Debug builds (R20). |
-| `Sources/KeltaKit/Wire/` | The host's own wire formats, read before any session: `ShellConfig` and `WorkspaceProbe` (R57: the issuer must be `https`). The only place `JSONDecoder` may appear (R63), with `Auth/`. |
-| `Sources/KeltaKit/Registry/ComponentRegistry.swift` | `ComponentRegistry.entries` (empty until the core, R14), `MenuActionTable.implemented` (`shell.theme-mode`, `shell.sign-out`, `shell.switch-workspace`, R17), `RendererManifest` and its canonical JSON. |
+| `Sources/KeltaKit/Wire/` | The host's own wire formats, read before any session: `ShellConfig` and `WorkspaceProbe` (R57: the issuer must be `https`), and `WorkspaceManifest` (the `GET /api/ui/manifest` document with the caller's settings: its app and user menus, home route and route paths). The only place `JSONDecoder` may appear (R63), with `Auth/`. |
+| `Sources/KeltaKit/Registry/ComponentRegistry.swift` | `ComponentRegistry.entries` (from `ComponentViews.table`, R14), `MenuActionTable.implemented` (all five ui-menus actions: `shell.api-tokens`, `shell.density`, `shell.sign-out`, `shell.switch-workspace`, `shell.theme-mode`, R17; ops/ui-portability R14c needs every one once a key is claimed), `RendererManifest` and its canonical JSON. |
 | `Sources/KeltaKit/Feedback/Toast.swift` | `ToastCenter` (R29): announced at the severity's priority, 4 s or 8 s for an error. |
 | `Sources/KeltaKit/Accessibility/` | `AccessibilityNode` (identifier, label, value, traits, children) and, on macOS, `AccessibilitySnapshot.of(view)`, the in-process reader (R60). |
 | `Sources/kn-apple-manifest/` | `swift run kn-apple-manifest [--check] [path]` writes or checks `catalog/renderer-apple.json`. |
@@ -58,6 +68,8 @@ the render tree, with its render fixture (R16).
 From `kn-apple/` (Xcode at `.xcode-version`):
 
 ```bash
+scripts/build-core.sh --host                 # KnUiCore.xcframework, this Mac's slice (once per core change)
+scripts/build-core.sh                        # every slice, before an iOS build
 swift test                                   # KeltaKitTests on macOS
 swift run kn-apple-manifest                  # rewrite catalog/renderer-apple.json
 swift run kn-apple-manifest --check catalog/renderer-apple.json
@@ -81,10 +93,10 @@ From the kn-dev root: `python3 scripts/apple_hygiene.py` and `python3 scripts/ui
 ## CI
 
 The `Apple` job ([`.claude/docs/ci.md`](../.claude/docs/ci.md)) runs on GitHub's hosted `xcode-27`
-runner (Xcode 27; `macos-26` has Xcode 26 only) when `kn-apple/**`, `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` or the catalog's
+runner (Xcode 27; `macos-26` has Xcode 26 only). It builds the framework (`scripts/build-core.sh`) before `swift test`, and runs when `kn-apple/**`, kn-ui-core, the bundled `compiled.json` catalogs, `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` or the catalog's
 descriptors change. Guards run `scripts/apple_hygiene.py` on every PR.
 
 ## Docs
 
 [`.claude/docs/architecture.md`](.claude/docs/architecture.md): how the host, the ports and the
-future core fit, and what each later slice adds.
+core fit, and what each later slice adds.

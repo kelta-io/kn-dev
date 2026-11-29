@@ -2,14 +2,23 @@
 
 Spec p8/02 §2 is the contract. This note says where each piece lives now and what joins it later.
 
+## One workspace, one core
+
+`WorkspaceSession` reads the manifest and the caller's settings, starts one `CoreRuntime` (one
+`UiCore`) and opens the socket. The core does more than a host might expect: it re-reads the
+manifest itself on `manifest.changed` (the host re-reads only for the chrome), re-admits its views
+after `disconnected` and `credentialsLost`, and re-reads on `resync`. The host answers the core's
+asking effects in `CoreHost` and carries out the one-way ones in `WorkspaceSession`. Each chrome
+route is a `CoreScreen`: one view session, closed when the screen goes.
+
 ## Layers
 
 ```
 App (Kelta.xcodeproj, App/)        the SwiftUI App, scenes, chrome, the workspace screen
   │  explicit wiring in KeltaApp.init (R6)
-KeltaKit (Sources/KeltaKit)        ports, auth, theme, size class, registry, snapshot
-  │  ports are Swift protocols today; uniffi foreign traits once the core exists
-KeltaCore + KnUiCore.xcframework   (not built: kn-ui-core, plan W3)
+KeltaKit (Sources/KeltaKit)        ports, auth, core host, session, views, chrome, theme, registry
+  │  CoreHost is the uniffi Host trait; PatchSink feeds the TreeStore
+KeltaCore + KnUiCore.xcframework   kn-ui-core-ffi, built by scripts/build-core.sh (never committed)
 ```
 
 The **host owns all I/O** (C2): HTTP, the socket, files and the clock. The **core owns all logic**
@@ -20,7 +29,8 @@ its node and draws it. It never reads view metadata.
 
 | Slice | Adds here |
 |---|---|
-| `p2/xx-ui-core` (W3) | `KeltaCore` and `binaryTarget(path: "KnUiCore.xcframework")` in `Package.swift`; `scripts/build-core.sh` (R4) and its test; the `ViewSession` actor per screen (R9–R12); the node store and patches (R11); `ComponentRegistry` entries with their views and render fixtures (R14, R16, R18); the logic fixtures through the binding (R60); the chrome from the manifest's menus (R38), the Mac commands (R39), windows (R41), lists, trees, charts, rich text and html-document (R40–R46); realtime (R48), the manifest read (R49), deep links (R50), offline (R47) |
+| p8/02 PR 1b (built) | `KeltaCore` and the `KnUiCore.xcframework` binary target, `scripts/build-core.sh` (R4); `CoreHost`, `CoreRuntime` and `TreeStore` (R9–R12); `AppleLocale` (R11); the first claim set's views and fixtures (R14, R16, R18); the render fixtures through the binding (R60); the chrome from the manifest's menus (R38); realtime (R48); the manifest read (R49); `shell.density` and `shell.api-tokens` (R17) |
+| p8/02 PR 2 | `kn.stat`, records, inputs, trees, charts, rich text, files and html-document (R40–R46), the Mac commands (R39), windows (R41), deep links (R50), offline (R47), the route pages `shell.view` and `shell.app-home` |
 | p8/03 PR 2 (built) | `Auth/`: `WorkspaceAuth` (the `AuthPort`: keychain record, DPoP-bound single-flight refresh, sign-out with revocation), `SignIn` through `WebAuthenticationSession`, `KeltaKitTesting` (`FixtureIssuer`, the doubles), `shell.sign-out` and `shell.switch-workspace` (R17, R57) |
 | p8/03 PR 3 | the watch hand-over through the device grant, with p8/02 PR 4 |
 | p8/02 PR 3 | push: kn-notify's APNs channel, the device registry, registration and the Notification Service Extension per platform (R52–R54), `apple-release.yml` (R58), `native.apple.min-version` (R59) |
