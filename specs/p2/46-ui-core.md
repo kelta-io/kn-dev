@@ -1,6 +1,8 @@
 # 2.46 — The shared UI core: `kn-ui-core`, the render tree, patches and `ViewSession`
 
-> **Status:** ⚪ Draft (2026-11-28); §5 waits for Craig.
+> **Status:** 🟡 Spec reviewed (2026-11-28). §5 answered by Craig (2026-11-28): "Yes to all", each as
+> recommended (Q1 no fallback switch, Q2 the WASM budget of R56, Q3 the host's ICU, R33). Ready
+> for an implementer session (§7's three PRs).
 > **Repos:** kn-dev (new `kn-ui-core/`, `kn-protocol/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`
 > as the first native consumer, `scripts/`, `monorepo/`, `.github/`) ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W3) ·
@@ -121,7 +123,7 @@ unchanged across the web switch (§7 PR 3), plus the shared fixtures in four run
 |---|---|---|
 | R31 | **A patch** is `{session, generation, ops: [op…]}`, applied in order. Structural ops by node id: `insert {parent, slot, index, node}`, `remove {id}`, `move {id, parent, slot, index}`, `replace {id, node}` (the root's `replace` starts a new generation). Value ops inside one node use **JSON Patch (RFC 6902)** `add`, `remove` and `replace` with a pointer relative to the node (`/props/title`, `/model/rows/120`, `/status`). No `copy`, `move` or `test` op inside a node. | RFC 6902 |
 | R32 | **Patches are minimal.** One `handle` call yields at most one patch per session, and it names only the nodes and members that changed. A `loadMore` that appends 50 list rows is one `add` per row at `/model/rows/-`, never a resend of the loaded rows; a toggle in a 10,000-node tree touches only the rows whose state moved. A renderer applies a patch to a store keyed by node id, so a patch redraws only the nodes it names (p8/02 R11; on the web, a `useSyncExternalStore` per node). | p8/02 R11 |
-| R33 | **Formatting.** Every display text in a model or a prop is produced through the host's `format(spec)` (R11): `spec` is `{kind: number \| integer \| percent \| currency \| unit \| datetime \| date, value, digits?, currency?, unit?, style?, timeZone?}`, where the core has already chosen the kind, rounded `value` exactly in decimal, and decided null (`—`), durations (into `unit` parts) and byte scaling. The host supplies only the locale's glyphs (ICU: `Intl` on the web, `NumberFormatter`/`Date.FormatStyle` on Apple, ICU on Android). So the semantic rules of p2/43 R33 are one implementation, and the core carries no CLDR data. Message copy (`$message`, `kn.chart.truncated`, …) is the server's catalog (`GET /api/ui/messages`) with ICU plurals through `plural(n)`. | p2/43 R33; p8/02 R36 |
+| R33 | **Formatting** (§5 Q3, Craig 2026-11-28). Every display text in a model or a prop is produced through the host's `format(spec)` (R11): `spec` is `{kind: number \| integer \| percent \| currency \| unit \| datetime \| date, value, digits?, currency?, unit?, style?, timeZone?}`, where the core has already chosen the kind, rounded `value` exactly in decimal, and decided null (`—`), durations (into `unit` parts) and byte scaling. The host supplies only the locale's glyphs (ICU: `Intl` on the web, `NumberFormatter`/`Date.FormatStyle` on Apple, ICU on Android). So the semantic rules of p2/43 R33 are one implementation, and the core carries no CLDR data. A space character may differ between hosts of different ICU versions (U+00A0, U+202F); no CLDR data ships in the core. Message copy (`$message`, `kn.chart.truncated`, …) is the server's catalog (`GET /api/ui/messages`) with ICU plurals through `plural(n)`. | p2/43 R33; p8/02 R36 |
 | R34 | **Generations.** A renderer drops a patch whose `generation` is older than its tree's. A moved `contentHash` or a `view.invalidated` (R40) makes the core retire the session's reads and send `replace` of the root (an empty pending root while the new render loads) under a new generation; the renderer clears dialogs and focus first. | realtime.v1 → View watches; p8/02 R11 |
 | R35 | **Determinism.** For the same inputs (definition, answers, `now`, context, `format`/`plural` results), the core yields byte-identical trees, patches and effects on every target: object members in schema order, `BTreeMap` order elsewhere, no hash-map iteration order in output, no float formatting of decimals. This is what lets one fixture file check four runners. | R48 |
 
@@ -164,7 +166,7 @@ unchanged across the web switch (§7 PR 3), plus the shared fixtures in four run
 
 | # | Rule | Source |
 |---|---|---|
-| R56 | **WASM size:** `kn_ui_core_wasm_bg.wasm` at most **3.5 MiB** raw and **1.2 MiB** brotli (quality 11), checked by `UI core WASM`; the JS glue at most 40 KiB. Today's formula WASM alone is 2,581,573 bytes, so the core adds about 1 MiB of logic. The file is served by its digest with `Cache-Control: public, max-age=31536000, immutable` and is not counted in the shell's end-user JavaScript budget (B5), which gets a sibling WASM budget **B17** at the same numbers. The edge's shell CSP already allows `'wasm-unsafe-eval'`. | `packages/formula/wasm/manifest.json`; `kn-edge-core/src/headers.rs:692`; kn-shell B5 |
+| R56 | **WASM size** (§5 Q2, Craig 2026-11-28): `kn_ui_core_wasm_bg.wasm` at most **3.5 MiB** raw and **1.2 MiB** brotli (quality 11), one module (the formula engine is not split out), checked by `UI core WASM`; the JS glue at most 40 KiB. Today's formula WASM alone is 2,581,573 bytes, so the core adds about 1 MiB of logic. The file is served by its digest with `Cache-Control: public, max-age=31536000, immutable` and is not counted in the shell's end-user JavaScript budget (B5), which gets a sibling WASM budget **B17** at the same numbers. The edge's shell CSP already allows `'wasm-unsafe-eval'`. | `packages/formula/wasm/manifest.json`; `kn-edge-core/src/headers.rs:692`; kn-shell B5 |
 | R57 | **Open time:** the shell starts `WebAssembly.compileStreaming` of the core in parallel with the manifest read at boot, so the first view never waits for a cold compile behind its own render read. On the CI reference (the GitHub `ubuntu-latest` runner, Chromium, cached module), instantiating the module takes at most **100 ms**, and from `open` to the first tree, excluding network (fixture host), at most **30 ms** for the corpus's largest view (200 nodes) and **10 ms** natively. | — |
 | R58 | **Patch latency:** an event to its patch, excluding network, at most **8 ms** native (release, CI runner) and **16 ms** in WASM (one frame) for: a field `change` on a 60-field form; a `loadMore` appending 50 rows to a 1,000-row list; an expand in a tree of 10,000 nodes with 2,000 visible rows (p2/42 R27's seed); a state write that re-filters a 1,000-row source. A patch's JSON is at most twice the JSON of the rows and members it changes (R32). The benches are `kn-ui-core/benches/` (nightly, thresholds enforced) and `acceptance/ui-runtime/tests/core-performance.spec.ts` (nightly, Chromium), recorded in `reports/p2-46-ui-core-performance.md`. | p2/42 R27; p8/02 R43 |
 | R59 | **Memory:** a session keeps at most R14's 64 finished reads and today's per-source row ceilings (p2/29 R17); the core holds no copy of the rendered strings beyond the current tree. | p2/29 R17 |
@@ -202,22 +204,23 @@ unchanged across the web switch (§7 PR 3), plus the shared fixtures in four run
 | Native auth, the socket, files and OS services | Host-owned (R9, R43). | p8/02, `p8/xx-native-auth` |
 | An offline replica | p8/02 §5 Q3. | a later slice |
 
-## 5. Open questions
+## 5. Open questions (answered)
 
-For Craig. Each with the extractor's recommendation.
+Craig answered all three on 2026-11-28 ("Yes to all"), each as recommended.
 
-- **Q1. Does the web switch (PR 3) need a fallback switch?** *Recommendation: no.* PR 3 replaces
+- **Q1. Does the web switch (PR 3) need a fallback switch?** **Answer (Craig, 2026-11-28): no**
+  (§7 PR 3). PR 3 replaces
   the TS controller in one change and deletes it; a revert is one commit. A runtime switch between
   two runtimes would be conditional wiring (rule 6) and would keep two implementations alive. The
   proof is the unchanged `acceptance/ui-runtime` and `acceptance/ui` suites on both topologies
   before merge, and nightly after.
-- **Q2. WASM size budget for every end user.** *Recommendation: accept up to 3.5 MiB raw /
-  1.2 MiB brotli (R56)*, loaded once and cached immutably. Every view now needs the core, where
+- **Q2. WASM size budget for every end user.** **Answer (Craig, 2026-11-28): accepted, up to
+  3.5 MiB raw / 1.2 MiB brotli (R56)**, loaded once and cached immutably. Every view now needs the core, where
   today only computed fields load the 2.5 MiB formula WASM. A first visit on a slow mobile link
   pays roughly one extra second once; later visits pay nothing. The alternative, splitting the
   formula engine back out as a lazy second module, saves about 1 MiB brotli on views without
   formulas but adds a pending state to any formula binding.
-- **Q3. Formatted text from the host's ICU (R33, C5).** *Recommendation: yes.* A number or date can
+- **Q3. Formatted text from the host's ICU (R33, C5).** **Answer (Craig, 2026-11-28): yes** (R33, C5). A number or date can
   differ in a space character between an iPhone and a browser of different ICU versions (the
   format vectors already normalise U+00A0 and U+202F). Shipping our own CLDR data would make them
   byte-identical at about +1.5 MiB per platform. Users see their platform's native formatting,
@@ -345,8 +348,8 @@ after each):
    `clientRules.ts`, `section-content.ts`, `list/query.ts`, `list/state.ts`'s rules, the models in
    `tree/`, `chart/model.ts`, `stat/`, `date-range/`, `format/`, `richText.ts` and `html.ts` are
    deleted, with the TS runner and the projection. *Proves:* `acceptance/ui-runtime` and
-   `acceptance/ui` green on both topologies with no test changed. *Web:* one switch, revertible as
-   one commit (§5 Q1). Steps 3 and 4 of the plan are one PR so the deleted code can never drift
+   `acceptance/ui` green on both topologies with no test changed. *Web:* one switch with no fallback
+   toggle (§5 Q1, Craig 2026-11-28), revertible as one commit. Steps 3 and 4 of the plan are one PR so the deleted code can never drift
    from the core.
 
 ## 8. Docs to update
