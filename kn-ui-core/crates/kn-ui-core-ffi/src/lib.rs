@@ -111,6 +111,12 @@ impl UiCore {
         let core = self.core.lock().map_err(|_| CoreError::Poisoned)?;
         Ok(core.tree(&session).map(Value::to_string))
     }
+
+    /// The workspace's look (R50, `theme.apply`'s `resolved`) as JSON: what the host draws at start.
+    pub fn theme(&self) -> Result<String, CoreError> {
+        let core = self.core.lock().map_err(|_| CoreError::Poisoned)?;
+        Ok(core.theme().to_string())
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +148,22 @@ mod tests {
             Some(Arc::new(Upper)),
         );
         assert!(core.is_ok());
+    }
+
+    #[test]
+    fn the_look_at_start_follows_the_appearance() {
+        let core = UiCore::new(
+            "[]".into(),
+            "{}".into(),
+            r#"{"now":"2026-11-28T00:00:00Z","timeZone":"UTC","locale":"en","renderer":"apple","appearance":{"prefersDark":true}}"#
+                .into(),
+            None,
+        )
+        .expect("a core");
+        let look: serde_json::Value =
+            serde_json::from_str(&core.theme().expect("the look")).expect("JSON");
+        assert_eq!(look["resolved"], "dark");
+        assert_eq!(look["density"], "compact");
     }
 
     #[test]

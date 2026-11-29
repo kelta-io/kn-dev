@@ -13,7 +13,7 @@ import addFormats from 'ajv-formats'
 const root = join(import.meta.dirname, '..')
 const read = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const BASE = 'https://schemas.kelta.io/kn-protocol/schemas/ui/'
-const CORE = ['render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture']
+const CORE = ['render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture', 'ui-theme-tokens']
 const RENDER = 'ui/conformance/render'
 
 // Keys whose ready fixture needs the key's model or the block's own reads: they come with the

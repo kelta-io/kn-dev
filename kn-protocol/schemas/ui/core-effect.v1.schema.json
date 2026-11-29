@@ -192,7 +192,24 @@
       "type": "object",
       "required": ["kind", "resolved"],
       "additionalProperties": false,
-      "properties": { "kind": { "const": "theme.apply" }, "resolved": { "type": "object" } }
+      "description": "The workspace's look changed (R50): a host draws it whole. `UiCore.theme()` answers the same document at start. `tokens` null is the renderer's built-in colours; `scale` and `chart` are always complete (kn-protocol `ui/theme-scale-defaults.json` when the theme sets none); `logo` is an `https` URL or null.",
+      "properties": {
+        "kind": { "const": "theme.apply" },
+        "resolved": {
+          "type": "object",
+          "required": ["mode", "resolved", "density", "tokens", "scale", "chart", "logo"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "enum": ["light", "dark", "system"] },
+            "resolved": { "enum": ["light", "dark"] },
+            "density": { "enum": ["compact", "normal", "comfortable"] },
+            "tokens": { "oneOf": [{ "type": "null" }, { "$ref": "ui-theme-tokens.v1.schema.json#/$defs/colorMap" }] },
+            "scale": { "$ref": "ui-theme-tokens.v1.schema.json#/$defs/scale" },
+            "chart": { "type": "array", "minItems": 8, "maxItems": 8, "items": { "type": "string", "pattern": "^#[0-9a-f]{6}$" } },
+            "logo": { "type": ["string", "null"] }
+          }
+        }
+      }
     },
     "signedOut": {
       "type": "object",

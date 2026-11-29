@@ -146,4 +146,9 @@ impl UiCore {
     pub fn tree(&self, session: &str) -> Option<String> {
         self.core.tree(session).map(Value::to_string)
     }
+
+    /// The workspace's look (R50, `theme.apply`'s `resolved`) as JSON: what the host draws at start.
+    pub fn theme(&self) -> String {
+        self.core.theme().to_string()
+    }
 }

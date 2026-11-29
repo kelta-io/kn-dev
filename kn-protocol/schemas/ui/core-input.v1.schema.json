@@ -183,7 +183,7 @@
       "type": "object",
       "required": ["now", "timeZone", "locale", "renderer"],
       "additionalProperties": false,
-      "description": "R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, and the workspace slug (only to read server links; no effect names it).",
+      "description": "R10's values: `now` and the device zone, the locale (`x-fixture` in render fixtures, R52), `calendar.week-start` (ISO 1–7), the required renderer, the host's offered capabilities, the workspace slug (only to read server links; no effect names it), and the appearance theme resolution reads (R50).",
       "properties": {
         "now": { "type": "string", "format": "date-time" },
         "timeZone": { "type": "string" },
@@ -195,7 +195,17 @@
           "items": { "enum": ["capture", "share", "scanner", "location", "ink"] },
           "uniqueItems": true
         },
-        "slug": { "type": "string" }
+        "slug": { "type": "string" },
+        "appearance": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What theme resolution reads besides the manifest's theme (R50, kn-dev spec p2/23 R1, R2, R7): the caller's own `ui.theme.mode` and `ui.density` values, which the host reads and writes, and whether the platform prefers dark. An unknown value is no value.",
+          "properties": {
+            "mode": { "type": "string" },
+            "density": { "type": "string" },
+            "prefersDark": { "type": "boolean" }
+          }
+        }
       }
     }
   }

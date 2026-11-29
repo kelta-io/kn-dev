@@ -23,6 +23,7 @@ mod json;
 mod models;
 mod project;
 mod query;
+mod theme;
 mod values;
 
 pub use core::{Output, UiCore};

@@ -21,7 +21,7 @@ export async function loadUiCore(
   context: unknown,
   bytes?: Uint8Array,
   locale?: CoreLocale,
-): Promise<CoreHandle & { tree(session: string): string | undefined }> {
+): Promise<CoreHandle & { tree(session: string): string | undefined; theme(): string }> {
   const module = await import('../wasm/kn_ui_core_wasm.js');
   await module.default(bytes === undefined ? {} : { module_or_path: bytes.slice() });
   return new module.UiCore(JSON.stringify(catalog), JSON.stringify(manifest), JSON.stringify(context), locale);

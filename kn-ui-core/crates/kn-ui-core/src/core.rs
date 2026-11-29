@@ -18,6 +18,7 @@ use crate::io::{
 };
 use crate::json::{as_f64, empty_object, members, object, str_of};
 use crate::project::{STATE_INPUTS, project};
+use crate::theme;
 
 const ROOT: &str = "$root";
 
@@ -93,6 +94,8 @@ pub struct UiCore {
     next_session: u64,
     /// The host's `format` and `plural` (R11).
     locale: Box<dyn Locale + Send + Sync>,
+    /// The look last resolved (R50), which `theme.apply` sends again when it changes.
+    theme: Value,
 }
 
 struct Shared<'a> {
@@ -165,8 +168,10 @@ impl UiCore {
             sessions: Vec::new(),
             next_session: 0,
             locale,
+            theme: Value::Null,
         };
         core.set_context(context);
+        core.theme = theme::resolve(&core.manifest, core.context.get("appearance"));
         core
     }
 
@@ -179,6 +184,12 @@ impl UiCore {
             .unwrap_or(1);
         self.now = str_of(&context, "now").unwrap_or_default().to_owned();
         self.context = context;
+    }
+
+    /// The workspace's look (R50, `theme.apply`'s `resolved`): what a host draws at start; a
+    /// `manifest` or `context` input that changes it emits `theme.apply`.
+    pub fn theme(&self) -> &Value {
+        &self.theme
     }
 
     /// The session's current tree (`render-tree.v1`), as last sent.
@@ -202,6 +213,14 @@ impl UiCore {
             .map(|s| (s.number, s.generation))
             .collect();
         self.apply(input);
+        let look = theme::resolve(&self.manifest, self.context.get("appearance"));
+        if look != self.theme {
+            self.theme = look.clone();
+            self.io.effects.push(object([
+                ("kind", Value::from("theme.apply")),
+                ("resolved", look),
+            ]));
+        }
         self.settle();
         let mut patches = Vec::new();
         let shared = Shared {
