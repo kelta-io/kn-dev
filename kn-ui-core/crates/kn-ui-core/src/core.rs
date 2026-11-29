@@ -636,6 +636,29 @@ impl UiCore {
 
     fn realtime(&mut self, frame: &Value) {
         let kind = str_of(frame, "type").unwrap_or_default();
+        if kind == "record.changed" || kind == "resync" {
+            // R40: a held collection changed; each block holding it reads again what it shows.
+            let collection = str_of(frame, "collection").filter(|_| kind == "record.changed");
+            let record = str_of(frame, "recordId");
+            let shared = Shared {
+                catalog: &self.catalog,
+                manifest: &self.manifest,
+                context: &self.context,
+                time_zone: &self.time_zone,
+                week_start: self.week_start,
+                now: &self.now,
+                locale: &*self.locale,
+            };
+            let env = shared.env();
+            for session in &mut self.sessions {
+                if let Some(controller) = session.controller.as_mut() {
+                    controller.collection_changed(&mut self.io, &env, collection, record);
+                }
+            }
+            if kind == "record.changed" {
+                return;
+            }
+        }
         let host = kind == "disconnected" || kind == "credentialsLost";
         for index in 0..self.sessions.len() {
             let session = &mut self.sessions[index];

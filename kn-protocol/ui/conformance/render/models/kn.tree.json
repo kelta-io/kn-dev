@@ -559,6 +559,27 @@
       "expect": {
         "effects": [
           {
+            "frame": {
+              "collection": "stages",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "frame": {
+              "collection": "tasks",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "frame": {
+              "collection": "templates",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
             "headers": {},
             "id": "e6",
             "kind": "http",

@@ -76,6 +76,21 @@ pub(crate) fn answered(
     }
 }
 
+/// A collection the block holds changed (R40).
+pub(crate) fn changed(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    collection: &str,
+    record: Option<&str>,
+) {
+    if key == "kn.tree" {
+        tree_block::changed(controller, io, env, node, collection, record);
+    }
+}
+
 /// A block's own timer fired.
 pub(crate) fn fired(
     controller: &mut Controller,

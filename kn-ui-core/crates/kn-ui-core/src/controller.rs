@@ -217,6 +217,8 @@ pub(crate) struct Controller {
     block_props: BTreeMap<String, Map<String, Value>>,
     /// Each `kn.tree` node's loaded tree, expansion, focus and selection.
     trees: BTreeMap<String, crate::models::tree_block::TreeState>,
+    /// R40: the collections each block node holds on the socket.
+    collection_holds: BTreeMap<String, BTreeSet<String>>,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -318,6 +320,7 @@ impl Controller {
             blocks: BTreeMap::new(),
             block_props: BTreeMap::new(),
             trees: BTreeMap::new(),
+            collection_holds: BTreeMap::new(),
             dialog_targets,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -412,6 +415,10 @@ impl Controller {
     /// Aborts every read and retires the controller.
     pub(crate) fn stop(&mut self, io: &mut Io) {
         self.live = false;
+        let nodes: Vec<String> = self.collection_holds.keys().cloned().collect();
+        for node in nodes {
+            self.release_collections(io, &node);
+        }
         let serials: Vec<u64> = self.reads.iter().map(|read| read.serial).collect();
         for serial in serials {
             self.abandon(io, serial);
@@ -1238,6 +1245,7 @@ impl Controller {
             self.locals.remove(&node);
             self.block_props.remove(&node);
             self.trees.remove(&node);
+            self.release_collections(io, &node);
         }
         if !self.live {
             return moved;
@@ -1458,6 +1466,67 @@ impl Controller {
         self.blocks
             .get(node)
             .is_some_and(|calls| calls.contains_key(step))
+    }
+
+    /// A block holds the collections it shows on the socket (R40), in place of what it held.
+    pub(crate) fn hold_collections(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        collections: BTreeSet<String>,
+    ) {
+        if !self.blocks.contains_key(node) {
+            return;
+        }
+        let before = self.collection_holds.remove(node).unwrap_or_default();
+        for name in collections.difference(&before) {
+            io.hold_collection(name);
+        }
+        for name in before.difference(&collections) {
+            io.release_collection(name);
+        }
+        if !collections.is_empty() {
+            self.collection_holds.insert(node.to_owned(), collections);
+        }
+    }
+
+    fn release_collections(&mut self, io: &mut Io, node: &str) {
+        for name in self.collection_holds.remove(node).unwrap_or_default() {
+            io.release_collection(&name);
+        }
+    }
+
+    /// A held collection changed (R40, `record.changed`), or every one may have (`resync`, with
+    /// `None`): each block holding it reads again what it shows of it.
+    pub(crate) fn collection_changed(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        collection: Option<&str>,
+        record: Option<&str>,
+    ) {
+        let nodes: Vec<(String, Vec<String>)> = self
+            .collection_holds
+            .iter()
+            .filter_map(|(node, held)| {
+                let names: Vec<String> = held
+                    .iter()
+                    .filter(|name| collection.is_none_or(|changed| changed == name.as_str()))
+                    .cloned()
+                    .collect();
+                (!names.is_empty()).then(|| (node.clone(), names))
+            })
+            .collect();
+        for (node, names) in nodes {
+            let key = self
+                .node(&node)
+                .and_then(|definition| str_of(definition, "type"))
+                .unwrap_or_default()
+                .to_owned();
+            for name in names {
+                crate::models::blocks::changed(self, io, env, &node, &key, &name, record);
+            }
+        }
     }
 
     /// A tree node's state, taken out to change; `put_tree` puts it back.

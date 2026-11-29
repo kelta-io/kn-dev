@@ -1371,6 +1371,43 @@ fn persist_later(
     controller.block_timer(io, node, PERSIST_STEP, PERSIST_DELAY_MS);
 }
 
+/// A held collection changed (R23): the loaded lists that can hold one of its records read again
+/// (a frame carries no lookups); never the whole tree. A search shows what it found.
+pub(crate) fn changed(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    collection: &str,
+    record: Option<&str>,
+) {
+    let Some(mut state) = controller.take_tree(node) else {
+        return;
+    };
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    let levels = state.levels().to_vec();
+    let lists = affected_lists(
+        &levels,
+        &state.data,
+        collection,
+        record.unwrap_or_default(),
+        None,
+    );
+    for parent in lists {
+        load(
+            controller,
+            io,
+            env,
+            node,
+            &props,
+            &mut state,
+            &parent,
+            Mode::Reload,
+        );
+    }
+    controller.put_tree(io, node, state);
+}
+
 /// A tree's own timer: the wait before storing its state is over.
 pub(crate) fn fired(
     controller: &mut Controller,
@@ -1901,6 +1938,12 @@ fn answer(
                 .filter(|level| movable(env, props, state, level))
                 .map(|level| level.key.clone())
                 .collect();
+            // R23: the tree follows its levels' collections live.
+            let held = levels
+                .iter()
+                .map(|level| level.collection.clone())
+                .collect();
+            controller.hold_collections(io, node, held);
             state.hierarchy = Hierarchy::Ready { levels, label };
             load(controller, io, env, node, props, state, ROOT, Mode::First);
         }

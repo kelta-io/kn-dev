@@ -176,6 +176,8 @@ pub(crate) struct Io {
     pub(crate) pending: BTreeMap<u64, Pending>,
     pub(crate) jobs: VecDeque<Job>,
     pub(crate) confirm_open: bool,
+    /// R40: the collections held on the host's socket, by how many blocks hold each.
+    collections: BTreeMap<String, u32>,
     next_effect: u64,
     next_uuid: u64,
     next_controller: u64,
@@ -189,6 +191,45 @@ impl Io {
     pub(crate) fn next_effect(&mut self) -> u64 {
         self.next_effect += 1;
         self.next_effect
+    }
+
+    /// Holds `collection` on the socket (R40): the first hold sends `subscribe`.
+    pub(crate) fn hold_collection(&mut self, collection: &str) {
+        let count = self.collections.entry(collection.to_owned()).or_insert(0);
+        *count += 1;
+        if *count == 1 {
+            self.realtime_send("subscribe", collection);
+        }
+    }
+
+    /// Releases a hold: the last one sends `unsubscribe`.
+    pub(crate) fn release_collection(&mut self, collection: &str) {
+        let Some(count) = self.collections.get_mut(collection) else {
+            return;
+        };
+        *count -= 1;
+        if *count == 0 {
+            self.collections.remove(collection);
+            self.realtime_send("unsubscribe", collection);
+        }
+    }
+
+    /// Every collection held now.
+    pub(crate) fn held_collections(&self) -> Vec<String> {
+        self.collections.keys().cloned().collect()
+    }
+
+    fn realtime_send(&mut self, kind: &str, collection: &str) {
+        self.effects.push(object([
+            ("kind", Value::from("realtime.send")),
+            (
+                "frame",
+                object([
+                    ("type", Value::from(kind)),
+                    ("collection", Value::from(collection)),
+                ]),
+            ),
+        ]));
     }
 
     /// The counter-derived UUID used for subscriptions and idempotency keys (R19, R40).

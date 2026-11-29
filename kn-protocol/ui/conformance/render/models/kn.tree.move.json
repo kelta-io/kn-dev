@@ -140,7 +140,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.tree's stored state and reparent (kn-dev spec p2/42 R22, R25, p2/46 R25): the tree starts where the user left it, from the boot settings' ui.tree.state under the tree's name (its expanded nodes read as they appear, its selection and scroll), and stores a change 800 ms later through /api/me/setting-values: the row read, then a PATCH of its value with the other trees kept. A move is at once in the tree and one PATCH of the node's lookup: a refused cycle (422 HIERARCHY_CYCLE) puts the node back and says why; a stage moved under a template clears its parentStage, then the lists it touched read again and the target opens.",
+  "description": "kn.tree's stored state and reparent (kn-dev spec p2/42 R22, R25, p2/46 R25): the tree holds its levels' collections on the socket (subscribe; a record.changed rereads only the loaded lists that can hold one of its records), starts where the user left it, from the boot settings' ui.tree.state under the tree's name (its expanded nodes read as they appear, its selection and scroll), and stores a change 800 ms later through /api/me/setting-values: the row read, then a PATCH of its value with the other trees kept. A move is at once in the tree and one PATCH of the node's lookup: a refused cycle (422 HIERARCHY_CYCLE) puts the node back and says why; a stage moved under a template clears its parentStage, then the lists it touched read again and the target opens.",
   "manifest": {
     "messages": {
       "blocks.tree.cycle": "A record cannot be moved under itself or one of its descendants."
@@ -498,6 +498,20 @@
     {
       "expect": {
         "effects": [
+          {
+            "frame": {
+              "collection": "stages",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "frame": {
+              "collection": "templates",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
           {
             "headers": {},
             "id": "e6",
@@ -4634,6 +4648,460 @@
         }
       },
       "note": "the write answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e31",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/stages",
+            "query": [
+              [
+                "fields[stages]",
+                "name,template,parentStage"
+              ],
+              [
+                "filter[template][eq]",
+                "t1"
+              ],
+              [
+                "filter[parentStage][isnull]",
+                "true"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "50"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e32",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e33",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/stages",
+            "query": [
+              [
+                "fields[stages]",
+                "name,template,parentStage"
+              ],
+              [
+                "filter[template][eq]",
+                "t2"
+              ],
+              [
+                "filter[parentStage][isnull]",
+                "true"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "50"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e34",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/loading",
+                "value": true
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/2/loading",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "template/t1",
+                    "count": 4,
+                    "data": "ready",
+                    "label": "Work",
+                    "moveError": null,
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t2",
+                        "label": "Beta"
+                      },
+                      {
+                        "key": "stage/s2",
+                        "label": "Build"
+                      }
+                    ],
+                    "presets": [],
+                    "reparent": true,
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": true,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "template/t1",
+                        "kind": "node",
+                        "label": "Alpha",
+                        "level": "template",
+                        "loading": true,
+                        "movable": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 1,
+                        "key": "stage/s1",
+                        "kind": "node",
+                        "label": "Design",
+                        "level": "stage",
+                        "loading": false,
+                        "movable": true,
+                        "moveLevels": [
+                          "template",
+                          "stage"
+                        ],
+                        "parent": "template/t1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 2,
+                        "key": "template/t2",
+                        "kind": "node",
+                        "label": "Beta",
+                        "level": "template",
+                        "loading": true,
+                        "movable": false,
+                        "parent": "",
+                        "posinset": 2,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 3,
+                        "key": "stage/s2",
+                        "kind": "node",
+                        "label": "Build",
+                        "level": "stage",
+                        "loading": false,
+                        "movable": true,
+                        "moveLevels": [
+                          "template",
+                          "stage"
+                        ],
+                        "parent": "template/t2",
+                        "posinset": 1,
+                        "selected": true,
+                        "setsize": 1,
+                        "status": null
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 4,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "hierarchy": "work",
+                    "reparent": true
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "changeType": "UPDATED",
+          "collection": "stages",
+          "recordId": "s1",
+          "timestamp": "2026-11-28T10:00:00Z",
+          "type": "record.changed"
+        },
+        "kind": "realtime"
+      },
+      "note": "a stage changed elsewhere (record.changed): only the loaded lists that can hold a stage read again (R23)"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "template/t1",
+                    "count": 4,
+                    "data": "ready",
+                    "label": "Work",
+                    "moveError": null,
+                    "partial": false,
+                    "path": [
+                      {
+                        "key": "template/t2",
+                        "label": "Beta"
+                      },
+                      {
+                        "key": "stage/s2",
+                        "label": "Build"
+                      }
+                    ],
+                    "presets": [],
+                    "reparent": true,
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": true,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "template/t1",
+                        "kind": "node",
+                        "label": "Alpha",
+                        "level": "template",
+                        "loading": true,
+                        "movable": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 1,
+                        "key": "stage/s1",
+                        "kind": "node",
+                        "label": "Design",
+                        "level": "stage",
+                        "loading": false,
+                        "movable": true,
+                        "moveLevels": [
+                          "template",
+                          "stage"
+                        ],
+                        "parent": "template/t1",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": false,
+                        "hasChildren": true,
+                        "index": 2,
+                        "key": "template/t2",
+                        "kind": "node",
+                        "label": "Beta",
+                        "level": "template",
+                        "loading": true,
+                        "movable": false,
+                        "parent": "",
+                        "posinset": 2,
+                        "selected": false,
+                        "setsize": 2,
+                        "status": null
+                      },
+                      {
+                        "badge": null,
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 3,
+                        "key": "stage/s2",
+                        "kind": "node",
+                        "label": "Build",
+                        "level": "stage",
+                        "loading": false,
+                        "movable": true,
+                        "moveLevels": [
+                          "template",
+                          "stage"
+                        ],
+                        "parent": "template/t2",
+                        "posinset": 1,
+                        "selected": true,
+                        "setsize": 1,
+                        "status": null
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": null,
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 4,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "hierarchy": "work",
+                    "reparent": true
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "frame": {
+          "changeType": "CREATED",
+          "collection": "invoices",
+          "recordId": "i1",
+          "timestamp": "2026-11-28T10:00:01Z",
+          "type": "record.changed"
+        },
+        "kind": "realtime"
+      },
+      "note": "a change of a collection the tree does not show reads nothing"
     }
   ]
 }
