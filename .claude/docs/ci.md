@@ -46,7 +46,8 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   the catalog's `surface`/`renderers` against each renderer's manifest, equal sets, and no
   `className`/`style`/`html` prop on a runtime descriptor; `affects.toml` runs it when a
   descriptor, the catalog, a renderer manifest or the script changes); `CLI binaries`; `Formula WASM`.
-- **Apple** (spec p8/02 R61): on a GitHub-hosted `macos-26` runner, in `kn-apple/`. It selects
+- **Apple** (spec p8/02 R61): on GitHub's hosted `xcode-27` runner (the Xcode 27 image; `macos-26`
+  has Xcode 26 only), in `kn-apple/`. It selects
   the Xcode in `.xcode-version`, runs `swift test`, checks the committed renderer manifest
   (`swift run kn-apple-manifest --check`), builds the app unsigned for macOS, iOS and the iOS
   Simulator (`KN_BUNDLE_ID=test.kn-apple.unsigned`, `CODE_SIGNING_ALLOWED=NO`), enables automation

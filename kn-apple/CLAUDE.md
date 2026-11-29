@@ -47,7 +47,7 @@ the render tree, with its render fixture (R16).
 | `App/` | `KeltaApp` (explicit wiring, R6), `AppModel`, `RootView` (the workspace screen, R57; the theme mode menu and the View-menu picker), `Localizable.xcstrings` (the app's own strings, keyed like the web's `shell.*`, R36; the app-only ones `shell.native.*`). |
 | `UITests/` | XCUITest: `LaunchTests`, `SnapshotTests`, and `XCUISnapshot.swift`, the XCUITest reader of `AccessibilityNode` (iOS builds a SwiftUI view's elements only for an assistive client or UI automation, so the in-process reader is macOS only). |
 | `Config/` | `Base`, `Debug`, `Release` xcconfigs with `$(KN_*)` variables only (R55): `KN_BUNDLE_ID`, `KN_DEVELOPMENT_TEAM`, `KN_APP_NAME`. A signed local build sets them in the untracked `Config/Local.xcconfig` (`Local.xcconfig.example`). `Kelta.entitlements`: the Mac sandbox. |
-| `.xcode-version` | The pinned Xcode (R5); the CI job selects it and fails when the image lacks it. |
+| `.xcode-version` | The pinned Xcode (R5), for CI: the `Apple` job runs on GitHub's `xcode-27` image, selects `/Applications/Xcode_<version>.app` and fails when the image lacks it (no fallback). Bump it with the image: the image's README lists its Xcodes. A local build uses whatever Xcode is selected; nothing checks the pin locally, and an Xcode older than 27 may fail to build. |
 | `.swiftlint.yml` | R63's rules for editors; CI enforces them with `scripts/apple_hygiene.py`. |
 
 ## Commands
@@ -77,8 +77,8 @@ From the kn-dev root: `python3 scripts/apple_hygiene.py` and `python3 scripts/ui
 
 ## CI
 
-The `Apple` job ([`.claude/docs/ci.md`](../.claude/docs/ci.md)) runs on a GitHub-hosted macOS
-runner when `kn-apple/**`, `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` or the catalog's
+The `Apple` job ([`.claude/docs/ci.md`](../.claude/docs/ci.md)) runs on GitHub's hosted `xcode-27`
+runner (Xcode 27; `macos-26` has Xcode 26 only) when `kn-apple/**`, `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` or the catalog's
 descriptors change. Guards run `scripts/apple_hygiene.py` on every PR.
 
 ## Docs

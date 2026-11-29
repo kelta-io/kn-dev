@@ -844,7 +844,9 @@ jobs:
     # macOS. GitHub-hosted: Xcode needs macOS. The framework build (R4) joins when kn-ui-core
     # exists (spec p8/02 §9).
     if: needs.changes.outputs.apple == 'true'
-    runs-on: macos-26
+    # GitHub's Xcode 27 image (macOS 27, Xcode 27.0–27.2 and their simulators); `macos-26` ships
+    # Xcode 26 only. The step below selects .xcode-version and fails if the image lacks it.
+    runs-on: xcode-27
     timeout-minutes: 60
     defaults:
       run:

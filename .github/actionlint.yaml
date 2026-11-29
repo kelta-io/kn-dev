@@ -3,3 +3,5 @@ self-hosted-runner:
     - kelta-small
     - kelta-medium
     - kelta-large
+    # GitHub-hosted, but newer than actionlint 1.7.12's label list (the Apple job, spec p8/02 R61).
+    - xcode-27
