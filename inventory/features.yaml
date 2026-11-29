@@ -3998,6 +3998,7 @@
     Public SPA client gets rotating refresh tokens (30-day idle). finding: zero black-box test of refresh rotation; idle logout was a real prod bug (2026-10).
     Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): the refresh grant with rotation under the user lock, reuse revoking the family, 30-day idle and 90-day absolute limits (tenants may only shorten), the refresh cookie `__Secure-kn_rt` for `refreshTokenCookie` clients, and `POST /oauth2/revoke` (RFC 7009, owned by `identity.sessions-signout` here). Contract: kn-protocol `openapi/identity/oidc.yaml`. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/refresh.spec.ts`, `refresh-cookie.spec.ts`, `revocation.spec.ts` (`KN_SLICES` 09b).
     planned: identity/ — refresh-token rotation; reuse of a rotated token is refused
+    planned: slice p8/03 (spec specs/p8/03-native-auth.md): DPoP-bound native families (RFC 9449), a proof by another key revokes (`dpop-mismatch`), and a spent token re-presented with the family's key while its successor is unused is retried, not reuse (`identity.refresh.retry-window-seconds`).
 
 - id: identity.authorization-retention
   name: "Expired authorization sweep"
@@ -4018,6 +4019,38 @@
     Spec p5/08 C24: the retention type `kn-identity.authorization.retention` (a native job of the `kn-identity` module), tested through spec p3/04's retention cases (`acceptance/automation/support/retention.ts`, `needs: 'p5/08'`) and kn-identity's own.
     Spec p1/09b (finding 20): deferred to Phase 5, not dropped; the sweep keeps a grant's rows until its refresh family (`identity.grant.expires_at`) has expired. Phase 1 deletes no grant row.
     built: slice p5/08 (kn-identity: the native job `kn-identity.authorization.retention`, bounded batches and dry-run).
+
+- id: identity.native-auth
+  name: "Native app sign-in (the native public client, DPoP-bound refresh, the device grant)"
+  area: identity
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: today's Capacitor shell signs in through the SPA flow in a WebView. Native apps sign in in the system browser (RFC 8252) with a private-use app scheme from the app-id settings, PKCE S256 and a refresh family bound to a device key (RFC 9449); the watch gets its own grant through RFC 8628"
+  target: { repo: kn-identity, phase: 8 }
+  status: missing
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    planned: slice p8/03 (spec specs/p8/03-native-auth.md): the seeded `kelta-native` client, the `native-app-scheme` redirect rule over `native.apple.app-ids` and `native.android.app-ids`, `dpop_jkt` and DPoP proofs at the token endpoint, the bound family's retry, grants not bound to the browser session, `I/oauth2/device_authorization` and `I/device-approvals`; the Apple app's keychain record, Secure Enclave key and Auth port.
+    Black-box (planned): `acceptance/identity/tests/native-client.spec.ts`, `device-grant.spec.ts`, and new cases in `refresh.spec.ts` and `revocation.spec.ts`.
+
+- id: identity.device-sessions
+  name: "Device sessions: list, sign out one, sign out everywhere, admin revoke"
+  area: identity
+  decision: change
+  decisionSource: reviewed
+  why: "Today's Kelta ends a user's sessions only through an internal route (`POST /internal/tenants/{tenantId}/users/{userId}/revoke-sessions`, not ported by p1/09b). Native apps make 'where am I signed in' a user job; JSON:API on the issuer base like I/app-consents"
+  target: { repo: kn-identity, phase: 8 }
+  status: missing
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    planned: slice p8/03 (spec specs/p8/03-native-auth.md): `GET`/`DELETE I/device-sessions`, `POST I/user-sign-outs`, the audit events `device-session.revoked`, `user.signed-out-everywhere`; kn-shell's account page `core.account.devices` and the setup user page's "Sign out everywhere".
+    Black-box (planned): `acceptance/identity/tests/device-sessions.spec.ts`, `acceptance/ui/tests/end-user/device-sessions.spec.ts`.
 
 - id: identity.password-login
   name: "Password sign-in pages"
@@ -4109,6 +4142,7 @@
     - "kn-dev:acceptance/identity/tests/revocation.spec.ts"
     - "kn-dev:acceptance/identity/tests/sign-out.spec.ts"
   notes: |
+    planned: slice p8/03 (spec specs/p8/03-native-auth.md): the revoke reasons `dpop-mismatch`, `user-revoke`, `admin-revoke`, `signed-out-everywhere` and `device-code-reuse`; a deleted web device session ends its browser session.
     Slice p1/09b built 2026-11-01, in PRs (kelta-io/kn-identity#7 merged as v0.2.0; kn-acceptance#18, kn-sdk-rust#14/#15, kn-protocol#13, kn-core#16/#23 merged): browser sessions in NATS KV with idle and absolute limits and a throttled touch, `GET`/`POST /connect/logout` (RP-Initiated Logout 1.0), the revoke procedure with `KN_REVOCATIONS` markers through kn-identity's own outbox, and the user and tenant status sweeps. Not ported (spec p1/09b §4): `POST`/`DELETE /auth/session` and the internal revoke-sessions route. Black-box: kn-acceptance `api/oidc-sessions.spec.ts` (@contract) and `kn/identity/sign-out.spec.ts` (`KN_SLICES` 09b).
 
 - id: identity.forgot-password
@@ -7280,6 +7314,7 @@
   tests: []
   notes: |
     planned: slice p8/02
+    Native sign-in (no WebView sign-in, RFC 8252) is slice p8/03.
     The Apple job moves to `shell.native-apple`; on-device push is APNs through kn-notify (spec p8/02 R52), tested with `xcrun simctl push` in XCUITest.
     Today: `kelta-ui/app/src/push/deviceRegistration.ts` (the Capacitor push hook, a no-op off native).
 
@@ -7298,7 +7333,7 @@
   notes: |
     planned: slice p8/02
     partial (p8/02 PR 1a, 2026-11-28): `kn-apple/` holds the KeltaKit package, the Kelta app for iPhone, iPad and Mac, the host ports with the HTTP port (R20), the theme (R30–R33), the size class (R37), the workspace screen and shell-config probe (R57), an empty registry and `catalog/renderer-apple.json` (R14), the accessibility snapshot (R60), the `Apple` CI job (R61) and `scripts/apple_hygiene.py` (R3, R55, R56, R63). Its tests are unit and UI tests outside the acceptance suites: `kn-apple/Tests/KeltaKitTests/*` (Swift Testing), `kn-apple/UITests/*` (XCUITest), `scripts/test_apple_hygiene.py`, `scripts/test_ui_portability.py` (the apple cases). Docs: `kn-apple/CLAUDE.md`. No key is claimed and no screen past the workspace choice is drawn until W3 and W7.
-    Kelta Next only: today's Kelta has no native renderer (spec p8/02 → Reference). Depends on `p2/xx-ui-core` (W3) and `p8/xx-native-auth` (W7). The watch companion (renderer id `watch`) is spec p8/02 §2.W (§5 Q1, Craig 2026-11-28).
+    Kelta Next only: today's Kelta has no native renderer (spec p8/02 → Reference). Depends on `p2/xx-ui-core` (W3) and `p8/03-native-auth` (W7, spec specs/p8/03-native-auth.md: sign-in, sign-out, switch workspace, the watch's sign-in). The watch companion (renderer id `watch`) is spec p8/02 §2.W (§5 Q1, Craig 2026-11-28).
 
 - id: core.query.hierarchy
   name: "Tree filter operators and the cycle check (ancestorsOf, descendantOf, HIERARCHY_CYCLE)"
