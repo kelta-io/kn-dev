@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 import { loadUiCore } from './index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const corpus = path.resolve(here, '../../../../kn-protocol/ui/conformance/render');
+// kn-protocol `ui/conformance/render/` through the symlink (monorepo/symlinks.txt), so the mirror's export has it.
+const corpus = path.resolve(here, 'render-conformance');
 const bytes = readFileSync(path.resolve(here, '../wasm/kn_ui_core_wasm_bg.wasm'));
 
 function files(dir: string): string[] {
