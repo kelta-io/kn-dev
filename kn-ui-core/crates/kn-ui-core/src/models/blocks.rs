@@ -76,6 +76,17 @@ pub(crate) fn answered(
     }
 }
 
+/// A shared catalog the block waited on answered.
+pub(crate) fn resume(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+) {
+    let _ = (controller, io, env, node, key);
+}
+
 /// A collection the block holds changed (R40).
 pub(crate) fn changed(
     controller: &mut Controller,

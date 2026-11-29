@@ -4331,6 +4331,7 @@ dependencies = [
  "core-views",
  "jiff",
  "jiff-tzdb",
+ "kn-rich-text",
  "num-bigint",
  "regex",
  "serde_json",

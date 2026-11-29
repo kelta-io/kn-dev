@@ -10,6 +10,7 @@ description = "The shared UI core (kn-dev spec p2/46): metadata plus data in, a 
 [dependencies]
 core-formula = { path = "../../../kn-core/crates/core-formula" }
 core-views = { path = "../../../kn-core/crates/core-views" }
+kn-rich-text = { path = "../../../kn-core/crates/kn-rich-text" }
 jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
 jiff-tzdb = "=0.1.9"
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }

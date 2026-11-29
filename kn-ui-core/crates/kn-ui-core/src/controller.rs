@@ -73,11 +73,21 @@ impl Env<'_> {
 
     /// The text of a `ui-messages` key with `{name}` filled; `None` when the manifest has none.
     pub(crate) fn message(&self, key: &str, values: &Map<String, Value>) -> Option<String> {
-        let text = self
+        let entry = self
             .manifest
             .get("messages")
-            .and_then(|messages| messages.get(key))
-            .and_then(Value::as_str)?;
+            .and_then(|messages| messages.get(key))?;
+        // A plural message: the form of `count` by the host's plural rules (R11), else `other`.
+        let text = match entry {
+            Value::Object(forms) => {
+                let count = values.get("count").map(|count| text_of(Some(count)));
+                let form = count.map(|count| self.locale.plural(&count));
+                form.and_then(|form| forms.get(&form))
+                    .or_else(|| forms.get("other"))
+                    .and_then(Value::as_str)?
+            }
+            other => other.as_str()?,
+        };
         let mut out = String::new();
         let mut rest = text;
         while let Some(open) = rest.find('{') {
@@ -195,6 +205,24 @@ struct Run {
     index: usize,
 }
 
+/// A shared catalog's read: pending, its value, or the failed answer's status.
+#[derive(Debug, Clone)]
+pub(crate) enum Catalog {
+    Pending,
+    Ready(Value),
+    Error(Option<u64>),
+}
+
+#[derive(Debug, Clone)]
+struct CatalogRead {
+    status: Catalog,
+    waiting: BTreeSet<String>,
+    rows: Vec<Value>,
+    pages: u32,
+    path: String,
+    query: Vec<(String, String)>,
+}
+
 pub(crate) struct Controller {
     pub(crate) id: u64,
     session: u64,
@@ -219,6 +247,10 @@ pub(crate) struct Controller {
     trees: BTreeMap<String, crate::models::tree_block::TreeState>,
     /// R40: the collections each block node holds on the socket.
     collection_holds: BTreeMap<String, BTreeSet<String>>,
+    /// The catalogs the record blocks share, by key (`collection:<name>`, `field-types`).
+    catalogs: BTreeMap<String, CatalogRead>,
+    /// The session's area (`app`, `setup`): a record's route prefers one of it.
+    pub(crate) area: &'static str,
     dialog_targets: BTreeSet<String>,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
@@ -321,6 +353,8 @@ impl Controller {
             block_props: BTreeMap::new(),
             trees: BTreeMap::new(),
             collection_holds: BTreeMap::new(),
+            catalogs: BTreeMap::new(),
+            area: "app",
             dialog_targets,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -1466,6 +1500,142 @@ impl Controller {
         self.blocks
             .get(node)
             .is_some_and(|calls| calls.contains_key(step))
+    }
+
+    /// A collection's definition (`/api/collection-definitions/{name}`'s attributes) for `node`,
+    /// read once per controller; a block waiting on it resumes when it answers.
+    pub(crate) fn collection_schema(&mut self, io: &mut Io, node: &str, name: &str) -> Catalog {
+        let key = format!("collection:{name}");
+        let path = format!("/api/collection-definitions/{}", encode_component(name));
+        self.catalog(io, node, &key, path, Vec::new())
+    }
+
+    /// The `field-types` catalog for `node`. A failed read is not fatal: every field is text.
+    pub(crate) fn field_types(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+    ) -> Option<crate::fields::FieldTypes> {
+        let query = vec![("sort".to_owned(), "key".to_owned())];
+        match self.catalog(
+            io,
+            node,
+            "field-types",
+            "/api/field-types".to_owned(),
+            query,
+        ) {
+            Catalog::Pending => None,
+            Catalog::Ready(rows) => Some(crate::fields::field_types_of(
+                rows.as_array().map_or(&[], Vec::as_slice),
+            )),
+            Catalog::Error(_) => Some(crate::fields::FieldTypes::new()),
+        }
+    }
+
+    fn catalog(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        key: &str,
+        path: String,
+        query: Vec<(String, String)>,
+    ) -> Catalog {
+        if let Some(read) = self.catalogs.get_mut(key) {
+            if matches!(read.status, Catalog::Pending) {
+                read.waiting.insert(node.to_owned());
+            }
+            return read.status.clone();
+        }
+        let mut read = CatalogRead {
+            status: Catalog::Pending,
+            waiting: BTreeSet::from([node.to_owned()]),
+            rows: Vec::new(),
+            pages: 0,
+            path: path.clone(),
+            query: query.clone(),
+        };
+        if !self.catalog_read(io, key, path, query) {
+            read.status = Catalog::Error(None);
+            read.waiting.clear();
+        }
+        let status = read.status.clone();
+        self.catalogs.insert(key.to_owned(), read);
+        status
+    }
+
+    fn catalog_read(
+        &mut self,
+        io: &mut Io,
+        key: &str,
+        path: String,
+        query: Vec<(String, String)>,
+    ) -> bool {
+        let cont = HttpCont::Catalog {
+            controller: self.id,
+            key: key.to_owned(),
+        };
+        let request = crate::egress::Request::get(path, query, crate::io::REQUEST_TIMEOUT_MS);
+        io.http(self.session, request, cont).is_some()
+    }
+
+    /// A catalog's read answered: the field types follow their pages by key (`fetchAllByKey`, at
+    /// most 100); the waiting blocks resume.
+    pub(crate) fn catalog_answered(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        key: &str,
+        reply: &Reply,
+    ) {
+        let Some(read) = self.catalogs.get_mut(key) else {
+            return;
+        };
+        match reply.ok_body() {
+            Some(document) if key == "field-types" => {
+                let rows = document["data"].as_array().cloned().unwrap_or_default();
+                let last = rows
+                    .last()
+                    .and_then(|row| row["attributes"]["key"].as_str())
+                    .map(str::to_owned);
+                read.rows.extend(rows);
+                read.pages += 1;
+                let more =
+                    !document["links"]["next"].is_null() && document["links"].get("next").is_some();
+                if let (true, Some(last)) = (more && read.pages < 100, last) {
+                    let mut query = read.query.clone();
+                    query.push(("filter[key][gt]".to_owned(), last));
+                    let path = read.path.clone();
+                    if self.catalog_read(io, key, path, query) {
+                        return;
+                    }
+                }
+                let read = self.catalogs.get_mut(key).expect("present");
+                read.status = Catalog::Ready(Value::Array(std::mem::take(&mut read.rows)));
+            }
+            Some(document) => {
+                read.status = Catalog::Ready(document["data"]["attributes"].clone());
+            }
+            None => read.status = Catalog::Error(reply.error_status()),
+        }
+        let waiting = std::mem::take(&mut self.catalogs.get_mut(key).expect("present").waiting);
+        for node in waiting {
+            if !self.blocks.contains_key(&node) {
+                continue;
+            }
+            let block = self
+                .node(&node)
+                .and_then(|definition| str_of(definition, "type"))
+                .unwrap_or_default()
+                .to_owned();
+            crate::models::blocks::resume(self, io, env, &node, &block);
+        }
+        self.changed(io);
+    }
+
+    /// A failed catalog is read again on the next ask (a block's `$retry`).
+    pub(crate) fn forget_failed_catalogs(&mut self) {
+        self.catalogs
+            .retain(|_, read| !matches!(read.status, Catalog::Error(_)));
     }
 
     /// A block holds the collections it shows on the socket (R40), in place of what it held.

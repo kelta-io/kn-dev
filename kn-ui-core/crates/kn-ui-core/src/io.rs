@@ -74,6 +74,8 @@ pub(crate) enum HttpCont {
         node: String,
         step: String,
     },
+    /// A read of a catalog the record blocks share: a collection's definition, the field types.
+    Catalog { controller: u64, key: String },
     /// An adapter's request in an action run.
     Adapter {
         controller: u64,

@@ -570,6 +570,21 @@ impl UiCore {
                     controller.block_answered(&mut self.io, &env, &node, &step, reply);
                 }
             }
+            HttpCont::Catalog { controller, key } => {
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                };
+                let env = shared.env();
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    controller.catalog_answered(&mut self.io, &env, &key, reply);
+                }
+            }
         }
     }
 
@@ -621,6 +636,7 @@ impl UiCore {
             session.preview,
             &env,
         );
+        controller.area = if session.setup { "setup" } else { "app" };
         controller.start(&mut self.io);
         session.controller = Some(controller);
     }
