@@ -177,6 +177,13 @@ codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
 
+# The UI core's WASM (kn-dev spec p2/46 R4): size first, one codegen unit, fat LTO.
+[profile.ui-wasm]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+
 [profile.dev]
 debug = "line-tables-only"
 

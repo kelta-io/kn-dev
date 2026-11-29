@@ -282,6 +282,8 @@ importers:
         specifier: workspace:*
         version: link:../sdk
 
+  kn-sdk-web/packages/ui-core: {}
+
   kn-shell:
     dependencies:
       '@dagrejs/dagre':

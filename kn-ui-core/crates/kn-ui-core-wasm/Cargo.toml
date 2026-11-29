@@ -1,0 +1,19 @@
+[package]
+name = "kn-ui-core-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "The UI core's synchronous WASM boundary for the web (kn-dev spec p2/46 R4, R11)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kn-ui-core = { path = "../kn-ui-core" }
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

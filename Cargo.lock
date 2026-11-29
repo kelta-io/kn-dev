@@ -4321,6 +4321,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-ui-core-wasm"
+version = "0.0.0"
+dependencies = [
+ "kn-ui-core",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "lalrpop"
 version = "0.22.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
