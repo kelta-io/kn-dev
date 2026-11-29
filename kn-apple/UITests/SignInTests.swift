@@ -48,14 +48,18 @@ enum Flow {
         tap(button)
         let signedIn = app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10)
         let error = app.staticTexts["sign-in-error"]
-        XCTAssertTrue(signedIn, error.exists ? "sign-in failed: \(text(error))" : "not signed in: \(app.debugDescription)")
+        XCTAssertTrue(signedIn, error.exists ? "sign-in failed: \(text(error))" : "not signed in")
     }
 
     /// A user menu item: an identified button on iOS, a menu item on macOS.
     static func menu(_ app: XCUIApplication, _ identifier: String, title: String) {
         // A SwiftUI `Menu` is a button on iOS and a menu button on macOS.
-        let menu = app.descendants(matching: .any).matching(identifier: "user-menu").firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
+        #if os(macOS)
+        let menu = app.menuButtons["user-menu"]
+        #else
+        let menu = app.buttons["user-menu"]
+        #endif
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "no user menu")
         tap(menu)
         let candidates = [app.buttons[identifier], app.menuItems[identifier], app.buttons[title], app.menuItems[title]]
         for candidate in candidates where candidate.waitForExistence(timeout: 2) {
@@ -103,7 +107,7 @@ final class SignInTests: XCTestCase {
         // shell.switch-workspace: no token moves; choosing the same workspace opens it (R44).
         Flow.menu(app, "menu-switch-workspace", title: "Switch workspace")
         Flow.chooseWorkspace(app)
-        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["sign-in"].exists)
     }
 }
