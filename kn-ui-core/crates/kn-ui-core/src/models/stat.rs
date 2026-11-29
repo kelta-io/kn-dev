@@ -5,7 +5,8 @@
 
 use serde_json::Value;
 
-use crate::exact::{Decimal, Rounding};
+use crate::exact::{Decimal, Rounding, is_decimal_text};
+use crate::format::{Locale, MISSING, format_value};
 use crate::json::object;
 
 /// Fractional digits kept in `ratio` (a quotient like 1/3 does not terminate).
@@ -70,6 +71,80 @@ pub(crate) fn stat_delta(value: &Value, compare: &Value, mode: &str, good: &str)
         ),
         ("trend", Value::from(trend)),
         ("tone", Value::from(tone)),
+    ])
+}
+
+/// Where `kn.stat`'s comparison stands (R26): none written, a value, still reading, or failed.
+pub(crate) enum Compare {
+    None,
+    Value(Value),
+    Pending,
+    Error,
+}
+
+/// `kn.stat`'s model (`render-models/kn.stat.v1`, R24, R25): the value with its text, the
+/// comparison's status, and the delta with its formatted absolute. The words around them
+/// (`blocks.stat.delta`, `blocks.stat.percent`) are the renderer's messages.
+pub(crate) fn stat_model(
+    props: &serde_json::Map<String, Value>,
+    compare: Compare,
+    time_zone: &str,
+    locale: &dyn Locale,
+) -> Value {
+    let value = props.get("value").cloned().unwrap_or(Value::Null);
+    let format = props.get("format");
+    let readable = match &value {
+        Value::Null | Value::Number(_) => true,
+        Value::String(text) => is_decimal_text(text),
+        _ => false,
+    };
+    let text = if readable {
+        format_value(&value, format, time_zone, locale)
+    } else {
+        MISSING.to_owned()
+    };
+    let mode = props
+        .get("delta")
+        .and_then(Value::as_str)
+        .unwrap_or("percent");
+    let good = props
+        .get("goodDirection")
+        .and_then(Value::as_str)
+        .unwrap_or("up");
+    let (status, delta) = match compare {
+        Compare::None => ("none", Value::Null),
+        Compare::Pending => ("pending", Value::Null),
+        Compare::Error => ("error", Value::Null),
+        Compare::Value(against) => {
+            let mut delta = if readable {
+                stat_delta(&value, &against, mode, good)
+            } else {
+                Value::Null
+            };
+            if let Some(map) = delta.as_object_mut() {
+                let sign = if map.get("trend").and_then(Value::as_str) == Some("up") {
+                    "+"
+                } else {
+                    ""
+                };
+                let absolute = map.get("absolute").cloned().unwrap_or(Value::Null);
+                let shown = format_value(&absolute, format, time_zone, locale);
+                map.insert("absoluteText".into(), Value::from(format!("{sign}{shown}")));
+            }
+            ("value", delta)
+        }
+    };
+    object([
+        (
+            "value",
+            object([
+                ("raw", value),
+                ("text", Value::from(text)),
+                ("readable", Value::Bool(readable)),
+            ]),
+        ),
+        ("compare", Value::from(status)),
+        ("delta", delta),
     ])
 }
 

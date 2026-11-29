@@ -22,7 +22,7 @@ const READY_WITH_THE_CORE = new Set([
   'kn.chart', 'kn.data-table', 'kn.date-range-input', 'kn.favorite-toggle', 'kn.html-document',
   'kn.interval-tree', 'kn.menu-tree', 'kn.property-list', 'kn.record-control', 'kn.record-detail',
   'kn.record-field', 'kn.record-form', 'kn.record-header', 'kn.record-input', 'kn.record-list',
-  'kn.record-section', 'kn.related-list', 'kn.stat', 'kn.tree', 'kn.upload-button',
+  'kn.record-section', 'kn.related-list', 'kn.tree', 'kn.upload-button',
 ])
 
 function files(dir, prefix = '') {

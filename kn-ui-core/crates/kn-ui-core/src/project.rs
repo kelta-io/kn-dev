@@ -10,6 +10,7 @@ use crate::check::{
 };
 use crate::controller::{Controller, Env, Resolved};
 use crate::json::{is_binding, is_user_token, members, object, str_of, text_of};
+use crate::models::stat::{Compare, stat_model};
 use crate::values::value_problem;
 
 /// The keys whose `change` event writes the view state entry their `state` prop names.
@@ -424,6 +425,22 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
                 .cloned()
                 .unwrap_or(Value::Null),
         );
+    }
+    if key == "kn.stat" {
+        let compare = match node.get("props").and_then(|props| props.get("compare")) {
+            None => Compare::None,
+            Some(value) if is_binding(value) => match controller.resolve(value, context.env) {
+                Resolved::Value(value) => Compare::Value(value),
+                Resolved::Pending => Compare::Pending,
+                // A failed or missing comparison hides only the delta (p2/43 R26).
+                Resolved::Missing | Resolved::Error => Compare::Error,
+            },
+            Some(value) => Compare::Value(value.clone()),
+        };
+        let stat = stat_model(&props, compare, context.env.time_zone, context.env.locale);
+        if let Value::Object(stat) = stat {
+            model.extend(stat);
+        }
     }
     if key == "kn.record-detail" {
         let groups: Vec<Value> = node

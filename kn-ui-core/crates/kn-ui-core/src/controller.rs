@@ -12,6 +12,7 @@ use crate::check::{
 };
 use crate::daterange::{Clock, init_date_range};
 use crate::egress::Request;
+use crate::format::Locale;
 use crate::io::{
     AdapterStep, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, StepOutcome,
 };
@@ -37,6 +38,8 @@ pub(crate) struct Env<'a> {
     pub(crate) time_zone: &'a str,
     pub(crate) week_start: i64,
     pub(crate) slug: &'a str,
+    /// The host's `format` and `plural` (R11).
+    pub(crate) locale: &'a dyn Locale,
 }
 
 impl Env<'_> {

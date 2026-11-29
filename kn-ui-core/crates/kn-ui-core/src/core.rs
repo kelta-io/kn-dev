@@ -12,6 +12,7 @@ use crate::controller::{Controller, Env};
 use crate::daterange::view_time_zone;
 use crate::diff::diff_node;
 use crate::egress::Request;
+use crate::format::{FixtureLocale, Locale};
 use crate::io::{
     ACK_TIMEOUT_MS, Failure, HttpCont, Io, Job, PendingKind, REQUEST_TIMEOUT_MS, Reply, TimerCont,
 };
@@ -89,6 +90,8 @@ pub struct UiCore {
     io: Io,
     sessions: Vec<Session>,
     next_session: u64,
+    /// The host's `format` and `plural` (R11).
+    locale: Box<dyn Locale + Send + Sync>,
 }
 
 struct Shared<'a> {
@@ -98,6 +101,7 @@ struct Shared<'a> {
     time_zone: &'a str,
     week_start: i64,
     now: &'a str,
+    locale: &'a dyn Locale,
 }
 
 impl Shared<'_> {
@@ -109,6 +113,7 @@ impl Shared<'_> {
             time_zone: self.time_zone,
             week_start: self.week_start,
             slug: str_of(self.context, "slug").unwrap_or_default(),
+            locale: self.locale,
         }
     }
 
@@ -128,8 +133,18 @@ fn controller_of(sessions: &mut [Session], id: u64) -> Option<&mut Controller> {
 
 impl UiCore {
     /// A core for one catalog (the compiled component table), one UI manifest and the host's
-    /// context (R10).
+    /// context (R10), formatting with the fixture locale (R52): for tests and fixtures.
     pub fn new(catalog: &Value, manifest: Value, context: Value) -> Self {
+        Self::with_locale(catalog, manifest, context, Box::new(FixtureLocale))
+    }
+
+    /// A core that formats through the host's `locale` (R11, R33).
+    pub fn with_locale(
+        catalog: &Value,
+        manifest: Value,
+        context: Value,
+        locale: Box<dyn Locale + Send + Sync>,
+    ) -> Self {
         let catalog = catalog
             .as_array()
             .into_iter()
@@ -148,6 +163,7 @@ impl UiCore {
             io: Io::default(),
             sessions: Vec::new(),
             next_session: 0,
+            locale,
         };
         core.set_context(context);
         core
@@ -194,6 +210,7 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
         };
         for session in &mut self.sessions {
             let tree = tree_of(session, &shared);
@@ -523,6 +540,7 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
         };
         let env = shared.env();
         let session = &mut self.sessions[index];
@@ -601,6 +619,7 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
         };
         let env = shared.env();
         let io = &mut self.io;
@@ -691,6 +710,7 @@ impl UiCore {
             time_zone: &self.time_zone,
             week_start: self.week_start,
             now: &self.now,
+            locale: &*self.locale,
         };
         let env = shared.env();
         let io = &mut self.io;
