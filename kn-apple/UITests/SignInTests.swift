@@ -5,6 +5,10 @@ import XCTest
 
 @MainActor
 enum Flow {
+    /// How long a test waits for a screen. A cold simulator on a CI runner takes most of 10 s to
+    /// show the first one; the wait ends as soon as the element exists.
+    static let screenTimeout: TimeInterval = 30
+
     /// The fixture mode also starts from a clean device state (no last workspace, no session)
     /// unless `keepSession`, so every test sees the first screen whatever ran before it.
     static func launch(keepSession: Bool = false, offline: Bool = false) -> XCUIApplication {
@@ -26,7 +30,7 @@ enum Flow {
 
     static func chooseWorkspace(_ app: XCUIApplication, _ url: String = "https://kelta.test/acme") {
         let field = app.textFields["workspace-url"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitForExistence(timeout: Flow.screenTimeout))
         tap(field)
         // The field opens with the last workspace filled in: clear it first.
         #if os(macOS)
@@ -44,9 +48,9 @@ enum Flow {
     static func signIn(_ app: XCUIApplication) {
         chooseWorkspace(app)
         let button = app.buttons["sign-in"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertTrue(button.waitForExistence(timeout: Flow.screenTimeout))
         tap(button)
-        let signedIn = app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10)
+        let signedIn = app.staticTexts["signed-in-workspace"].waitForExistence(timeout: Flow.screenTimeout)
         let error = app.staticTexts["sign-in-error"]
         XCTAssertTrue(signedIn, error.exists ? "sign-in failed: \(text(error))" : "not signed in")
     }
@@ -80,7 +84,7 @@ enum Flow {
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         tap(button)
         let result = app.staticTexts["debug-secret-scan-result"]
-        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        XCTAssertTrue(result.waitForExistence(timeout: Flow.screenTimeout))
         return text(result)
     }
 }
@@ -97,7 +101,7 @@ final class SignInTests: XCTestCase {
         XCTAssertEqual(Flow.text(app.staticTexts["signed-in-workspace"]), "https://kelta.test/acme")
         // shell.sign-out: back to sign-in for the workspace.
         Flow.menu(app, "menu-sign-out", title: "Sign out")
-        XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: Flow.screenTimeout))
     }
 
     @MainActor
@@ -107,7 +111,7 @@ final class SignInTests: XCTestCase {
         // shell.switch-workspace: no token moves; choosing the same workspace opens it (R44).
         Flow.menu(app, "menu-switch-workspace", title: "Switch workspace")
         Flow.chooseWorkspace(app)
-        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: Flow.screenTimeout))
         XCTAssertFalse(app.buttons["sign-in"].exists)
     }
 }
@@ -126,9 +130,9 @@ final class SecretScanTests: XCTestCase {
         XCTAssertEqual(Flow.scan(app), "clean")
         Flow.menu(app, "menu-switch-workspace", title: "Switch workspace")
         Flow.chooseWorkspace(app)
-        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: Flow.screenTimeout))
         Flow.menu(app, "menu-sign-out", title: "Sign out")
-        XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: Flow.screenTimeout))
         XCTAssertEqual(Flow.scan(app), "clean")
     }
 }
@@ -151,7 +155,7 @@ final class OfflineTests: XCTestCase {
         Flow.signIn(first)
         first.terminate()
         let app = Flow.launch(keepSession: true, offline: true)
-        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: Flow.screenTimeout))
         XCTAssertTrue(app.staticTexts["offline-banner"].exists || app.otherElements["offline-banner"].exists)
         XCTAssertFalse(app.buttons["sign-in"].exists)
         #endif

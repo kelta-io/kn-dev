@@ -11,7 +11,7 @@ final class LaunchTests: XCTestCase {
     func testLaunchesToTheWorkspaceScreen() {
         let app = Flow.launch()
         let field = app.textFields["workspace-url"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitForExistence(timeout: Flow.screenTimeout))
         XCTAssertTrue(app.buttons["workspace-continue"].exists)
     }
 
@@ -19,7 +19,7 @@ final class LaunchTests: XCTestCase {
     func testRefusesAnAddressThatIsNotAWorkspace() {
         let app = Flow.launch()
         let field = app.textFields["workspace-url"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitForExistence(timeout: Flow.screenTimeout))
         #if os(macOS)
         field.click()
         field.typeKey("a", modifierFlags: .command)
