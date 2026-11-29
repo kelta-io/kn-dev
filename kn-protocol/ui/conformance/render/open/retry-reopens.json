@@ -9,7 +9,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "A view the core could not draw (VIEW_UNAVAILABLE) is retryable: the root's $retry opens it again under a new generation and a fresh watch; a stale generation's retry does nothing (kn-dev spec p2/41 → Socket down or watch unavailable).",
+  "description": "A view the core could not draw (VIEW_UNAVAILABLE) is retryable: the root's $retry opens it again under a new generation and a fresh watch; another generation's retry does nothing (kn-dev spec p2/41 → Socket down or watch unavailable).",
   "manifest": {},
   "runners": [
     "core"
@@ -223,14 +223,13 @@
         "patches": []
       },
       "input": {
-        "generation": "0",
+        "generation": "9",
         "kind": "event",
         "name": "$retry",
         "node": "$root",
-        "payload": {},
         "session": "s1"
       },
-      "note": "a stale generation's retry"
+      "note": "another generation's retry"
     },
     {
       "expect": {
@@ -283,7 +282,6 @@
         "kind": "event",
         "name": "$retry",
         "node": "$root",
-        "payload": {},
         "session": "s1"
       },
       "note": "the retry: a new generation and a new watch"
