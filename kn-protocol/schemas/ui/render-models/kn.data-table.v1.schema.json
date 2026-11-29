@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.data-table.v1.schema.json",
+  "title": "kn.data-table render model v1",
+  "description": "The `model` of a `kn.data-table` node (kn-dev spec p4/16 G2, p2/46 R25, R33): where its source stands and, once it answered, its rows (key, cells as raw value, text and tone, chosen), whether rows can be chosen, the row actions' labels and the source's paging. The renderer sends `selectRow {key}` and `loadMore`; the words (`blocks.dataTable.*`) are its messages.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "data": {
+          "enum": [
+            "pending",
+            "error"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "required": [
+        "data",
+        "rows",
+        "selectable",
+        "actions",
+        "paging"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "const": "ready"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "cells",
+              "selected"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The row key's text (`rowKey`); null when the row has none. `selectRow` names a row by it."
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "raw",
+                    "text",
+                    "tone"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "raw": {
+                      "description": "The value at the column's path; null when missing."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Plain text: the host's format of the core's spec, or the value as text when its format cannot read it; empty for null."
+                    },
+                    "tone": {
+                      "enum": [
+                        null,
+                        "neutral",
+                        "success",
+                        "warning",
+                        "danger",
+                        "primary"
+                      ],
+                      "description": "A status column's badge tone; null otherwise."
+                    }
+                  }
+                }
+              },
+              "selected": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "selectable": {
+          "type": "boolean",
+          "description": "The table has a `select` entry."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "navigate",
+                  "moduleRoute"
+                ]
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "paging": {
+          "type": "object",
+          "required": [
+            "more",
+            "loading",
+            "failed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "more": {
+              "type": "boolean"
+            },
+            "loading": {
+              "type": "boolean"
+            },
+            "failed": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

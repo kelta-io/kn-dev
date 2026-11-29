@@ -19,7 +19,7 @@ const RENDER = 'ui/conformance/render'
 // Keys whose ready fixture needs the key's model or the block's own reads: they come with the
 // Rust core (spec p2/46 §7 PR 2), as `runners: ["core"]` fixtures. PR 2 empties this list.
 const READY_WITH_THE_CORE = new Set([
-  'kn.data-table', 'kn.date-range-input', 'kn.favorite-toggle', 'kn.html-document',
+  'kn.date-range-input', 'kn.favorite-toggle', 'kn.html-document',
   'kn.interval-tree', 'kn.menu-tree', 'kn.property-list', 'kn.record-control', 'kn.record-detail',
   'kn.record-field', 'kn.record-form', 'kn.record-header', 'kn.record-input', 'kn.record-list',
   'kn.record-section', 'kn.related-list', 'kn.tree', 'kn.upload-button',

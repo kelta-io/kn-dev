@@ -11,6 +11,7 @@ use crate::check::{
 use crate::controller::{Controller, Env, Resolved};
 use crate::json::{is_binding, is_user_token, members, object, str_of, text_of};
 use crate::models::chart::{SourceData, chart_model};
+use crate::models::data_table::{PagingState, data_table_model};
 use crate::models::stat::{Compare, stat_model};
 use crate::values::value_problem;
 
@@ -464,6 +465,32 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         );
         if let Value::Object(chart) = chart {
             model.extend(chart);
+        }
+    }
+    if key == "kn.data-table" {
+        let source = props
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let (more, loading, failed) = controller.paging(source);
+        let selected = props
+            .get("select")
+            .and_then(Value::as_str)
+            .and_then(|state| controller.state_value(state));
+        let table = data_table_model(
+            &props,
+            source_data(controller, props.get("source")),
+            selected,
+            &PagingState {
+                more,
+                loading,
+                failed,
+            },
+            context.env.time_zone,
+            context.env.locale,
+        );
+        if let Value::Object(table) = table {
+            model.extend(table);
         }
     }
     if key == "kn.record-detail" {

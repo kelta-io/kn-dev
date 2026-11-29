@@ -2,6 +2,7 @@
 //! props and data, each checked on its shared vectors in kn-protocol `ui/conformance/<control>/`.
 
 pub(crate) mod chart;
+pub(crate) mod data_table;
 pub(crate) mod stat;
 pub(crate) mod tree;
 

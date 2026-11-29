@@ -244,7 +244,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.chart ready (kn-dev spec p2/43 R13–R18, p2/46 R25, R33): the model carries its source's status; once the source answers, the series and x values with every display text formatted by the host, empty and the summary's data. A source still reading and one that failed stay in the model, so the renderer draws a skeleton or the failure with a retry.",
+  "description": "kn.chart ready (kn-dev spec p2/43 R13–R18, p2/46 R25, R33): the model carries its source's status; once the source answers, the series and x values with every display text formatted by the host, empty and the summary's data. A source still reading and one that failed stay in the model, so the renderer draws a skeleton or the failure with a retry. $retry on a chart whose source failed reads that source again.",
   "manifest": {},
   "runners": [
     "core"
@@ -1795,6 +1795,53 @@
         }
       },
       "note": "broken fails: the third chart shows the failure"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/orders/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "status"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "failed",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "pending"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "$retry",
+        "node": "failed",
+        "session": "s1"
+      },
+      "note": "$retry on the failed chart reads its source again"
     }
   ]
 }

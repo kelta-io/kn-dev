@@ -658,6 +658,17 @@ impl UiCore {
                     }
                 } else if shaped.get("failure").is_some() {
                     controller.retry_action(io, &env, id);
+                } else if shaped["model"]["data"] == "error" {
+                    // A block's own source failed (R25): its retry reads that source again.
+                    let key = str_of(&definition, "type").unwrap_or_default();
+                    let names = env
+                        .catalog
+                        .get(key)
+                        .map(|entry| source_refs(&definition, entry, controller.source_map()))
+                        .unwrap_or_default();
+                    for source in names {
+                        controller.retry_source(io, &source);
+                    }
                 }
                 return;
             }
@@ -677,6 +688,22 @@ impl UiCore {
                 payload.get("value"),
             ) {
                 controller.write_state(io, state, value.clone());
+            }
+            return;
+        }
+        if name == "selectRow" && key == "kn.data-table" {
+            // Only a key of a row the core projected is written (R29: row events name it by key).
+            let chosen = shaped["model"]["rows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| row.get("key").filter(|key| key.is_string()))
+                .find(|key| payload.get("key") == Some(*key));
+            if let (Some(state), Some(chosen)) = (
+                shaped["props"].get("select").and_then(Value::as_str),
+                chosen,
+            ) {
+                controller.write_state(io, state, chosen.clone());
             }
             return;
         }

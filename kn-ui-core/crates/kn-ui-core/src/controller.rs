@@ -509,6 +509,22 @@ impl Controller {
         }
     }
 
+    /// A ready source's paging (`more`: it has a next page; `loading`; `failed`: the last page
+    /// read failed).
+    pub(crate) fn paging(&self, name: &str) -> (bool, bool, bool) {
+        let Some(key) = self.entries.get(name).and_then(|entry| entry.key.as_ref()) else {
+            return (false, false, false);
+        };
+        match self.reads.iter().find(|read| &read.key == key) {
+            Some(read) if read.status == ReadStatus::Ready => (
+                read.next.is_some(),
+                read.paging == Paging::Loading,
+                read.paging == Paging::Failed,
+            ),
+            _ => (false, false, false),
+        }
+    }
+
     /// Control sources that failed, for the view-level diagnostics.
     pub(crate) fn failed_controls(&self) -> Vec<String> {
         self.order
