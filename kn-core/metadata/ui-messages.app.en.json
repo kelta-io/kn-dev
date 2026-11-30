@@ -55,6 +55,15 @@
   "kn.date-range.preset.this-year": "This year",
   "kn.date-range.preset.today": "Today",
   "kn.date-range.preset.yesterday": "Yesterday",
+  "kn.map.locate-denied": "Location access was refused",
+  "kn.map.locate-timeout": "Finding your location took too long",
+  "kn.map.locate-unavailable": "Your location is not available",
+  "kn.map.missing": {
+    "one": "{count} row has no location",
+    "other": "{count} rows have no location"
+  },
+  "kn.map.truncated": "Showing {shown} of {total} points",
+  "kn.map.unavailable": "The map could not load; the points are listed",
   "kn.value.false": "No",
   "kn.value.true": "Yes"
 }

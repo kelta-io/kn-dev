@@ -43,6 +43,11 @@
 //! - `{"name": "holds", "value": "<string>"}`: an array that holds the string, which the subset
 //!   cannot say without `contains` (kn-dev spec ops/ui-portability R7: the required renderers
 //!   always hold `web`). Code `contains`.
+//! - `{"name": "map-tile-url", "sibling": "<last segment>"}`: an `https://` raster tile URL
+//!   template holding `{z}`, `{x}` and `{y}`, whose only other placeholders are `{style}`,
+//!   `{token}` and `{scale}`, written only while the sibling key (the provider's attribution) has a
+//!   non-empty effective value (kn-dev spec p2/45 R24: tiles are never drawn unattributed). Codes
+//!   `format`, `required`.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -54,7 +59,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 16] = [
+pub const CHECKS: [&str; 17] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -71,6 +76,7 @@ pub const CHECKS: [&str; 16] = [
     "window-of",
     "at-least-twice",
     "holds",
+    "map-tile-url",
 ];
 
 /// The types an attachment allow-list entry may never cover (kn-dev spec p6/04 C10): what a
@@ -125,6 +131,13 @@ pub const HEADER_PLACEHOLDERS: [&str; 4] = ["{issuerOrigin}", "{scriptHashes}", 
 /// The placeholders of `ui.map.image-url` (spec p2/05 → Map settings).
 pub const MAP_IMAGE_PLACEHOLDERS: [&str; 7] = ["lat", "lng", "zoom", "width", "height", "style", "token"];
 
+/// The placeholders `ui.map.tile-url` must hold (kn-dev spec p2/45 R24).
+pub const MAP_TILE_REQUIRED: [&str; 3] = ["z", "x", "y"];
+
+/// The placeholders `ui.map.tile-url` may also hold: `ui.map.style`, `ui.map.access-token`, and
+/// `@2x` on a high-density screen.
+pub const MAP_TILE_OPTIONAL: [&str; 3] = ["style", "token", "scale"];
+
 /// The names of the profiles the core package installs (`records/profiles.json`).
 pub fn core_profiles() -> &'static BTreeSet<String> {
     static NAMES: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
@@ -169,7 +182,7 @@ impl Limits {
 
 /// The checks that are objects naming a sibling key, never a bare name.
 /// The checks named only in their object form.
-const SIBLING_CHECKS: [&str; 3] = ["window-of", "at-least-twice", "holds"];
+const SIBLING_CHECKS: [&str; 4] = ["window-of", "at-least-twice", "holds", "map-tile-url"];
 
 /// The problem of `schema`'s `x-kn-check`, if any (definition check 2).
 pub fn check_annotation(schema: &Value) -> Option<String> {
@@ -185,6 +198,11 @@ pub fn check_annotation(schema: &Value) -> Option<String> {
             let sibling_ok = o.get("sibling").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
             let only = o.keys().all(|key| key == "name" || key == "sibling");
             (!(sibling_ok && only)).then(|| "at-least-twice needs a sibling and nothing else".to_owned())
+        }
+        Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("map-tile-url") => {
+            let sibling_ok = o.get("sibling").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+            let only = o.keys().all(|key| key == "name" || key == "sibling");
+            (!(sibling_ok && only)).then(|| "map-tile-url needs a sibling and nothing else".to_owned())
         }
         Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("holds") => {
             let value_ok = o.get("value").is_some_and(Value::is_string);
@@ -254,6 +272,45 @@ fn map_image_url(template: &str) -> Option<Violation> {
     }
     match url::Url::parse(&filled) {
         Ok(url) if url.scheme() == "https" && url.host_str().is_some() => None,
+        _ => Some(Violation::new("", "format", "must be an https:// URL template")),
+    }
+}
+
+/// The `map-tile-url` check's template half: `{z}`, `{x}` and `{y}` present, no other `{…}` but
+/// [`MAP_TILE_OPTIONAL`], and an `https://` URL with a host and no user info once they are filled.
+fn map_tile_url(template: &str) -> Option<Violation> {
+    let missing: Vec<&str> = MAP_TILE_REQUIRED
+        .into_iter()
+        .filter(|name| !template.contains(&format!("{{{name}}}")))
+        .collect();
+    if !missing.is_empty() {
+        return Some(Violation::new(
+            "",
+            "format",
+            format!("must hold the placeholders {{{}}}", missing.join("}, {")),
+        ));
+    }
+    let names: Vec<&str> = MAP_TILE_REQUIRED.into_iter().chain(MAP_TILE_OPTIONAL).collect();
+    let mut filled = template.to_owned();
+    for name in &names {
+        filled = filled.replace(&format!("{{{name}}}"), "0");
+    }
+    if filled.contains(['{', '}']) {
+        return Some(Violation::new(
+            "",
+            "format",
+            format!("may hold only the placeholders {{{}}}", names.join("}, {")),
+        ));
+    }
+    match url::Url::parse(&filled) {
+        Ok(url)
+            if url.scheme() == "https"
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none() =>
+        {
+            None
+        }
         _ => Some(Violation::new("", "format", "must be an https:// URL template")),
     }
 }
@@ -467,6 +524,27 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
         Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("holds") => {
             let item = o.get("value")?;
             (!value.as_array()?.contains(item)).then(|| Violation::new("", "contains", format!("must hold {item}")))
+        }
+        Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("map-tile-url") => {
+            let template = value.as_str()?;
+            if let Some(problem) = map_tile_url(template) {
+                return Some(problem);
+            }
+            let sibling_segment = o.get("sibling")?.as_str()?;
+            let (prefix, _) = definition.key.rsplit_once('.')?;
+            let sibling_key = format!("{prefix}.{sibling_segment}");
+            let attributed = view
+                .effective(&sibling_key)
+                .ok()
+                .and_then(|effective| effective.value.as_str().map(|text| !text.trim().is_empty()))
+                .unwrap_or(false);
+            (!attributed).then(|| {
+                Violation::new(
+                    "",
+                    "required",
+                    format!("needs {sibling_key} set first: tiles are never drawn without their attribution"),
+                )
+            })
         }
         Value::Object(o) if o.get("name").and_then(Value::as_str) == Some("at-least-twice") => {
             let sibling_segment = o.get("sibling")?.as_str()?;
@@ -986,6 +1064,42 @@ mod tests {
         assert!(check_annotation(&json!({"x-kn-check": "holds"})).is_some());
         assert!(check_annotation(&json!({"x-kn-check": {"name": "holds", "value": 1}})).is_some());
         assert!(check_annotation(&json!({"x-kn-check": {"name": "holds", "value": "web", "sibling": "s"}})).is_some());
+    }
+
+    /// Kn-dev spec p2/45 R24: an https tile template with `{z}`, `{x}` and `{y}`, written only
+    /// once its attribution is set.
+    #[test]
+    fn map_tile_url_needs_its_placeholders_and_an_attribution() {
+        let attribution = definition("ui.map.attribution", json!({"type": ["string", "null"]}), Value::Null);
+        let tiles = definition(
+            "ui.map.tile-url",
+            json!({"type": ["string", "null"], "x-kn-check": {"name": "map-tile-url", "sibling": "attribution"}}),
+            Value::Null,
+        );
+        let none = view(vec![attribution.clone(), tiles.clone()], vec![]);
+        assert_eq!(codes(&tiles, json!("https://t.test/{z}/{x}/{y}.png"), &none), ["required"]);
+        assert!(codes(&tiles, Value::Null, &none).is_empty(), "unsetting is free");
+        let blank = view(
+            vec![attribution.clone(), tiles.clone()],
+            vec![("ui.map.attribution", json!("  "))],
+        );
+        assert_eq!(codes(&tiles, json!("https://t.test/{z}/{x}/{y}.png"), &blank), ["required"]);
+        let set = view(vec![attribution, tiles.clone()], vec![("ui.map.attribution", json!("© T"))]);
+        for ok in ["https://t.test/{z}/{x}/{y}.png", "https://t.test/{style}/{z}/{x}/{y}{scale}?k={token}"] {
+            assert!(codes(&tiles, json!(ok), &set).is_empty(), "{ok}");
+        }
+        for bad in [
+            "http://t.test/{z}/{x}/{y}",
+            "https://t.test/{z}/{x}",
+            "https://t.test/{z}/{x}/{y}/{lat}",
+            "https://u@t.test/{z}/{x}/{y}",
+            "{z}/{x}/{y}",
+        ] {
+            assert_eq!(codes(&tiles, json!(bad), &set), ["format"], "{bad}");
+        }
+        assert!(check_annotation(&json!({"x-kn-check": {"name": "map-tile-url", "sibling": "a"}})).is_none());
+        assert!(check_annotation(&json!({"x-kn-check": "map-tile-url"})).is_some());
+        assert!(check_annotation(&json!({"x-kn-check": {"name": "map-tile-url"}})).is_some());
     }
 
     #[test]

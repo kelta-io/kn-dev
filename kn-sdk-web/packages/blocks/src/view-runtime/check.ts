@@ -1052,6 +1052,32 @@ export function componentRuleProblems(
   ) {
     problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/seriesBy` });
   }
+  problems.push(...mediaRuleProblems(contract.key, props, pointer));
+  return problems;
+}
+
+/**
+ * Kn-dev spec p2/45 R20, R23, as Core's `media_rules` reports them (all `VIEW_PROP_INVALID`):
+ * `kn.image` names exactly one of `url` and `attachment`, and an `alt` unless it is
+ * `decorative`; `kn.map` names exactly one of `source` and `field`, and a source map names its
+ * `rows`, `location` and `label`.
+ */
+function mediaRuleProblems(key: string, props: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const pair =
+    key === 'kn.image' ? (['url', 'attachment'] as const) : key === 'kn.map' ? (['source', 'field'] as const) : null;
+  if (pair === null) return [];
+  const named = (name: string) => props[name] !== undefined && props[name] !== null && props[name] !== '';
+  const at = (name: string): ViewProblem => ({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/${name}` });
+  const problems: ViewProblem[] = [];
+  const [one, other] = pair;
+  if (named(one) && named(other)) problems.push(at(other));
+  if (!named(one) && !named(other)) problems.push(at(one));
+  if (key === 'kn.image' && props.decorative !== true && !named('alt')) problems.push(at('alt'));
+  if (key === 'kn.map' && named('source')) {
+    for (const name of ['rows', 'location', 'label']) {
+      if (!named(name)) problems.push(at(name));
+    }
+  }
   return problems;
 }
 

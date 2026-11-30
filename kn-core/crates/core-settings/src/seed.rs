@@ -381,6 +381,10 @@ mod tests {
         ("formula.time-zone", r#""UTC""#, "N", "admin", false),
         ("ui.map.access-token", r#"null"#, "P N", "client", false),
         ("ui.map.zoom", r#"null"#, "P N", "client", false),
+        // Kn-dev spec p2/45 R24: no tile provider until an operator picks one.
+        ("ui.map.tile-url", r#"null"#, "P N", "client", false),
+        ("ui.map.attribution", r#"null"#, "P N", "client", false),
+        ("ui.map.max-zoom", r#"19"#, "P N", "client", false),
         // Spec p2/02 → Settings.
         ("realtime.socket.max-per-tenant", r#"100"#, "P T N", "admin", true),
         ("realtime.socket.max-per-user", r#"20"#, "P T N", "admin", true),

@@ -431,6 +431,97 @@
       "renderers": [
         "web"
       ]
+    },
+    {
+      "key": "kn.image",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "x-kn-bindable": true
+          },
+          "attachment": {
+            "type": "string",
+            "maxLength": 64,
+            "x-kn-bindable": true
+          },
+          "alt": {
+            "type": "string",
+            "maxLength": 500,
+            "x-kn-bindable": true
+          },
+          "decorative": {
+            "type": "boolean"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.map",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "x-kn-source": true
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "location": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "label": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "events": [
+        {
+          "name": "select",
+          "payloadSchema": null
+        }
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
     }
   ],
   "cases": [
@@ -2815,6 +2906,158 @@
         {
           "code": "VIEW_PROP_INVALID",
           "pointer": "/nodes/0/props/seriesBy"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "image-url-and-attachment",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "photo",
+            "type": "kn.image",
+            "componentVersion": "1.0.0",
+            "props": {
+              "url": "https://images.example.test/a.png",
+              "attachment": "x",
+              "alt": "A"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/attachment"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "image-without-alt",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "photo",
+            "type": "kn.image",
+            "componentVersion": "1.0.0",
+            "props": {
+              "url": "https://images.example.test/a.png"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "deco",
+            "type": "kn.image",
+            "componentVersion": "1.0.0",
+            "props": {
+              "url": "https://images.example.test/b.png",
+              "decorative": true
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/alt"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "map-source-without-label",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "all": {
+            "kind": "query",
+            "collection": "tickets",
+            "pageSize": 50,
+            "select": [
+              "status"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "sites",
+            "type": "kn.map",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "all",
+              "rows": [
+                "data"
+              ],
+              "location": [
+                "attributes",
+                "where"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/label"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "map-without-data",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "sites",
+            "type": "kn.map",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/source"
         }
       ],
       "onlyErrors": true,
