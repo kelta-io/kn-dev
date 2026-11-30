@@ -1,0 +1,1357 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.stat",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "compare": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "compareLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "delta": {
+            "default": "percent",
+            "enum": [
+              "percent",
+              "absolute"
+            ],
+            "type": "string"
+          },
+          "format": {
+            "additionalProperties": false,
+            "properties": {
+              "currency": {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "digits": {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "duration",
+                  "bytes",
+                  "currency",
+                  "datetime",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "enum": [
+                  "ms",
+                  "s",
+                  "min",
+                  "h"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "goodDirection": {
+            "default": "up",
+            "enum": [
+              "up",
+              "down",
+              "none"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "value": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple",
+        "watch"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "textbox"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.text-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "maxLength": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "multiline": {
+            "default": false,
+            "type": "boolean"
+          },
+          "placeholder": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "rows": {
+            "default": 4,
+            "maximum": 20,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "state",
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [
+        "done",
+        "submit"
+      ],
+      "key": "kn.wizard",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "submitLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "steps"
+        }
+      ],
+      "surface": "runtime",
+      "version": "2.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.wizard-step",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "key": {
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "valid": {
+            "type": "boolean",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "2.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.wizard 2.0.0 over view state (kn-dev spec p2/45 R32–R36, p2/46 R25): only the current step is in the steps slot; the model lists the steps with their state (done, current, upcoming), the index, the count and the current key. Next with a required view input empty stays, says incomplete and focuses the input; once it has a value Next moves on. A step whose valid binding is false holds Next; Back never checks. On the last step Submit runs the submit actions (a setState here) and the wizard stays on its last step.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "New member",
+                          "role": "region",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [
+                          "submit"
+                        ],
+                        "id": "wiz",
+                        "key": "kn.wizard",
+                        "kind": "component",
+                        "model": {
+                          "count": 3,
+                          "first": true,
+                          "index": 0,
+                          "invalid": [],
+                          "key": "who",
+                          "last": false,
+                          "message": null,
+                          "refused": false,
+                          "steps": [
+                            {
+                              "key": "who",
+                              "node": "s1",
+                              "state": "current",
+                              "title": "Who"
+                            },
+                            {
+                              "key": "agree",
+                              "node": "s2",
+                              "state": "upcoming",
+                              "title": "Agree"
+                            },
+                            {
+                              "key": "review",
+                              "node": "s3",
+                              "state": "upcoming",
+                              "title": "Review"
+                            }
+                          ],
+                          "title": "Who"
+                        },
+                        "props": {
+                          "label": "New member"
+                        },
+                        "slots": {
+                          "steps": [
+                            {
+                              "a11y": {
+                                "label": "Who",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "s1",
+                              "key": "kn.wizard-step",
+                              "kind": "component",
+                              "model": {
+                                "count": 3,
+                                "index": 0
+                              },
+                              "props": {
+                                "key": "who",
+                                "title": "Who"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "label": "Name",
+                                      "role": "textbox",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "name",
+                                    "key": "kn.text-input",
+                                    "kind": "component",
+                                    "model": {
+                                      "maxLength": 100,
+                                      "value": null
+                                    },
+                                    "props": {
+                                      "label": "Name",
+                                      "required": true,
+                                      "state": "name"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-name",
+                                    "version": "1.1.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-s1",
+                              "version": "2.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-wiz",
+                        "version": "2.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Quick",
+                          "role": "region",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [
+                          "submit"
+                        ],
+                        "id": "quick",
+                        "key": "kn.wizard",
+                        "kind": "component",
+                        "model": {
+                          "count": 2,
+                          "first": true,
+                          "index": 0,
+                          "invalid": [],
+                          "key": "one",
+                          "last": false,
+                          "message": null,
+                          "refused": false,
+                          "steps": [
+                            {
+                              "key": "one",
+                              "node": "q1",
+                              "state": "current",
+                              "title": "One"
+                            },
+                            {
+                              "key": "two",
+                              "node": "q2",
+                              "state": "upcoming",
+                              "title": "Two"
+                            }
+                          ],
+                          "title": "One"
+                        },
+                        "props": {
+                          "label": "Quick",
+                          "submitLabel": "Create"
+                        },
+                        "slots": {
+                          "steps": [
+                            {
+                              "a11y": {
+                                "label": "One",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "q1",
+                              "key": "kn.wizard-step",
+                              "kind": "component",
+                              "model": {
+                                "count": 2,
+                                "index": 0
+                              },
+                              "props": {
+                                "key": "one",
+                                "title": "One"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "label": "One",
+                                      "role": "region",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "q1-stat",
+                                    "key": "kn.stat",
+                                    "kind": "component",
+                                    "model": {
+                                      "compare": "none",
+                                      "delta": null,
+                                      "value": {
+                                        "raw": 1,
+                                        "readable": true,
+                                        "text": "⟦number:1|digits=3⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "label": "One",
+                                      "value": 1
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-q1-stat",
+                                    "version": "1.2.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-q1",
+                              "version": "2.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-quick",
+                        "version": "2.0.0"
+                      },
+                      {
+                        "id": "done-text",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-done-text",
+                        "text": "false"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "cd424e16a101f31e6b5e117bc76888efbadf9d03e31b3b0dd3f481cf41041053",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "cd424e16a101f31e6b5e117bc76888efbadf9d03e31b3b0dd3f481cf41041053",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {
+                    "finish": {
+                      "kind": "setState",
+                      "name": "done",
+                      "value": true
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "componentVersion": "2.0.0",
+                      "events": {
+                        "submit": [
+                          "finish"
+                        ]
+                      },
+                      "id": "wiz",
+                      "kind": "component",
+                      "props": {
+                        "label": "New member"
+                      },
+                      "slots": {
+                        "steps": [
+                          {
+                            "componentVersion": "2.0.0",
+                            "events": {},
+                            "id": "s1",
+                            "kind": "component",
+                            "props": {
+                              "key": "who",
+                              "title": "Who"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.1.0",
+                                  "events": {},
+                                  "id": "name",
+                                  "kind": "component",
+                                  "props": {
+                                    "label": "Name",
+                                    "required": true,
+                                    "state": "name"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.text-input"
+                                }
+                              ]
+                            },
+                            "type": "kn.wizard-step"
+                          },
+                          {
+                            "componentVersion": "2.0.0",
+                            "events": {},
+                            "id": "s2",
+                            "kind": "component",
+                            "props": {
+                              "key": "agree",
+                              "title": "Agree",
+                              "valid": {
+                                "$state": "agreed"
+                              }
+                            },
+                            "slots": {
+                              "children": []
+                            },
+                            "type": "kn.wizard-step"
+                          },
+                          {
+                            "componentVersion": "2.0.0",
+                            "events": {},
+                            "id": "s3",
+                            "kind": "component",
+                            "props": {
+                              "key": "review",
+                              "title": "Review"
+                            },
+                            "slots": {
+                              "children": []
+                            },
+                            "type": "kn.wizard-step"
+                          }
+                        ]
+                      },
+                      "type": "kn.wizard"
+                    },
+                    {
+                      "componentVersion": "2.0.0",
+                      "events": {
+                        "submit": [
+                          "finish"
+                        ]
+                      },
+                      "id": "quick",
+                      "kind": "component",
+                      "props": {
+                        "label": "Quick",
+                        "submitLabel": "Create"
+                      },
+                      "slots": {
+                        "steps": [
+                          {
+                            "componentVersion": "2.0.0",
+                            "events": {},
+                            "id": "q1",
+                            "kind": "component",
+                            "props": {
+                              "key": "one",
+                              "title": "One"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.2.0",
+                                  "events": {},
+                                  "id": "q1-stat",
+                                  "kind": "component",
+                                  "props": {
+                                    "label": "One",
+                                    "value": 1
+                                  },
+                                  "slots": {},
+                                  "type": "kn.stat"
+                                }
+                              ]
+                            },
+                            "type": "kn.wizard-step"
+                          },
+                          {
+                            "componentVersion": "2.0.0",
+                            "events": {},
+                            "id": "q2",
+                            "kind": "component",
+                            "props": {
+                              "key": "two",
+                              "title": "Two"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.2.0",
+                                  "events": {},
+                                  "id": "q2-stat",
+                                  "kind": "component",
+                                  "props": {
+                                    "label": "Two",
+                                    "value": 2
+                                  },
+                                  "slots": {},
+                                  "type": "kn.stat"
+                                }
+                              ]
+                            },
+                            "type": "kn.wizard-step"
+                          }
+                        ]
+                      },
+                      "type": "kn.wizard"
+                    },
+                    {
+                      "id": "done-text",
+                      "kind": "text",
+                      "value": {
+                        "$state": "done"
+                      }
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {
+                    "agreed": {
+                      "default": false,
+                      "schema": {
+                        "type": "boolean"
+                      }
+                    },
+                    "done": {
+                      "default": false,
+                      "schema": {
+                        "type": "boolean"
+                      }
+                    },
+                    "name": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 100,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "focus",
+            "node": "name"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "wiz",
+                "op": "add",
+                "path": "/model/invalid/-",
+                "value": "name"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/message",
+                "value": "incomplete"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "next",
+        "node": "wiz",
+        "session": "s1"
+      },
+      "note": "Next with the name empty: incomplete, the input focused"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "name",
+                "op": "replace",
+                "path": "/model/value",
+                "value": "Ada"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "name",
+        "payload": {
+          "value": "Ada"
+        },
+        "session": "s1"
+      },
+      "note": "the name is written"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/first",
+                "value": false
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/index",
+                "value": 1
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/invalid",
+                "value": []
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/key",
+                "value": "agree"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/message",
+                "value": null
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/steps/0/state",
+                "value": "done"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/steps/1/state",
+                "value": "current"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Agree"
+              },
+              {
+                "id": "s1",
+                "op": "remove"
+              },
+              {
+                "index": 0,
+                "node": {
+                  "a11y": {
+                    "label": "Agree",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "s2",
+                  "key": "kn.wizard-step",
+                  "kind": "component",
+                  "model": {
+                    "count": 3,
+                    "index": 1
+                  },
+                  "props": {
+                    "key": "agree",
+                    "title": "Agree",
+                    "valid": false
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "ready",
+                  "testId": "view-node-s2",
+                  "version": "2.0.0"
+                },
+                "op": "insert",
+                "parent": "wiz",
+                "slot": "steps"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "next",
+        "node": "wiz",
+        "session": "s1"
+      },
+      "note": "Next passes: the agree step"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "wiz",
+                "op": "add",
+                "path": "/model/invalid/-",
+                "value": "s2"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/message",
+                "value": "invalid"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "next",
+        "node": "wiz",
+        "session": "s1"
+      },
+      "note": "its valid binding is false: Next holds"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/first",
+                "value": true
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/index",
+                "value": 0
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/invalid",
+                "value": []
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/key",
+                "value": "who"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/message",
+                "value": null
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/steps/0/state",
+                "value": "current"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/steps/1/state",
+                "value": "upcoming"
+              },
+              {
+                "id": "wiz",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Who"
+              },
+              {
+                "id": "s2",
+                "op": "remove"
+              },
+              {
+                "index": 0,
+                "node": {
+                  "a11y": {
+                    "label": "Who",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "s1",
+                  "key": "kn.wizard-step",
+                  "kind": "component",
+                  "model": {
+                    "count": 3,
+                    "index": 0
+                  },
+                  "props": {
+                    "key": "who",
+                    "title": "Who"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Name",
+                          "role": "textbox",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "name",
+                        "key": "kn.text-input",
+                        "kind": "component",
+                        "model": {
+                          "maxLength": 100,
+                          "value": "Ada"
+                        },
+                        "props": {
+                          "label": "Name",
+                          "required": true,
+                          "state": "name"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-name",
+                        "version": "1.1.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-s1",
+                  "version": "2.0.0"
+                },
+                "op": "insert",
+                "parent": "wiz",
+                "slot": "steps"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "back",
+        "node": "wiz",
+        "session": "s1"
+      },
+      "note": "Back never checks"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "quick",
+                "op": "replace",
+                "path": "/model/first",
+                "value": false
+              },
+              {
+                "id": "quick",
+                "op": "replace",
+                "path": "/model/index",
+                "value": 1
+              },
+              {
+                "id": "quick",
+                "op": "replace",
+                "path": "/model/key",
+                "value": "two"
+              },
+              {
+                "id": "quick",
+                "op": "replace",
+                "path": "/model/last",
+                "value": true
+              },
+              {
+                "id": "quick",
+                "op": "replace",
+                "path": "/model/steps/0/state",
+                "value": "done"
+              },
+              {
+                "id": "quick",
+                "op": "replace",
+                "path": "/model/steps/1/state",
+                "value": "current"
+              },
+              {
+                "id": "quick",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Two"
+              },
+              {
+                "id": "q1",
+                "op": "remove"
+              },
+              {
+                "index": 0,
+                "node": {
+                  "a11y": {
+                    "label": "Two",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "q2",
+                  "key": "kn.wizard-step",
+                  "kind": "component",
+                  "model": {
+                    "count": 2,
+                    "index": 1
+                  },
+                  "props": {
+                    "key": "two",
+                    "title": "Two"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Two",
+                          "role": "region",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "q2-stat",
+                        "key": "kn.stat",
+                        "kind": "component",
+                        "model": {
+                          "compare": "none",
+                          "delta": null,
+                          "value": {
+                            "raw": 2,
+                            "readable": true,
+                            "text": "⟦number:2|digits=3⟧"
+                          }
+                        },
+                        "props": {
+                          "label": "Two",
+                          "value": 2
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-q2-stat",
+                        "version": "1.2.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-q2",
+                  "version": "2.0.0"
+                },
+                "op": "insert",
+                "parent": "quick",
+                "slot": "steps"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "next",
+        "node": "quick",
+        "session": "s1"
+      },
+      "note": "the quick wizard: the last step"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "done-text",
+                "op": "replace",
+                "path": "/text",
+                "value": "true"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "submit",
+        "node": "quick",
+        "session": "s1"
+      },
+      "note": "Submit runs the setState: done is true"
+    }
+  ]
+}
