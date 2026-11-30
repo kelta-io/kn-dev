@@ -184,22 +184,31 @@ no logic module names a browser API.
 
 ## 5. Open questions
 
-For Craig. Each with the extractor's recommendation.
+For Craig. Each with the extractor's recommendation. **Answered 2026-11-30: Craig accepted all
+four recommendations** (each answer follows its question).
 
 1. **Is camera scanning on the web in scope?** `BarcodeDetector` exists in Chromium on Android,
    ChromeOS and macOS, but not in Safari or Firefox; a JavaScript decoder (zxing-js, about 100 KB
    compressed) would cover them. **Recommendation:** native apps scan (R1); the web scans where
    `BarcodeDetector` exists and offers manual entry everywhere (R30). No decoder library now:
    phones are the scanning host, and a desktop user rarely has a camera pointed at a label.
+   **Answer (Craig, 2026-11-30):** as recommended. Native apps scan; the web scans only where
+   `BarcodeDetector` exists, offers manual entry everywhere, and adds no decoder library.
 2. **Should users arrange their own dashboards?** **Recommendation:** no, not in this slice. A
    dashboard is a view; a user who may customize views copies it. Per-user tile order would be a
    `UserPrefs` value over tile keys later, with no contract change.
+   **Answer (Craig, 2026-11-30):** as recommended: no per-user dashboard layout; a user copies the
+   view instead.
 3. **Should a runtime wizard keep its draft when the user leaves the page?** View state is
    page-local (p2/29; p2/43 Q2). **Recommendation:** not in this slice. A generic "keep view
    state" (per user, through `UserPrefs`) belongs to the view runtime, with p2/43 Q2's URL state.
+   **Answer (Craig, 2026-11-30):** as recommended: a wizard keeps no draft across pages; that
+   belongs to a later generic view-state feature.
 4. **The default map provider.** R24 seeds no tile provider, so a fresh install shows the points
    list until an operator sets one. OpenStreetMap's public tiles forbid heavy use by apps.
    **Recommendation:** no default; the operator docs name the setting and two example providers.
+   **Answer (Craig, 2026-11-30):** as recommended: no default tile provider; the operator docs name
+   the setting and two example providers.
 
 Design calls taken here, not questions:
 - `state` or `field`, one control per value type (C1).

@@ -6,8 +6,8 @@
  *
  * Kelta Next suite, real shell and OIDC sign-in, no intercepted API replies. Every describe takes
  * `forSlice('p2/45')`: tagged `@p2-45`, skipped until the stack has built the slice. The signature
- * cases also need kn-files (spec p6/04) and skip until it is built. Written with the spec, before the
- * slice is built.
+ * cases also need kn-files (spec p6/04): their describe takes `forSlice('p6/04')`, so they are
+ * Phase 6 gate cases (acceptance/gate/README.md → Later-phase cases).
  *
  * Fixture (this file's own): a `sites` collection (name STRING, active BOOLEAN, level INTEGER,
  * labels MULTI_PICKLIST red/green/blue, where GEOLOCATION, code STRING, signature JSON) with three
@@ -17,7 +17,7 @@
  * UI_MEMBER_PASSWORD).
  */
 import type { APIRequestContext, Page } from '@playwright/test';
-import { forSlice, sliceBuilt } from '../support/slices';
+import { forSlice } from '../support/slices';
 import { api, createView, definition, dropView, expect, path, signIn, test, type Json } from '../support/runtime';
 import { createCollection, createRecord, dropCollection, type OwnedCollection } from '../support/config';
 
@@ -184,9 +184,8 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await patch(request, ids[0], { labels: ['red'] });
   });
 
-  test.describe('signatures', () => {
-    test.skip(!sliceBuilt('p6/04'), 'needs kn-files (p6/04)');
-
+  // The signature cases need kn-files (spec p6/04), so they belong to the Phase 6 gate.
+  test.describe('signatures', forSlice('p6/04'), () => {
     const signatureView = () => definition([node('page', 'kn.record-detail', { collection: name(), id: ids[1] }, {
       body: [node('sig', 'kn.signature-input', { label: 'Inspector signature', consent: 'I confirm the inspection.', field: 'signature' })],
     })]);
