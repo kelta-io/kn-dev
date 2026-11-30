@@ -22,10 +22,13 @@ pub(crate) mod record_list_views;
 pub(crate) mod record_page;
 pub(crate) mod record_write;
 pub(crate) mod row_actions;
+pub(crate) mod slider;
 pub(crate) mod stat;
+pub(crate) mod tag_input;
 pub(crate) mod tree;
 pub(crate) mod tree_block;
 pub(crate) mod upload_button;
+pub(crate) mod value_input;
 
 #[cfg(test)]
 pub(crate) mod tests {

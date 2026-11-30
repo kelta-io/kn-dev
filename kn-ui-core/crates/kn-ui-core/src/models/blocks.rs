@@ -9,7 +9,7 @@ use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
     favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
-    record_list, record_page, row_actions, tree_block, upload_button,
+    record_list, record_page, row_actions, tree_block, upload_button, value_input,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -32,7 +32,7 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.data-table"
             | "kn.module-route-button"
             | "kn.chart"
-    )
+    ) || value_input::KEYS.contains(&key)
 }
 
 /// The block's model members.
@@ -58,6 +58,7 @@ pub(crate) fn block_model(
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        key if value_input::KEYS.contains(&key) => value_input::model(controller, node, key, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
@@ -97,6 +98,9 @@ pub(crate) fn start(
         "kn.related-list" => record_page::related_start(controller, io, env, node, props),
         "kn.record-form" => record_form::start(controller, io, env, node, props),
         "kn.record-input" => record_input::start(controller, io, node, props),
+        key if value_input::KEYS.contains(&key) => {
+            value_input::start(controller, io, env, node, key, props);
+        }
         _ => {}
     }
 }
@@ -127,6 +131,9 @@ pub(crate) fn answered(
         "kn.data-table" => row_actions::answered(controller, io, env, node, step, reply),
         "kn.module-route-button" => {
             module_route_button::answered(controller, io, env, node, step, reply);
+        }
+        key if value_input::KEYS.contains(&key) => {
+            value_input::answered(controller, io, node, key, step, reply);
         }
         _ => {}
     }
@@ -184,6 +191,7 @@ pub(crate) fn fired(
     match key {
         "kn.tree" => tree_block::fired(controller, io, env, node, step),
         "kn.record-list" => record_list::fired(controller, io, env, node, step),
+        key if value_input::KEYS.contains(&key) => value_input::fired(controller, io, env, node, key, step),
         _ => {}
     }
 }
@@ -201,6 +209,19 @@ pub(crate) fn picked(
     if key == "kn.upload-button" && step == "pick" {
         upload_button::picked(controller, io, env, node, files);
     }
+}
+
+/// A block's device port answer (`scanner.scan`, kn-dev spec p2/45 R1).
+pub(crate) fn device(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+    value: &Value,
+) {
+    value_input::device(controller, io, env, node, key, step, value);
 }
 
 /// A block's event; `true` when the block took it.
@@ -238,6 +259,9 @@ pub(crate) fn event(
         "kn.record-input" => record_input::event(controller, io, node, props, name, payload),
         "kn.module-route-button" => {
             module_route_button::event(controller, io, env, node, props, name)
+        }
+        key if value_input::KEYS.contains(&key) => {
+            value_input::event(controller, io, env, node, key, props, name, payload)
         }
         "kn.chart" if name == "toggleSeries" => {
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))

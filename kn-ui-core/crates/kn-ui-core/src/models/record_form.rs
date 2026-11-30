@@ -32,6 +32,15 @@ use crate::models::record_write::{self, SaveError};
 
 pub(crate) const KEY: &str = "kn.record-form";
 pub(crate) const CONTROL_KEY: &str = "kn.record-control";
+/// The keys that are a form's field control when they name a `field` (kn-dev spec p2/45 R5): the
+/// form's checks take their `label`, `help` (a value input's `description`) and `required`.
+const FIELD_CONTROLS: [&str; 5] = [
+    CONTROL_KEY,
+    "kn.toggle-input",
+    "kn.slider-input",
+    "kn.tag-input",
+    "kn.scan-input",
+];
 const RECORD_STEP: &str = "record";
 const SAVE_STEP: &str = "save";
 const SEARCH_STEP: &str = "search:";
@@ -453,7 +462,8 @@ fn shown(field: &Value, props: &Map<String, Value>) -> Value {
     if let Some(label) = props.get("label").and_then(Value::as_str) {
         shown["displayName"] = Value::from(label);
     }
-    if let Some(help) = props.get("help").and_then(Value::as_str) {
+    let help = props.get("help").or_else(|| props.get("description"));
+    if let Some(help) = help.and_then(Value::as_str) {
         shown["description"] = Value::from(help);
     }
     if props.get("required") == Some(&Value::Bool(true)) {
@@ -472,7 +482,7 @@ fn checked_fields(controller: &Controller, node: &str, fields: &[Value]) -> Vec<
             controller
                 .node(block)
                 .and_then(|definition| str_of(definition, "type"))
-                == Some(CONTROL_KEY)
+                .is_some_and(|key| FIELD_CONTROLS.contains(&key))
                 && controller.ancestor(block, &[KEY]).as_deref() == Some(node)
         })
         .filter_map(|block| controller.block_props(block).cloned())

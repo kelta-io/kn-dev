@@ -146,6 +146,12 @@ pub(crate) enum PendingKind {
         node: String,
         step: String,
     },
+    /// A device port's effect of a block (`scanner.scan`, kn-dev spec p2/45 R1).
+    Device {
+        controller: u64,
+        node: String,
+        step: String,
+    },
     Confirm {
         controller: u64,
         run: u64,
@@ -319,6 +325,18 @@ impl Io {
         id
     }
 
+    /// A device port's effect (`scanner.scan`, …): `kind`, its id, and `fields`' members.
+    pub(crate) fn device(&mut self, session: u64, kind: &str, fields: Value, pending: PendingKind) -> u64 {
+        let id = self.next_effect();
+        let mut effect = object([("kind", Value::from(kind)), ("id", Value::from(effect_id(id)))]);
+        if let (Value::Object(fields), Some(map)) = (fields, effect.as_object_mut()) {
+            map.extend(fields);
+        }
+        self.effects.push(effect);
+        self.pending.insert(id, Pending { session, kind: pending });
+        id
+    }
+
     /// Withdraws a pending effect: a `cancel` for a request or a confirm, nothing for a timer.
     pub(crate) fn cancel(&mut self, id: u64) {
         let Some(pending) = self.pending.remove(&id) else {
@@ -330,7 +348,10 @@ impl Io {
                 self.confirm_open = false;
                 self.push_cancel(id);
             }
-            PendingKind::Http(_) | PendingKind::Upload(_) | PendingKind::Pick { .. } => {
+            PendingKind::Http(_)
+            | PendingKind::Upload(_)
+            | PendingKind::Pick { .. }
+            | PendingKind::Device { .. } => {
                 self.push_cancel(id);
             }
         }
