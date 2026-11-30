@@ -13,6 +13,8 @@ pub struct Slot {
     /// Whether the block mounts the slot only under a condition of its own (a tab panel, a
     /// dialog): the descriptor's `conditional` (spec p2/41 R24). Absent reads as false.
     pub conditional: bool,
+    /// The keys a node in the slot may have (kn-dev spec p2/44 R3); `None` takes any `view` key.
+    pub accepts: Option<Vec<String>>,
 }
 
 /// The parts of a `components` record a view node is checked against.
@@ -71,6 +73,10 @@ impl Descriptor {
                         name: slot.get("name")?.as_str()?.to_owned(),
                         multiple: slot.get("multiple")?.as_bool()?,
                         conditional: slot.get("conditional").and_then(Value::as_bool).unwrap_or(false),
+                        accepts: slot
+                            .get("accepts")
+                            .and_then(Value::as_array)
+                            .map(|keys| keys.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
                     })
                 })
                 .collect(),

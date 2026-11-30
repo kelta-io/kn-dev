@@ -20,7 +20,12 @@ export interface ViewComponentContract {
   readonly key: string;
   readonly version: string;
   readonly props: ValueSchema;
-  readonly slots: readonly { readonly name: string; readonly multiple: boolean }[];
+  readonly slots: readonly {
+    readonly name: string;
+    readonly multiple: boolean;
+    /** The keys a node in the slot may have (kn-dev spec p2/44 R3); absent takes any. */
+    readonly accepts?: readonly string[] | undefined;
+  }[];
   readonly events: readonly string[];
   /** Where it runs (kn-dev spec ops/ui-portability R1); absent reads as `runtime` (R4a). */
   readonly surface?: 'runtime' | 'authoring' | null;
@@ -886,8 +891,20 @@ export function contractProblems(
     const slot = contract.slots.find((item) => item.name === name);
     if (slot === undefined) {
       problems.push({ code: 'VIEW_SLOT_UNKNOWN', pointer: `${pointer}/slots/${name}` });
-    } else if (!slot.multiple && Array.isArray(children) && children.length > 1) {
-      problems.push({ code: 'VIEW_SLOT_INVALID', pointer: `${pointer}/slots/${name}` });
+    } else {
+      if (!slot.multiple && Array.isArray(children) && children.length > 1) {
+        problems.push({ code: 'VIEW_SLOT_INVALID', pointer: `${pointer}/slots/${name}` });
+      }
+      // Kn-dev spec p2/44 R3: a slot's `accepts` names the keys its nodes may have.
+      const accepts = slot.accepts;
+      if (accepts !== undefined && Array.isArray(children)) {
+        children.forEach((child, index) => {
+          const ok = isRecord(child) && child.kind === 'component' && typeof child.type === 'string';
+          if (!ok || !accepts.includes(child.type as string)) {
+            problems.push({ code: 'VIEW_SLOT_INVALID', pointer: `${pointer}/slots/${name}/${index}` });
+          }
+        });
+      }
     }
   }
   for (const name of Object.keys(isRecord(node.events) ? node.events : {})) {
@@ -907,12 +924,21 @@ export function stateEntryType(entry: unknown): string | null {
   const type = schema?.type;
   const types: readonly unknown[] = Array.isArray(type) ? type : [type];
   const concrete = types.filter((name) => name !== 'null');
-  if (concrete.length === 1 && concrete[0] === 'array') {
-    // `string-array` (kn-dev spec p2/44 R4): an array of strings with `maxItems`.
-    const items = schema?.items;
-    return isRecord(items) && items.type === 'string' && Number.isInteger(schema?.maxItems) ? 'string-array' : 'array';
-  }
   return concrete.length === 1 && typeof concrete[0] === 'string' ? concrete[0] : null;
+}
+
+/**
+ * Whether a state entry holds what an `x-kn-state` prop writes: its one concrete type, or for
+ * `string-array` (kn-dev spec p2/44 R4) an `array` whose items are strings.
+ */
+function stateFits(entry: Readonly<Record<string, unknown>>, writes: unknown): boolean {
+  if (writes !== 'string-array') {
+    return stateEntryType(entry) === writes;
+  }
+  if (stateEntryType(entry) !== 'array' || !isRecord(entry.schema) || !isRecord(entry.schema.items)) {
+    return false;
+  }
+  return stateEntryType({ schema: entry.schema.items }) === 'string';
 }
 
 /**
@@ -938,7 +964,7 @@ export function stateRefProblems(
     const entry = Object.hasOwn(state, value) ? state[value] : undefined;
     if (!isRecord(entry)) {
       problems.push({ code: 'VIEW_STATE_UNRESOLVED', pointer: at });
-    } else if (stateEntryType(entry) !== writes) {
+    } else if (!stateFits(entry, writes)) {
       problems.push({ code: 'VIEW_STATE_ASSIGNMENT', pointer: at });
     }
   }
@@ -1080,6 +1106,7 @@ export function componentRuleProblems(
       problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/defaultPreset` });
     }
   }
+  problems.push(...controlRuleProblems(node, contract, pointer));
   if (
     contract.key === 'kn.chart' &&
     Object.hasOwn(props, 'seriesBy') &&
@@ -1112,6 +1139,59 @@ function mediaRuleProblems(key: string, props: Readonly<Record<string, unknown>>
   if (key === 'kn.map' && named('source')) {
     for (const name of ['rows', 'location', 'label']) {
       if (!named(name)) problems.push(at(name));
+    }
+  }
+  return problems;
+}
+
+/**
+ * What the layout and display controls' props schemas cannot say (kn-dev spec p2/44), as Core's
+ * `control_rules` reports it: a `kn.tab` or `kn.accordion-item` key is unique among its siblings
+ * (R10, R15); a `kn.alert` has a title or a description (R21); a `kn.timeline` reads its record's
+ * activity or a source, exactly one, and a source timeline names its `rows` (R32); a
+ * `kn.progress`'s thresholds ascend (R37).
+ */
+export function controlRuleProblems(
+  node: Readonly<Record<string, unknown>>,
+  contract: ViewComponentContract,
+  pointer: string,
+): ViewProblem[] {
+  const props = isRecord(node.props) ? node.props : {};
+  const problems: ViewProblem[] = [];
+  const at = `${pointer}/props`;
+  if (contract.key === 'kn.tabs' || contract.key === 'kn.accordion') {
+    const slot = contract.key === 'kn.tabs' ? 'tabs' : 'items';
+    const children = isRecord(node.slots) && Array.isArray(node.slots[slot]) ? node.slots[slot] : [];
+    const seen = new Set<string>();
+    children.forEach((child: unknown, index: number) => {
+      const key = isRecord(child) && isRecord(child.props) ? child.props.key : undefined;
+      if (typeof key !== 'string') {
+        return;
+      }
+      if (seen.has(key)) {
+        problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/slots/${slot}/${index}/props/key` });
+      }
+      seen.add(key);
+    });
+  }
+  if (contract.key === 'kn.alert' && !Object.hasOwn(props, 'title') && !Object.hasOwn(props, 'description')) {
+    problems.push({ code: 'VIEW_PROP_INVALID', pointer: at });
+  }
+  if (contract.key === 'kn.timeline') {
+    const activity = props.activity === true;
+    const source = Object.hasOwn(props, 'source');
+    if (activity === source) {
+      problems.push({ code: 'VIEW_PROP_INVALID', pointer: at });
+    } else if (source && !Object.hasOwn(props, 'rows')) {
+      problems.push({ code: 'VIEW_PROP_REQUIRED', pointer: `${at}/rows` });
+    }
+  }
+  if (contract.key === 'kn.progress' && Array.isArray(props.thresholds)) {
+    const froms = props.thresholds.flatMap((threshold: unknown) =>
+      isRecord(threshold) && typeof threshold.from === 'number' ? [threshold.from] : [],
+    );
+    if (froms.some((from, index) => index > 0 && (froms[index - 1] as number) >= from)) {
+      problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${at}/thresholds` });
     }
   }
   return problems;

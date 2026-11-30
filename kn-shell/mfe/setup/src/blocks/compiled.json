@@ -325,6 +325,82 @@
   },
   {
     "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.collection-wizard",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelRoute": {
+          "type": "string"
+        },
+        "doneRoute": {
+          "type": "string"
+        },
+        "relatedRoute": {
+          "type": "string"
+        },
+        "submit": {
+          "enum": [
+            "core.collections.create"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "submit"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "steps"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "events": [],
+    "key": "kn.collection-wizard-step",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "requiresCreate": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "combobox"
     },
     "events": [],
@@ -1917,82 +1993,6 @@
       "web"
     ],
     "slots": [],
-    "surface": "authoring",
-    "version": "1.0.0"
-  },
-  {
-    "a11y": {
-      "pattern": "none"
-    },
-    "events": [],
-    "key": "kn.wizard",
-    "props": {
-      "additionalProperties": false,
-      "properties": {
-        "cancelRoute": {
-          "type": "string"
-        },
-        "doneRoute": {
-          "type": "string"
-        },
-        "relatedRoute": {
-          "type": "string"
-        },
-        "submit": {
-          "enum": [
-            "core.collections.create"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "submit"
-      ],
-      "type": "object"
-    },
-    "renderers": [
-      "web"
-    ],
-    "slots": [
-      {
-        "multiple": true,
-        "name": "steps"
-      }
-    ],
-    "surface": "authoring",
-    "version": "1.0.0"
-  },
-  {
-    "a11y": {
-      "pattern": "none"
-    },
-    "events": [],
-    "key": "kn.wizard-step",
-    "props": {
-      "additionalProperties": false,
-      "properties": {
-        "requiresCreate": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string",
-          "x-kn-bindable": true
-        }
-      },
-      "required": [
-        "title"
-      ],
-      "type": "object"
-    },
-    "renderers": [
-      "web"
-    ],
-    "slots": [
-      {
-        "multiple": true,
-        "name": "children"
-      }
-    ],
     "surface": "authoring",
     "version": "1.0.0"
   }

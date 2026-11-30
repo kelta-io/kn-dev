@@ -469,12 +469,12 @@
         },
         "x-kn-state": {
           "enum": [
-            "string",
             "boolean",
             "integer",
+            "string",
             "string-array"
           ],
-          "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`); `string-array` is an `array` of `string` items with `maxItems`. A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself."
+          "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself."
         },
         "x-kn-source": {
           "const": true,
@@ -566,6 +566,24 @@
         "multiple": {
           "type": "boolean",
           "description": "Whether the slot holds a list of components or one."
+        },
+        "accepts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+            "maxLength": 100
+          },
+          "description": "The component keys a node in this slot may have (kn-dev spec p2/44 R3): a view node of another `type` there is `VIEW_SLOT_INVALID` at its pointer, and the builder's palette offers only these keys for the slot. Absent: any `view` key."
+        },
+        "x-kn-design": {
+          "enum": [
+            "expand-all"
+          ],
+          "description": "How the builder's canvas draws the slot (kn-dev spec p2/44 R8): `expand-all` shows every child of a block that mounts one at a time (a tab panel, an accordion item), each under its title, so each is a drop zone. An annotation: it never changes what validates."
         }
       }
     },

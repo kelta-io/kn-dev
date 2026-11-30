@@ -37,7 +37,12 @@ export const dashboardDescriptor: ComponentDescriptor = {
   },
   events: [],
   slots: [
-    { name: 'tiles', description: 'The kn.dashboard-tile nodes, 1 to 48, in reading order.', multiple: true },
+    {
+      name: 'tiles',
+      description: 'The kn.dashboard-tile nodes, 1 to 48, in reading order.',
+      multiple: true,
+      accepts: ['kn.dashboard-tile'],
+    },
     { name: 'toolbar', description: 'Controls over every tile, such as a kn.date-range-input.', multiple: true },
   ],
   testIds: { root: 'kn-dashboard', parts: [] },
@@ -93,7 +98,14 @@ export const dashboardTileDescriptor: ComponentDescriptor = {
     },
   },
   events: [],
-  slots: [{ name: 'child', description: "The tile's one block.", multiple: false }],
+  slots: [
+    {
+      name: 'child',
+      description: "The tile's one block.",
+      multiple: false,
+      accepts: ['kn.card', 'kn.chart', 'kn.map', 'kn.record-list', 'kn.stat'],
+    },
+  ],
   testIds: {
     root: 'kn-dashboard-tile',
     parts: [],

@@ -52,7 +52,9 @@ export const wizardDescriptor: ComponentDescriptor = {
       payloadSchema: null,
     },
   ],
-  slots: [{ name: 'steps', description: 'The kn.wizard-step nodes, 2 to 12, in order.', multiple: true }],
+  slots: [
+    { name: 'steps', description: 'The kn.wizard-step nodes, 2 to 12, in order.', multiple: true, accepts: ['kn.wizard-step'] },
+  ],
   testIds: {
     root: 'kn-wizard',
     parts: [

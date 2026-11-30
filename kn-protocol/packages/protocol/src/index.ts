@@ -6838,8 +6838,8 @@ export type ComponentDescriptorProp = {
   "x-kn-writes"?: "collection" | "configType";
   /** A view or route may bind the value instead of giving it literally (spec p1/11's `{"$route": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only. */
   "x-kn-bindable"?: true;
-  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`); `string-array` is an `array` of `string` items with `maxItems`. A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
-  "x-kn-state"?: "string" | "boolean" | "integer" | "string-array";
+  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
+  "x-kn-state"?: "boolean" | "integer" | "string" | "string-array";
   /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
   "x-kn-source"?: true;
 };
@@ -6872,6 +6872,10 @@ export type ComponentDescriptorSlot = {
   description: string;
   /** Whether the slot holds a list of components or one. */
   multiple: boolean;
+  /** The component keys a node in this slot may have (kn-dev spec p2/44 R3): a view node of another `type` there is `VIEW_SLOT_INVALID` at its pointer, and the builder's palette offers only these keys for the slot. Absent: any `view` key. */
+  accepts?: string[];
+  /** How the builder's canvas draws the slot (kn-dev spec p2/44 R8): `expand-all` shows every child of a block that mounts one at a time (a tab panel, an accordion item), each under its title, so each is a drop zone. An annotation: it never changes what validates. */
+  "x-kn-design"?: "expand-all";
 };
 
 /** Source: `schemas/ui/component.v1.schema.json#/$defs/testIds`. */
