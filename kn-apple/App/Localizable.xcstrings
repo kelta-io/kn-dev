@@ -155,6 +155,50 @@
         }
       }
     },
+    "shell.native.push.allow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on notifications"
+          }
+        }
+      }
+    },
+    "shell.native.push.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your workspace can tell you when something needs you, such as an approval waiting. A notification shows only what the in-app notification says."
+          }
+        }
+      }
+    },
+    "shell.native.push.notNow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        }
+      }
+    },
+    "shell.native.push.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get notifications on this device"
+          }
+        }
+      }
+    },
     "shell.native.refresh": {
       "extractionState": "manual",
       "localizations": {
@@ -250,6 +294,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "The sign-in service could not be reached. Try again."
+          }
+        }
+      }
+    },
+    "shell.native.update-required.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This workspace needs a newer version of the app. Update it from the App Store to continue."
+          }
+        }
+      }
+    },
+    "shell.native.update-required.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the App Store"
+          }
+        }
+      }
+    },
+    "shell.native.update-required.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update required"
           }
         }
       }

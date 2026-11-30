@@ -1,0 +1,181 @@
+name: apple-release
+
+# The apple app's release (spec p8/02 R58): the iOS and macOS archives of one main commit, each with
+# its Notification Service Extension, `CFBundleShortVersionString` the platform version
+# (`<YYYY>.<M>.<n>`, the platform release's tag) and the build number this run's number, signed
+# with the operator's certificate, exported and uploaded to App Store Connect for TestFlight.
+# `kn-apple/scripts/archive.sh` builds and exports; this workflow brings the secrets and uploads.
+#
+# - Dispatched on main (`version`, `dry-run`): the `apple-release` environment's secrets sign it;
+#   a dry run stops before the upload and keeps the exports as an artifact for 7 days.
+# - Called by nightly.yml with `unsigned: true`: the same archives without any secret or signing,
+#   so a broken release build shows the next morning, not on release day.
+#
+# The environment `apple-release` (operator configuration, never in the repo, R55): secrets
+# APPLE_TEAM_ID, APPLE_BUNDLE_ID, ASC_API_KEY_ID, ASC_API_ISSUER, ASC_API_KEY_P8 (the App Store
+# Connect API key, .p8 text), APPLE_SIGNING_CERT_P12 (base64 of a .p12 holding the Apple
+# Distribution and the Mac Installer Distribution identities) and APPLE_SIGNING_CERT_PASSWORD;
+# variables APPLE_ASSOCIATED_HOST (the host universal links and passkeys name) and, once the app
+# is listed, APPLE_APP_STORE_ID (the link "Update required" opens, R59).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The platform version, YYYY.M.n (CFBundleShortVersionString)
+        type: string
+        required: true
+      dry-run:
+        description: Archive, sign and export, but upload nothing
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      unsigned:
+        description: Archive without signing or any secret (nightly.yml)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-release-${{ inputs.unsigned && 'unsigned' || 'signed' }}
+  cancel-in-progress: false
+
+jobs:
+  unsigned:
+    name: Apple release (unsigned dry run)
+    if: inputs.unsigned
+    runs-on: xcode-27
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: kn-apple
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Xcode from .xcode-version (R5)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          want="$(tr -d '[:space:]' < .xcode-version)"
+          app="/Applications/Xcode_${want}.app"
+          [ -d "$app" ] || { echo "::error::Xcode ${want} is not on this runner image"; ls -d /Applications/Xcode*.app; exit 1; }
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+      - name: The UI core for Apple (R4)
+        timeout-minutes: 30
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: scripts/build-core.sh
+      - name: Archive iOS and macOS, unsigned
+        timeout-minutes: 40
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: scripts/archive.sh "$(date -u +%Y.%-m).0" "$RUN_NUMBER" "$RUNNER_TEMP/apple"
+
+  release:
+    name: Apple release
+    if: ${{ !inputs.unsigned }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    environment: apple-release
+    defaults:
+      run:
+        working-directory: kn-apple
+    steps:
+      - name: Main only, and a platform version
+        timeout-minutes: 1
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::apple-release runs on main only"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,4}$ ]] || { echo "::error::version must be YYYY.M.n"; exit 1; }
+        working-directory: .
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Xcode from .xcode-version (R5)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          want="$(tr -d '[:space:]' < .xcode-version)"
+          app="/Applications/Xcode_${want}.app"
+          [ -d "$app" ] || { echo "::error::Xcode ${want} is not on this runner image"; ls -d /Applications/Xcode*.app; exit 1; }
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+      - name: The UI core for Apple (R4)
+        timeout-minutes: 30
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: scripts/build-core.sh
+      - name: The signing certificate and the App Store Connect key
+        # A temporary keychain, the default for this job only, deleted by the last step; the key
+        # where altool looks for it (`AuthKey_<id>.p8`).
+        timeout-minutes: 2
+        env:
+          CERT_P12: ${{ secrets.APPLE_SIGNING_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_SIGNING_CERT_PASSWORD }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/apple-release.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security default-keychain -d user -s "$keychain"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_API_KEY_ID}.p8"
+          ( umask 077; printf '%s\n' "$ASC_API_KEY_P8" > "$key" )
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Archive, sign and export iOS and macOS
+        timeout-minutes: 60
+        env:
+          VERSION: ${{ inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          KN_ARCHIVE_SIGNED: '1'
+          KN_BUNDLE_ID: ${{ secrets.APPLE_BUNDLE_ID }}
+          KN_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KN_ASSOCIATED_HOST: ${{ vars.APPLE_ASSOCIATED_HOST }}
+          KN_APP_STORE_ID: ${{ vars.APPLE_APP_STORE_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER: ${{ secrets.ASC_API_ISSUER }}
+        run: scripts/archive.sh "$VERSION" "$RUN_NUMBER" "$RUNNER_TEMP/apple"
+      - name: Upload to App Store Connect (TestFlight)
+        if: ${{ !inputs.dry-run }}
+        timeout-minutes: 30
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER: ${{ secrets.ASC_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          xcrun altool --upload-app -t ios -f "$RUNNER_TEMP/apple/Kelta-iOS.ipa" \
+            --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER"
+          xcrun altool --upload-app -t macos -f "$RUNNER_TEMP/apple/Kelta-macOS.pkg" \
+            --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER"
+          echo "Uploaded ${{ inputs.version }} (${{ github.run_number }}) for TestFlight" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep a dry run's exports
+        if: ${{ inputs.dry-run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apple-release-dry-run
+          path: |
+            ${{ runner.temp }}/apple/Kelta-iOS.ipa
+            ${{ runner.temp }}/apple/Kelta-macOS.pkg
+          retention-days: 7
+      - name: Remove the keychain and the key
+        if: always()
+        timeout-minutes: 1
+        run: |
+          security delete-keychain "$RUNNER_TEMP/apple-release.keychain-db" 2>/dev/null || true
+          rm -rf "$HOME/.appstoreconnect/private_keys"
+        working-directory: .

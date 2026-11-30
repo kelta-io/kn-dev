@@ -169,7 +169,12 @@ struct SignedInScreen: View {
 
     var body: some View {
         Group {
-            if let session, session.manifest != nil {
+            if let session, let manifest = session.manifest,
+               Compatibility.updateRequired(settings: manifest.settings, appVersion: AppIdentity.current().version)
+            {
+                // R59: an app older than the server's minimum does nothing else.
+                UpdateRequiredScreen()
+            } else if let session, session.manifest != nil {
                 WorkspaceChrome(
                     session: session,
                     homeTitle: String(localized: "shell.native.home"),
@@ -186,6 +191,14 @@ struct SignedInScreen: View {
         .task(id: workspace) { await start() }
         .onChange(of: model.link) { _, _ in
             if let session, let link = model.takeLink(for: workspace) { session.open(link: link) }
+        }
+        .onChange(of: model.pushRoute) { _, _ in
+            if let session, session.runtime != nil, let route = model.takePushRoute(for: workspace) { session.navigate(route, replace: false) }
+        }
+        .sheet(isPresented: Binding(get: { model.showsPushExplanation }, set: { shown in
+            if !shown, model.showsPushExplanation { Task { await model.answerPushExplanation(allow: false) } }
+        })) {
+            PushExplanation().environment(model)
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -221,6 +234,10 @@ struct SignedInScreen: View {
                 if let link = model.takeLink(for: workspace) { made.open(link: link) }
                 // A read that fails leaves the panel; the next foreground tries again.
                 try? await made.start()
+                // A tapped push's route (R53), once the core can open it.
+                if made.runtime != nil, let route = model.takePushRoute(for: workspace) { made.navigate(route, replace: false) }
+                // The device's push registration for this workspace (R54).
+                await model.registerPush(workspace)
                 return
             }
             try? await Task.sleep(for: .seconds(1))

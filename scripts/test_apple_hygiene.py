@@ -55,6 +55,19 @@ class Hygiene(unittest.TestCase):
         self.write('Config/Debug.xcconfig', 'PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*] = com.example.mac\n')
         self.assertEqual(len(ah.check(self.base)), 1)
 
+    def test_an_associated_domain_names_no_host(self):
+        self.write('Config/App.entitlements', '<dict><key>com.apple.developer.associated-domains</key><array>'
+                   '<string>applinks:$(KN_ASSOCIATED_HOST)</string><string>webcredentials:kelta.example</string></array></dict>')
+        problems = ah.check(self.base)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("webcredentials host 'kelta.example'", problems[0])
+
+    def test_a_literal_push_environment_fails(self):
+        self.write('Config/App.entitlements', '<dict><key>aps-environment</key><string>production</string></dict>')
+        self.write('Config/Mac.entitlements', '<dict><key>com.apple.developer.aps-environment</key>\n<string>$(KN_APS_ENVIRONMENT)</string></dict>')
+        problems = ah.check(self.base)
+        self.assertEqual(problems, ["R55: Config/App.entitlements sets aps-environment to 'production'; use $(KN_APS_ENVIRONMENT)"])
+
     def test_a_local_xcconfig_is_not_checked(self):
         self.write('Config/Local.xcconfig', 'PRODUCT_BUNDLE_IDENTIFIER = com.example.mine\n')
         self.assertEqual(ah.check(self.base), [])

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- A signed Mac build (kn-dev spec p8/02 R50, R54, R55, R58): Kelta.entitlements' sandbox, plus
+	     push and the workspace host's universal links from build settings. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>com.apple.developer.aps-environment</key>
+	<string>$(KN_APS_ENVIRONMENT)</string>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:$(KN_ASSOCIATED_HOST)</string>
+		<string>webcredentials:$(KN_ASSOCIATED_HOST)</string>
+	</array>
+</dict>
+</plist>

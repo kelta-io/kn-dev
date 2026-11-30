@@ -1,7 +1,9 @@
 // Debug builds only (kn-dev spec p8/03 R41): `KN_UI_TEST_AUTH=fixture` wires `FixtureIssuer` as
 // the workspace `https://kelta.test/acme` and its issuer, and skips the browser, so XCUITest signs
 // in with no server. Each fixture launch starts clean (no session, no last workspace) unless
-// `KN_UI_TEST_KEEP_SESSION=1`; `KN_UI_TEST_OFFLINE=1` starts with no network (R38). The secret scan (R32,
+// `KN_UI_TEST_KEEP_SESSION=1`; `KN_UI_TEST_OFFLINE=1` starts with no network (R38);
+// `KN_UI_TEST_PUSH_PROMPT=1` shows the push explanation after sign-in and `KN_UI_TEST_PUSH` hands
+// the inbox a tapped push (p8/02 R53, R54). The secret scan (R32,
 // R39) looks for every token and code the fixture issued in the app's container, its
 // `UserDefaults`, its caches and the pasteboard. `scripts/apple_hygiene.py` refuses these names
 // outside an `#if DEBUG` block, so a Release build cannot be put in test mode.
@@ -32,6 +34,7 @@ enum DebugFixture {
         if environment["KN_UI_TEST_KEEP_SESSION"] != "1" {
             store.deleteEverything()
             device.lastWorkspace = nil
+            device.pushAsked = false
         }
         let configure: @Sendable (URLSessionConfiguration) -> Void = { configuration in
             configuration.protocolClasses = [FixtureIssuerProtocol.self]
@@ -44,8 +47,21 @@ enum DebugFixture {
             background: NoBackgroundTasks(),
             browser: FixtureBrowser(issuer: fixture),
             configureHttp: configure,
-            forcedOnline: offline ? false : true
+            forcedOnline: offline ? false : true,
+            // p8/02 R54: the push explanation only when a test asks for it.
+            asksForPush: environment["KN_UI_TEST_PUSH_PROMPT"] == "1"
         )
+    }
+
+    /// `KN_UI_TEST_PUSH`: a notification's `userInfo` as JSON, handed to the inbox as if the user
+    /// had tapped it (p8/02 R53), through the same `PushPayload(userInfo:)` read the delegate uses.
+    @MainActor
+    static func injectPush(into inbox: PushInbox) {
+        guard issuer != nil, let text = ProcessInfo.processInfo.environment["KN_UI_TEST_PUSH"],
+              let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let payload = PushPayload(userInfo: object)
+        else { return }
+        inbox.tapped(payload)
     }
 
     /// Every place outside the keychain where a token could leak; the count of fixture secrets
@@ -79,11 +95,17 @@ enum DebugFixture {
 
 /// The scan's button and result, on the signed-in screen of a fixture build only.
 struct DebugFixturePanel: View {
+    @Environment(AppModel.self) private var model
     @State private var found: Int?
 
     var body: some View {
         if DebugFixture.issuer != nil {
             VStack {
+                if let route = model.lastPushRoute {
+                    // The route the last tapped push opened (p8/02 R53).
+                    Text(verbatim: ([route.route] + route.params.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }).joined(separator: " "))
+                        .accessibilityIdentifier("debug-push-route")
+                }
                 Button { found = DebugFixture.scan() } label: { Text(verbatim: "Scan for secrets") }
                     .accessibilityIdentifier("debug-secret-scan")
                 if let found {

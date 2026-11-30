@@ -1,3 +1,8 @@
 // Copy to Config/Local.xcconfig (untracked) and fill in your own values for a signed local build.
 KN_BUNDLE_ID = <your reverse-DNS bundle id>
 KN_DEVELOPMENT_TEAM = <your team id>
+// Push and universal links on a signed Debug build (spec p8/02 R54, R55): your workspace host and
+// the signed entitlements. Debug registers with APNs' sandbox.
+// KN_ASSOCIATED_HOST = <your workspace host>
+// KN_ENTITLEMENTS_IOS = Config/Kelta-iOS.entitlements
+// KN_ENTITLEMENTS_MACOS = Config/Kelta-macOS-signed.entitlements

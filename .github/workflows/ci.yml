@@ -899,9 +899,12 @@ jobs:
           xcodebuild -project Kelta.xcodeproj -scheme Kelta -configuration Release -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/dd-release" CODE_SIGNING_ALLOWED=NO KN_BUNDLE_ID="$KN_BUNDLE_ID" build -quiet
           binary="$RUNNER_TEMP/dd-release/Build/Products/Release/Kelta.app/Contents/MacOS/Kelta"
-          if strings - "$binary" | grep -qE 'FixtureIssuer|InMemoryKeychain|KN_UI_TEST_AUTH' \
+          test -d "$RUNNER_TEMP/dd-release/Build/Products/Release/Kelta.app/Contents/PlugIns/KeltaNotificationServiceMac.appex"
+          # Every KN_UI_TEST_* switch (the fixture issuer, the push prompt, the simulated push of
+          # p8/02 R53) is Debug only; the Notification Service Extension ships beside it.
+          if strings - "$binary" | grep -qE 'FixtureIssuer|InMemoryKeychain|KN_UI_TEST_' \
             || nm "$binary" | grep -q KeltaKitTesting; then
-            echo "::error::the Release app links KeltaKitTesting or names KN_UI_TEST_AUTH"
+            echo "::error::the Release app links KeltaKitTesting or names a KN_UI_TEST_ switch"
             exit 1
           fi
       - name: UI tests on macOS

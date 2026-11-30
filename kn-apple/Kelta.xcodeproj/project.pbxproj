@@ -10,6 +10,8 @@
 		267D6F5ECC895CE1D9325A35 /* KeltaKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2D59785EC215A1F0105A9116 /* KeltaKit */; };
 		998026C9C875BA3389585BE1 /* KeltaKit in Frameworks */ = {isa = PBXBuildFile; productRef = E0FF979F5241DDCDCC6C11EC /* KeltaKit */; };
 		A1B2C3D4E5F60718293A4B5C /* KeltaKitTesting in Frameworks */ = {isa = PBXBuildFile; productRef = B1C2D3E4F5A60718293A4B5D /* KeltaKitTesting */; };
+		507F797BD3C7FECE8B064C63 /* KeltaNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6DE769277D46F6572EABF634 /* KeltaNotificationService.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FD0AE87448DEA6D0B11390BB /* KeltaNotificationServiceMac.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 935FDA97847BA3DAF909B592 /* KeltaNotificationServiceMac.appex */; platformFilters = (macos, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -20,7 +22,36 @@
 			remoteGlobalIDString = C13732C8E715C9BEE4FA51C9;
 			remoteInfo = Kelta;
 		};
+		DF235D0527239A99C7787E69 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B67E1504A7EC2FCA60BFD4C3;
+			remoteInfo = "NotificationService-iOS";
+		};
+		1461BF6726BC368A989E18D1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1D9637B2C4B87A493D5562D4;
+			remoteInfo = "NotificationService-macOS";
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DAEF5A82DB7E35F990FD4B30 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				507F797BD3C7FECE8B064C63 /* KeltaNotificationService.appex in Embed Foundation Extensions */,
+				FD0AE87448DEA6D0B11390BB /* KeltaNotificationServiceMac.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		8BCD5BC4CDFDF0918087C782 /* Kelta.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kelta.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -30,6 +61,13 @@
 		8D3B21010CBD85A8ECBD30D5 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		091569A5EB6F85289D34134E /* Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = Local.xcconfig.example; sourceTree = "<group>"; };
 		E7B1BFA482251F04722B6837 /* Kelta.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Kelta.entitlements; sourceTree = "<group>"; };
+		6DE769277D46F6572EABF634 /* KeltaNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KeltaNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		935FDA97847BA3DAF909B592 /* KeltaNotificationServiceMac.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KeltaNotificationServiceMac.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5F6F816FE5389B5AFE7A3224 /* Kelta-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Kelta-Info.plist"; sourceTree = "<group>"; };
+		8A96EBBFCA35A05C6A1960FA /* Kelta-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Kelta-iOS.entitlements"; sourceTree = "<group>"; };
+		0CD754783A98EA3A41AEFE52 /* Kelta-macOS-signed.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Kelta-macOS-signed.entitlements"; sourceTree = "<group>"; };
+		B0CC02AEBBE8FE03566F3568 /* NotificationService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "NotificationService-Info.plist"; sourceTree = "<group>"; };
+		6A3173020DBC1B818E7FA58F /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -41,6 +79,11 @@
 		119C44536C59FD2DC605EB12 /* UITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = UITests;
+			sourceTree = "<group>";
+		};
+		649E8B27245795C8EB116124 /* NotificationService */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NotificationService;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -63,6 +106,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FC4540C4809DF7943E0E5C75 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		341D9CB52BE66050F882E4B1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -71,6 +128,7 @@
 			children = (
 				69F8D45498D7E20DA99BB780 /* App */,
 				119C44536C59FD2DC605EB12 /* UITests */,
+				649E8B27245795C8EB116124 /* NotificationService */,
 				8C3CAE929B92155BEC14CDAB /* Config */,
 				FBDC4F23F93125BBEEAE800C /* Products */,
 			);
@@ -84,6 +142,11 @@
 				8D3B21010CBD85A8ECBD30D5 /* Release.xcconfig */,
 				091569A5EB6F85289D34134E /* Local.xcconfig.example */,
 				E7B1BFA482251F04722B6837 /* Kelta.entitlements */,
+				5F6F816FE5389B5AFE7A3224 /* Kelta-Info.plist */,
+				8A96EBBFCA35A05C6A1960FA /* Kelta-iOS.entitlements */,
+				0CD754783A98EA3A41AEFE52 /* Kelta-macOS-signed.entitlements */,
+				B0CC02AEBBE8FE03566F3568 /* NotificationService-Info.plist */,
+				6A3173020DBC1B818E7FA58F /* NotificationService.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -93,6 +156,8 @@
 			children = (
 				8BCD5BC4CDFDF0918087C782 /* Kelta.app */,
 				A7C9FD69DA095A3BF0CB4587 /* KeltaUITests.xctest */,
+				6DE769277D46F6572EABF634 /* KeltaNotificationService.appex */,
+				935FDA97847BA3DAF909B592 /* KeltaNotificationServiceMac.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -107,10 +172,13 @@
 				971ED9D05B25DB6C4D7680D4 /* Sources */,
 				78AE8C6BEB2A40A6D824CCEE /* Frameworks */,
 				364863F9F2E558B0F50473FC /* Resources */,
+				DAEF5A82DB7E35F990FD4B30 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				066A748C0C9FA71F15C861B5 /* PBXTargetDependency */,
+				010E7B4DC8238A8D0A755C64 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				69F8D45498D7E20DA99BB780 /* App */,
@@ -148,6 +216,46 @@
 			productReference = A7C9FD69DA095A3BF0CB4587 /* KeltaUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		B67E1504A7EC2FCA60BFD4C3 /* NotificationService-iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 73DFD88EFDBCDF13B4D4BA69 /* Build configuration list for PBXNativeTarget "NotificationService-iOS" */;
+			buildPhases = (
+				12A5110C217041F9AD39A93E /* Sources */,
+				FC4540C4809DF7943E0E5C75 /* Frameworks */,
+				B3846C11B1AF1641BA939100 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				649E8B27245795C8EB116124 /* NotificationService */,
+			);
+			name = "NotificationService-iOS";
+			productName = KeltaNotificationService;
+			productReference = 6DE769277D46F6572EABF634 /* KeltaNotificationService.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		1D9637B2C4B87A493D5562D4 /* NotificationService-macOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DE1402CC0E7A90294D8AADEC /* Build configuration list for PBXNativeTarget "NotificationService-macOS" */;
+			buildPhases = (
+				05C6934E8AC1FD0D6360E42A /* Sources */,
+				341D9CB52BE66050F882E4B1 /* Frameworks */,
+				0796496D8E0A77445E8E7511 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				649E8B27245795C8EB116124 /* NotificationService */,
+			);
+			name = "NotificationService-macOS";
+			productName = KeltaNotificationServiceMac;
+			productReference = 935FDA97847BA3DAF909B592 /* KeltaNotificationServiceMac.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -164,6 +272,12 @@
 					5A84779F73F7B6419BDB1882 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = C13732C8E715C9BEE4FA51C9;
+					};
+					B67E1504A7EC2FCA60BFD4C3 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					1D9637B2C4B87A493D5562D4 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -186,6 +300,8 @@
 			targets = (
 				C13732C8E715C9BEE4FA51C9 /* Kelta */,
 				5A84779F73F7B6419BDB1882 /* KeltaUITests */,
+				B67E1504A7EC2FCA60BFD4C3 /* NotificationService-iOS */,
+				1D9637B2C4B87A493D5562D4 /* NotificationService-macOS */,
 			);
 		};
 /* End PBXProject section */
@@ -199,6 +315,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		43A098B05C43B6CE676DA934 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3846C11B1AF1641BA939100 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0796496D8E0A77445E8E7511 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -222,6 +352,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		12A5110C217041F9AD39A93E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		05C6934E8AC1FD0D6360E42A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -229,6 +373,18 @@
 			isa = PBXTargetDependency;
 			target = C13732C8E715C9BEE4FA51C9 /* Kelta */;
 			targetProxy = D799BAE6088A90139B415FCC /* PBXContainerItemProxy */;
+		};
+		066A748C0C9FA71F15C861B5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilters = (ios, );
+			target = B67E1504A7EC2FCA60BFD4C3 /* NotificationService-iOS */;
+			targetProxy = DF235D0527239A99C7787E69 /* PBXContainerItemProxy */;
+		};
+		010E7B4DC8238A8D0A755C64 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilters = (macos, );
+			target = 1D9637B2C4B87A493D5562D4 /* NotificationService-macOS */;
+			targetProxy = 1461BF6726BC368A989E18D1 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -251,7 +407,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Config/Kelta.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(KN_ENTITLEMENTS_IOS)";
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(KN_ENTITLEMENTS_MACOS)";
+				INFOPLIST_FILE = "Config/Kelta-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "$(KN_APP_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -268,7 +426,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Config/Kelta.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(KN_ENTITLEMENTS_IOS)";
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(KN_ENTITLEMENTS_MACOS)";
+				INFOPLIST_FILE = "Config/Kelta-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "$(KN_APP_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -301,6 +461,72 @@
 			};
 			name = Release;
 		};
+		3767D9866299C2AB8CE32D5B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/NotificationService-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "$(KN_APP_NAME)";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KN_BUNDLE_ID).notification-service";
+				PRODUCT_NAME = KeltaNotificationService;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Debug;
+		};
+		94E09F5024F63C2A3C53B105 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/NotificationService-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "$(KN_APP_NAME)";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KN_BUNDLE_ID).notification-service";
+				PRODUCT_NAME = KeltaNotificationService;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Release;
+		};
+		0F91F642E6038ADB0087C856 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/NotificationService.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/NotificationService-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "$(KN_APP_NAME)";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KN_BUNDLE_ID).notification-service";
+				PRODUCT_NAME = KeltaNotificationServiceMac;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		4253F6F158FF79759977D47E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/NotificationService.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/NotificationService-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "$(KN_APP_NAME)";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KN_BUNDLE_ID).notification-service";
+				PRODUCT_NAME = KeltaNotificationServiceMac;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -327,6 +553,24 @@
 			buildConfigurations = (
 				94C1D7A82E2F92E70C5BA5D8 /* Debug */,
 				9609A256A79253DD705A918E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		73DFD88EFDBCDF13B4D4BA69 /* Build configuration list for PBXNativeTarget "NotificationService-iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3767D9866299C2AB8CE32D5B /* Debug */,
+				94E09F5024F63C2A3C53B105 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DE1402CC0E7A90294D8AADEC /* Build configuration list for PBXNativeTarget "NotificationService-macOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0F91F642E6038ADB0087C856 /* Debug */,
+				4253F6F158FF79759977D47E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

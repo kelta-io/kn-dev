@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Build facts the app reads (kn-dev spec p8/02 R54, R59), merged into the generated Info.plist.
+	     Each is a $(KN_*) build setting: the operator's apple-release values or Local.xcconfig (R55). -->
+	<key>KNAppIdentifier</key>
+	<string>$(KN_DEVELOPMENT_TEAM).$(KN_BUNDLE_ID)</string>
+	<key>KNPushEnvironment</key>
+	<string>$(KN_APS_ENVIRONMENT)</string>
+	<key>KNAppStoreId</key>
+	<string>$(KN_APP_STORE_ID)</string>
+</dict>
+</plist>

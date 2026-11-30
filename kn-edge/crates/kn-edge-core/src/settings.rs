@@ -484,6 +484,31 @@ pub(crate) mod tests {
         assert_eq!(package["id"], "kn-edge");
     }
 
+    /// kn-dev spec p8/02 R59: the apple app's minimum version, a platform-only setting the app
+    /// reads through `GET /api/me/settings` (client exposure); unset stops no app.
+    #[test]
+    fn apple_min_version_is_a_platform_version_for_the_client() {
+        let d = definition("native.apple.min-version");
+        assert_eq!(d.default, Value::Null);
+        assert!(d.protected);
+        assert!(d.allows(Scope::Platform) && !d.allows(Scope::Tenant));
+        let pattern = regex::Regex::new(d.schema["pattern"].as_str().unwrap()).unwrap();
+        for good in ["2026.11.2", "2027.1.0", "2026.12.1234"] {
+            assert!(pattern.is_match(good), "{good}");
+        }
+        for bad in ["2026.11", "26.11.2", "2026.11.2-beta", "v2026.11.2", "2026.123.1"] {
+            assert!(!pattern.is_match(bad), "{bad}");
+        }
+        let file: Value = serde_json::from_str(DEFINITIONS_JSON).unwrap();
+        let record = file["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r.to_string().contains("native.apple.min-version"))
+            .unwrap();
+        assert!(record.to_string().contains("\"client\""), "exposure client: {record}");
+    }
+
     /// Spec 09b X18: the skew stays inside the revocation markers' 120 s margin.
     #[test]
     fn clock_skew_above_60_is_refused_by_schema() {
