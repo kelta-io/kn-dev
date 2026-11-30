@@ -47,6 +47,63 @@ export interface Host {
    * for the record as read. The web's detail opens its actions in the block, so the web omits it.
    */
   recordAction?(session: string, node: string, key: string, record: Readonly<Record<string, unknown>>): void;
+  /**
+   * The device's location, once (`location.locate`, kn-dev spec p2/45 R2): offered only with the
+   * `location` capability; the user's gesture asked for it. A host without one answers
+   * `unavailable`. See `geolocationLocate` for the browser's.
+   */
+  locate?(request: LocateRequest, signal: AbortSignal): Promise<Located>;
+}
+
+/** A `location.locate` request (kn-dev spec p2/45 R2). */
+export interface LocateRequest {
+  readonly accuracy: 'coarse' | 'fine';
+  readonly timeoutMs: number;
+}
+
+/** A `location.locate` answer: a position, or why there is none. */
+export type Located =
+  | { readonly latitude: number; readonly longitude: number; readonly accuracyMeters: number }
+  | { readonly refused: 'denied' | 'unavailable' | 'timeout' };
+
+/** The longest a locate waits, whatever the request asks. */
+const LOCATE_MAX_MS = 10_000;
+
+/**
+ * The browser's `locate`, over `navigator.geolocation`: one position, no watch, never one older
+ * than a minute, and at most `timeoutMs` (capped at 10 s). The browser's own permission prompt is
+ * the user's consent; a refusal is `denied`.
+ */
+export function geolocationLocate(geolocation: Geolocation): NonNullable<Host['locate']> {
+  return (request, signal) =>
+    new Promise<Located>((resolve) => {
+      const wait = Math.min(Math.max(request.timeoutMs, 1), LOCATE_MAX_MS);
+      let done = false;
+      const finish = (located: Located) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', aborted);
+        resolve(located);
+      };
+      const aborted = () => finish({ refused: 'unavailable' });
+      const timer = setTimeout(() => finish({ refused: 'timeout' }), wait);
+      signal.addEventListener('abort', aborted);
+      if (signal.aborted) {
+        aborted();
+        return;
+      }
+      geolocation.getCurrentPosition(
+        ({ coords }) =>
+          finish(
+            Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)
+              ? { latitude: coords.latitude, longitude: coords.longitude, accuracyMeters: coords.accuracy }
+              : { refused: 'unavailable' },
+          ),
+        (error) => finish({ refused: error.code === 1 ? 'denied' : error.code === 3 ? 'timeout' : 'unavailable' }),
+        { enableHighAccuracy: request.accuracy === 'fine', timeout: wait, maximumAge: 60_000 },
+      );
+    });
 }
 
 /** A `files.save` effect (p4/16 G9). */
@@ -218,7 +275,7 @@ export interface Pending {
 /**
  * Carries out one effect that is not the driver's own (`timer` and `cancel` are). Answers a
  * `Pending` for an effect that answers, `null` otherwise; an effect it does not know is dropped
- * (`files.capture`, `files.share` and the device ports are never offered on the web, so the core
+ * (`files.capture`, `files.share` and the device ports but `location.locate` are never offered on the web, so the core
  * never asks for them).
  */
 export function execute(
@@ -258,6 +315,18 @@ export function execute(
           ? host.saveFile(save, signal).catch(failed)
           : Promise.resolve<AnswerResult>({ failure: 'network' });
       return { id: save.id, answer };
+    }
+    case 'location.locate': {
+      const locate = effect as unknown as { id: string; accuracy?: string; timeoutMs?: number };
+      const request: LocateRequest = {
+        accuracy: locate.accuracy === 'fine' ? 'fine' : 'coarse',
+        timeoutMs: typeof locate.timeoutMs === 'number' ? locate.timeoutMs : LOCATE_MAX_MS,
+      };
+      const unavailable: Located = { refused: 'unavailable' };
+      const answer = (host.locate === undefined ? Promise.resolve(unavailable) : host.locate(request, signal))
+        .catch(() => unavailable)
+        .then((value) => ({ value }) as AnswerResult);
+      return { id: locate.id, answer };
     }
     case 'focus': {
       const focus = effect as { node: string; field?: string };
