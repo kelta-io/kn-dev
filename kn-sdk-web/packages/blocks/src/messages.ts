@@ -401,4 +401,19 @@ export const blocksMessages: Messages = {
   'blocks.stat.percent': '{value} %',
   'blocks.stat.vsPrevious': 'vs previous period',
   'blocks.dateRange.presetKey': '{key}',
+  // kn-dev spec p2/45 R12–R19: the signature pad's own words. Its status and failures are the
+  // core's `core.ui-messages` copy (`kn.signature-input.*`); these stand in when it has none.
+  'blocks.signature.clear': 'Clear',
+  'blocks.signature.conflict': 'This record changed',
+  'blocks.signature.failed': 'The signature could not be saved',
+  'blocks.signature.relink': 'Save signature',
+  'blocks.signature.reload': 'Reload',
+  'blocks.signature.saveFirst': 'Save the record, then sign it',
+  'blocks.signature.sign': 'Sign',
+  'blocks.signature.signedOn': 'Signed on {date}',
+  'blocks.signature.signing': 'Signing…',
+  'blocks.signature.type': 'Type your name',
+  'blocks.signature.typedLabel': 'Type your full name',
+  'blocks.signature.unavailable': 'The signature cannot be shown',
+  'blocks.signature.view': 'View signature',
 };

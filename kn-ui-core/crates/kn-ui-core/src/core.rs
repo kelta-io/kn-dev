@@ -213,6 +213,7 @@ impl Shared<'_> {
             slug: str_of(self.context, "slug").unwrap_or_default(),
             locale: self.locale,
             cells: self.cells,
+            context: self.context,
         }
     }
 

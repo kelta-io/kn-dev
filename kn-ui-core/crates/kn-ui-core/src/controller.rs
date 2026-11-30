@@ -44,9 +44,19 @@ pub(crate) struct Env<'a> {
     pub(crate) locale: &'a dyn Locale,
     /// The core's memo of formatted cell texts (R58).
     pub(crate) cells: &'a crate::models::data_table::CellMemo,
+    /// The host's context (R10): its offered `capabilities` (p2/45 R1–R3).
+    pub(crate) context: &'a Value,
 }
 
 impl Env<'_> {
+    /// Whether the host's context offers a device port (`ink`, `scanner`, `location`, …).
+    pub(crate) fn offers(&self, capability: &str) -> bool {
+        self.context
+            .get("capabilities")
+            .and_then(Value::as_array)
+            .is_some_and(|offered| offered.iter().any(|one| one == capability))
+    }
+
     /// A client setting of the manifest (R36), such as `edge.connect-origins`.
     pub(crate) fn setting(&self, name: &str) -> Option<&Value> {
         self.manifest
@@ -1567,6 +1577,45 @@ impl Controller {
         let id = io.pick(self.session, accept, kind);
         calls.insert(step.to_owned(), id);
         true
+    }
+
+    /// A block's `ink.render` (p2/45 R3), answered like a pick (`{files}`: one PNG handle with its
+    /// size and SHA-256, so the bytes never enter the core). One of the same step still open is
+    /// withdrawn first.
+    pub(crate) fn block_ink(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        request: Map<String, Value>,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let kind = PendingKind::Pick {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.ink(self.session, request, kind);
+        calls.insert(step.to_owned(), id);
+        true
+    }
+
+    /// The mounted blocks of `key`.
+    pub(crate) fn mounted_of(&self, key: &str) -> Vec<String> {
+        self.blocks
+            .keys()
+            .filter(|node| {
+                self.node(node)
+                    .and_then(|definition| str_of(definition, "type"))
+                    == Some(key)
+            })
+            .cloned()
+            .collect()
     }
 
     /// A block's `files.save` of a module route's file through egress (R44); false (nothing

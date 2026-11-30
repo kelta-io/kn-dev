@@ -139,6 +139,7 @@ export {
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
+export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';
 export { StatNode as Stat } from './stat/Stat.tsx';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';

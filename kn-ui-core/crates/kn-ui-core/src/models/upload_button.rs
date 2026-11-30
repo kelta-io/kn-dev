@@ -74,7 +74,7 @@ pub(crate) fn upload_link(document: &Value) -> Option<(String, Map<String, Value
 
 /// The first error's `code` (`^[A-Z][A-Z0-9_]{0,99}$`) and `detail` (non-blank, at most 500
 /// characters) of a JSON:API error document.
-fn first_error(document: Option<&Value>) -> (Option<String>, Option<String>) {
+pub(crate) fn first_error(document: Option<&Value>) -> (Option<String>, Option<String>) {
     let Some(first) = document
         .and_then(|document| document.get("errors"))
         .and_then(Value::as_array)

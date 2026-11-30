@@ -9,7 +9,7 @@ use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
     favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
-    record_list, record_page, row_actions, tree_block, upload_button,
+    record_list, record_page, row_actions, signature, tree_block, upload_button,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -32,6 +32,7 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.data-table"
             | "kn.module-route-button"
             | "kn.chart"
+            | signature::KEY
     )
 }
 
@@ -58,6 +59,7 @@ pub(crate) fn block_model(
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        signature::KEY => signature::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
@@ -97,6 +99,7 @@ pub(crate) fn start(
         "kn.related-list" => record_page::related_start(controller, io, env, node, props),
         "kn.record-form" => record_form::start(controller, io, env, node, props),
         "kn.record-input" => record_input::start(controller, io, node, props),
+        signature::KEY => signature::start(controller, io, env, node, props),
         _ => {}
     }
 }
@@ -128,6 +131,7 @@ pub(crate) fn answered(
         "kn.module-route-button" => {
             module_route_button::answered(controller, io, env, node, step, reply);
         }
+        signature::KEY => signature::answered(controller, io, env, node, step, reply),
         _ => {}
     }
 }
@@ -201,6 +205,9 @@ pub(crate) fn picked(
     if key == "kn.upload-button" && step == "pick" {
         upload_button::picked(controller, io, env, node, files);
     }
+    if key == signature::KEY && step == "ink" {
+        signature::rendered(controller, io, env, node, files);
+    }
 }
 
 /// A block's event; `true` when the block took it.
@@ -239,6 +246,7 @@ pub(crate) fn event(
         "kn.module-route-button" => {
             module_route_button::event(controller, io, env, node, props, name)
         }
+        signature::KEY => signature::event(controller, io, env, node, props, name, payload),
         "kn.chart" if name == "toggleSeries" => {
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
             {

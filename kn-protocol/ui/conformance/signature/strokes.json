@@ -1,0 +1,547 @@
+{
+  "description": "The signature stroke model (kn-dev spec p2/45 R14, R18; the Rust core's `models/signature.rs`). Points are normalized to 0–1 of the pad (x along its width, y down its height). addPoint(stroke, point) drops a point closer than 0.002 to the last (Euclidean, normalized); inkLength(strokes, aspect) sums each segment's length in pad widths, a y difference counted times aspect (height / width); simplify(points, tolerance 0.001) is Ramer–Douglas–Peucker over segment distance, keeping the ends; a stroke event's points are clamped to 0–1, rounded to 1e-4, thinned by addPoint, then simplified (null for a malformed one); Sign is enabled at inkLength ≥ minInk (default 0.15) or a typed name of 1–100 characters after trimming; the render's scale is min(2, 1200 / width, 400 / height). Lengths compare within 1e-9; points exactly.",
+  "cases": [
+    {
+      "name": "the first point is kept",
+      "op": "addPoint",
+      "stroke": [],
+      "point": [
+        0.5,
+        0.5
+      ],
+      "expected": {
+        "kept": true,
+        "stroke": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a point closer than 0.002 to the last is dropped",
+      "op": "addPoint",
+      "stroke": [
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      "point": [
+        0.501,
+        0.501
+      ],
+      "expected": {
+        "kept": false,
+        "stroke": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a point 0.003 from the last is kept",
+      "op": "addPoint",
+      "stroke": [
+        [
+          0.1,
+          0.1
+        ]
+      ],
+      "point": [
+        0.1,
+        0.103
+      ],
+      "expected": {
+        "kept": true,
+        "stroke": [
+          [
+            0.1,
+            0.1
+          ],
+          [
+            0.1,
+            0.103
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a line across the pad is one width",
+      "op": "inkLength",
+      "strokes": [
+        [
+          [
+            0,
+            0.5
+          ],
+          [
+            1,
+            0.5
+          ]
+        ]
+      ],
+      "aspect": 0.3333333333333333,
+      "expected": 1
+    },
+    {
+      "name": "a vertical line counts at the pad's aspect",
+      "op": "inkLength",
+      "strokes": [
+        [
+          [
+            0.5,
+            0
+          ],
+          [
+            0.5,
+            1
+          ]
+        ]
+      ],
+      "aspect": 0.25,
+      "expected": 0.25
+    },
+    {
+      "name": "a diagonal mixes both",
+      "op": "inkLength",
+      "strokes": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0.3,
+            1
+          ]
+        ]
+      ],
+      "aspect": 0.4,
+      "expected": 0.5
+    },
+    {
+      "name": "strokes add up and a dot adds nothing",
+      "op": "inkLength",
+      "strokes": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0.3,
+            0
+          ]
+        ],
+        [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        [
+          [
+            0,
+            1
+          ],
+          [
+            0.4,
+            1
+          ]
+        ]
+      ],
+      "aspect": 0.3333333333333333,
+      "expected": 0.7
+    },
+    {
+      "name": "no strokes have no ink",
+      "op": "inkLength",
+      "strokes": [],
+      "aspect": 0.3333333333333333,
+      "expected": 0
+    },
+    {
+      "name": "collinear points go",
+      "op": "simplify",
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.25
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "expected": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "a corner stays",
+      "op": "simplify",
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "expected": [
+        [
+          0,
+          0
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    {
+      "name": "a wobble within 0.001 goes",
+      "op": "simplify",
+      "points": [
+        [
+          0,
+          0.5
+        ],
+        [
+          0.5,
+          0.5005
+        ],
+        [
+          1,
+          0.5
+        ]
+      ],
+      "expected": [
+        [
+          0,
+          0.5
+        ],
+        [
+          1,
+          0.5
+        ]
+      ]
+    },
+    {
+      "name": "a wobble past 0.001 stays",
+      "op": "simplify",
+      "points": [
+        [
+          0,
+          0.5
+        ],
+        [
+          0.5,
+          0.502
+        ],
+        [
+          1,
+          0.5
+        ]
+      ],
+      "expected": [
+        [
+          0,
+          0.5
+        ],
+        [
+          0.5,
+          0.502
+        ],
+        [
+          1,
+          0.5
+        ]
+      ]
+    },
+    {
+      "name": "two points stay as they are",
+      "op": "simplify",
+      "points": [
+        [
+          0.1,
+          0.1
+        ],
+        [
+          0.2,
+          0.2
+        ]
+      ],
+      "expected": [
+        [
+          0.1,
+          0.1
+        ],
+        [
+          0.2,
+          0.2
+        ]
+      ]
+    },
+    {
+      "name": "the farthest point splits first, then each half",
+      "op": "simplify",
+      "points": [
+        [
+          0,
+          0.5
+        ],
+        [
+          0.25,
+          0.6
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.75,
+          0.4
+        ],
+        [
+          1,
+          0.5
+        ]
+      ],
+      "expected": [
+        [
+          0,
+          0.5
+        ],
+        [
+          0.25,
+          0.6
+        ],
+        [
+          0.75,
+          0.4
+        ],
+        [
+          1,
+          0.5
+        ]
+      ]
+    },
+    {
+      "name": "a stroke event is clamped to the pad, rounded to 1e-4, thinned and simplified",
+      "op": "stroke",
+      "points": [
+        [
+          -0.5,
+          0.5
+        ],
+        [
+          4e-05,
+          0.5
+        ],
+        [
+          0.25,
+          0.5
+        ],
+        [
+          0.5,
+          0.50001
+        ],
+        [
+          1.7,
+          0.5
+        ]
+      ],
+      "expected": [
+        [
+          0,
+          0.5
+        ],
+        [
+          1,
+          0.5
+        ]
+      ]
+    },
+    {
+      "name": "a stroke event with a point that is not two numbers is refused",
+      "op": "stroke",
+      "points": [
+        [
+          0.1,
+          "a"
+        ]
+      ],
+      "expected": null
+    },
+    {
+      "name": "a stroke event with no points is refused",
+      "op": "stroke",
+      "points": [],
+      "expected": null
+    },
+    {
+      "name": "a stroke event of one point is a dot",
+      "op": "stroke",
+      "points": [
+        [
+          0.2,
+          0.3
+        ]
+      ],
+      "expected": [
+        [
+          0.2,
+          0.3
+        ]
+      ]
+    },
+    {
+      "name": "0.2 of the width signs",
+      "op": "canSign",
+      "strokes": [
+        [
+          [
+            0.1,
+            0.5
+          ],
+          [
+            0.3,
+            0.5
+          ]
+        ]
+      ],
+      "aspect": 0.3333333333333333,
+      "expected": true
+    },
+    {
+      "name": "0.1 of the width does not",
+      "op": "canSign",
+      "strokes": [
+        [
+          [
+            0.1,
+            0.5
+          ],
+          [
+            0.2,
+            0.5
+          ]
+        ]
+      ],
+      "aspect": 0.3333333333333333,
+      "expected": false
+    },
+    {
+      "name": "a tall stroke counts at the aspect, so 0.4 of the height on a 3:1 pad does not sign",
+      "op": "canSign",
+      "strokes": [
+        [
+          [
+            0.5,
+            0
+          ],
+          [
+            0.5,
+            0.4
+          ]
+        ]
+      ],
+      "aspect": 0.3333333333333333,
+      "expected": false
+    },
+    {
+      "name": "a lower minInk signs less ink",
+      "op": "canSign",
+      "strokes": [
+        [
+          [
+            0.1,
+            0.5
+          ],
+          [
+            0.2,
+            0.5
+          ]
+        ]
+      ],
+      "aspect": 0.3333333333333333,
+      "minInk": 0.05,
+      "expected": true
+    },
+    {
+      "name": "a typed name is trimmed",
+      "op": "typedName",
+      "text": "  Alex Example  ",
+      "expected": "Alex Example"
+    },
+    {
+      "name": "a blank name does not sign",
+      "op": "typedName",
+      "text": "   ",
+      "expected": null
+    },
+    {
+      "name": "100 characters sign",
+      "op": "typedName",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "101 characters do not",
+      "op": "typedName",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": null
+    },
+    {
+      "name": "a small pad renders at twice its size",
+      "op": "renderScale",
+      "width": 300,
+      "height": 100,
+      "expected": 2
+    },
+    {
+      "name": "a wide pad is capped at 1200 pixels",
+      "op": "renderScale",
+      "width": 900,
+      "height": 300,
+      "expected": 1.3333333333333333
+    },
+    {
+      "name": "a tall pad is capped at 400 pixels",
+      "op": "renderScale",
+      "width": 500,
+      "height": 300,
+      "expected": 1.3333333333333333
+    }
+  ]
+}

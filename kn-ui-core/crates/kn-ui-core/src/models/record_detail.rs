@@ -329,6 +329,7 @@ pub(crate) fn answered(
             );
             controller.set_local(io, node, "record", document);
             controller.set_local(io, node, "recordStatus", Value::from("ready"));
+            crate::models::signature::context_ready(controller, io, env, node);
             let Some(schema) = collection_of(&props)
                 .and_then(|name| controller.schema_of(name))
                 .cloned()

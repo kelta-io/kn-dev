@@ -53,6 +53,10 @@ import type { ValueSchema } from './values.ts';
 
 // `kn.tree` loads with the first view that places it: it stays out of the first page's graph.
 const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).TreeNode }));
+// `kn.signature-input` is a lazy chunk too (kn-dev spec p2/45 R45).
+const LazySignatureInput = lazy(async () => ({
+  default: (await import('../signature/SignatureInput.tsx')).SignatureInputNode,
+}));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -211,6 +215,14 @@ const IMPLEMENTATIONS: Readonly<
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-tree-loading`} />}>
         <LazyTree {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  // kn-dev spec p2/45 R12–R19: the core signs; the pad draws its model.
+  'kn.signature-input': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="aspect-[3/1] w-full max-w-[600px]" testId="kn-signature-loading" />}>
+        <LazySignatureInput {...(node as ViewComponentProps<never>)} />
       </Suspense>
     ),
   },

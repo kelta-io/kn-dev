@@ -36,6 +36,7 @@ import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { searchBoxDescriptor } from './search-box.ts';
+import { signatureInputDescriptor } from './signature-input.ts';
 import { statDescriptor } from './stat.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
@@ -77,6 +78,7 @@ export {
   relatedListDescriptor,
   routeLinkDescriptor,
   searchBoxDescriptor,
+  signatureInputDescriptor,
   statDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
@@ -126,4 +128,5 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   chartDescriptor,
   statDescriptor,
   dateRangeInputDescriptor,
+  signatureInputDescriptor,
 ];

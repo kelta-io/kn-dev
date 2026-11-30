@@ -6,6 +6,7 @@
  * `mailto` or `tel`. Credentials are the host's (R43): no effect carries one.
  */
 import type { AnswerResult, CoreEffect, HttpEffect } from '../types.ts';
+import { type InkRequest, inkAllowed, renderInk } from './ink.ts';
 
 /** What a web host provides. Every member is the host's own implementation. */
 export interface Host {
@@ -36,6 +37,11 @@ export interface Host {
     body: Blob,
     signal: AbortSignal,
   ): Promise<AnswerResult>;
+  /**
+   * The `Ink` port (p2/45 R3): a PNG of a signature's strokes or typed text. Absent: `renderInk`,
+   * a detached canvas. The web host always offers `ink`.
+   */
+  renderInk?(request: InkRequest, signal: AbortSignal): Promise<Blob>;
   /** Moves focus to `node`'s control, or to its field `field`. */
   focus?(node: string, field: string | undefined): void;
   /** Draws the workspace's look whole (R50). */
@@ -176,6 +182,17 @@ async function pick(
   return { files: answered } as AnswerResult;
 }
 
+/** An `ink.render`: the PNG joins the file table, and the core gets its handle and digest. */
+async function ink(host: Host, files: FileTable, request: InkRequest, signal: AbortSignal): Promise<AnswerResult> {
+  if (!inkAllowed(request)) return { files: [] } as AnswerResult;
+  const blob = await (host.renderInk ?? renderInk)(request, signal);
+  if (signal.aborted || blob.type !== 'image/png' || blob.size === 0) return { files: [] } as AnswerResult;
+  const file = new File([blob], 'signature.png', { type: 'image/png' });
+  return {
+    files: [{ file: files.put(file), name: file.name, type: file.type, size: file.size, sha256: await sha256(file) }],
+  } as AnswerResult;
+}
+
 const SAFE_PATH = /^\/(?:api|modules)\/[^?#\\\s]*$/;
 
 /** Whether the host sends `path`: the core's rule again, before `fetch`. */
@@ -218,8 +235,8 @@ export interface Pending {
 /**
  * Carries out one effect that is not the driver's own (`timer` and `cancel` are). Answers a
  * `Pending` for an effect that answers, `null` otherwise; an effect it does not know is dropped
- * (`files.capture`, `files.share` and the device ports are never offered on the web, so the core
- * never asks for them).
+ * (`files.capture`, `files.share`, `scanner.scan` and `location.locate` are not offered by this
+ * host, so the core never asks for them; `ink.render` is, p2/45 R3).
  */
 export function execute(
   host: Host,
@@ -249,6 +266,11 @@ export function execute(
     case 'files.pick': {
       const request = effect as { id: string; accept?: string; multiple?: boolean; digest?: string };
       const answer = pick(host, files, request, signal).catch((): AnswerResult => ({ files: [] }) as AnswerResult);
+      return { id: request.id, answer };
+    }
+    case 'ink.render': {
+      const request = effect as unknown as InkRequest & { readonly id: string };
+      const answer = ink(host, files, request, signal).catch((): AnswerResult => ({ files: [] }) as AnswerResult);
       return { id: request.id, answer };
     }
     case 'files.save': {
