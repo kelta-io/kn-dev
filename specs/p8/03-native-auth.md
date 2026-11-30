@@ -1,7 +1,15 @@
 # P8.03 — Native sign-in: the native public client, DPoP-bound refresh, device sessions and the watch hand-over
 
-> **Status:** 🟡 PR 1 (server and web: kn-identity, kn-protocol, kn-shell, the acceptance suites) built 2026-11-28; PR 2 (the Apple app: KeltaKit `Auth/`, `KeltaKitTesting`, the menu actions, the hygiene rules, the XCUITest flows) built 2026-11-28; PR 3 (the watch, §2.H) built 2026-11-29 with p8/02 PR 4, awaiting Craig's review; what it moved is under §9. §5 answered by Craig (2026-11-28), each as recommended. Security slice (rule 10): every PR waits for
-> Craig, and the spec gets the reviewer bot.
+> **Status:** 🟢 Built, 2026-11-30. PR 1 (server and web: kn-identity, kn-protocol, kn-shell, the
+> acceptance suites; kelta-io/kn-dev#885), PR 2 (the Apple app: KeltaKit `Auth/`, `KeltaKitTesting`,
+> the menu actions, the hygiene rules, the XCUITest flows; kelta-io/kn-dev#887) and PR 3 (the
+> watch, §2.H, with p8/02 PR 4 in kelta-io/kn-dev#898) are merged, each after Craig's review; what
+> PR 3 moved is under §9. The app's unit and UI tests run in the `Apple` CI job. **Not done:** the
+> black-box cases tagged `forSlice('p8/03')` (`acceptance/identity/tests/native-client.spec.ts`,
+> `device-grant.spec.ts`, `device-sessions.spec.ts`, the P8.03 cases of `refresh.spec.ts` and
+> `revocation.spec.ts`, `acceptance/ui/tests/end-user/device-sessions.spec.ts`) have not run: no
+> stack runs at `KN_PHASE=8`. §5 answered by Craig (2026-11-28), each as recommended. Security
+> slice (rule 10): every PR waits for Craig, and the spec gets the reviewer bot.
 > **Repos:** kn-dev (`kn-identity/`, `kn-protocol/`, `kn-apple/`, `kn-shell/`, `acceptance/`,
 > `scripts/`) · **Extractor session:** the session that adds this file · **Implementer session:**
 > a different session (CLAUDE.md → Spec workflow)

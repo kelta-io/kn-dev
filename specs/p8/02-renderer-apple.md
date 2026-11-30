@@ -1,25 +1,20 @@
 # P8.02 — The Apple renderer: one native SwiftUI app for iPhone, iPad and Mac
 
-> **Status:** 🟡 In progress (implementer, 2026-11-28). §5 answered by Craig (2026-11-28), each as
-> recommended. PR 1a is built: the parts that stand without `kn-ui-core` (W3) and native sign-in
-> (W7). They are the package, the project, the host ports with the HTTP port, the theme, the size
-> class, the workspace screen, an empty registry and manifest, the accessibility snapshot, the
-> `Apple` CI job and the hygiene guard. PR 1b (2026-11-29, awaiting Craig's review) joins the core
-> and sign-in: the uniffi binding and `scripts/build-core.sh`, the core's host, the host locale,
-> the realtime socket, the manifest read, the chrome, and the first claim set (the layout keys,
-> `kn.button`, the `kn.table` family, `kn.property-list`) with every ui-menus action. PR 2
-> (2026-11-29, awaiting Craig's review) claims the rest of `@kn/blocks`' runtime keys the core
-> models (inputs, rich text, the record family, lists, views, trees, charts, stats, the action
-> buttons, html-document), and adds the Mac commands and route windows, universal links and
-> kn-edge's association file. PR 2b adds the fixture workspace and R62's first smoke flows (home,
-> a menu's list past a page, search, a record edited and saved, a tree) with
-> `TreePerformanceTests` (R43). PR 3 adds push and the release: kn-notify's APNs channel and
-> device registry, core's `notify.apns` vault capability, the app's registration, permission and
-> Notification Service Extensions, the entitlements from build settings, `apple-release.yml` and
-> `native.apple.min-version`. PR 4 (with p8/03 PR 3) builds the watch companion (W1–W5): the
-> renderer id `watch`, watch views and `watchViews`, the `KeltaWatch` target with its registry and
-> `renderer-watch.json`, and its sign-in through the device grant. PR 2b, PR 3 and PR 4 land as one
-> PR (2026-11-30, awaiting Craig's review). What each PR moved is under §7.
+> **Status:** 🟢 Built, 2026-11-30. PR 1a (kelta-io/kn-dev#878), PR 1b (kelta-io/kn-dev#893),
+> PR 2 (kelta-io/kn-dev#894), PR 2b, 3 and 4 as one PR (kelta-io/kn-dev#898), and the bundled
+> message copy with the iOS result bundles (kelta-io/kn-dev#899) are merged, each after Craig's
+> review. The `Apple` CI job runs every KeltaKit test and the macOS, iPhone, iPad and watch UI
+> tests on the self-hosted Mac (`.claude/docs/ci.md` → Apple); the first unattended run on `main`
+> passed 2026-11-30. What each PR built and moved is under §7. **Not done:**
+> - the black-box cases tagged `forSlice('p8/02')` (`acceptance/edge/tests/apple-app-site-association.spec.ts`,
+>   `acceptance/api/tests/push-devices.spec.ts`) have not run: no stack runs at `KN_PHASE=8`;
+> - a signed archive and the TestFlight upload (`apple-release.yml`) need the `apple-release`
+>   environment's secrets, which are not set;
+> - the work §7 moved: R62's other smoke flows and the nightly live stack, R47's offline cache,
+>   the keys whose model is not in the core (approvals, files, the shell route pages), R53's mark
+>   read on tap, W2's other keys, W4's lists and W6.
+>
+> §5 answered by Craig (2026-11-28), each as recommended.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a

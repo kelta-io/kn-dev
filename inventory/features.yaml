@@ -4037,6 +4037,7 @@
     - "kn-dev:acceptance/identity/tests/refresh.spec.ts › P8.03 bound refresh families › *"
     - "kn-dev:acceptance/identity/tests/revocation.spec.ts › P8.03 native revocation › *"
   notes: |
+    built (2026-11-30): every p8/03 PR is merged (kelta-io/kn-dev#885, #887, #898; spec status line). Still partial: the `forSlice('p8/03')` cases below have not run, since no stack runs at KN_PHASE=8; complete once they pass on a stack.
     partial (2026-11-28): the server side is built (PR 1 of slice p8/03: the client, DPoP, the retry, the device grant); the Apple app's sign-in is PR 2, the watch's PR 3 (after p8/02 PR 4). The black-box cases are tagged `forSlice('p8/03')` and have not run on a stack yet.
     p8/03 PR 3 (2026-11-29, with p8/02 PR 4): the watch's sign-in through the device grant (R45–R47): `kn-apple/Sources/KeltaKit/Auth/DeviceSignIn.swift`, `WatchHandOver.swift`, `WatchSignIn.swift` and the phone's approval sheet. No token crosses Watch Connectivity. Tests: `kn-apple/Tests/KeltaKitTests/Auth/WatchAuthTests.swift`, `WatchApprovalSheetTests.swift`, `kn-apple/WatchUITests/WatchSmokeTests.swift`.
     planned: slice p8/03 (spec specs/p8/03-native-auth.md): the seeded `kelta-native` client, the `native-app-scheme` redirect rule over `native.apple.app-ids` and `native.android.app-ids`, `dpop_jkt` and DPoP proofs at the token endpoint, the bound family's retry, grants not bound to the browser session, `I/oauth2/device_authorization` and `I/device-approvals`; the Apple app's keychain record, Secure Enclave key and Auth port.
@@ -4057,6 +4058,7 @@
     - "kn-dev:acceptance/identity/tests/device-sessions.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/device-sessions.spec.ts"
   notes: |
+    built (2026-11-30): p8/03 PR 1 is merged (kelta-io/kn-dev#885). Still partial: the `forSlice('p8/03')` cases below have not run, since no stack runs at KN_PHASE=8; complete once they pass on a stack.
     partial (2026-11-28): built in PR 1 of slice p8/03 (the routes, the audit events, kn-shell's `core.account.devices` and approve pages, the setup actions `core.users.sessions` and `core.users.sign-out-everywhere`); complete once the black-box cases pass on a stack.
     planned: slice p8/03 (spec specs/p8/03-native-auth.md): `GET`/`DELETE I/device-sessions`, `POST I/user-sign-outs`, the audit events `device-session.revoked`, `user.signed-out-everywhere`; kn-shell's account page `core.account.devices` and the setup user page's "Sign out everywhere".
     Black-box (planned): `acceptance/identity/tests/device-sessions.spec.ts`, `acceptance/ui/tests/end-user/device-sessions.spec.ts`.
@@ -7324,6 +7326,7 @@
   docs: []
   tests: []
   notes: |
+    built for Apple (2026-11-30): the Apple app replaces the Capacitor shell (`shell.native-apple`, spec p8/02, merged). Still partial: Android and desktop are their own p8 slices, not yet specified.
     planned: slice p8/02
     Native sign-in (no WebView sign-in, RFC 8252) is slice p8/03.
     The Apple job moves to `shell.native-apple`; on-device push is APNs through kn-notify (spec p8/02 R52), tested with `xcrun simctl push` in XCUITest.
@@ -7343,6 +7346,7 @@
   tests:
     - "kn-dev:acceptance/edge/tests/apple-app-site-association.spec.ts"
   notes: |
+    built (2026-11-30): every p8/02 PR is merged (kelta-io/kn-dev#878, #893, #894, #898, #899); the `Apple` CI job runs on the self-hosted Mac. Still partial: the `forSlice('p8/02')` cases have not run on a stack (no stack runs at KN_PHASE=8), the signed archive and TestFlight upload need the `apple-release` secrets, and spec §7 lists the moved work (R62's other flows, R47's offline cache, approvals and files keys, W6).
     planned: slice p8/02
     partial (p8/02 PR 1a, 2026-11-28): `kn-apple/` holds the KeltaKit package, the Kelta app for iPhone, iPad and Mac, the host ports with the HTTP port (R20), the theme (R30–R33), the size class (R37), the workspace screen and shell-config probe (R57), an empty registry and `catalog/renderer-apple.json` (R14), the accessibility snapshot (R60), the `Apple` CI job (R61) and `scripts/apple_hygiene.py` (R3, R55, R56, R63). Its tests are unit and UI tests outside the acceptance suites: `kn-apple/Tests/KeltaKitTests/*` (Swift Testing), `kn-apple/UITests/*` (XCUITest), `scripts/test_apple_hygiene.py`, `scripts/test_ui_portability.py` (the apple cases). Docs: `kn-apple/CLAUDE.md`. No key is claimed and no screen past the workspace choice is drawn until W3 and W7.
     p8/03 PR 2 (2026-11-28): native sign-in in the app. `kn-apple/Sources/KeltaKit/Auth/` (PKCE and DPoP sign-in through the system browser, the keychain record, single-flight refresh, offline, sign-out with revocation), `KeltaKitTesting` (FixtureIssuer, Debug only), `shell.sign-out` and `shell.switch-workspace` in the registry. Tests: `kn-apple/Tests/KeltaKitTests/Auth/*`, `HttpPortTests` (R37), `kn-apple/UITests/SignInTests.swift`, `scripts/test_apple_hygiene.py` (R39, R41).
