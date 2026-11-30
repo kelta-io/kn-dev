@@ -1,7 +1,7 @@
 [package]
 name = "kn-notify"
 description = "Kelta Next tenant email templates, durable SMTP delivery and email logs."
-version = "2.11.0" # the module version in module/kn-module.json (spec p4/01): kept, unlike the service crates
+version = "2.12.0" # the module version in module/kn-module.json (spec p4/01): kept, unlike the service crates
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -22,7 +22,7 @@ thiserror.workspace = true
 uuid.workspace = true
 uuid.features = ["v7", "serde"]
 reqwest.workspace = true
-reqwest.features = ["rustls", "stream"]
+reqwest.features = ["rustls", "stream", "http2"]
 futures.workspace = true
 tokio.workspace = true
 tokio.features = ["time", "rt-multi-thread", "macros", "net", "io-util"]
@@ -87,4 +87,7 @@ tokio-rustls.workspace = true
 tokio-rustls.features = ["ring", "tls12"]
 sha2 = "0.10"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+# The APNs stand-in: an HTTP/2 TLS server (kn-dev spec p8/02 R52).
+hyper = { version = "1", features = ["server", "http2"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "server", "http2", "service"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

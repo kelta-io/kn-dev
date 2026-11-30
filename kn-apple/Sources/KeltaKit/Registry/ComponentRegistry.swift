@@ -28,9 +28,16 @@ public struct RegistryEntry: Sendable, Equatable {
 }
 
 public enum ComponentRegistry {
-    /// Each key's view.
-    public static var views: [String: NodeViewEntry] { ComponentViews.table }
+    /// Each key's view: the watch's own table on watchOS (spec p8/02 W2, W5).
+    public static var views: [String: NodeViewEntry] {
+        #if os(watchOS)
+        WatchViews.table
+        #else
+        ComponentViews.table
+        #endif
+    }
 
+    #if !os(watchOS)
     /// Every key the apple renderer draws, and where (ops/ui-portability R14, spec p8/02 R16):
     /// each in a view; a route's page when the core opens it as a component target (p2/46 R37),
     /// which the chrome shows as any route; a slot's component, which the core places in the tree.
@@ -46,6 +53,7 @@ public enum ComponentRegistry {
         "kn.action-button": [.slot],
         "kn.module-route-button": [.slot],
     ]
+    #endif
 }
 
 /// The `ui-menu-items.v1` actions the app implements (R17): the theme mode, the density (the
@@ -74,9 +82,16 @@ public struct RendererManifest: Equatable, Sendable {
         self.menuActions = Set(menuActions).sorted()
     }
 
+    #if !os(watchOS)
     /// The apple renderer's manifest, from the registry and the menu action table.
     public static var apple: RendererManifest {
         RendererManifest(renderer: "apple", entries: ComponentRegistry.entries, menuActions: MenuActionTable.implemented)
+    }
+    #endif
+
+    /// The watch renderer's manifest (spec p8/02 W5), from the watch registry.
+    public static var watch: RendererManifest {
+        RendererManifest(renderer: "watch", entries: WatchRegistry.entries, menuActions: WatchRegistry.menuActions)
     }
 
     /// Sorted keys, two-space indent, LF, one final newline (spec p2/08), as `JSON.stringify(x, null, 2)`.

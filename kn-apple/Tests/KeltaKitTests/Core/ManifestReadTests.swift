@@ -115,6 +115,22 @@ final class ManualClock: ClockPort {
         #expect(http.reads(Self.manifestPath) == 2)
     }
 
+    /// W3: the manifest's `watchViews` become the watch home's entries, each a view target.
+    @Test func watchViewsAreReadAsViewTargets() throws {
+        let document: JSONValue = [
+            "data": ["type": "ui-manifests", "attributes": [
+                "version": "1",
+                "watchViews": [["name": "ops.watch-summary", "title": "Summary"], ["name": "ops.untitled"], ["title": "no name"]],
+            ]],
+        ]
+        let manifest = try #require(WorkspaceManifest(document: document, settings: [:]))
+        #expect(manifest.watchViews.map(\.name) == ["ops.watch-summary", "ops.untitled"])
+        #expect(manifest.watchViews.map(\.title) == ["Summary", "ops.untitled"])
+        #expect(manifest.watchViews.first?.target == ["kind": "view", "ref": "ops.watch-summary"])
+        let none: JSONValue = ["data": ["type": "ui-manifests", "attributes": ["version": "1"]]]
+        #expect(try #require(WorkspaceManifest(document: none, settings: [:])).watchViews.isEmpty)
+    }
+
     @Test func aCompactWindowShowsHomeAndAtMostFourTabs() throws {
         func manifest(menus: Int) throws -> WorkspaceManifest {
             let included: [JSONValue] = (1 ... max(1, menus)).prefix(menus).map {

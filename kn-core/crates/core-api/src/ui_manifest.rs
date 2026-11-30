@@ -789,6 +789,31 @@ pub fn module_routes(rows: &[ModuleRouteRow], held: impl Fn(&str) -> bool) -> Ve
     out.into_iter().map(|(_, _, entry)| entry).collect()
 }
 
+/// The manifest's watch view candidates (kn-dev spec p8/02 W3): the `ui-views` rows of area
+/// `app` and `formFactor` `watch` that are published and active, sorted by `name`. Each still
+/// passes the render's admission (`requiredPermission`, the caller's type) before
+/// [`watch_views`] lists it, so a view the caller may not open is never named.
+pub fn watch_view_candidates(rows: Vec<Map<String, Value>>) -> Vec<Map<String, Value>> {
+    let mut rows: Vec<Map<String, Value>> = rows
+        .into_iter()
+        .filter(|row| text(row, "formFactor") == core_views::portability::FORM_FACTOR_WATCH)
+        .filter(app_area)
+        .filter(|row| row.get("published").and_then(Value::as_bool).unwrap_or(false))
+        .filter(|row| row.get("active").and_then(Value::as_bool).unwrap_or(true))
+        .collect();
+    rows.sort_by(|a, b| text(a, "name").cmp(text(b, "name")));
+    rows
+}
+
+/// The manifest's `watchViews` (kn-dev spec p8/02 W3): `{name, title}` of each admitted
+/// candidate, in its order; `title` is the row's `displayName`, else its name.
+pub fn watch_views(admitted: &[Map<String, Value>]) -> Vec<Value> {
+    admitted
+        .iter()
+        .map(|row| json!({"name": text(row, "name"), "title": label(row)}))
+        .collect()
+}
+
 /// `body` (a [`document`]) with `extra` attributes beside `version`, stamped again over the
 /// document that holds them (spec p2/41: `safeModeAvailable`, `messagesVersion`), so the stamp
 /// moves with them.

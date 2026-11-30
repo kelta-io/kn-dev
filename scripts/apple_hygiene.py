@@ -5,6 +5,8 @@
   (each is a `$(KN_*)` variable, filled from the operator's `apple-release` environment or a
   developer's untracked `Config/Local.xcconfig`), and no signing material (`.p8`, `.p12`,
   `.mobileprovision`, `.cer`) anywhere under kn-apple/. The XCFramework is never committed (R4).
+  An entitlements file names no host or push environment either: every `applinks:` and
+  `webcredentials:` entry is `$(KN_ASSOCIATED_HOST)`, and `aps-environment` is `$(KN_APS_ENVIRONMENT)`.
 - R3: every deployment target is 26.0 (iOS, iPadOS, macOS), in Package.swift and the project.
 - R63: no Swift file in KeltaKit decides data: `JSONSerialization` and `JSONDecoder` only in
   `Sources/KeltaKit/Wire/` and (p8/03 R39, the OAuth and JOSE wire) `Sources/KeltaKit/Auth/`,
@@ -86,13 +88,34 @@ def material_problems(base: Path) -> List[str]:
     return problems
 
 
+ENTITLEMENT_HOST = re.compile(r'<string>\s*(applinks|webcredentials):([^<]*)</string>')
+APS_ENVIRONMENT = re.compile(r'<key>\s*(?:com\.apple\.developer\.)?aps-environment\s*</key>\s*<string>([^<]*)</string>')
+
+
+def entitlement_problems(base: Path) -> List[str]:
+    """R55: the associated domains and the push environment come from the build's settings."""
+    problems: List[str] = []
+    for path in files(base):
+        if path.suffix != '.entitlements':
+            continue
+        text = path.read_text()
+        rel = path.relative_to(base)
+        for service, host in ENTITLEMENT_HOST.findall(text):
+            if host.strip() != '$(KN_ASSOCIATED_HOST)':
+                problems.append(f'R55: {rel} names the {service} host {host.strip()!r}; use $(KN_ASSOCIATED_HOST)')
+        for value in APS_ENVIRONMENT.findall(text):
+            if value.strip() != '$(KN_APS_ENVIRONMENT)':
+                problems.append(f'R55: {rel} sets aps-environment to {value.strip()!r}; use $(KN_APS_ENVIRONMENT)')
+    return problems
+
+
 def deployment_problems(base: Path) -> List[str]:
     problems: List[str] = []
     package = base / 'Package.swift'
     if package.exists():
         text = package.read_text()
         for platform, version in re.findall(r'\.(iOS|macOS|watchOS|visionOS|tvOS)\("([0-9.]+)"\)', text):
-            if platform in ('iOS', 'macOS') and version != MINIMUM_OS:
+            if platform in ('iOS', 'macOS', 'watchOS') and version != MINIMUM_OS:
                 problems.append(f'R3: Package.swift sets {platform} {version}; the minimum is {MINIMUM_OS}')
         if '.iOS("' not in text or '.macOS("' not in text:
             problems.append('R3: Package.swift names no iOS or macOS minimum')
@@ -100,7 +123,7 @@ def deployment_problems(base: Path) -> List[str]:
         if not (path.suffix == '.xcconfig' or path.name == 'project.pbxproj'):
             continue
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            match = re.match(r'^\s*"?(IPHONEOS|MACOSX)_DEPLOYMENT_TARGET(\[[^\]]*\])?"?\s*=\s*"?([0-9.]+)', line)
+            match = re.match(r'^\s*"?(IPHONEOS|MACOSX|WATCHOS)_DEPLOYMENT_TARGET(\[[^\]]*\])?"?\s*=\s*"?([0-9.]+)', line)
             if match and match.group(3) != MINIMUM_OS:
                 problems.append(f'R3: {path.relative_to(base)}:{number} sets {match.group(1)}_DEPLOYMENT_TARGET {match.group(3)}; the minimum is {MINIMUM_OS}')
     return problems
@@ -166,7 +189,7 @@ def source_problems(base: Path) -> List[str]:
 
 
 def check(base: Path) -> List[str]:
-    return setting_problems(base) + material_problems(base) + deployment_problems(base) + source_problems(base)
+    return setting_problems(base) + material_problems(base) + entitlement_problems(base) + deployment_problems(base) + source_problems(base)
 
 
 def main(argv: List[str]) -> int:

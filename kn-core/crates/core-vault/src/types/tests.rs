@@ -51,6 +51,7 @@ fn the_embedded_entries_build_the_catalog() {
         keys,
         [
             "api-key",
+            "apns",
             "basic-auth",
             "bearer-token",
             "github-token",

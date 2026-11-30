@@ -95,8 +95,9 @@ describe('portability (kn-dev spec ops/ui-portability R6, R8, R9, R12)', () => {
   it('the compiled table carries surface and renderers', () => {
     for (const entry of registry.values()) {
       expect(entry.surface, entry.key).toBe('runtime');
-      // Every key is web's; a key the apple renderer draws adds `apple` (kn-dev spec p8/02 R16).
-      expect([['web'], ['web', 'apple']], entry.key).toContainEqual(entry.renderers);
+      // Every key is web's; a key the apple renderer draws adds `apple` (kn-dev spec p8/02 R16),
+      // and one the watch draws adds `watch` (p8/02 W5).
+      expect([['web'], ['web', 'apple'], ['web', 'apple', 'watch']], entry.key).toContainEqual(entry.renderers);
     }
   });
 

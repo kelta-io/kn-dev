@@ -2753,8 +2753,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
-    // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS.
-    assert_eq!(entries.len(), 25);
+    // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH.
+    assert_eq!(entries.len(), 26);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2776,8 +2776,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS.
-        43
+        // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
+        // p8/02 R52: one row of SEND_PUSH.
+        44
     );
 }
 
@@ -3000,8 +3001,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        25,
-        "24 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS) and MANAGE_TENANTS: {system:?}"
+        26,
+        "25 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));

@@ -1,0 +1,193 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::*;
+use crate::store::tests::{Stack, setup};
+use kn_db::TenantScope;
+use kn_db::testing::predicate_only_tx;
+use serde_json::json;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+const APP: &str = "ABCDE12345.io.example.app";
+
+async fn user(stack: &Stack, scope: &TenantScope) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut admin = stack.tdb.admin().await;
+    sqlx::query("INSERT INTO public.platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,$3,'INTERNAL','ACTIVE',now())")
+        .bind(id).bind(scope.id().as_uuid()).bind(format!("{id}@example.com"))
+        .execute(&mut admin).await.unwrap();
+    id
+}
+
+async fn register_as(
+    stack: &Stack,
+    scope: &TenantScope,
+    user: Uuid,
+    token: &str,
+    locale: &str,
+) -> (Uuid, bool) {
+    let mut tx = stack.db.begin_tenant(scope).await.unwrap();
+    let token = Secret::new(token.to_owned());
+    let Registered::Device { device, created } = register(
+        &mut tx,
+        Registration {
+            user,
+            platform: "apple",
+            token: &token,
+            environment: "sandbox",
+            app_id: APP,
+            locale,
+        },
+    )
+    .await
+    .unwrap() else {
+        unreachable!("under the limit")
+    };
+    tx.commit().await.unwrap();
+    (device.id, created)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_token_moves_to_its_new_caller_and_stays_in_its_tenant(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = setup(pool, connect).await;
+    let (ada, bob) = (user(&stack, &stack.a).await, user(&stack, &stack.a).await);
+    let token = "ab".repeat(32);
+    let (id, created) = register_as(&stack, &stack.a, ada, &token, "en-US").await;
+    assert!(created);
+    let (again, created) = register_as(&stack, &stack.a, bob, &token, "de").await;
+    assert_eq!((again, created), (id, false), "the same row, now bob's");
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(devices(&mut tx, ada).await.unwrap().is_empty());
+    let bobs = devices(&mut tx, bob).await.unwrap();
+    assert_eq!(bobs.len(), 1);
+    assert_eq!(bobs[0].locale, "de");
+    assert_eq!(
+        device_locale(&mut tx, bob).await.unwrap().as_deref(),
+        Some("de")
+    );
+    assert!(
+        !unregister(&mut tx, ada, id).await.unwrap(),
+        "another user's device is not found"
+    );
+    tx.commit().await.unwrap();
+    // The other tenant sees nothing, with RLS off too (the predicate alone isolates).
+    let mut tx = predicate_only_tx(&stack.db, &stack.b).await.unwrap();
+    assert!(targets(&mut tx, bob).await.unwrap().is_empty());
+    assert!(!unregister(&mut tx, bob, id).await.unwrap());
+    tx.rollback().await.unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(unregister(&mut tx, bob, id).await.unwrap());
+    tx.commit().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_user_has_at_most_the_device_limit(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = setup(pool, connect).await;
+    let ada = user(&stack, &stack.a).await;
+    for n in 0..super::super::MAX_DEVICES_PER_USER {
+        register_as(&stack, &stack.a, ada, &format!("{n:064x}"), "en").await;
+    }
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let token = Secret::new("f".repeat(64));
+    let refused = register(
+        &mut tx,
+        Registration {
+            user: ada,
+            platform: "apple",
+            token: &token,
+            environment: "sandbox",
+            app_id: APP,
+            locale: "en",
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(refused, Registered::TooMany));
+    // Re-registering a token the user has is not a new device.
+    let known = Secret::new(format!("{:064x}", 0));
+    let again = register(
+        &mut tx,
+        Registration {
+            user: ada,
+            platform: "apple",
+            token: &known,
+            environment: "production",
+            app_id: APP,
+            locale: "en",
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(again, Registered::Device { created: false, .. }));
+    tx.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_push_is_queued_through_the_outbox_and_clears_its_parts(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = setup(pool, connect).await;
+    let ada = user(&stack, &stack.a).await;
+    let id = Uuid::now_v7();
+    let (title, body) = (
+        Secret::new("Case opened".to_owned()),
+        Secret::new("SECRET-BODY".to_owned()),
+    );
+    let params = json!({"id": "1"});
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let pending = enqueue(
+        &mut tx,
+        &stack.outbox,
+        New {
+            id,
+            recipient: ada,
+            sent_by: ada,
+            template_key: "case.opened",
+            locale: "en",
+            version: 1,
+            title: &title,
+            body: &body,
+            route: "records.detail",
+            params: &params,
+        },
+        &EventContext::default(),
+    )
+    .await
+    .unwrap();
+    stack.outbox.commit(tx, vec![pending]).await.unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let Claim::Send(attempt) = claim(&mut tx, id, Duration::from_secs(60), 3)
+        .await
+        .unwrap()
+    else {
+        unreachable!("due work is claimed")
+    };
+    tx.commit().await.unwrap();
+    assert_eq!(attempt.body.expose(), "SECRET-BODY");
+    // A redelivery during the lease defers.
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(matches!(
+        claim(&mut tx, id, Duration::from_secs(60), 3)
+            .await
+            .unwrap(),
+        Claim::Defer(_)
+    ));
+    assert!(sent(&mut tx, id, attempt.fence, 2).await.unwrap());
+    assert!(
+        !sent(&mut tx, id, attempt.fence, 2).await.unwrap(),
+        "the fence is spent"
+    );
+    let message = message(&mut tx, id).await.unwrap().unwrap();
+    assert_eq!((message.status.as_str(), message.delivered), ("SENT", 2));
+    let parts: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT title,body FROM notify.push_message WHERE tenant_id=$1 AND id=$2")
+            .bind(stack.a.id().as_uuid())
+            .bind(id)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    assert_eq!(parts, (None, None), "a terminal push keeps no content");
+    tx.commit().await.unwrap();
+}

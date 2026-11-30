@@ -21,11 +21,20 @@ struct AuthEnvironment {
     var configureHttp: @Sendable (URLSessionConfiguration) -> Void = { _ in }
     /// A fixed network state instead of `NWPathMonitor` (the fixture's offline start).
     var forcedOnline: Bool?
+    /// The realtime socket's transport; the fixture's acknowledges view watches (p8/02 R62).
+    var realtime: any RealtimeTransport = URLSessionRealtime()
+    /// Whether the push explanation follows the first sign-in (R54); the fixture mode turns it
+    /// off unless a test asks for it, so other flows see the signed-in screen.
+    var asksForPush = true
+    /// The paired watch's link (p8/03 R45); `nil` without Watch Connectivity.
+    var watchLink: (any WatchLink)?
+    /// Device owner authentication before a watch's approval (R46).
+    var owner: any OwnerAuthentication = AlwaysRefusingOwner()
 }
 
 @MainActor
 @Observable
-final class AppModel {
+final class AppModel: PushSink {
     enum Phase: Equatable {
         /// Asking for the workspace URL (R57).
         case choosing
@@ -65,6 +74,21 @@ final class AppModel {
     @ObservationIgnored private var contexts: [WorkspaceURL: SignInContext] = [:]
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var hasPath = true
+    /// The paired watch's side of its sign-in (p8/03 R45, R46): `AppModel+Watch.swift`.
+    let watch: PhoneWatchBridge
+    /// The workspaces signed in on this phone, as the watch lists them.
+    @ObservationIgnored var signedInContexts: [WorkspaceURL: SignInContext] = [:]
+
+    // MARK: Push (p8/02 R53, R54)
+
+    /// The explanation after the first sign-in, until the user answers it.
+    var showsPushExplanation = false
+    /// The route a tapped push names, until its workspace's screen opens it.
+    private(set) var pushRoute: PendingRoute?
+    /// The last route a push opened, for the Debug fixture panel.
+    private(set) var lastPushRoute: RouteRef?
+    @ObservationIgnored private let pushes: PushRegistrations?
+    @ObservationIgnored private var pushToken: Data?
 
     init(device: DeviceState, app: AppIdentity, auth: AuthEnvironment) {
         self.device = device
@@ -72,18 +96,27 @@ final class AppModel {
         self.auth = auth
         self.themeMode = device.themeMode
         sessions = AuthSessions(store: auth.store, transport: auth.transport)
+        pushes = PushBuild.of().map { PushRegistrations(device: device, build: $0) }
+        watch = PhoneWatchBridge(link: auth.watchLink)
         // R33: before any keychain item is read.
         AuthSessions.firstLaunch(store: auth.store, device: device)
     }
 
     var lastWorkspace: String { device.lastWorkspace?.description ?? "" }
 
+    /// The issuer transport and the owner check, for the watch's approval (`AppModel+Watch.swift`).
+    var authTransport: any IssuerTransport { auth.transport }
+    var authOwner: any OwnerAuthentication { auth.owner }
+
     // MARK: Start (R38)
 
     /// The first screen: the last workspace when it has a record, even with no network.
     func start() async {
         watchNetwork()
+        watch.start()
         await sessions.sendPendingRevocations()
+        // The token may change between launches: ask for it again once the user allowed it.
+        if device.pushAsked { await PushInbox.registerIfAllowed() }
         guard let workspace = device.lastWorkspace else { return }
         let stored = (try? auth.store.record(for: workspace.description)) ?? nil
         guard stored != nil else { return }
@@ -152,6 +185,7 @@ final class AppModel {
             switch await session.restore() {
             case .signedIn:
                 phase = .signedIn(workspace)
+                watchSignedIn(context)
             case .issuerMoved:
                 problem = .signIn("shell.native.signIn.issuerMoved")
                 phase = .signIn(workspace)
@@ -175,6 +209,7 @@ final class AppModel {
             switch await session.restore() {
             case .signedIn:
                 await session.setOnline(hasPath)
+                watchSignedIn(context)
             case .issuerMoved:
                 problem = .signIn("shell.native.signIn.issuerMoved")
                 phase = .signIn(workspace)
@@ -208,7 +243,7 @@ final class AppModel {
         }
     }
 
-    private func session(for context: SignInContext) async -> WorkspaceAuth {
+    func session(for context: SignInContext) async -> WorkspaceAuth {
         let environment = auth
         let online = hasPath
         let workspace = context.workspace
@@ -229,6 +264,7 @@ final class AppModel {
 
     /// A session ended (R33, R37, R43): every window of the workspace shows sign-in.
     private func ended(_ workspace: WorkspaceURL, _ end: SessionEnd) {
+        watchSignedOut(workspace)
         switch phase {
         case let .signedIn(current) where current == workspace:
             phase = .signIn(workspace)
@@ -250,6 +286,8 @@ final class AppModel {
             let signedIn = try await SignIn(context: context, transport: auth.transport, keys: auth.keys).run(with: browser, switchUser: switchUser)
             try await session(for: context).adopt(signedIn)
             phase = .signedIn(workspace)
+            if auth.asksForPush, !device.pushAsked { showsPushExplanation = true }
+            watchSignedIn(context)
         } catch {
             if let key = error.messageKey { problem = .signIn(key) }
             phase = .signIn(workspace)
@@ -260,6 +298,10 @@ final class AppModel {
     func signOut() async {
         guard case let .signedIn(workspace) = phase else { return }
         if let session = await sessions.session(for: workspace.description) {
+            // The device's push row goes first, while the session can still call the API (R54).
+            if let pushes {
+                await pushes.unregister(workspace: workspace, http: WorkspaceHttp(workspace: workspace, auth: session, app: app, configure: auth.configureHttp))
+            }
             await session.signOut()
         } else {
             // An offline start that never connected: the record is wiped and the revocation waits.
@@ -271,6 +313,7 @@ final class AppModel {
             }
             auth.store.deleteRecord(for: workspace.description)
         }
+        watchSignedOut(workspace)
         problem = nil
         phase = .signIn(workspace)
     }
@@ -290,6 +333,7 @@ final class AppModel {
             workspace: workspace,
             http: http,
             auth: signedIn,
+            transport: auth.realtime,
             toasts: toasts,
             openURL: openURL,
             onSignedOut: { [weak self] in Task { await self?.signOut() } }
@@ -330,6 +374,53 @@ final class AppModel {
         else { return nil }
         let port = url.port.map { ":\($0)" } ?? ""
         return try? WorkspaceURL.parse("\(scheme)://\(host)\(port)/\(slug)")
+    }
+
+    // MARK: Push (R53, R54)
+
+    /// A route a push names, waiting for its workspace's screen.
+    struct PendingRoute: Equatable {
+        let workspace: WorkspaceURL
+        let route: RouteRef
+    }
+
+    /// The user's answer to the explanation: the OS prompt only after "Turn on".
+    func answerPushExplanation(allow: Bool) async {
+        device.pushAsked = true
+        showsPushExplanation = false
+        if allow { _ = await PushInbox.requestPermission() }
+    }
+
+    /// A new APNs token: the signed-in workspace registers it.
+    func pushToken(_ token: Data) async {
+        pushToken = token
+        if case let .signedIn(workspace) = phase { await registerPush(workspace) }
+    }
+
+    /// Registers this device for `workspace` when a token is known and the build can receive
+    /// pushes; again only when the token changed or a day passed (`PushRegistrations`).
+    func registerPush(_ workspace: WorkspaceURL) async {
+        guard let pushes, let pushToken, let signedIn = await sessions.session(for: workspace.description) else { return }
+        let http = WorkspaceHttp(workspace: workspace, auth: signedIn, app: app, configure: auth.configureHttp)
+        let locale = Locale.autoupdatingCurrent.identifier(.bcp47)
+        await pushes.register(token: pushToken, workspace: workspace, locale: locale, http: http)
+    }
+
+    /// A tapped push (R53): its route opens in its workspace, through sign-in when that workspace
+    /// has no session, or through the workspace screen when the app has never seen it (R57).
+    func openPush(_ payload: PushPayload) async {
+        pushRoute = PendingRoute(workspace: payload.workspace, route: payload.route)
+        lastPushRoute = payload.route
+        if case let .signedIn(current) = phase, current == payload.workspace { return }
+        phase = .checking(payload.workspace)
+        await open(payload.workspace)
+    }
+
+    /// The waiting push route of `workspace`, taken once.
+    func takePushRoute(for workspace: WorkspaceURL) -> RouteRef? {
+        guard let pushRoute, pushRoute.workspace == workspace else { return nil }
+        self.pushRoute = nil
+        return pushRoute.route
     }
 
     /// `shell.switch-workspace` (p8/03 R44): no token moves; the session stays signed in.

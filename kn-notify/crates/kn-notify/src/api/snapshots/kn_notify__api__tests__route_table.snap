@@ -9,6 +9,11 @@ GET /actuator/info
 GET /{slug}/api/notify/email-messages
 POST /{slug}/api/notify/email-messages
 GET /{slug}/api/notify/email-messages/{id}
+GET /{slug}/api/notify/push-devices
+POST /{slug}/api/notify/push-devices
+DELETE /{slug}/api/notify/push-devices/{id}
+POST /{slug}/api/notify/push-messages
+GET /{slug}/api/notify/push-messages/{id}
 GET /{slug}/api/notify
 POST /{slug}/api/notify
 PATCH /{slug}/api/notify

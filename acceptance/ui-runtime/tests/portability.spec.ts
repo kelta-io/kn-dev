@@ -19,6 +19,8 @@ const action = (label: string) => ({ kind: 'component', ref: 'kn.action-button',
 const search = { kind: 'component', ref: 'shell.search-results' };
 // A view node of a key without `apple`.
 const documents: Json = { kind: 'component', id: 'documents', type: 'kn.documents', componentVersion: '1.0.0', props: { collection: 'users', record: 'u1' }, slots: {}, events: {} };
+// A view node of a key the watch draws (kn-dev spec p8/02 W5: `kn.stack` claims `watch`).
+const stack: Json = { kind: 'component', id: 'stack', type: 'kn.stack', componentVersion: '1.1.0', props: {}, slots: {}, events: {} };
 // A setup-bundle block: `surface: authoring` (R6).
 const palette: Json = { kind: 'component', id: 'palette', type: 'kn.builder-palette', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
 
@@ -96,6 +98,34 @@ test.describe('UI portability', () => {
     expect(attributes(result.body).diagnostics).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'VIEW_RENDERER_MISSING', pointer: '/nodes/0' }),
     ]));
+  });
+
+  test('a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING', async ({ request }) => {
+    // Kn-dev spec p8/02 W3: a watch view is checked against `watch`, whatever the required set;
+    // `kn.page-header` is drawn by web and apple only.
+    const reply = await write(request, 'ui-views', { name: key(), displayName: 'Wrist', active: true, published: true, formFactor: 'watch', definition: definition() });
+    expectViewDiagnostic(reply, 'VIEW_RENDERER_MISSING');
+    expect(errorOf(reply, 'VIEW_INVALID')).toMatchObject({ detail: expect.stringContaining('watch') });
+    // The same definition as a standard view publishes; the validation reports what a write would.
+    await makeView(request, owned, definition());
+    const result = await api(request, 'POST', '/api/ui-view-validations',
+      { data: { type: 'view-validations', attributes: { definition: definition(), published: true, formFactor: 'watch' } } });
+    expect(result.status).toBe(201);
+    expect(attributes(result.body).valid).toBe(false);
+    expect(attributes(result.body).diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'VIEW_RENDERER_MISSING', pointer: '/nodes/0', message: expect.stringContaining('watch') }),
+    ]));
+  });
+
+  test('a watch view of keys the watch draws publishes and is listed in watchViews', async ({ request }) => {
+    // Kn-dev spec p8/02 W3: passes once `kn.stack` claims `watch` (W5).
+    const name = key();
+    const reply = await write(request, 'ui-views', { name, displayName: 'Wrist', active: true, published: true, formFactor: 'watch', definition: definition([stack]) });
+    expect(reply.status).toBe(201);
+    owned.add('ui-views', String((reply.body.data as Json).id));
+    const manifest = await api(request, 'GET', '/api/ui/manifest');
+    expect(manifest.status).toBe(200);
+    expect(attributes(manifest.body).watchViews).toEqual(expect.arrayContaining([{ name, title: 'Wrist' }]));
   });
 
   test('a setup view is exempt', async ({ request }) => {

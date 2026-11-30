@@ -9,6 +9,8 @@ pub fn credential_types_json() -> &'static str {
 }
 /// The relay login's type key.
 pub const SMTP_LOGIN: &str = "smtp-login";
+/// The APNs key's type key (kn-dev spec p8/02 R52).
+pub const APNS: &str = "apns";
 /// `propertiesSchema.host.maxLength`.
 pub const HOST_MAX: usize = 253;
 /// `propertiesSchema.username.maxLength`.
@@ -54,8 +56,13 @@ mod tests {
         let file: Value = serde_json::from_str(credential_types_json()).unwrap();
         assert_eq!(file["collection"], "credential-types");
         let records = file["records"].as_array().unwrap();
-        assert_eq!(records.len(), 1);
-        records[0].clone()
+        // `smtp-login` and, kn-dev spec p8/02 R52, `apns`.
+        assert_eq!(records.len(), 2);
+        records
+            .iter()
+            .find(|record| record["key"] == "smtp-login")
+            .unwrap()
+            .clone()
     }
 
     #[test]

@@ -11,7 +11,15 @@
 > (2026-11-29, awaiting Craig's review) claims the rest of `@kn/blocks`' runtime keys the core
 > models (inputs, rich text, the record family, lists, views, trees, charts, stats, the action
 > buttons, html-document), and adds the Mac commands and route windows, universal links and
-> kn-edge's association file. What it moved is under §7.
+> kn-edge's association file. PR 2b adds the fixture workspace and R62's first smoke flows (home,
+> a menu's list past a page, search, a record edited and saved, a tree) with
+> `TreePerformanceTests` (R43). PR 3 adds push and the release: kn-notify's APNs channel and
+> device registry, core's `notify.apns` vault capability, the app's registration, permission and
+> Notification Service Extensions, the entitlements from build settings, `apple-release.yml` and
+> `native.apple.min-version`. PR 4 (with p8/03 PR 3) builds the watch companion (W1–W5): the
+> renderer id `watch`, watch views and `watchViews`, the `KeltaWatch` target with its registry and
+> `renderer-watch.json`, and its sign-in through the device grant. PR 2b, PR 3 and PR 4 land as one
+> PR (2026-11-30, awaiting Craig's review). What each PR moved is under §7.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a
@@ -181,18 +189,18 @@ them through uniffi **foreign traits** (callback interfaces) that KeltaKit imple
 |---|---|---|
 | R50 | **Universal links.** A web URL of a workspace (`https://<host>/<slug>/<route path>`) opens in the app when the app's Associated Domains name that host. The core maps the path to `{route, params}` through the manifest's route table, the same matching as kn-shell's router, so no path rule exists twice. A path that matches no route opens the home route with `shell.notFound`. A link to a workspace the user is not signed in to asks to add it (R53). A custom URL scheme is not used for navigation; native auth may use one for its redirect (§9). | ops/ui-portability R22 |
 | R51 | **The association file** is served by kn-edge at `/.well-known/apple-app-site-association` on the root base. It is generated from the platform setting `native.apple.app-ids`: a unique array of `<TEAMID>.<bundle id>` strings, scope platform, visibility `server`, seeded default `[]`. Its body is `{"applinks": {"details": [{"appIDs": [...], "components": [{"/": "/*"}]}]}, "webcredentials": {"apps": [...]}}`. With an empty setting it answers `404`. It needs no sign-in and is cached for 1 hour. The setting is data, so an operator who builds their own app adds its id without a deploy (rule 1). | rule 1; Apple's AASA format |
-| R52 | **Push: APNs through kn-notify.** kn-notify gets the `push` channel for Apple devices only in this slice: <ul><li>**Device registry:** `POST /api/push-devices` (JSON:API, the caller's own device: `platform` `apple`, `token`, `environment` `production` \| `sandbox`, `appId`, `locale`) and `DELETE /api/push-devices/{id}`. A token is unique per app id; re-registering moves it to the new caller.</li><li>**Credential:** the `apns` credential type in the vault (team id, key id, the `.p8` auth key as `Secret`), one per app id. The platform's app id is `native.apple.app-ids`.</li><li>**Send:** HTTP/2 to APNs with the `a2` crate (ROADMAP → Integrations), token-based auth, and the request timeout of rule 8. Retries and the outbox follow kn-notify's channel rules.</li><li>**Pruning:** a `410 Unregistered` or `400 BadDeviceToken` deletes the device row.</li></ul> | p1/04 → `push.apns.*` become the `apns` credential; `notify.push` |
-| R53 | **What a push carries.** No record data and no message text beyond what the user's notification already says: `aps.alert` with the notification's title and body in the user's locale, `aps.thread-id` the collection, `mutable-content: 1`, and `kn: {workspace, notificationId, route, params}`. The Notification Service Extension adds nothing secret. Tapping a push opens `{route, params}` and marks the notification read through `/api/me/notifications/{id}/read`. A user with push off still gets the in-app list (`/api/me/notifications`). A tenant may turn push off with the tenant setting `notify.push.enabled` (default `true`). | `notify.in-app-notifications`; rule 1 |
-| R54 | **Registration.** The app asks for notification permission after the first sign-in, from an explanation screen, never at first launch. It registers the token per signed-in workspace and deletes it at sign-out and at workspace removal. The `environment` comes from the build (`aps-environment` entitlement), never from the user. | Apple HIG |
+| R52 | **Push: APNs through kn-notify.** kn-notify gets the `push` channel for Apple devices only in this slice: <ul><li>**Device registry:** `POST /api/notify/push-devices` (JSON:API, the caller's own device: `platform` `apple`, `token`, `environment` `production` \| `sandbox`, `appId`, `locale`) and `DELETE /api/notify/push-devices/{id}`. A token is unique per app id; re-registering moves it to the new caller. A user has at most 20 devices (`409 PUSH_DEVICE_LIMIT`).</li><li>**Credential:** the `apns` credential type in the vault (team id, key id, the `.p8` auth key as `Secret`), one per app id. The platform's app id is `native.apple.app-ids`.</li><li>**Send:** `POST /api/notify/push-messages` (`SEND_PUSH`) renders a stored template (title the subject, body the text part) and queues it; delivery is HTTP/2 to APNs (`reqwest`, ALPN `h2`) with an ES256 provider token signed by kn-jose, token-based auth, and the request timeout of rule 8. Retries and the outbox follow kn-notify's channel rules.</li><li>**Pruning:** a `410 Unregistered` or `400 BadDeviceToken` deletes the device row.</li></ul> | p1/04 → `push.apns.*` become the `apns` credential; `notify.push` |
+| R53 | **What a push carries.** No record data and no message text beyond what the user's notification already says: `aps.alert` with the notification's title and body in the user's locale, `aps.thread-id` the template key, `mutable-content: 1`, and `kn: {workspace, notificationId, route, params}`. The Notification Service Extension adds nothing secret. Tapping a push opens `{route, params}` and marks the notification read through `/api/me/notifications/{id}/read`. A user with push off still gets the in-app list (`/api/me/notifications`). A tenant may turn push off with the tenant setting `notify.push.enabled` (default `true`). | `notify.in-app-notifications`; rule 1 |
+| R54 | **Registration.** The app asks for notification permission after the first sign-in, once, from an explanation screen, never at first launch. It registers the token per signed-in workspace and deletes it at sign-out and at workspace removal. The `environment` comes from the build (`aps-environment` entitlement), never from the user. | Apple HIG |
 
 ### J. Distribution, workspaces and branding
 
 | # | Rule | Source |
 |---|---|---|
-| R55 | **Signing stays out of the repo.** The bundle id, team id, provisioning profiles, the App Store Connect API key and the APNs key are not in kn-dev. CI reads them from the GitHub environment `apple-release`: secrets `APPLE_TEAM_ID`, `APPLE_BUNDLE_ID`, `ASC_API_KEY_ID`, `ASC_API_ISSUER`, `ASC_API_KEY_P8`, plus a signing certificate in a temporary keychain. `kn-apple/Config/Release.xcconfig` holds `$(KN_BUNDLE_ID)`-style variables only. A local build uses the developer's own team, set in an untracked `Local.xcconfig`. | rule 0; rule 5 |
+| R55 | **Signing stays out of the repo.** The bundle id, team id, provisioning profiles, the App Store Connect API key and the APNs key are not in kn-dev. CI reads them from the GitHub environment `apple-release`: secrets `APPLE_TEAM_ID`, `APPLE_BUNDLE_ID`, `ASC_API_KEY_ID`, `ASC_API_ISSUER`, `ASC_API_KEY_P8`, `APPLE_SIGNING_CERT_P12` and `APPLE_SIGNING_CERT_PASSWORD` (one `.p12` with the Apple Distribution and Mac Installer Distribution identities, in a temporary keychain), and the variables `APPLE_ASSOCIATED_HOST` and `APPLE_APP_STORE_ID`. The entitlements (`aps-environment`, `applinks:`, `webcredentials:`) come from build settings, never a committed host or team id. `kn-apple/Config/Release.xcconfig` holds `$(KN_BUNDLE_ID)`-style variables only. A local build uses the developer's own team, set in an untracked `Local.xcconfig`. | rule 0; rule 5 |
 | R56 | **One app for every tenant.** The App Store app is generic: its name and icon are the platform's product brand (an operator decision, set in the release environment, not a tenant's). A tenant's look is its theme at run time: logo (`ui-theme-logo.v1`), colours, scale and default mode. There is no per-tenant build, icon, bundle id or string. A white-label app for one customer is an operator building the same source with their own `apple-release` values; it needs no code change. | rule 0 |
 | R57 | **Choosing a workspace.** The first screen asks for the workspace URL (`https://<host>/<slug>`, `parseBaseUrl`'s rule: HTTPS, no userinfo, query or fragment, exactly one slug segment). <ul><li>It also accepts an opened universal link, which fills the URL.</li><li>The app reads `GET /ui/shell/config.json` from that origin (`shell-config.v1`) to learn the issuer base and checks that the issuer is HTTPS, then hands both to native auth.</li><li>After sign-in, the workspace's display name and logo come from the manifest's theme.</li></ul> A user may add several workspaces and switch between them (`shell.switch-workspace`). Each keeps its own tokens, push registration and windows. No list of tenants is ever shown or fetched. | `@kn/sdk` `parseBaseUrl`; shell-config.v1 |
-| R58 | **Releases.** `apple-release.yml` (dispatch on `main`, with a platform version) does the following: <ul><li>it builds the framework (R4) and archives the app for iOS and macOS;</li><li>it sets `CFBundleShortVersionString` to the platform version (`<YYYY>.<M>.<n>`) and the build number to the run number;</li><li>it uploads both to TestFlight with `xcrun altool`/`notarytool` through the App Store Connect API key.</li></ul> Promotion from TestFlight to the App Store is a manual step in App Store Connect. The Mac build is also App Store-distributed (sandboxed: network client, user-selected files, camera off). | ROADMAP → Releases |
+| R58 | **Releases.** `apple-release.yml` (dispatch on `main`, with a platform version) does the following: <ul><li>it builds the framework (R4) and archives the app for iOS and macOS;</li><li>it sets `CFBundleShortVersionString` to the platform version (`<YYYY>.<M>.<n>`) and the build number to the run number;</li><li>it uploads both to TestFlight with `xcrun altool` through the App Store Connect API key (notarization is for distribution outside the store, so not used).</li></ul> Promotion from TestFlight to the App Store is a manual step in App Store Connect. The Mac build is also App Store-distributed (sandboxed: network client, user-selected files, camera off). | ROADMAP → Releases |
 | R59 | **Compatibility with the server.** The app reads the server's `contractVersion` (view-render.v1) and the manifest. A server newer than the app keeps working, and a key the app lacks is R13's placeholder. When the server's minimum app version setting `native.apple.min-version` (platform, `client`, default `null`) is above the app's version, the app shows "Update required" with an App Store link and does nothing else. | p2/29 R6 |
 
 ### K. What CI enforces
@@ -324,7 +332,7 @@ Design calls taken here, not questions:
 | R37 | `LayoutTests › a 599-point column is compact on iPad and macOS`, `› 840 is expanded` (driven through the core's size-class input) | unit |
 | R38, R39, R41 | XCUITest `ChromeTests › compact shows tabs and expanded shows the sidebar`; macOS XCUITest `CommandTests › ⌘R rereads, ⌘F focuses search, ⇧⌘N opens a new record form`, `› a record opens in a new window and restores at relaunch` | XCUITest |
 | R40, R42 | XCUITest `ListTests › scrolling past a page loads the next page once`, `› pull to refresh rereads`; `TableTests › expanded width draws a Table with sortable columns` | XCUITest; unit |
-| R43 | `TreeTests` against `kn-protocol/ui/conformance/tree/*.json` through the binding; `KeltaUITests/TreePerformanceTests.swift › the root level of the 10,000-node seed paints within 300 ms` (`XCTOSSignpostMetric`, recorded in `reports/p8-02-tree-performance.md`), `› expand makes at most two requests` | unit; XCUITest (nightly on a device-class simulator) |
+| R43 | `TreeTests` against `kn-protocol/ui/conformance/tree/*.json` through the binding (PR 2: in kn-ui-core's Rust tests, §7 → What PR 2 moved); `KeltaUITests/TreePerformanceTests.swift › the root level of the 10,000-node seed paints within 300 ms` (`XCTOSSignpostMetric` over `TreeSignpost.root`, recorded in `reports/p8-02-tree-performance.md`), `› expand makes at most two requests` (the fixture's `debug-requests`); `FixtureWorkspaceTests › every smoke route renders through the core` repeats the request count through the core | unit; XCUITest (nightly on a device-class simulator) |
 | R44 | `ChartTests` against `kn-protocol/ui/conformance/chart/*.json` and `stat/delta.json`, `date-range/*.json` through the binding; `› select sends the raw key` | unit |
 | R45 | `RichTextTests` against `kn-protocol/schemas/ui/rich-text-vectors.json` (draw each document; a `javascript:` link is not a link); `› the editor saves a canonical document` | unit |
 | R46 | `HtmlDocumentTests › JavaScript is off, the store is non-persistent and a remote image is blocked` (a fixture page with a script and a remote `img`, the navigation delegate sees no load) | unit |
@@ -333,15 +341,15 @@ Design calls taken here, not questions:
 | R49 | `ManifestReadTests › manifest.changed re-reads`, `› foreground after 5 minutes re-reads` | unit |
 | R50 | `DeepLinkTests › a record URL opens its route through the manifest table` (shared vectors with kn-shell's router: `kn-protocol/ui/conformance/routes/match.json`, new, also run by `kn-shell/src/router/match.test.ts`), `› an unknown path opens home with notFound` | unit (shared vectors) |
 | R51, C5 | `acceptance/edge/tests/apple-app-site-association.spec.ts` (new) `› answers 404 with no app ids`, `› serves the app ids from native.apple.app-ids without sign-in`, `› is cached for an hour`; kn-edge `routes::tests` snapshot includes the path | black-box; kn-edge unit |
-| R52, C4 | `acceptance/api/tests/push-devices.spec.ts` (new) `› register the caller's device`, `› a token re-registered moves to the new caller`, `› delete another user's device answers 404`, `› refuses a platform outside the catalog`; kn-notify `push::apns::tests::sends_with_token_auth_and_timeout` (wiremock HTTP/2), `::prunes_on_410_unregistered`, `::the_key_is_a_secret_never_logged` | black-box; kn-notify unit |
-| R53, R54 | kn-notify `push::payload::tests::carries_no_record_data_and_the_route`, `::tenant_setting_off_sends_nothing`; XCUITest `PushTests › a simulated push opens the route and marks it read` (`xcrun simctl push`), `› permission is asked after sign-in, not at launch` | kn-notify unit; XCUITest |
+| R52, C4 | `acceptance/api/tests/push-devices.spec.ts` (new) `› register the caller's device`, `› a token re-registered moves to the new caller`, `› delete another user's device answers 404`, `› refuses a platform outside the catalog`; kn-notify `push::apns::tests::sends_with_token_auth_and_timeout` (wiremock HTTP/2), `::prunes_on_410_unregistered`, `::the_key_is_a_secret_never_logged` (an in-process HTTP/2 TLS stand-in); kn-core `vault::apns::tests` | black-box; kn-notify unit; kn-core unit |
+| R53, R54 | kn-notify `push::payload::tests::carries_no_record_data_and_the_route`, `api::tests::tenant_setting_off_sends_nothing` (DB); KeltaKit `PushRegistrationTests`, `PushPayloadTests`; XCUITest `PushTests › testASimulatedPushOpensTheRoute` (the Debug hook `KN_UI_TEST_PUSH`), `› testPermissionIsAskedAfterSignInNotAtLaunch` | kn-notify unit; unit; XCUITest |
 | R57 | `WorkspaceTests › refuses http, userinfo, a query and two segments`, `› reads shell config and refuses a non-HTTPS issuer`, `› two workspaces keep separate tokens` | unit |
 | R58 | `apple-release.yml` dry run (`workflow_dispatch` with `dry-run: true`: archive and export, no upload) in nightly | CI (nightly) |
 | R59 | `CompatibilityTests › a min-version above the app shows Update required only` | unit |
 | R60 | `AccessibilitySnapshotTests` (macOS, in process: `AccessibilitySnapshot.of`) and `KeltaUITests/SnapshotTests.swift` (every platform, through XCUITest: iOS builds SwiftUI's elements only for an assistive client) read one `AccessibilityNode` shape; the three fixture kinds above; `acceptance/ui-runtime/tests/native-fixtures.spec.ts › committed smoke fixtures equal the stack's answers` | unit; black-box |
-| R61, R62 | The `Apple` job itself (macOS UI tests after `automationmodetool enable-automationmode-without-authentication`; iPhone and iPad from the newest installed iOS runtime); the flows listed in R62 (`KeltaUITests/SmokeTests.swift`) | CI (macOS); nightly live stack |
+| R61, R62 | The `Apple` job itself (macOS UI tests after `automationmodetool enable-automationmode-without-authentication`; iPhone and iPad from the newest installed iOS runtime); the flows listed in R62 (`KeltaUITests/SmokeTests.swift`: PR 2b runs home, list past a page, search, edit and save, tree; the rest are under §7 → What PR 2b moved) on `KeltaKitTesting/FixtureWorkspace`, which `KeltaKitTests/Core/FixtureWorkspaceTests.swift` holds to kn-protocol | CI (macOS); nightly live stack |
 | R63 | `scripts/apple_hygiene.py` in Guards enforces the rules (no SwiftLint on the runner); `kn-apple/.swiftlint.yml` repeats them for editors; `scripts/test_apple_hygiene.py › a KeltaKit file importing JavaScriptCore fails`, `› WebKit outside HtmlDocumentView fails` | lint; unit, negative on purpose |
-| W1–W6 | `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; XCUITest `WatchSmokeTests` (home, approve from a notification) | unit; black-box; XCUITest |
+| W1–W6 | `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; `ManifestTests.rendererWatchJsonEqualsTheWatchRegistry`, `ManifestReadTests.watchViewsAreReadAsViewTargets`; XCUITest `WatchSmokeTests` (sign in through the phone to the home, sign out). Approving from a notification moves with W6 (§7 → What PR 4 moved) | unit; black-box; XCUITest |
 | C1, C3, C6 | Covered by R18, R47, R17 | — |
 
 Every test runs on Kelta Next only.
@@ -351,12 +359,17 @@ Every test runs on Kelta Next only.
 **New**
 - `kn-apple/catalog/renderer-apple.json` (`renderer-manifest.v1`).
 - `kn-protocol/ui/conformance/routes/match.json`: path to `{route, params}` vectors (R50).
-- `kn-protocol/openapi/` → kn-notify's `push-devices` resource (R52), with its error codes in
-  `errors.yaml`. The credential type `apns` in kn-notify's `credential-types` package.
+- `kn-protocol/openapi/notify/push.yaml` → kn-notify's `push-devices` and `push-messages`
+  resources (R52, `schemas/notify/push-device.v1`, `push-message.v1`), with `PUSH_APP_UNKNOWN`,
+  `PUSH_DISABLED` and `PUSH_DEVICE_LIMIT` in `errors.yaml`. The credential type `apns` in
+  kn-notify's `credential-types` package, the permission `SEND_PUSH`, the event
+  `kn.notify.push.queued`; kn-notify module 2.12.0. Core's vault capability `notify.apns`
+  (`POST /internal/vault/capabilities/notify.apns/reads`, body `{appId}`).
 - kn-edge's route `apple-app-site-association` (`GET /.well-known/apple-app-site-association`,
   root base, public). This is a security path (kn-edge whole).
 - Settings seeds: `native.apple.app-ids` (platform, `server`), `native.apple.min-version`
-  (platform, `client`), `notify.push.enabled` (tenant, `server`).
+  (platform, `client`), `notify.push.enabled` (tenant, `server`), and the platform guards
+  `notify.push.apns.production-url`, `.sandbox-url` and `.timeout-ms`.
 
 **Changed**
 - `kn-protocol/schemas/ui/component.v1.schema.json` descriptors: `apple` added to each claimed
@@ -468,6 +481,106 @@ are merged, so PR 1b joins them:
   - **The smoke flows (R62) and the performance tests** (`TreePerformanceTests`) need a fixture
     workspace behind the fixture HTTP port (a manifest, views and records), which the fixture
     issuer does not serve. They move to a PR of their own before PR 3, with the fixture workspace.
+- **What PR 2b built** (implementer, 2026-11-29). The fixture workspace and the first smoke flows:
+  - **`KeltaKitTesting/FixtureWorkspace`** (Debug only, like `FixtureIssuer`) answers
+    `/{slug}/api/**` behind the same `URLProtocol` when the issuer's `workspace` is set: the
+    manifest (`ui-manifest.v1`: five routes, one app menu, `home`), `/api/me/settings`,
+    `/api/ui/messages`, two view renders (`view-render.v1`: a home page and a `kn.tree`), the
+    `items` definition, the field types (`kn.record-form.json`'s answer, held equal by a test) and
+    a small JSON:API store: 60 `items` in pages of 25, `filter[f][op]` (`eq`, `in`, `isnull`,
+    `icontains`), `sort`, `fields[type]`, paged `links` and `meta.page`, `_aggregate` counts, and a
+    `PATCH` that answers `428` without `If-Match` and `409 STALE_WRITE` with another. The tree
+    reads the hierarchy `work`: 100 sections of 100 topics, the 10,000-node seed of p2/42 R27.
+    `FixtureRealtime` acknowledges each `view.subscribe` with `view.subscribed`, so a view route
+    reads its render. The list, the record and the form are component routes.
+  - **A route opens as its row's target.** The fixture showed that the chrome handed the core
+    `{route, params}`, which kn-ui-core does not read (p2/46 R37 names it; `UiCore::open` reads
+    `view`, `component` and `definition` only, and no fixture covers it), so every route showed
+    not found. `WorkspaceManifest.coreTarget` now builds the target from the manifest's
+    `ui-routes` row as kn-shell's router does: a `component` row is `{component: {key, props},
+    params}` (the row's `params` as props; `$route` stays the core's), a `view` row `{view,
+    params}`, a `redirect` its target's. When the core reads `{route}`, the chrome can pass the
+    name again.
+  - **The app** serves it under `KN_UI_TEST_AUTH=fixture` with `KN_UI_TEST_WORKSPACE=1`
+    (`App/DebugFixture.swift`; the socket's transport is an `AuthEnvironment` member). Without the
+    second variable the sign-in tests keep the signed-in panel: with a manifest, the signed-in
+    screen is the chrome. A Debug-only `debug-requests` line under the chrome shows the
+    fixture's request count.
+  - **Tests.** `KeltaKitTests/Core/FixtureWorkspaceTests` holds the documents to kn-protocol and
+    drives every smoke route through `WorkspaceSession` and the real core over `WorkspaceHttp`.
+    `UITests/SmokeTests.swift` runs R62's first five flows: open the home route; open a menu's
+    record list and scroll past a page; search; open a record, edit and save it (the `PATCH` with
+    `If-Match`); open a tree and expand a node. `UITests/TreePerformanceTests.swift` measures the
+    root level's paint with `XCTOSSignpostMetric` over `TreeSignpost.root` (from the tree's loading
+    state to its first rows, so it holds the reads too) and counts an expand's requests (two at
+    most). XCTest keeps no budget for a metric, so the 300 ms bound is read off
+    `reports/p8-02-tree-performance.md`.
+- **What PR 2b moved** (implementer, 2026-11-29).
+  - **R62's other flows** (approve a pending record, a dashboard with a chart and a stat, pick and
+    upload a file, open a notification from a push payload, dark mode with the largest Dynamic
+    Type, the Mac shortcuts) and the nightly live stack: approvals and files wait for their keys
+    (`core.approvals.*`, `kn.file-input`, §7 → What PR 2 moved), push is PR 3, and the rest join
+    the fixture with them.
+  - **R47's offline part** (`OfflineTests`' stale list and offline save): kn-ui-core keeps no last
+    answer in memory yet. `SignInTests`' `OfflineTests` covers the offline start (p8/03 R38).
+- **What PR 3 built** (implementer, 2026-11-30). kn-notify's push channel (`src/push/`,
+  migration `0009_push.sql`; `kn-notify/CLAUDE.md` → Push): the device registry, the send, the
+  durable `kn-notify-push` worker on mail's lease, fence and backoff, the APNs client and the
+  payload. Core's `notify.apns` capability chooses the one active `apns` platform credential
+  bound to the app id. The app registers per workspace (`PushRegistration.swift`: re-sent on a new
+  token or after a day, deleted at sign-out), asks once after the first sign-in, opens a tapped
+  push's `{route, params}` in its workspace, and embeds a Notification Service Extension per
+  platform. `apple-release.yml` archives, exports and uploads through `kn-apple/scripts/archive.sh`;
+  the nightly runs it unsigned. `native.apple.min-version` (kn-edge 1.10.0) shows Update required.
+  Design calls:
+  - **No `a2`.** reqwest's HTTP/2 client with ALPN `h2` and kn-jose's ES256 sign the request, so
+    the send shares kn-notify's TLS roots and timeouts and adds no APNs-only dependency.
+  - **The credential is chosen by binding.** The request names the app id, never a credential;
+    the `apns` type binds on `appId`, one per app (p3/05 C13's rule).
+  - **The APNs endpoints are platform guard settings**, never a tenant's: the send needs no
+    egress policy.
+  - **A push renders a stored template**: title the subject, body the text part (the subject
+    without one); the recipient renders empty, since a push names no address.
+  - **A token moves to its new caller** (one device, signed in as someone else), and a user has at
+    most 20 devices.
+- **What PR 3 moved** (implementer, 2026-11-30).
+  - **Mark read on tap** (R53) waits for the in-app notification list
+    (`notify.in-app-notifications`): Kelta Next has no `/api/me/notifications` yet. A tap opens the
+    route only.
+  - **The simulated push** runs through the Debug hook `KN_UI_TEST_PUSH` on the same path a tap
+    takes; `simctl push` with a banner tap needs a signed build with the push entitlement.
+  - **Not run here:** a signed archive, export and TestFlight upload (they need the
+    `apple-release` secrets), and the DB and NATS tests of kn-notify (CI runs them).
+- **What PR 4 built** (implementer, 2026-11-29; with p8/03 PR 3).
+  - **W1, W3 (kn-core and the contracts).** `watch` joins `component.v1`'s and
+    `renderer-manifest.v1`'s renderer enum; `ui.portability.required-renderers`' schema never
+    admits it, and `scripts/ui_portability.py` fails if it ever does. `ui-views` gains
+    `formFactor` (`standard`, `watch`); a watch view is checked against `["watch"]` alone, and the
+    UI manifest lists the caller's readable watch views as `watchViews`.
+  - **W2, W5 (the registry).** `WatchRegistry` claims `kn.stack`, `kn.stat` and
+    `kn.action-button` (view; `kn.action-button` in slots too), each descriptor a minor version
+    (K8). `swift run kn-apple-manifest --renderer watch` writes `catalog/renderer-watch.json`, and
+    the portability check holds claims to it like `apple`'s. The watch draws no `ui-menus`, so
+    R14 (c) does not apply to it: its menu actions are `shell.sign-out` and
+    `shell.switch-workspace`, on its home.
+  - **W4 (the target).** `KeltaWatch`, a watchOS 26 app in `Kelta.xcodeproj`, embedded in the iOS
+    app, links KeltaKit and the core; on watchOS the phone-only views are compiled out and every
+    core session passes `renderer: "watch"`, so a key the watch does not claim draws as
+    unsupported. Its home lists the manifest's `watchViews`, each a core view session. The
+    `aarch64` watch targets are tier 2 in the pinned toolchain; only `arm64_32-apple-watchos` is
+    tier 3 and builds with `-Zbuild-std` on the nightly `kn-apple/rust-watch-nightly` pins.
+    Sign-in is p8/03 §2.H (its PR 3). watchOS ignores a `URLSession`'s `protocolClasses`, so the
+    Debug fixture mode passes the ports an `HttpLoader` (`FixtureLoader`) instead.
+- **What PR 4 moved** (implementer, 2026-11-29).
+  - **W2's other keys wait for their models.** `kn.alert` is p2/44's (still a draft),
+    `kn.record-summary` has no core model, and `core.approvals.approve` and `.reject` are not in
+    the core (PR 2 moved them). Each claims `watch` when its model and Swift view exist (R8, R16).
+  - **W4's approvals and notifications lists** wait for the core's approvals model and a core
+    model over `notify.in-app-notifications`. The home lists the watch views only.
+  - **W6** (the mirrored push and its approve and reject actions) needs PR 3's push and the
+    approvals record actions in the core; it lands after both, with the notification part of
+    `WatchSmokeTests`.
+  - **The watch has no logic fixtures of its own**: they run in the core, as PR 2 moved them.
 
 ## 8. Docs to update
 

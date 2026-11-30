@@ -754,6 +754,7 @@ impl Views {
     }
 
     /// `POST /api/ui-view-validations`: a save's checks, nothing written.
+    #[allow(clippy::too_many_arguments)]
     pub async fn validate(
         &self,
         subject: &Subject,
@@ -761,6 +762,7 @@ impl Views {
         definition: &Value,
         published: bool,
         area: Area,
+        form_factor: Option<&str>,
         deadline: Instant,
     ) -> Result<Report, ApiError> {
         let (mut tx, observation) = self.open(subject, deadline).await?;
@@ -808,6 +810,8 @@ impl Views {
         let required_renderers = crate::portability::required(&mut Tx::Tenant(&mut tx))
             .await
             .map_err(ApiError::from)?;
+        // Kn-dev spec p8/02 W3: a watch view is checked against `watch` alone.
+        let required_renderers = core_views::portability::required_for(form_factor, &required_renderers);
         let report = core_views::validate(&Input {
             definition,
             published,
@@ -1397,8 +1401,11 @@ impl ValidatorHook for ViewDefinition {
             let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known).await?;
             let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
             let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
-            // Kn-dev spec ops/ui-portability R8, R10: every write runs the full check.
+            // Kn-dev spec ops/ui-portability R8, R10: every write runs the full check; a watch
+            // view (kn-dev spec p8/02 W3) against `watch` instead of the required renderers.
             let required_renderers = crate::portability::required(tx).await?;
+            let form_factor = after.get("formFactor").and_then(Value::as_str);
+            let required_renderers = core_views::portability::required_for(form_factor, &required_renderers);
             let report = core_views::validate(&Input {
                 definition,
                 published,
@@ -1427,13 +1434,13 @@ impl ValidatorHook for ViewDefinition {
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // `after` holds the stored definition, `published`, `area` and `name` on an update that
-        // does not send them, and the diagnostics echo the definition. The limits are in every
-        // render.
+        // `after` holds the stored definition, `published`, `area`, `name` and `formFactor` on an
+        // update that does not send them, and the diagnostics echo the definition. The limits are
+        // in every render.
         StoredRead::each(
             &Trigger::AnyUpdate,
             UI_VIEWS,
-            &["definition", "published", "area", "name"],
+            &["definition", "published", "area", "name", "formFactor"],
         )
     }
 }
@@ -1595,14 +1602,15 @@ fn manifest_view(row: &Record) -> Option<&str> {
     target.get("ref")?.as_str()
 }
 
-/// Checks static view targets of routes and slots together using the render's admission
+/// Checks static view targets of routes, slots and the watch views (kn-dev spec p8/02 W3)
+/// together using the render's admission
 /// (annex §2). A denied target must not leak its ref or title.
-pub(crate) async fn filter_manifest_targets(
+pub(crate) async fn filter_manifest_targets<const N: usize>(
     views: Option<&Views>,
     caller: &crate::caller::Caller,
     slug: &str,
-    rows: [Vec<Record>; 2],
-) -> Result<[Vec<Record>; 2], ApiError> {
+    rows: [Vec<Record>; N],
+) -> Result<[Vec<Record>; N], ApiError> {
     let names: std::collections::BTreeSet<&str> = rows.iter().flatten().filter_map(manifest_view).collect();
     if names.is_empty() {
         return Ok(rows);
@@ -1686,6 +1694,19 @@ pub(crate) async fn validate(
     };
     let published = attributes.get("published").and_then(Value::as_bool).unwrap_or(false);
     let area = area_of(attributes.get("area").and_then(Value::as_str).unwrap_or("app"));
+    // Kn-dev spec p8/02 W3: the `ui-views` row's `formFactor`, `standard` when absent.
+    let form_factor = match attributes.get("formFactor") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if value == "standard" || value == "watch" => Some(value.as_str()),
+        Some(_) => {
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "INVALID_REQUEST",
+                "formFactor is standard or watch",
+                "/data/attributes/formFactor",
+            ));
+        }
+    };
     let report = views
         .validate(
             &subject(&caller, slug),
@@ -1693,6 +1714,7 @@ pub(crate) async fn validate(
             definition,
             published,
             area,
+            form_factor,
             deadline,
         )
         .await?;

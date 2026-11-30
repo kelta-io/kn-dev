@@ -44,6 +44,8 @@ extension EnvironmentValues {
     @Entry public var openRouteWindow: (@MainActor (JSONValue) -> Void)?
 }
 
+// The watch has no menu bar or keyboard (spec p8/02 W4).
+#if !os(watchOS)
 /// The menu bar items of R39: View → Refresh ⌘R; Go → Home ⇧⌘H, Back ⌘[, Forward ⌘], each app
 /// menu ⌘1–⌘9.
 public struct ChromeMenuCommands: Commands {
@@ -87,3 +89,4 @@ public struct ChromeMenuCommands: Commands {
         }
     }
 }
+#endif

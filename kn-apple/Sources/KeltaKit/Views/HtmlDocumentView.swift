@@ -5,6 +5,8 @@
 // a content rule list that blocks every load but `data:` images (and `https:` images once the
 // reader chose Load images). A link never navigates the view: it opens through `openExternal`
 // after R28's `href` rule. This is the only file in KeltaKit that may import WebKit.
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import SwiftUI
 import WebKit
 
@@ -167,4 +169,5 @@ struct SandboxedDocument: UIViewRepresentable {
         context.coordinator.show(html, images: images, in: view)
     }
 }
+#endif
 #endif

@@ -13,6 +13,7 @@ pub mod locale;
 pub mod module_calls;
 pub mod package;
 pub mod ports;
+pub mod push;
 pub mod settings;
 pub mod smtp;
 pub mod store;
@@ -140,6 +141,17 @@ pub fn service(
                 core.clone(),
                 config.tls_roots.clone(),
                 keys,
+            )
+            .task(),
+        )
+        // Push to native apps (kn-dev spec p8/02 R52): its own durable consumer.
+        .background_task(
+            push::worker::Worker::new(
+                db.clone(),
+                nats.jetstream().clone(),
+                settings.clone(),
+                core.clone(),
+                &config.tls_roots,
             )
             .task(),
         )

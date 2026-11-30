@@ -1,0 +1,152 @@
+# kn-notify's push API: the caller's device registry and the push send (kn-dev spec p8/02 R52–R54).
+# JSON:API 1.1 exactly (kn-dev spec p2/40, through `kn-jsonapi`), under kn-notify's `/api/` segment
+# `notify` (`public-api/api-prefixes.yaml`). Errors use the JSON:API error envelope (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next push
+  version: 1.0.0
+  description: |
+    A signed-in user registers the devices of the native app that receive push notifications
+    (`push-devices`); the registry holds only the caller's own devices, and a token is never
+    answered. A sender with `SEND_PUSH` queues a push to one user (`push-messages`): kn-notify
+    renders a stored template and delivers it to each of the recipient's devices through APNs
+    with token-based auth and the `apns` platform credential of the device's app id. A device
+    APNs answers `410 Unregistered` or `400 BadDeviceToken` for is deleted.
+
+    Register, in this order: (1) spec p2/40's negotiation and write rules; (2) the attributes
+    (`400` `VALIDATION_FAILED` per field); (3) an `ACTIVE` user (`403` `FORBIDDEN`) of an `ACTIVE`
+    tenant (`404` `TENANT_NOT_FOUND`); (4) `appId` in `native.apple.app-ids` (`422`
+    `PUSH_APP_UNKNOWN`); (5) a new token while the caller has 20 other devices (`409`
+    `PUSH_DEVICE_LIMIT`); (6) `201` for a new token, `200` for a token of that app id already
+    registered (to the caller or to another user: it moves to the caller, with the new
+    environment and locale).
+
+    Send, in this order: (1) negotiation and write rules; (2) the attributes and the `recipient`
+    relationship (`400` `VALIDATION_FAILED`); (3) `SEND_PUSH` and an `ACTIVE` user (`403`);
+    (4) an `ACTIVE` tenant (`404`); (5) `notify.push.enabled` (`409` `PUSH_DISABLED`); (6) the
+    recipient an `ACTIVE` user of the tenant (`400` `VALIDATION_FAILED` at
+    `/data/relationships/recipient`); (7) the variant and its variables, as the email send's
+    steps 6–8 (`400` `UNKNOWN_TEMPLATE`, `VALIDATION_FAILED`, `TEMPLATE_RENDER_FAILED`); (8) `201`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/notify/push-devices:
+    get:
+      operationId: listPushDevices
+      summary: The caller's own devices, newest first.
+      x-kn-caller: member
+      responses:
+        '200':
+          description: The caller's devices (at most 100).
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/push-device.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: registerPushDevice
+      summary: Registers one device of the caller (steps 1–5 above).
+      x-kn-caller: member
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/notify/push-device.v1.schema.json#/$defs/create' }
+      responses:
+        '200':
+          description: The token was registered already; it is now the caller's.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/push-device.v1.schema.json#/$defs/document' }
+        '201':
+          description: The new device; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/push-device.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/notify/push-devices/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: The device's id. Another user's device, or anything not a UUID, is `404`.
+    delete:
+      operationId: deletePushDevice
+      summary: Deletes one of the caller's devices (sign-out, workspace removal).
+      x-kn-caller: member
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/notify/push-messages:
+    post:
+      operationId: sendPushMessage
+      summary: Queues one push to one user (steps 1–8 above).
+      x-kn-caller: admin
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/notify/push-message.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The queued push; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/push-message.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/notify/push-messages/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: The push's id (a UUID; anything else is `404`).
+    get:
+      operationId: getPushMessage
+      summary: One push and its delivery state (`SEND_PUSH`).
+      x-kn-caller: admin
+      responses:
+        '200':
+          description: The push.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/push-message.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; kn-notify reads the caller from the edge's `Kn-Assertion`.

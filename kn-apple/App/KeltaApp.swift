@@ -1,7 +1,7 @@
 // The app (kn-dev spec p8/02 R2, R6): one SwiftUI `App` for iPhone, iPad and Mac. Wiring is
 // explicit here: the device state, the feedback centre, sign-in (p8/03) and the app model are
-// built in `init`, with no reflection or dynamic lookup. The core session factory and the
-// component registry's views join this wiring with kn-ui-core (W3).
+// built in `init`, with no reflection or dynamic lookup; the application delegate's push inbox
+// (R53, R54) is attached to the model by the first scene.
 import KeltaKit
 import SwiftUI
 
@@ -10,6 +10,13 @@ struct KeltaApp: App {
     @State private var model: AppModel
     @State private var toasts: ToastCenter
     @Environment(\.scenePhase) private var scenePhase
+    // The APNs token and a tapped notification (R53, R54) arrive at the application delegate,
+    // which hands them to the model once the first scene attaches it.
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(KeltaAppDelegate.self) private var delegate
+    #else
+    @NSApplicationDelegateAdaptor(KeltaAppDelegate.self) private var delegate
+    #endif
 
     init() {
         let defaults = UserDefaults.standard
@@ -34,23 +41,36 @@ struct KeltaApp: App {
         #else
         let background: any BackgroundTasks = NoBackgroundTasks()
         #endif
-        return AuthEnvironment(
+        var environment = AuthEnvironment(
             store: KeychainSessionStore(bundleId: bundleId),
             transport: URLSessionIssuerTransport(app: app),
             keys: .system,
             appScheme: scheme,
             background: background
         )
+        // The paired watch's sign-in hand-over (p8/03 R45, R46): iPhone only.
+        #if os(iOS)
+        environment.watchLink = SessionWatchLink.make()
+        environment.owner = DeviceOwnerAuthentication()
+        #endif
+        return environment
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(WatchApprovalModifier())
                 .environment(model)
                 .environment(toasts)
                 .environment(\.keltaTheme, model.theme)
                 .preferredColorScheme(model.themeMode.colorScheme)
-                .task { await model.start() }
+                .task {
+                    delegate.inbox.attach(model)
+                    #if DEBUG
+                    DebugFixture.injectPush(into: delegate.inbox)
+                    #endif
+                    await model.start()
+                }
                 // A workspace's web URL opens its route (R50): a universal link, or a URL handed
                 // to the app. Anything not an `https` workspace URL is ignored.
                 .onOpenURL { url in Task { await model.openLink(url) } }

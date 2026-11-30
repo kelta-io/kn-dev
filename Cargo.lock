@@ -4138,7 +4138,7 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "2.11.0"
+version = "2.12.0"
 dependencies = [
  "async-nats",
  "aws-lc-rs",
@@ -4154,6 +4154,8 @@ dependencies = [
  "core-settings",
  "futures",
  "html5ever",
+ "hyper",
+ "hyper-util",
  "insta",
  "jiff",
  "kn-config",
@@ -6037,6 +6039,7 @@ dependencies = [
  "futures-channel",
  "futures-core",
  "futures-util",
+ "h2",
  "http",
  "http-body",
  "http-body-util",

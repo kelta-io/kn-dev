@@ -127,11 +127,19 @@ class AffectedTest(unittest.TestCase):
 
     def test_the_apple_renderer_runs_its_own_job(self):
         # kn-apple is a Swift package and an Xcode project, outside both workspaces (spec p8/02 R61).
-        for path in ("kn-apple/Sources/KeltaKit/Ports/HttpPort.swift", "kn-apple/Kelta.xcodeproj/project.pbxproj", "kn-apple/catalog/renderer-apple.json"):
+        for path in ("kn-apple/Sources/KeltaKit/Ports/HttpPort.swift", "kn-apple/Kelta.xcodeproj/project.pbxproj"):
             with self.subTest(path=path):
                 res = affected.compute([path])
                 self.assertFalse(res.everything)
                 self.assertEqual(res.jobs, {"guards", "apple"})
+                self.assertEqual(res.rust, set())
+        # Its renderer manifests are R14's input too (spec ops/ui-portability R14, p8/02 W5), so the
+        # portability check runs beside the macOS job.
+        for path in ("kn-apple/catalog/renderer-apple.json", "kn-apple/catalog/renderer-watch.json"):
+            with self.subTest(path=path):
+                res = affected.compute([path])
+                self.assertFalse(res.everything)
+                self.assertEqual(res.jobs, {"guards", "apple", "protocol", "tooling"})
                 self.assertEqual(res.rust, set())
         # Its prose runs nothing but Guards.
         self.assertEqual(affected.compute(["kn-apple/CLAUDE.md"]).jobs, {"guards"})

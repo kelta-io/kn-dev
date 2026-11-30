@@ -155,6 +155,50 @@
         }
       }
     },
+    "shell.native.push.allow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on notifications"
+          }
+        }
+      }
+    },
+    "shell.native.push.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your workspace can tell you when something needs you, such as an approval waiting. A notification shows only what the in-app notification says."
+          }
+        }
+      }
+    },
+    "shell.native.push.notNow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        }
+      }
+    },
+    "shell.native.push.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get notifications on this device"
+          }
+        }
+      }
+    },
     "shell.native.refresh": {
       "extractionState": "manual",
       "localizations": {
@@ -254,6 +298,39 @@
         }
       }
     },
+    "shell.native.update-required.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This workspace needs a newer version of the app. Update it from the App Store to continue."
+          }
+        }
+      }
+    },
+    "shell.native.update-required.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the App Store"
+          }
+        }
+      }
+    },
+    "shell.native.update-required.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update required"
+          }
+        }
+      }
+    },
     "shell.native.userMenu": {
       "extractionState": "manual",
       "localizations": {
@@ -261,6 +338,105 @@
           "stringUnit": {
             "state": "translated",
             "value": "Account"
+          }
+        }
+      }
+    },
+    "shell.native.watch.approvalPrompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve only if your watch shows this code."
+          }
+        }
+      }
+    },
+    "shell.native.watch.approvalReason": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve the sign-in on your Apple Watch"
+          }
+        }
+      }
+    },
+    "shell.native.watch.approvalTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in on Apple Watch"
+          }
+        }
+      }
+    },
+    "shell.native.watch.approve": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve"
+          }
+        }
+      }
+    },
+    "shell.native.watch.codeExpired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code expired or was already used."
+          }
+        }
+      }
+    },
+    "shell.native.watch.deny": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deny"
+          }
+        }
+      }
+    },
+    "shell.native.watch.ownerRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approving needs your passcode or Face ID."
+          }
+        }
+      }
+    },
+    "shell.native.watch.phoneSignedOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to this workspace on your iPhone first, then try again on the watch."
+          }
+        }
+      }
+    },
+    "shell.native.watch.rateLimited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many tries. Wait a few minutes."
           }
         }
       }

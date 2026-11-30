@@ -106,6 +106,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/quota-enforcement.spec.ts` | `core.tenancy.governor-limits` |
 | `tests/audit-events.spec.ts` | `core.audit.security-audit-log`, `core.audit.login-history` |
 | `tests/search.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
+| `tests/push-devices.spec.ts` | `notify.push` |
 
 ## Cases
 
@@ -680,6 +681,24 @@ Environment as for slice p2/03 above; `MEMBER_TOKEN` (optional) for `› a membe
 list`; `ALLOW_MUTATION=1` and the platform operator for the second half of `› week buckets start on
 calendar.week-start`, which sets tenant A's `calendar.week-start` and removes the value after. Tenant A
 needs the defaults of `query.aggregate.max-groups` (1000) and `query.aggregate.auto-max-buckets` (100).
+
+## Push devices (slice p8/02)
+
+Spec: [`specs/p8/02-renderer-apple.md`](../../specs/p8/02-renderer-apple.md) R52, C4. kn-notify's
+device registry, `/api/notify/push-devices` (kn-protocol `openapi/notify/push.yaml`): a user's own
+devices, the token never answered, a token of an app id moving to its new caller. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/push-devices.spec.ts` | Playwright `request` spec: `› P8.02 push devices` | R52, C4 |
+
+The describe takes `forSlice('p8/02')` (tag `@p8-02`). `› refuses a platform outside the catalog`
+needs only `API_TOKEN`. The other three set the platform setting `native.apple.app-ids` to the
+test app id `ACCTEST001.io.example.kn-acceptance` (`ALLOW_MUTATION=1`, `PLATFORM_TOKEN`), wait for
+kn-notify's `ConfigChanged`, delete their devices and put the old value back; `› a token
+re-registered moves to the new caller` and `› delete another user's device answers 404` need
+`MEMBER_TOKEN`. The APNs send, the pruning and the key's secrecy are kn-notify units
+(`push::apns::tests`).
 
 ## Cases ported from the retired `@contract` suites
 

@@ -5,7 +5,7 @@
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
  * collections: 9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318
- * components: e0c1d9fec0d4c42c61e916a063de5adba6c8dfe1a23fab92e8816ddd38b5c502
+ * components: abb2722ec2ef7359cf946434f8a83b21f0e266978f757651d19bfa095109764b
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
@@ -38,7 +38,7 @@
  * ui-setup-categories: 57e1ebfc52b67638d0eb4f330687e9266d092dfbf92892060783e55f031910b5
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: d0a3366d29babebe0e83a24a053865511fa0db9a4976180e148385f78bb45c13
- * ui-views: 798d9fb4da618f3b27da307a8d1ea6fef1072c631368c35b55334071ed0f1089
+ * ui-views: 7a6b3753f541066f21b1f9eea5085a373b3b0fa4ddab497446207d765f42256b
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
 import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens } from '@kn/sdk';
@@ -1087,7 +1087,7 @@ export interface ComponentsAttributes {
   readonly surface: "runtime" | "authoring" | null;
   /**
    * renderers
-   * The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry.
+   * The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop`, `watch` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry.
    */
   readonly renderers: NonNullable<NonNullable<ComponentDescriptor>["renderers"]> | null;
   /**
@@ -6569,6 +6569,12 @@ export interface UiViewsAttributes {
    */
   readonly area: "app" | "setup" | "portal" | null;
   /**
+   * formFactor
+   * The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.
+   * @default "standard"
+   */
+  readonly formFactor: "standard" | "watch" | null;
+  /**
    * definition
    * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.
    */
@@ -6631,6 +6637,12 @@ export interface UiViewsCreate {
    */
     readonly area?: "app" | "setup" | "portal" | null;
   /**
+   * formFactor
+   * The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.
+   * @default "standard"
+   */
+    readonly formFactor?: "standard" | "watch" | null;
+  /**
    * definition
    * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.
    */
@@ -6678,6 +6690,12 @@ export interface UiViewsUpdate {
    * @default "app"
    */
     readonly area?: "app" | "setup" | "portal" | null;
+  /**
+   * formFactor
+   * The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.
+   * @default "standard"
+   */
+    readonly formFactor?: "standard" | "watch" | null;
   /**
    * definition
    * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.

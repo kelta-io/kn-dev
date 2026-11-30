@@ -92,13 +92,14 @@
           "web",
           "apple",
           "android",
-          "desktop"
+          "desktop",
+          "watch"
         ]
       },
       "contains": {
         "const": "web"
       },
-      "description": "The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`. Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`). Set exactly when `surface` is."
+      "description": "The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`, `watch` (the SwiftUI Apple Watch companion, kn-dev spec p8/02 W1). Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`); that setting never holds `watch`, and a view of `formFactor: watch` is checked against `watch` instead (p8/02 W3). Set exactly when `surface` is."
     },
     "stateInit": {
       "enum": [

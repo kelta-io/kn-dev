@@ -1,0 +1,19 @@
+{
+  "components": {
+    "record-action": [],
+    "route": [],
+    "slot": [
+      "kn.action-button"
+    ],
+    "view": [
+      "kn.action-button",
+      "kn.stack",
+      "kn.stat"
+    ]
+  },
+  "menuActions": [
+    "shell.sign-out",
+    "shell.switch-workspace"
+  ],
+  "renderer": "watch"
+}

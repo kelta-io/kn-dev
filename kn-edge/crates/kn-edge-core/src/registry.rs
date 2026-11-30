@@ -400,6 +400,8 @@ mod tests {
                 ("notify.email-messages.get", Auth::Required),
                 ("notify.email-messages.list", Auth::Required),
                 ("notify.email-messages.send", Auth::Required),
+                ("notify.push-messages.get", Auth::Required),
+                ("notify.push-messages.send", Auth::Required),
                 ("notify.ses-feedback", Auth::Public),
                 ("notify.unsubscribe", Auth::Public),
             ]

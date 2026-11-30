@@ -174,7 +174,7 @@ describe('catalog', () => {
       'S2: Bad.Key: placement nowhere is not route, record-action or view',
       'S2: Bad.Key: placement nowhere is not route, record-action or view',
       'S2: Bad.Key: a placed entry needs surface runtime or authoring',
-      'S2: Bad.Key: renderers is not a unique list of web, apple, android, desktop that holds web',
+      'S2: Bad.Key: renderers is not a unique list of web, apple, android, desktop, watch that holds web',
       'S2: Bad.Key: prop links is not a camelCase name outside links and relationships',
       'S2: Bad.Key: prop ok.Bad is not a camelCase name outside links and relationships',
       'S2: Bad.Key: events are not ordered by name',
@@ -191,9 +191,10 @@ describe('catalog', () => {
         assert.deepEqual(entry.renderers, ['web'], entry.key);
       } else {
         assert.equal(entry.surface, 'runtime', entry.key);
-        // A key the apple renderer draws adds `apple` (kn-dev spec p8/02 R16).
+        // A key the apple renderer draws adds `apple` (kn-dev spec p8/02 R16), and one the watch
+        // draws adds `watch` too (p8/02 W1, W5).
         assert.ok(
-          [['web'], ['web', 'apple']].some(
+          [['web'], ['web', 'apple'], ['web', 'apple', 'watch']].some(
             (renderers) => JSON.stringify(renderers) === JSON.stringify(entry.renderers),
           ),
           entry.key,
@@ -219,13 +220,13 @@ describe('catalog', () => {
     assert.deepEqual(surfaceProblems(runtime), []);
     assert.deepEqual(surfaceProblems(descriptor('kn.a', ['view'])), [
       'a placed entry needs surface runtime or authoring',
-      'renderers is not a unique list of web, apple, android, desktop that holds web',
+      'renderers is not a unique list of web, apple, android, desktop, watch that holds web',
     ]);
     assert.deepEqual(surfaceProblems({ ...descriptor('kn.a'), surface: 'runtime', renderers: ['web'] }), [
       'a code-only entry has no surface or renderers',
     ]);
     assert.deepEqual(surfaceProblems({ ...runtime, renderers: ['apple'] }), [
-      'renderers is not a unique list of web, apple, android, desktop that holds web',
+      'renderers is not a unique list of web, apple, android, desktop, watch that holds web',
     ]);
     assert.deepEqual(surfaceProblems({ ...runtime, surface: 'authoring', renderers: ['web', 'apple'] }), [
       'an authoring entry is drawn by web only',

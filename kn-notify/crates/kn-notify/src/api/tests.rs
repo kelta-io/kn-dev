@@ -275,6 +275,8 @@ pub(crate) struct Stack {
     pub(crate) admission: Arc<AtomicBool>,
     /// The `module-call` key core signs native calls with.
     pub(crate) module_key: kn_jose::SigningKey,
+    /// The settings source: a test sets a tenant's values before its first request.
+    pub(crate) layers: Arc<StaticLayers>,
 }
 /// The issuer of the stand-in core's module calls (`platform.public-base-url` + `/api/modules`).
 pub(crate) const ISSUER: &str = "https://kn.test/api/modules";
@@ -464,8 +466,9 @@ impl Stack {
             ],
             ..Layers::default()
         };
+        let layers = Arc::new(StaticLayers::new(layers));
         let settings = NotifySettings::new(Settings::new(
-            Arc::new(StaticLayers::new(layers)),
+            layers.clone(),
             crate::settings::fallback_registry(),
         ));
         settings.settings().load().await.unwrap();
@@ -500,6 +503,7 @@ impl Stack {
             signer,
             admission,
             module_key,
+            layers,
         }
     }
     /// `call` as core sends it: signed with the `module-call` key for kn-notify's native base.
@@ -1271,4 +1275,55 @@ async fn a_repeated_run_id_answers_the_same_output(pool: PgPoolOptions, connect:
 /// The field-key ring of the stand-in (kn-dev spec p5/13 C7).
 pub(crate) fn test_keys() -> Arc<core_protection::FieldKeys> {
     Arc::new(core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap())
+}
+
+/// kn-dev spec p8/02 R53: with the tenant setting `notify.push.enabled` off, a send is
+/// `409 PUSH_DISABLED` before the template is read, and nothing is stored or queued.
+#[sqlx::test(migrations = false)]
+async fn tenant_setting_off_sends_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let tenant = stack.core.a;
+    stack.layers.set_tenant(
+        kn_db::TenantId::from_uuid(tenant).unwrap(),
+        kn_settings::TenantLayer {
+            tenant_id: tenant,
+            edition: None,
+            values: vec![kn_settings::TenantValue {
+                scope: Scope::Tenant,
+                profile_id: None,
+                key: crate::push::ENABLED.to_owned(),
+                value: false.into(),
+            }],
+        },
+    );
+    stack
+        .core
+        .permissions
+        .lock()
+        .unwrap()
+        .push(crate::push::SEND_PUSH.to_owned());
+    let body = json!({"data": {"type": "push-messages",
+        "attributes": {"templateKey": "case.opened", "route": "records.detail", "params": {"id": "1"}},
+        "relationships": {"recipient": {"data": {"type": "users", "id": stack.core.user_a}}}}});
+    let path = "/alpha/api/notify/push-messages";
+    let response = stack
+        .request(Method::POST, path, tenant, stack.core.user_a, AUDIENCE)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let doc = json_response(response).await;
+    assert_eq!(doc["errors"][0]["code"], "PUSH_DISABLED");
+    assert_eq!(stack.core.template_reads.load(Ordering::SeqCst), 0);
+    let mut admin = stack.store.tdb.admin().await;
+    let (messages, events): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM notify.push_message), \
+         (SELECT count(*) FROM notify.outbox)",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!((messages, events), (0, 0), "nothing stored, nothing queued");
+    stack.stop().await;
 }

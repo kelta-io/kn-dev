@@ -71,6 +71,21 @@ public struct AppMenu: Sendable, Equatable, Identifiable {
     public var id: String { name }
 }
 
+/// One watch view of the manifest (spec p8/02 W3): a `ui-views` row of `formFactor: watch`.
+public struct WatchViewEntry: Sendable, Equatable, Identifiable {
+    public var name: String
+    public var title: String
+    public var id: String { name }
+
+    /// The core's route target for the view (`ui-route-target.v1`, kind `view`).
+    public var target: JSONValue { ["kind": "view", "ref": .string(name)] }
+
+    public init(name: String, title: String) {
+        self.name = name
+        self.title = title
+    }
+}
+
 /// What the app holds of one workspace's reads, in memory only (R49).
 public struct WorkspaceManifest: Sendable, Equatable {
     /// The document for the core's `manifest` input (the read, with `settings`).
@@ -84,6 +99,10 @@ public struct WorkspaceManifest: Sendable, Equatable {
     public var settings: [String: JSONValue]
     /// Each route's path by its name (`ui-routes` of `included`).
     public var routePaths: [String: String]
+    /// Each route's `target` (`ui-route-target.v1`) by its name.
+    public var routeTargets: [String: JSONValue]
+    /// The caller's watch views (`watchViews`, spec p8/02 W3): the watch's home lists them.
+    public var watchViews: [WatchViewEntry]
 
     /// Reads a `GET /api/ui/manifest` document; `settings` are the caller's effective client
     /// settings (`GET /api/me/settings`, by key).
@@ -116,14 +135,50 @@ public struct WorkspaceManifest: Sendable, Equatable {
         }
         .sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
         var paths: [String: String] = [:]
+        var targets: [String: JSONValue] = [:]
         for resource in document["included"]?.array ?? [] where resource["type"]?.string == "ui-routes" {
-            if let name = resource["attributes"]?["name"]?.string, let path = resource["attributes"]?["path"]?.string {
-                paths[name] = path
-            }
+            guard let name = resource["attributes"]?["name"]?.string else { continue }
+            if let path = resource["attributes"]?["path"]?.string { paths[name] = path }
+            if let target = resource["attributes"]?["target"], target.object != nil { targets[name] = target }
         }
         routePaths = paths
+        routeTargets = targets
+        watchViews = (attributes["watchViews"]?.array ?? []).compactMap { item in
+            guard let name = item["name"]?.string else { return nil }
+            return WatchViewEntry(name: name, title: item["title"]?.string ?? name)
+        }
         appMenus = menus.filter { $0.region == "app" }
         userMenus = menus.filter { $0.region == "user" || $0.region == nil }
+    }
+
+    /// The core's `open` target of a route (p2/46 R37), as kn-shell's router builds it from the
+    /// row: a `component` row is `{component: {key, props}, params}` with the row's `params` as
+    /// the props (their `$route` bindings are the core's), a `view` row `{view, params}` with its
+    /// literal string params under the route's own, and a `redirect` row its target route's (a
+    /// few hops at most). Nil for an unknown route, an `external` row or any other kind.
+    public func coreTarget(route: String, params: [String: String]) -> JSONValue? {
+        var name = route
+        for _ in 0 ..< 4 {
+            guard let target = routeTargets[name], let ref = target["ref"]?.string, !ref.isEmpty else { return nil }
+            let routeParams = JSONValue.object(params.mapValues(JSONValue.string))
+            switch target["kind"]?.string {
+            case "component":
+                return ["component": ["key": .string(ref), "props": .object(target["params"]?.object ?? [:])], "params": routeParams]
+            case "view":
+                var literal = (target["params"]?.object ?? [:]).compactMapValues { value -> JSONValue? in
+                    if let text = value.string { return .string(text) }
+                    if let flag = value.bool { return .string(flag ? "true" : "false") }
+                    return nil
+                }
+                literal.merge(params.mapValues(JSONValue.string)) { _, own in own }
+                return ["view": .string(ref), "params": .object(literal)]
+            case "redirect":
+                name = ref
+            default:
+                return nil
+            }
+        }
+        return nil
     }
 
     /// The caller's client settings from a `GET /api/me/settings` page: `value` by `key`.

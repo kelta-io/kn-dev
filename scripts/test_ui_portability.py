@@ -100,7 +100,46 @@ class Coverage(unittest.TestCase):
     def test_claim_of_a_renderer_without_a_manifest_fails(self):
         records = [entry('kn.stack', renderers=('web', 'apple'))]
         problems = self.check(records, {'web': manifest(view=['kn.stack'])})
-        self.assertEqual(problems, ['R14d: renderer apple has no manifest, but kn.stack claim it'])
+        self.assertEqual(problems, ['R14d: renderer apple has no manifest (it needs kn-apple/catalog/renderer-apple.json), but kn.stack claim it'])
+
+    # Spec p8/02 W1, W5: the watch companion's renderer.
+
+    def test_a_watch_claim_needs_renderer_watch_json(self):
+        """› a watch claim needs renderer-watch.json"""
+        self.assertEqual(up.MANIFESTS['watch'], ROOT / 'kn-apple/catalog/renderer-watch.json')
+        records = [entry('kn.stack', renderers=('web', 'apple', 'watch'))]
+        manifests = {'web': manifest(view=['kn.stack']), 'apple': manifest(view=['kn.stack'], renderer='apple')}
+        problems = self.check(records, manifests)
+        self.assertEqual(problems, ['R14d: renderer watch has no manifest (it needs kn-apple/catalog/renderer-watch.json), but kn.stack claim it'])
+
+    def test_a_watch_claim_passes_with_renderer_watch_json_and_no_menu_actions(self):
+        records = [entry('kn.stack', renderers=('web', 'apple', 'watch'))]
+        manifests = {
+            'web': manifest(view=['kn.stack']),
+            'apple': manifest(view=['kn.stack'], renderer='apple'),
+            'watch': manifest(view=['kn.stack'], renderer='watch', menu=[]),
+        }
+        self.assertEqual(self.check(records, manifests), [])
+
+    def test_a_watch_manifest_key_not_claimed_fails(self):
+        manifests = {'web': manifest(view=['kn.stack']), 'watch': manifest(view=['kn.stack'], renderer='watch', menu=[])}
+        problems = self.check([entry('kn.stack')], manifests)
+        self.assertEqual(problems, ['R14b: the watch manifest lists kn.stack for view, but its descriptor does not claim watch there'])
+
+    def test_watch_in_required_renderers_is_refused(self):
+        """› watch in required-renderers is refused"""
+        def definitions(enum):
+            schema = {'type': 'array', 'items': {'type': 'string', 'enum': enum}}
+            return {'records': [{'key': 'ui.portability.required-renderers', 'schema': schema}]}
+
+        self.assertEqual(up.required_renderer_problems(definitions(['web', 'apple'])), [])
+        self.assertEqual(
+            up.required_renderer_problems(definitions(['web', 'apple', 'watch'])),
+            ['W1: ui.portability.required-renderers admits watch, but the watch is never a required renderer'],
+        )
+        self.assertEqual(up.required_renderer_problems({'records': []}), ['W1: ui.portability.required-renderers is not defined'])
+        checkout = json.loads(up.SETTING_DEFINITIONS.read_text())
+        self.assertEqual(up.required_renderer_problems(checkout), [])
 
     def test_a_native_renderer_with_its_manifest_is_checked_the_same_way(self):
         records = [entry('kn.stack', renderers=('web', 'apple')), entry('kn.page')]

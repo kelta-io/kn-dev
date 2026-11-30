@@ -2,6 +2,8 @@
 // Charts over the core's series, x values and y ticks, and `kn.date-range-input` over the core's
 // presets and range. The core buckets, scales, formats and resolves every range; these views draw
 // it and send `select {key}`, `toggleSeries {id}`, `choose {preset}`, `applyCustom` and `refresh`.
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import Charts
 import SwiftUI
 
@@ -276,3 +278,4 @@ struct DateRangeNode: View {
         session.dispatch(node.id, "choose", ["preset": .string(key)])
     }
 }
+#endif

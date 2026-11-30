@@ -8,7 +8,14 @@ use serde_json::{Map, Value};
 pub const REQUIRED_RENDERERS: &str = "ui.portability.required-renderers";
 
 /// The renderer ids `component.v1` allows.
-pub const RENDERERS: [&str; 4] = ["web", "apple", "android", "desktop"];
+pub const RENDERERS: [&str; 5] = ["web", "apple", "android", "desktop", "watch"];
+
+/// The Apple Watch companion's renderer id (kn-dev spec p8/02 W1). It draws only watch views
+/// (W3), so it is never a required renderer: no app view is refused for a key the watch lacks.
+pub const WATCH: &str = "watch";
+
+/// The `ui-views` `formFactor` of a watch view (kn-dev spec p8/02 W3).
+pub const FORM_FACTOR_WATCH: &str = "watch";
 
 /// What a non-setup row may not name.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -62,8 +69,19 @@ pub fn missing_message(missing: &[String]) -> String {
     format!("This component has no {} renderer", missing.join(", "))
 }
 
+/// The renderers a view's nodes must claim (kn-dev spec p8/02 W3): a view of `formFactor: watch`
+/// is checked against `watch` alone, every other row against the required renderers.
+pub fn required_for(form_factor: Option<&str>, required: &[String]) -> Vec<String> {
+    if form_factor == Some(FORM_FACTOR_WATCH) {
+        vec![WATCH.to_owned()]
+    } else {
+        required.to_vec()
+    }
+}
+
 /// R7: the setting's value, which its schema already holds to a unique list of known renderers
-/// that contains `web`. A value off that shape is an error the caller fails closed on.
+/// that contains `web` and never `watch` (p8/02 W1). A value off that shape is an error the
+/// caller fails closed on.
 pub fn required_renderers(value: &Value) -> Result<Vec<String>, String> {
     let list = value.as_array().ok_or("the required renderers are not a list")?;
     let mut out = Vec::with_capacity(list.len());
@@ -72,6 +90,9 @@ pub fn required_renderers(value: &Value) -> Result<Vec<String>, String> {
             .as_str()
             .filter(|id| RENDERERS.contains(id))
             .ok_or("a required renderer is not a renderer id")?;
+        if id == WATCH {
+            return Err("watch is never a required renderer".to_owned());
+        }
         if out.iter().any(|seen| seen == id) {
             return Err("a required renderer is listed twice".to_owned());
         }
@@ -139,5 +160,33 @@ mod tests {
         assert!(required_renderers(&json!(["web", "web"])).is_err());
         assert!(required_renderers(&json!(["web", "tv"])).is_err());
         assert!(required_renderers(&json!("web")).is_err());
+    }
+
+    #[test]
+    fn a_watch_in_required_renderers_is_refused() {
+        assert_eq!(
+            required_renderers(&json!(["web", "watch"])),
+            Err("watch is never a required renderer".to_owned())
+        );
+        assert!(required_renderers(&json!(["web", "apple", "watch"])).is_err());
+    }
+
+    #[test]
+    fn a_watch_view_checks_against_watch() {
+        let required = ids(&["web", "apple"]);
+        assert_eq!(required_for(Some("watch"), &required), ids(&["watch"]));
+        assert_eq!(required_for(Some("standard"), &required), required);
+        assert_eq!(required_for(None, &required), required);
+        let web_apple = row(json!({"surface": "runtime", "renderers": ["web", "apple"]}));
+        assert_eq!(
+            refusal(&web_apple, &required_for(Some("watch"), &required)),
+            Some(Refusal::RendererMissing(ids(&["watch"])))
+        );
+        let watch = row(json!({"surface": "runtime", "renderers": ["web", "watch"]}));
+        assert_eq!(refusal(&watch, &required_for(Some("watch"), &required)), None);
+        assert_eq!(
+            missing_message(&ids(&["watch"])),
+            "This component has no watch renderer"
+        );
     }
 }
