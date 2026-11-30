@@ -50,8 +50,11 @@ test.describe('Shell serving and headers', () => {
     const body = (await reply.json()) as unknown;
     expect(isRecord(body)).toBe(true);
     const config = body as Record<string, unknown>;
-    // shell-config.v1: exactly these three strings (spec §7).
-    expect(Object.keys(config).sort()).toEqual(['clientId', 'issuerBase', 'version']);
+    // shell-config.v1: exactly these strings (spec §7); kn-dev spec p8/03 R1 adds the native apps'
+    // client, which an older image omits.
+    const keys = Object.keys(config).sort();
+    expect(keys.filter((key) => key !== 'nativeClientId')).toEqual(['clientId', 'issuerBase', 'version']);
+    if (keys.includes('nativeClientId')) expect(typeof config.nativeClientId).toBe('string');
     expect(String(config.issuerBase)).toMatch(/^https?:\/\/[^/?#@]+(\/[^?#]*[^/?#])?$/);
     expect(typeof config.clientId).toBe('string');
     expect(typeof config.version).toBe('string');
