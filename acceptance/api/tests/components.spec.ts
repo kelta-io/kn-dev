@@ -357,7 +357,7 @@ test.describe('P2.09 component catalog', forSlice('p2/09'), () => {
   test('every exported component is code-importable or placed', async ({ request }) => {
     // C3: a kn.* entry is an export of @kn/ui or @kn/blocks, named after it; only pages and
     // actions that the shell or a bundle loads by key have no code export. An unplaced one is an
-    // action a placed component names by prop (kn.wizard's `submit`: core.collections.create).
+    // action a placed component names by prop (kn.collection-wizard's `submit`: core.collections.create).
     // A setup block (spec p2/41 → Pages and chrome become blocks: `bundle: setup`, placement
     // `view`) is loaded by key from the setup bundle, so it has no code export either.
     const entries = await catalog(request);

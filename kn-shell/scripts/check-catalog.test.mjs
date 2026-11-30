@@ -145,6 +145,21 @@ describe('catalog', () => {
     assert.deepEqual(problems, ['S1: core.x is described in a and in b']);
   });
 
+  // Kn-dev spec p2/45 C5: the setup collection wizard was renamed so the generic runtime wizard owns `kn.wizard`.
+  it('kn.wizard 2.0.0 is runtime; kn.collection-wizard is authoring', () => {
+    const byKey = new Map(merge(sources()).records.map((entry) => [entry.key, entry]));
+    for (const key of ['kn.wizard', 'kn.wizard-step']) {
+      assert.equal(byKey.get(key)?.version, '2.0.0', key);
+      assert.equal(byKey.get(key)?.surface, 'runtime', key);
+      assert.equal(byKey.get(key)?.bundle ?? null, null, key);
+    }
+    for (const key of ['kn.collection-wizard', 'kn.collection-wizard-step']) {
+      assert.equal(byKey.get(key)?.version, '1.0.0', key);
+      assert.equal(byKey.get(key)?.surface, 'authoring', key);
+      assert.equal(byKey.get(key)?.bundle, 'setup', key);
+    }
+  });
+
   it('S2: catalog/components.json is fresh and valid', () => {
     const fresh = canonicalPretty(merge(sources()));
     assert.deepEqual(checkCatalog({ written: fresh }), []);

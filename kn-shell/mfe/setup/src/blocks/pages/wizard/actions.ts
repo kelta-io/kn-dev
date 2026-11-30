@@ -1,8 +1,8 @@
 // The record action `core.collections.create` (spec p2/41; spec p1/11 → Collection wizard, R18, C9;
-// kn-dev spec p2/04 R15): the last step of a collection's `kn.wizard`. One `POST
+// kn-dev spec p2/04 R15): the last step of a collection's `kn.collection-wizard`. One `POST
 // /api/collection-definitions`, then one object grant per profile given access; a failed grant
 // keeps the collection and is reported by profile. A refused definition's errors go back to their
-// inputs and field rows. `kn.wizard` names the action in its `submit` prop and finds it here, in the
+// inputs and field rows. `kn.collection-wizard` names the action in its `submit` prop and finds it here, in the
 // same bundle; the expose of the same key gives it a catalog entry, so an author's limits apply.
 import { type ApiClient, isApiError, type JsonApiResource, recordPath } from '@kn/sdk';
 import type { FieldTypes } from '../../../core/fields.ts';

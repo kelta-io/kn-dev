@@ -181,12 +181,12 @@
     "entry": "src/blocks/index.ts",
     "export": "setupDirectoryBlock"
   },
-  "kn.wizard": {
+  "kn.collection-wizard": {
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "wizardBlock"
   },
-  "kn.wizard-step": {
+  "kn.collection-wizard-step": {
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "wizardStepBlock"

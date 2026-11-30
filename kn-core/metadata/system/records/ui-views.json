@@ -2651,7 +2651,7 @@
           {
             "kind": "component",
             "id": "wizard",
-            "type": "kn.wizard",
+            "type": "kn.collection-wizard",
             "componentVersion": "1.0.0",
             "props": {
               "submit": "core.collections.create",
@@ -2664,7 +2664,7 @@
                 {
                   "kind": "component",
                   "id": "basics",
-                  "type": "kn.wizard-step",
+                  "type": "kn.collection-wizard-step",
                   "componentVersion": "1.0.0",
                   "props": {
                     "title": {
@@ -2689,7 +2689,7 @@
                 {
                   "kind": "component",
                   "id": "fields",
-                  "type": "kn.wizard-step",
+                  "type": "kn.collection-wizard-step",
                   "componentVersion": "1.0.0",
                   "props": {
                     "title": {
@@ -2716,7 +2716,7 @@
                 {
                   "kind": "component",
                   "id": "authorization",
-                  "type": "kn.wizard-step",
+                  "type": "kn.collection-wizard-step",
                   "componentVersion": "1.0.0",
                   "props": {
                     "title": {
@@ -2745,7 +2745,7 @@
                 {
                   "kind": "component",
                   "id": "review",
-                  "type": "kn.wizard-step",
+                  "type": "kn.collection-wizard-step",
                   "componentVersion": "1.0.0",
                   "props": {
                     "title": {

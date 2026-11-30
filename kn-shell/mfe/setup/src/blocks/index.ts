@@ -72,8 +72,8 @@ export const tenantsBlock = defineBlock('kn.tenants', Tenants);
 // Spec p2/41: the blocks the setup pages became.
 export const setupStatsBlock = defineBlock('kn.setup-stats', SetupStats);
 export const setupDirectoryBlock = defineBlock('kn.setup-directory', SetupDirectory);
-export const wizardBlock = defineBlock('kn.wizard', Wizard);
-export const wizardStepBlock = defineBlock('kn.wizard-step', WizardStep);
+export const wizardBlock = defineBlock('kn.collection-wizard', Wizard);
+export const wizardStepBlock = defineBlock('kn.collection-wizard-step', WizardStep);
 export const collectionBasicsBlock = defineBlock('kn.collection-basics', CollectionBasics);
 export const collectionHeaderBlock = defineBlock('kn.collection-header', CollectionHeader);
 export const fieldListEditorBlock = defineBlock('kn.field-list-editor', FieldListEditor);

@@ -111,10 +111,10 @@ export const setupDirectoryDescriptor: SetupDescriptor = {
   },
 };
 
-/** `kn.wizard`: steps over one draft, finished by a submit action. */
+/** `kn.collection-wizard`: steps over one draft, finished by a submit action. */
 export const wizardDescriptor: SetupDescriptor = {
   ...BLOCK,
-  key: 'kn.wizard',
+  key: 'kn.collection-wizard',
   icon: 'wand',
   displayName: 'Wizard',
   description:
@@ -156,10 +156,10 @@ export const wizardDescriptor: SetupDescriptor = {
   },
 };
 
-/** `kn.wizard-step`: one step of `kn.wizard`. */
+/** `kn.collection-wizard-step`: one step of `kn.collection-wizard`. */
 export const wizardStepDescriptor: SetupDescriptor = {
   ...BLOCK,
-  key: 'kn.wizard-step',
+  key: 'kn.collection-wizard-step',
   icon: 'list',
   displayName: 'Wizard step',
   description: 'One titled step of a wizard. A step that needs a create the caller lacks is left out.',
@@ -701,11 +701,11 @@ export const collectionsCreateDescriptor: SetupDescriptor = {
   icon: 'plus',
   displayName: 'Create collection',
   description:
-    "kn.wizard's submit action: one collection definition create, then the draft's grants. A failed grant keeps the collection and names the profile.",
+    "kn.collection-wizard's submit action: one collection definition create, then the draft's grants. A failed grant keeps the collection and names the profile.",
   authorPermission: 'CUSTOMIZE_APPLICATION',
   propsSchema: NO_PROPS,
   testIds: { root: null, parts: [] },
-  a11y: PAGE_A11Y('No surface of its own: kn.wizard shows its outcome.'),
+  a11y: PAGE_A11Y('No surface of its own: kn.collection-wizard shows its outcome.'),
 };
 
 /** `core.collections.delete`: deletes a collection after confirmation. */

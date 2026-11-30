@@ -72,3 +72,23 @@ export async function applyViewUpgrade(
 ): Promise<void> {
   await records(client, 'ui-views').update(id, { attributes: { definition } } as never, { ifMatch });
 }
+
+/**
+ * The packaged upgrades of this build (kn-dev spec p2/45 C5): the setup collection wizard's 1.x
+ * nodes (`kn.wizard`, `kn.wizard-step`) are now `kn.collection-wizard` and
+ * `kn.collection-wizard-step` 1.0.0 with the same props, so `kn.wizard` 2.0.0 can be the runtime
+ * wizard. The seeded setup view is written with the new keys; a tenant's stored copy is upgraded by
+ * the builder's Upgrade (spec p2/35 R18), never in the background.
+ */
+export const PACKAGED_UPGRADERS: readonly ViewUpgrader[] = [
+  {
+    from: { key: 'kn.wizard', major: 1 },
+    to: { key: 'kn.collection-wizard', version: '1.0.0' },
+    upgrade: (node) => node.props,
+  },
+  {
+    from: { key: 'kn.wizard-step', major: 1 },
+    to: { key: 'kn.collection-wizard-step', version: '1.0.0' },
+    upgrade: (node) => node.props,
+  },
+];
