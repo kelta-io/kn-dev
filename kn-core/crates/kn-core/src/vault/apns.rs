@@ -44,7 +44,10 @@ impl Request {
     /// The body, or `None` for any other shape.
     pub(crate) fn parse(body: &[u8]) -> Option<Self> {
         let value: Value = serde_json::from_slice(body).ok()?;
-        let request: Self = value.is_object().then(|| serde_json::from_value(value).ok()).flatten()?;
+        let request: Self = value
+            .is_object()
+            .then(|| serde_json::from_value(value).ok())
+            .flatten()?;
         (!request.app_id.is_empty() && request.app_id.len() <= 255).then_some(request)
     }
 }
@@ -187,7 +190,11 @@ mod tests {
     fn the_app_must_be_the_platforms_and_bound_to_one_active_key() {
         let types = types();
         let ids = vec![APP.to_owned()];
-        let rows = [row("a", false, APP), row("b", true, APP), row("c", true, "ABCDE12345.other")];
+        let rows = [
+            row("a", false, APP),
+            row("b", true, APP),
+            row("c", true, "ABCDE12345.other"),
+        ];
         assert_eq!(choose(&types, &ids, APP, &rows).unwrap().0, 1);
         let reason = |ids: &[String], rows: &[Row]| choose(&types, ids, APP, rows).unwrap_err().reason;
         assert_eq!(reason(&[], &rows), "the app id is not in native.apple.app-ids");
@@ -204,7 +211,9 @@ mod tests {
     #[test]
     fn the_request_names_the_app_only() {
         assert_eq!(
-            Request::parse(json!({"appId": APP}).to_string().as_bytes()).unwrap().app_id,
+            Request::parse(json!({"appId": APP}).to_string().as_bytes())
+                .unwrap()
+                .app_id,
             APP
         );
         for bad in [
