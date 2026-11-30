@@ -61,7 +61,7 @@ test.describe('P8.02 push devices', forSlice('p8/02'), () => {
     const reply = await register(request, admin, newToken(), { platform: 'android' });
     expect(reply.status, JSON.stringify(reply.body)).toBe(400);
     expect(errorsOf(reply)).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: 'VALIDATION_FAILED', source: { pointer: '/data/attributes/platform' } })]),
+      expect.arrayContaining([expect.objectContaining({ code: 'enum', source: { pointer: '/data/attributes/platform' } })]),
     );
     // A client id is never taken.
     const withId = await call(request, admin, 'POST', DEVICES, {

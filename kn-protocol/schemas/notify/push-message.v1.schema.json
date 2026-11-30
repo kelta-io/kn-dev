@@ -155,7 +155,7 @@
       }
     },
     "create": {
-      "description": "The send request (`POST /api/notify/push-messages`, `SEND_PUSH`). `recipient` is an `ACTIVE` user of the tenant (`400` `VALIDATION_FAILED` at `/data/relationships/recipient`); `variables` is validated against the variant's schema. With `notify.push.enabled` off the answer is `409` `PUSH_DISABLED` and nothing is stored.",
+      "description": "The send request (`POST /api/notify/push-messages`, `SEND_PUSH`). `recipient` is an `ACTIVE` user of the tenant (`400` `inactive` at `/data/relationships/recipient`); `variables` is validated against the variant's schema. With `notify.push.enabled` off the answer is `409` `PUSH_DISABLED` and nothing is stored.",
       "type": "object",
       "required": [
         "data"

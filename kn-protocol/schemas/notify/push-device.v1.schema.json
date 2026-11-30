@@ -90,7 +90,7 @@
       "description": "The APNs device token in lower-case hex (64 to 200 digits)."
     },
     "create": {
-      "description": "The registration request (`POST /api/notify/push-devices`). No `data.id` (`403` `CLIENT_ID_UNSUPPORTED`); another `data.type` is `409` `TYPE_CONFLICT`; another attribute, or a bad value, is `400` `VALIDATION_FAILED` at its pointer; an `appId` outside `native.apple.app-ids` is `422` `PUSH_APP_UNKNOWN`.",
+      "description": "The registration request (`POST /api/notify/push-devices`). No `data.id` (`403` `CLIENT_ID_UNSUPPORTED`); another `data.type` is `409` `TYPE_CONFLICT`; another attribute, or a bad value, is `400` at its pointer with the field's code (`unknown`, `type`, `enum`, `format`; kn-protocol `errors.yaml`); an `appId` outside `native.apple.app-ids` is `422` `PUSH_APP_UNKNOWN`.",
       "type": "object",
       "required": [
         "data"

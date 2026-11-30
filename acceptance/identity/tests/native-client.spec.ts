@@ -22,6 +22,7 @@ import {
   newUser,
   newVerifier,
   oauthError,
+  signInWith,
   silentCode,
   spa,
   need,
@@ -185,17 +186,21 @@ test.describe('P8.03 native client', forSlice('p8/03'), () => {
   });
 
   test('a password change revokes the native family', async ({ playwright, request }) => {
+    // The change keeps the caller's own grant (`UserExcept`, p1/09b C15), so it is made from a
+    // web sign-in: the native family is another grant of the user and ends with it.
+    const client = need(spa, WAITS_09B.spa);
     const user = await newUser(playwright, request, adminForMutation());
+    const credentials: Credentials = { username: user.email, password: user.password };
     const key = new DpopKey();
-    const { browser, refreshToken, accessToken } = await nativeSignIn(playwright, scheme(), key, {
-      username: user.email,
-      password: user.password,
-    });
+    const { browser, refreshToken } = await nativeSignIn(playwright, scheme(), key, credentials);
+    const web = await Browser.open(playwright);
     try {
-      const changed = await changePassword(request, accessToken, { currentPassword: user.password, newPassword: newPassword() });
+      const signed = await signInWith(web, client, credentials);
+      const changed = await changePassword(request, signed.accessToken, { currentPassword: user.password, newPassword: newPassword() });
       expect(changed.status, JSON.stringify(changed.body).slice(0, 300)).toBe(201);
       expectInvalidGrant(await nativeRefresh(request, refreshToken, key));
     } finally {
+      await web.dispose();
       await browser.dispose();
     }
   });
