@@ -37,6 +37,7 @@ describe('the view registry', () => {
         'kn.scan-input',
         'kn.slider-input',
         'kn.section',
+        'kn.signature-input',
         'kn.stack',
         'kn.stat',
         'kn.table',

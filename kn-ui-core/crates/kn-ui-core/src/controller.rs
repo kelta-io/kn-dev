@@ -1630,6 +1630,45 @@ impl Controller {
         crate::models::blocks::device(self, io, env, node, &key, step, value);
     }
 
+    /// A block's `ink.render` (p2/45 R3), answered like a pick (`{files}`: one PNG handle with its
+    /// size and SHA-256, so the bytes never enter the core). One of the same step still open is
+    /// withdrawn first.
+    pub(crate) fn block_ink(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        request: Map<String, Value>,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let kind = PendingKind::Pick {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.ink(self.session, request, kind);
+        calls.insert(step.to_owned(), id);
+        true
+    }
+
+    /// The mounted blocks of `key`.
+    pub(crate) fn mounted_of(&self, key: &str) -> Vec<String> {
+        self.blocks
+            .keys()
+            .filter(|node| {
+                self.node(node)
+                    .and_then(|definition| str_of(definition, "type"))
+                    == Some(key)
+            })
+            .cloned()
+            .collect()
+    }
+
     /// A block's `files.save` of a module route's file through egress (R44); false (nothing
     /// emitted) for a refused path. One of the same step in flight is withdrawn first.
     pub(crate) fn block_download(

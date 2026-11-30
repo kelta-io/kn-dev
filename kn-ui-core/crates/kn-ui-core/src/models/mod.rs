@@ -23,6 +23,7 @@ pub(crate) mod record_page;
 pub(crate) mod record_write;
 pub(crate) mod row_actions;
 pub(crate) mod slider;
+pub(crate) mod signature;
 pub(crate) mod stat;
 pub(crate) mod tag_input;
 pub(crate) mod tree;

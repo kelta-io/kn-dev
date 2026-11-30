@@ -76,6 +76,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-section.v1.schema.json": "RenderModelRecordSection",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-list.v1.schema.json": "RenderModelRelatedList",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.scan-input.v1.schema.json": "RenderModelScanInput",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.signature-input.v1.schema.json": "RenderModelSignatureInput",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.slider-input.v1.schema.json": "RenderModelSliderInput",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.stat.v1.schema.json": "RenderModelStat",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.tag-input.v1.schema.json": "RenderModelTagInput",

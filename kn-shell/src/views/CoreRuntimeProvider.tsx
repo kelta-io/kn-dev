@@ -242,7 +242,9 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             locale,
             weekStart: weekStart(settings['calendar.week-start']),
             renderer: 'web',
-            capabilities: scannerAvailable() ? ['scanner'] : [],
+            // The web host draws `ink.render` on a detached canvas (`@kn/ui-core` `host/ink.ts`), and
+            // scans only where `BarcodeDetector` exists (p2/45 §5 Q1).
+            capabilities: scannerAvailable() ? ["ink", "scanner"] : ["ink"],
             slug: workspace.slug,
             safeMode,
           },

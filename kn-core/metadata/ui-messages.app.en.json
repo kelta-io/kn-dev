@@ -69,6 +69,17 @@
   "kn.tag-input.remove": "Remove {label}",
   "kn.tag-input.removed": "Removed {label}",
   "kn.value-input.invalid": "This input cannot be shown: it needs one state entry or one form field of a type it takes.",
+  "kn.signature-input.complete-failed": "The signature could not be completed. Sign again to retry.",
+  "kn.signature-input.create-failed": "The signature could not be stored",
+  "kn.signature-input.field-invalid": "The signature field must be a JSON field",
+  "kn.signature-input.link-conflict": "This record changed. Reload it, then save the signature again.",
+  "kn.signature-input.link-failed": "The signature could not be linked to the record",
+  "kn.signature-input.render-failed": "The signature could not be drawn",
+  "kn.signature-input.save-first": "Save the record, then sign it",
+  "kn.signature-input.signed-by": "Signed by {name} on {date}",
+  "kn.signature-input.signed-on": "Signed on {date}",
+  "kn.signature-input.upload-failed": "The signature could not be uploaded. Sign again to retry.",
+  "kn.signature-input.view-failed": "The signature could not be opened",
   "kn.value.false": "No",
   "kn.value.true": "Yes"
 }

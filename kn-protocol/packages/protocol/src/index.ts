@@ -468,7 +468,7 @@ export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | Core
  *
  * Source: `schemas/ui/core-effect.v1.schema.json`.
  */
-export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
+export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectInk | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
 
 /**
  * CLI manifest v1
@@ -2514,6 +2514,46 @@ export type RenderModelScanInput = ({
 });
 
 /**
+ * kn.signature-input render model v1
+ *
+ * The `model` of a `kn.signature-input` node (kn-dev spec p2/45 R12–R19): the core holds the strokes and runs the signing (`ink.render`, the kn-files create, the presigned `upload`, the completion, and with `field` the record's `PATCH`). `status`: `noRecord` (no record in context: draw nothing), `saveFirst` (a create form: show `text`, `kn.signature-input.save-first`), `loading`, `error` (`text`: a `field` that is not a JSON field, or the node's own record read failed) or `ready`. `key` and `text` are the status copy. When ready: `canSign` false means read-only (R13: no pad, no Clear, no Sign; the current signature only); `typedAllowed` offers the "Type your name" toggle, `typed` is its state and `name` the typed text; `strokes` are the pad's strokes, each a list of `[x, y]` points normalized to 0–1 of the pad (the renderer draws them, and its own stroke in progress); `canSubmit` enables Sign, `canClear` Clear; `busy` with `step` (`rendering`, `creating`, `uploading`, `completing`, `linking`) while signing; `failure` is the last step's (`key` the message key, null for kn-files' own detail; `text` its words); `relink` when the attachment is stored but its link to the record's field is not written yet (Sign writes it again); `current` is the current signature (`attachment` id, `signer` name or null, `date` text, `key` `kn.signature-input.signed-by` or `.signed-on`, `text` "Signed by <name> on <date>", `canView` when the caller may ask for its download link: the renderer sends `view`); `conflict` is the node's own record's conflict dialog (only for a `record` prop; the renderer sends `reload`). The renderer sends `stroke`, `clear`, `typed`, `name`, `sign`, `view` and `reload`.
+ *
+ * Source: `schemas/ui/render-models/kn.signature-input.v1.schema.json`.
+ */
+export type RenderModelSignatureInput = {
+  status: "noRecord" | "saveFirst" | "loading" | "error" | "ready";
+  key: string | null;
+  text: string | null;
+  canSign?: boolean;
+  typedAllowed?: boolean;
+  typed?: boolean;
+  name?: string;
+  strokes?: unknown[][][];
+  canSubmit?: boolean;
+  canClear?: boolean;
+  busy?: boolean;
+  step?: null | "rendering" | "creating" | "uploading" | "completing" | "linking";
+  failure?: (null | {
+    key: string | null;
+    text: string | null;
+  });
+  relink?: boolean;
+  current?: (null | {
+    attachment: string;
+    signer: string | null;
+    date: string;
+    key: "kn.signature-input.signed-by" | "kn.signature-input.signed-on";
+    text: string | null;
+    canView: boolean;
+  });
+  conflict?: (null | {
+    title: string | null;
+    description: string | null;
+    reload: string | null;
+  });
+};
+
+/**
  * kn.slider-input render model v1
  *
  * The `model` of a `kn.slider-input` node (kn-dev spec p2/45 R5, R7, R8). `value` is the draft while keys or a drag move it, else the written value (null when there is none); `now` is what `aria-valuenow` shows (`value`, else `min`), `position` its place in the range (0–1). Events: `key {key, rtl}` moves the draft at once and writes it after a 300 ms pause; `drag {value}` moves the draft and `release` writes it once; `change {value}` (the number field) writes at once. Every value is `sliderValue(raw, min, max, step)`, exact in decimal (kn-protocol `ui/conformance/slider/value.json`).
@@ -4014,7 +4054,7 @@ export type CoreInputAnswer = {
 };
 
 /**
- * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
+ * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). A signature input's `stroke {points, width, height}` (one finished stroke, at most 1,000 normalized points, with the pad's size in points), `clear`, `typed {on}`, `name {text}`, `sign {width, height}`, `view` and `reload` (p2/45 R14–R17). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/event`.
  */
@@ -4272,12 +4312,12 @@ export type CoreEffectFiles = {
 };
 
 /**
- * `scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`. `scanner.scan {formats, prompt}` (R1) is answered `{value: {format, text}}`; `{value: null}` (or a `failure`) is a cancel, which writes nothing.
+ * `scanner.scan`, `location.locate` (p2/45), each only when offered; answered `{value}`. `scanner.scan {formats, prompt}` (R1) is answered `{value: {format, text}}`; `{value: null}` (or a `failure`) is a cancel, which writes nothing.
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/device`.
  */
 export type CoreEffectDevice = {
-  kind: "scanner.scan" | "location.locate" | "ink.render";
+  kind: "scanner.scan" | "location.locate";
   id: CoreEffectEffectId;
   formats?: ("qr" | "ean-13" | "ean-8" | "upc-a" | "upc-e" | "code-128" | "code-39" | "itf" | "data-matrix" | "pdf417")[];
   /** The scan's text for the camera dialog: `kn.scan-input.scan` for the node's label. */
@@ -4288,6 +4328,22 @@ export type CoreEffectDevice = {
   viewfinderText?: string;
   [key: string]: unknown;
 };
+
+/**
+ * The `Ink` port (p2/45 R3), only when the context offers `ink`: a PNG of `strokes` (each a list of `[x, y]` points normalized to 0–1 of the pad, drawn as round-capped lines 2 points wide) or of `text` (centred in the platform's system font), on `background`, at `width` × `height` points times `scale` pixels per point (at most 1200 × 400 pixels). Answered like a pick, `{files: [{file, name, type: "image/png", size, sha256}]}` with the host's handle and the PNG's SHA-256, so the bytes never enter the core; `{files: []}` when it could not render.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/ink`.
+ */
+export type CoreEffectInk = {
+  kind: "ink.render";
+  id: CoreEffectEffectId;
+  strokes?: unknown[][][];
+  text?: string;
+  width: number;
+  height: number;
+  scale: number;
+  background: string;
+} & (unknown | unknown);
 
 /**
  * A `realtime.v1` client frame for the host's socket: `view.subscribe`, `view.unsubscribe`, a collection hold (R40).

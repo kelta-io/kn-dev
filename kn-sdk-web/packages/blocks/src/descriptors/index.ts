@@ -38,6 +38,7 @@ import { routeLinkDescriptor } from './route-link.ts';
 import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
 import { sliderInputDescriptor } from './slider-input.ts';
+import { signatureInputDescriptor } from './signature-input.ts';
 import { statDescriptor } from './stat.ts';
 import { tagInputDescriptor } from './tag-input.ts';
 import { textInputDescriptor } from './text-input.ts';
@@ -83,6 +84,7 @@ export {
   scanInputDescriptor,
   searchBoxDescriptor,
   sliderInputDescriptor,
+  signatureInputDescriptor,
   statDescriptor,
   tagInputDescriptor,
   textInputDescriptor,
@@ -139,4 +141,5 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   sliderInputDescriptor,
   tagInputDescriptor,
   scanInputDescriptor,
+  signatureInputDescriptor,
 ];

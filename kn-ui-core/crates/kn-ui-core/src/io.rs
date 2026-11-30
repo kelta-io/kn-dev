@@ -352,6 +352,25 @@ impl Io {
         id
     }
 
+    /// An `ink.render` (p2/45 R3) of `request` (`strokes` or `text`, `width`, `height`, `scale`,
+    /// `background`), answered like a pick.
+    pub(crate) fn ink(
+        &mut self,
+        session: u64,
+        request: Map<String, Value>,
+        kind: PendingKind,
+    ) -> u64 {
+        let id = self.next_effect();
+        let mut effect = Map::from_iter([
+            ("kind".to_owned(), Value::from("ink.render")),
+            ("id".to_owned(), Value::from(effect_id(id))),
+        ]);
+        effect.extend(request);
+        self.effects.push(Value::Object(effect));
+        self.pending.insert(id, Pending { session, kind });
+        id
+    }
+
     /// Withdraws a pending effect: a `cancel` for a request or a confirm, nothing for a timer.
     pub(crate) fn cancel(&mut self, id: u64) {
         let Some(pending) = self.pending.remove(&id) else {

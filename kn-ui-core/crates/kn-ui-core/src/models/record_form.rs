@@ -338,6 +338,7 @@ pub(crate) fn answered(
                     visible_fields(&schema, env).into_iter().cloned().collect();
                 read_reference_targets(controller, io, node, &fields, &page);
             }
+            crate::models::signature::context_ready(controller, io, env, node);
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
         _ if step.starts_with(SEARCH_STEP) => search_answered(controller, io, node, step, reply),
