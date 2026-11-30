@@ -68,8 +68,8 @@ no logic module names a browser API.
 |---|---|
 | R1 | **`Scanner`** (optional): `scan({formats, prompt}) → {format, text} \| cancelled`, where `formats` is a subset of `qr`, `ean-13`, `ean-8`, `upc-a`, `upc-e`, `code-128`, `code-39`, `itf`, `data-matrix`, `pdf417`. A host that cannot scan does not offer it, and `available()` says so before any prompt. Web: the `BarcodeDetector` API over `getUserMedia` in a dialog, where both exist; otherwise unavailable (§5 Q1). Apple: VisionKit `DataScannerViewController`. Android: Google code scanner (ML Kit, no camera permission) or CameraX + ML Kit. |
 | R2 | **`Location`** (optional): `current({accuracy: coarse \| fine, timeoutMs}) → {latitude, longitude, accuracyMeters} \| denied \| unavailable \| timeout`. It asks the platform's permission at the call, never at page load, and gives up after `timeoutMs` (default 10 s; rule 8). Web: `navigator.geolocation`; Apple: Core Location; Android: Fused Location Provider. |
-| R3 | **`Ink`**: `render({strokes} \| {text}, {width, height, scale}) → PNG bytes`. Strokes are the pure model of R18; text is drawn in the platform's system font. Web: an `OffscreenCanvas` (or a detached canvas) and `convertToBlob`; Apple: `UIGraphicsImageRenderer`; Android: `Bitmap` + `Canvas`. |
-| R4 | **`Files.upload`** joins the `Files` port (ops/ui-portability R33): `upload({url, headers, bytes, timeoutMs}) → {status}` sends one `PUT` to a presigned upload link (p6/04 → Create). The link's origin must be one of `edge.connect-origins` on the web (p6/04 C16); the API client never sends to it, since it sends only to its own origin (ops/ui-portability R24). Native hosts use their HTTP stack. |
+| R3 | **`Ink`**: `render({strokes} \| {text}, {width, height, scale}) → PNG bytes`. Strokes are the pure model of R18; text is drawn in the platform's system font. Web: an `OffscreenCanvas` (or a detached canvas) and `convertToBlob`; Apple: `UIGraphicsImageRenderer`; Android: `Bitmap` + `Canvas`. *Built:* the core asks with the effect `ink.render` (`core-effect.v1` `$defs/ink`: strokes or text, the pad's points, a scale of at most 2, a hex background) and is answered like a pick, `{files: [{file, name, size, type, sha256}]}`, so no byte enters the core; a host offers it with the context capability `ink`. The web port is `@kn/ui-core` `src/host/ink.ts`, inside `src/host/**`, already a security path. |
+| R4 | **`Files.upload`** joins the `Files` port (ops/ui-portability R33): `upload({url, headers, bytes, timeoutMs}) → {status}` sends one `PUT` to a presigned upload link (p6/04 → Create). The link's origin must be one of `edge.connect-origins` on the web (p6/04 C16); the API client never sends to it, since it sends only to its own origin (ops/ui-portability R24). Native hosts use their HTTP stack. *Built:* the core's `upload` effect and the web host's `upload` (`@kn/ui-core` `src/host/`, p4/16 G7) already did this job; the signature reuses them unchanged, and `blocks/src/web/files.ts` is not added. |
 
 ### B. Value inputs (`kn.toggle-input`, `kn.slider-input`, `kn.tag-input`)
 
@@ -87,14 +87,14 @@ no logic module names a browser API.
 
 | # | Rule |
 |---|---|
-| R12 | `kn.signature-input` 1.0.0 captures a signature as an image file in kn-files, attached to a record (p6/04). Props: `label` (required), `consent` (text or `$message`: a statement shown above the pad, such as what the signer agrees to), `field` (optional: a `JSON` field of the record that receives the signature's reference, R16), `typed` (default `true`: offer "Type your name"), `record` (optional source; default the record in context). It works only on a stored record: in a create form, the pad shows after the first save (`kn.signature-input.save-first`). |
+| R12 | `kn.signature-input` 1.0.0 captures a signature as an image file in kn-files, attached to a record (p6/04). Props: `label` (required), `consent` (text or `$message`: a statement shown above the pad, such as what the signer agrees to), `field` (optional: a `JSON` field of the record that receives the signature's reference, R16), `typed` (default `true`: offer "Type your name"), `record` (optional `{collection, id}`, each bindable; default the nearest `kn.record-detail` or `kn.record-form`), `minInk` (0.01–2, default 0.15, R14). It works only on a stored record: in a create form, the pad shows after the first save (`kn.signature-input.save-first`). |
 | R13 | **Who may sign.** Signing needs what an attachment needs: update access to the record (p6/04 R2). Without it the control shows the current signature read-only, or nothing. A caller who can read the record sees the stored signature through the attachment's download link (p6/04 → Download). |
-| R14 | **Capture.** The pad records strokes into the pure stroke model (R18). **Clear** empties it. **Sign** is enabled when the model has at least `minInk` (default 0.15 of the pad's width in total stroke length) or, in typed mode, a name of 1–100 characters. Sign then: <ol><li>renders a PNG through `Ink.render` (R3) at 2× the pad's size, at most 1200 × 400 pixels, on a white background;</li><li>creates the attachment: `POST /{slug}/api/modules/kn-files/attachments` (p6/04 → Routes) with `collection`, `record`, `name` `signature-<node id>-<UTC timestamp>.png`, `size`, `declaredType` `image/png` and `sha256`;</li><li>sends the bytes with `Files.upload` (R4) to the returned link;</li><li>completes it: `POST /attachments/{id}/completions`.</li></ol> Each step has its own error copy; a failure keeps the strokes, so Sign can be retried. An attachment left `PENDING` by a failure is cleaned up by kn-files' own lifecycle (p6/04 → Lifecycle). |
+| R14 | **Capture.** The pad records strokes into the pure stroke model (R18). **Clear** empties it. **Sign** is enabled when the model has at least `minInk` (default 0.15 of the pad's width in total stroke length) or, in typed mode, a name of 1–100 characters. Sign then: <ol><li>renders a PNG through `Ink.render` (R3) at 2× the pad's size, at most 1200 × 400 pixels, on a white background;</li><li>creates the attachment: `POST /{slug}/modules/kn-files/attachments` (p6/04 → Routes: module routes are under `/{slug}/modules/`, not `/api/`; the manifest's `moduleRoutes` keys `attachments` and `completions` must be listed, or the pad does not show) with `collection`, `record`, `name` `signature-<node id>-<UTC timestamp>.png`, `size`, `declaredType` `image/png` and `sha256`;</li><li>sends the bytes with `Files.upload` (R4) to the returned link;</li><li>completes it: `POST /attachments/{id}/completions`.</li></ol> Each step has its own error copy; a failure keeps the strokes, so Sign can be retried. An attachment left `PENDING` by a failure is cleaned up by kn-files' own lifecycle (p6/04 → Lifecycle). |
 | R15 | **What proves the signature** is kn-files' own record: the attachment's `createdBy`, `storedAt` and `sha256`, and its audit events `files.attachment.created` and `.stored` (p6/04 → Events). The control writes no time or signer of its own, so nothing a client sends can claim them. The control shows "Signed by <name> on <date>" from the attachment. |
 | R16 | With `field`, after completion the control writes `{"attachment": <id>, "sha256": <hex>, "method": "drawn" \| "typed"}` to that field with one `PATCH` and the record's `If-Match` (p2/34): a `409` shows the conflict dialog and keeps the attachment, so a reload and a second write link it. Without `field`, the newest attachment named `signature-<node id>-*` on the record is the current signature (read through `GET /attachments?filter[collection]=…&filter[record]=…`). A new signature never deletes the old one: history stays in kn-files. |
 | R17 | **Accessibility:** a pointer pad cannot be used by everyone, so `typed` defaults to `true`. The pad is `role="img"` named by `label`, with Clear and Sign as ordinary buttons. Typed mode is a text field labelled "Type your full name" whose rendered image is shown as a preview. The consent text is the pad's accessible description. Pointer, touch and stylus all draw; scrolling is suppressed only inside the pad. |
-| R18 | **The stroke model** is a pure function set in `@kn/blocks/src/signature/model.ts`: points are normalized to 0–1 of the pad; `addPoint` drops points closer than 0.002 to the last; `inkLength` sums the segments; `simplify` keeps the shape within 0.001 (Ramer–Douglas–Peucker). Vectors: `kn-protocol/ui/conformance/signature/`. |
-| R19 | **Size classes:** compact uses the full width at a 3:1 aspect, and offers rotating to landscape where the host can; medium and expanded cap the pad at 600 × 200 points. Test ids: `kn-signature-input`, `kn-signature-pad`, `kn-signature-clear`, `kn-signature-sign`, `kn-signature-typed`, `kn-signature-current`. Renderers: **apple** PencilKit `PKCanvasView` with its strokes mapped to the model; **android** a Compose `Canvas` with `pointerInput`. |
+| R18 | **The stroke model** is a pure function set in the Rust core, `kn-ui-core/crates/kn-ui-core/src/models/signature.rs` (p2/46 R48: every model is the core's; this row first named `@kn/blocks/src/signature/model.ts`): points are normalized to 0–1 of the pad; `addPoint` drops points closer than 0.002 to the last; `inkLength` sums the segments; `simplify` keeps the shape within 0.001 (Ramer–Douglas–Peucker). Vectors: `kn-protocol/ui/conformance/signature/strokes.json`. The renderer thins a stroke in progress at 0.002 and sends it whole (`stroke {points, width, height}`, at most 1,000 points); the core re-checks, rounds to 1e-4, simplifies and keeps at most 100 strokes. |
+| R19 | **Size classes:** compact uses the full width at a 3:1 aspect, and offers rotating to landscape where the host can; medium and expanded cap the pad at 600 × 200 points. Test ids: `kn-signature-input`, `kn-signature-pad`, `kn-signature-clear`, `kn-signature-sign`, `kn-signature-typed`, `kn-signature-current` (built also: `kn-signature-name`, `kn-signature-view`, `kn-signature-error`, `kn-signature-status`). The web has no rotate offer: a browser cannot rotate on request, so compact is the full width at 3:1. Renderers: **apple** PencilKit `PKCanvasView` with its strokes mapped to the model; **android** a Compose `Canvas` with `pointerInput`. |
 
 ### D. `kn.image`
 
@@ -235,8 +235,9 @@ Design calls taken here, not questions:
 | R12–R16 | `controls-input.spec.ts › a drawn signature is stored in kn-files and linked in the field` | Kelta Next suite (Phase 6 stack with kn-files) |
 | R13 | `controls-input.spec.ts › a member without edit sees the signature read-only` | Kelta Next suite |
 | R14 | `SignatureInput.test.tsx › a failed upload keeps the strokes and Sign retries` | kn-sdk-web unit |
+| R3 | `ui-core/src/host/ink.test.ts` (the bounds, the drawing, a handle and digest, never bytes) | kn-sdk-web unit |
 | R17 | `controls-input.spec.ts › a typed signature signs with the keyboard only` | Kelta Next suite |
-| R18 | `blocks/src/signature/model.test.ts` against `conformance/signature/*.json` | kn-sdk-web unit |
+| R18 | `kn-ui-core` `models::signature::tests::the_stroke_vectors` against `conformance/signature/strokes.json`; the render fixtures `render/models/kn.signature-input{,.read-only,.failed-upload}.json` | Rust unit; core fixtures |
 | R20, R21, R22 | `controls-input.spec.ts › an image loads https only, falls back at the same size, and has its alt` | Kelta Next suite |
 | R23–R27 | `controls-input.spec.ts › a map without a tile provider shows the points list; choosing a point writes the selection` | Kelta Next suite |
 | R24 | `controls-input.spec.ts › ui.map.tile-url needs ui.map.attribution` | Kelta Next suite |
@@ -313,3 +314,29 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
 - `.claude/docs/stacks.md`: the signature cases need the Phase 6 overlays.
 
 **Phase index**: `specs/p2/README.md` slice table, row 45.
+
+## 10. What the build changed
+
+**Signature (R3, R4, R12–R19).**
+- **The model is in the core.** R18 named a TS model in `@kn/blocks`; p2/46 R48 puts every model in
+  the Rust core, so the stroke model, the context, the sign chain and the current signature are
+  `kn-ui-core` `models/signature.rs`, and the web renderer only draws the render model
+  (`render-models/kn.signature-input.v1`) and sends `stroke`, `clear`, `typed`, `name`, `sign`,
+  `view` and `reload`.
+- **Ink is an effect answered like a pick** (R3): the PNG stays in the host's file table and the core
+  gets a handle, its size and its SHA-256, so the existing `upload` effect sends it (R4 needed no new
+  code). The context capability `ink` gates the pad; the shell offers it.
+- **kn-files' path** is `/{slug}/modules/kn-files/…` (R14).
+- **Who signed.** kn-files' `createdBy` has no name: the control shows the caller's own
+  `displayName` when the signer is the caller, else reads `GET /api/users/{id}` (first and last
+  name, else the email), else shows "Signed on <date>".
+- **Retry.** A failure at any step keeps the strokes, and Sign runs the chain again from the render
+  under new idempotency keys. After a field `409`, Sign links the stored attachment again (no new
+  file); the conflict prompt is the detail's or form's own, or the control's when it reads its own
+  record.
+- **R13 on the web stack (open).** The core reads edit access from the manifest's `principal`,
+  and the served UI manifest has none, so the web core treats every collection as editable (as
+  `kn.record-detail`'s Edit does today) and kn-files' and the record's own `403`s are what refuse.
+  The read-only view is tested with a principal in the manifest; giving the web core the caller's
+  permissions is a shared follow-up, not this control's.
+- **Not built:** the compact rotate offer (R19, web only), and `blocks/src/web/files.ts` (R4).
