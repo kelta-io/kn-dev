@@ -310,7 +310,7 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await manual.press('Enter');
     await expect(page.getByTestId('view-node-list')).toContainText('South site');
     await expect(page.getByTestId('view-node-list')).not.toContainText('North site');
-    await expect(page.getByText('Scanned')).toBeVisible();
+    await expect(page.getByText('Scanned', { exact: true })).toBeVisible();
   });
 
   test('a wizard over a record form checks each step, keeps values on Back and submits', async ({ request, page }) => {
@@ -366,7 +366,7 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const seen = requests(page);
     await page.goto(path(key));
-    const detail = page.getByRole('region', { name: 'Site' });
+    const detail = page.getByRole('region', { name: 'Site', exact: true });
     await expect(detail).toContainText('Choose a site');
     // R38: no detail read while nothing is chosen.
     expect(seen.some(line => line.startsWith(`GET `) && /\/api\/[^/]+\/[0-9a-f-]{36}/.test(line))).toBe(false);

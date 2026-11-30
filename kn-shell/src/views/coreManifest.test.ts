@@ -8,8 +8,11 @@ const permissions = {
   fieldPermissions: {},
 };
 
+// The web host offers module direct actions and flow.launch (spec p3/12 C13, p6/06 C15).
+const adapters = { module: true, flow: ['flow.launch'] };
+
 describe('coreManifest', () => {
-  it("adds the caller's settings and permissions to a served manifest", () => {
+  it("adds the caller's settings, permissions and the host's adapters to a served manifest", () => {
     const served = {
       data: { type: 'ui-manifests', id: 'u', attributes: { version: 'v' }, relationships: {} },
       included: [],
@@ -21,6 +24,7 @@ describe('coreManifest', () => {
       version: 'v',
       settings: { 'ui.manifest.recheck-seconds': 30 },
       principal: { permissions },
+      adapters,
     });
     expect(made.included).toEqual([]);
   });
@@ -30,7 +34,8 @@ describe('coreManifest', () => {
       routes: [],
       settings: {},
       principal: { permissions },
+      adapters,
     });
-    expect(coreManifest(undefined, {}, permissions)).toEqual({ settings: {}, principal: { permissions } });
+    expect(coreManifest(undefined, {}, permissions)).toEqual({ settings: {}, principal: { permissions }, adapters });
   });
 });

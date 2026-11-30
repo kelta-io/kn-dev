@@ -134,7 +134,8 @@ function ConfirmPrompt({
  * settings as its `settings` member (the core reads `ui.manifest.recheck-seconds` there) and the
  * caller's `principal-permissions` as `principal.permissions` (what a block may offer: an edit, a
  * stage move, a record route). The server's manifest carries neither; the shell reads them from
- * `/api/me/settings` and `/api/me?include=permissions`.
+ * `/api/me/settings` and `/api/me?include=permissions`. Its `adapters` member is the host's:
+ * the web shell offers module direct actions and `flow.launch` (spec p3/12 C13, p6/06 C15).
  */
 export function coreManifest(
   document: unknown,
@@ -142,14 +143,18 @@ export function coreManifest(
   permissions: PrincipalPermissions,
 ): unknown {
   const principal = { permissions };
-  if (typeof document !== 'object' || document === null) return { settings, principal };
+  const host = { settings, principal, adapters: WEB_ADAPTERS };
+  if (typeof document !== 'object' || document === null) return host;
   const data = (document as { data?: unknown }).data;
   if (typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'ui-manifests') {
     const attributes = (data as { attributes?: Record<string, unknown> }).attributes ?? {};
-    return { ...document, data: { ...data, attributes: { ...attributes, settings, principal } } };
+    return { ...document, data: { ...data, attributes: { ...attributes, ...host } } };
   }
-  return { ...document, settings, principal };
+  return { ...document, ...host };
 }
+
+/** The adapters the web host registers with the core (kn-ui-core `controller.rs`, `invoke`). */
+const WEB_ADAPTERS = { module: true, flow: ['flow.launch'] } as const;
 
 /** Whether the browser has geolocation and the page's policy does not forbid it, where it says. */
 function geolocationOffered(): boolean {

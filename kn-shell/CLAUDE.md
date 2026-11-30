@@ -259,7 +259,9 @@ two intersect.
   `not-found` and `view-error` carry `open-safe-mode` (`refused`) when the manifest says
   `safeModeAvailable`. `$message` copy is the core's, from the catalog the provider sends as a
   `messages` input.
-- `invoke`'s `flow` and `module` adapters are the core's (kn-dev spec p2/46 R19). A setup row's
+- `invoke`'s `flow` and `module` adapters are the core's (kn-dev spec p2/46 R19); the host turns
+  them on with the manifest's `adapters` member (`coreManifest`: `module` and `flow.launch`), and
+  without it every `invoke` is `VIEW_ADAPTER_UNAVAILABLE`. A setup row's
   registry is `setupRegistry` (`src/pages/viewBlocks.ts`): each setup block loads lazily per key
   through the bundle loader; a key no bundle exposes is an unsupported node and loads nothing.
 - The setup chrome (`SetupHost.tsx`) opens `core.chrome.setup` as a setup session; the core
