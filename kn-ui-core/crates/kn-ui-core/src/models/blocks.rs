@@ -9,7 +9,7 @@ use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
     favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
-    record_list, record_page, row_actions, tree_block, upload_button,
+    record_list, record_page, row_actions, split_view, tree_block, upload_button, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -32,6 +32,9 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.data-table"
             | "kn.module-route-button"
             | "kn.chart"
+            // Spec p2/45: the wizard's submit run, the split view's `ui.layout.split` write.
+            | "kn.wizard"
+            | "kn.split-view"
     )
 }
 
@@ -58,6 +61,8 @@ pub(crate) fn block_model(
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        "kn.wizard" => wizard::model(controller, node, env),
+        "kn.split-view" => split_view::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
@@ -128,6 +133,7 @@ pub(crate) fn answered(
         "kn.module-route-button" => {
             module_route_button::answered(controller, io, env, node, step, reply);
         }
+        "kn.split-view" => split_view::answered(controller, io, node, step, reply),
         _ => {}
     }
 }
@@ -239,6 +245,8 @@ pub(crate) fn event(
         "kn.module-route-button" => {
             module_route_button::event(controller, io, env, node, props, name)
         }
+        "kn.wizard" => wizard::event(controller, io, env, node, name),
+        "kn.split-view" => split_view::event(controller, io, env, node, props, name, payload),
         "kn.chart" if name == "toggleSeries" => {
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
             {

@@ -1107,6 +1107,7 @@ pub(crate) fn model(
         &document,
         &permitted,
     );
+    with_selection(controller, props, &mut model["rows"]);
     if permitted.edit || permitted.delete {
         model["actionsLabel"] = text("blocks.list.actions");
     }
@@ -1159,6 +1160,20 @@ pub(crate) fn record_by_key(controller: &Controller, node: &str, payload: &Value
     records_of(controller, node)
         .into_iter()
         .find(|record| str_of(record, "id") == Some(key))
+}
+
+/// With `selectState` (spec p2/45 R38) a row is chosen, not followed: it has no link, and
+/// `selected` says whether its id is the entry's value.
+fn with_selection(controller: &Controller, props: &Map<String, Value>, rows: &mut Value) {
+    let Some(state) = props.get("selectState").and_then(Value::as_str) else {
+        return;
+    };
+    let chosen = controller.state_value(state);
+    for row in rows.as_array_mut().into_iter().flatten() {
+        let selected = chosen.is_some_and(|chosen| !chosen.is_null() && *chosen == row["key"]);
+        row["link"] = Value::Null;
+        row["selected"] = Value::Bool(selected);
+    }
 }
 
 pub(crate) fn first_page(controller: &mut Controller, io: &mut Io, node: &str) {
@@ -1291,6 +1306,16 @@ pub(crate) fn event(
             }
             controller.set_local(io, node, "page", Value::from(number));
             read(controller, io, env, node, props);
+        }
+        "open" if props.get("selectState").and_then(Value::as_str).is_some() => {
+            // Spec p2/45 R38: choosing a row writes its id instead of navigating.
+            if let (Some(record), Some(state)) = (
+                record_by_key(controller, node, payload),
+                props.get("selectState").and_then(Value::as_str),
+            ) && let Some(id) = record.get("id").cloned()
+            {
+                controller.write_state(io, state, id);
+            }
         }
         "open" => {
             let (Some(record), Some(route)) = (

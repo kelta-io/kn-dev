@@ -2140,7 +2140,7 @@ impl Controller {
             return;
         };
         let Some(action_id) = current.list.get(current.index).cloned() else {
-            self.finish(io, run);
+            self.finish(io, env, run, true);
             return;
         };
         let action = self.action(&action_id).cloned().unwrap_or(Value::Null);
@@ -2164,10 +2164,10 @@ impl Controller {
                 if current.index < current.list.len() {
                     self.step(io, env, run);
                 } else {
-                    self.finish(io, run);
+                    self.finish(io, env, run, true);
                 }
             }
-            StepOutcome::Stop => self.finish(io, run),
+            StepOutcome::Stop => self.finish(io, env, run, false),
             StepOutcome::Failed(failure) => {
                 let entry = FailureEntry {
                     failure,
@@ -2176,15 +2176,23 @@ impl Controller {
                 };
                 let node = current.node.clone();
                 self.failures.insert(node, entry);
-                self.finish(io, run);
+                self.finish(io, env, run, false);
             }
         }
     }
 
-    fn finish(&mut self, io: &mut Io, run: u64) {
+    /// The run ended: `ok` when every action of it was done.
+    fn finish(&mut self, io: &mut Io, env: &Env<'_>, run: u64, ok: bool) {
         if let Some(done) = self.runs.remove(&run) {
-            self.running.remove(&(done.node, done.event));
+            self.running
+                .remove(&(done.node.clone(), done.event.clone()));
             self.changed(io);
+            // Spec p2/45 R34: a wizard's submit ends in `done`, or back at the first refused step.
+            if self.node(&done.node).and_then(|node| str_of(node, "type"))
+                == Some(crate::models::wizard::KEY)
+            {
+                crate::models::wizard::finished(self, io, env, &done.node, &done.event, ok);
+            }
         }
     }
 
