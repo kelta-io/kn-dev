@@ -1,0 +1,2037 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [
+        "select"
+      ],
+      "key": "kn.map",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "maxLength": 64,
+            "pattern": "^[a-z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "height": {
+            "default": "md",
+            "enum": [
+              "sm",
+              "md",
+              "lg"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "default": [
+              "id"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "label": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "locate": {
+            "default": false,
+            "type": "boolean"
+          },
+          "location": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxPoints": {
+            "default": 500,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [
+      "location"
+    ],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.map with a tile provider (kn-dev spec p2/45 R23–R27, p2/46 R25): the list holds the valid points in row order, past maxPoints left out and rows with no location counted in the notes; the map waits for the viewport, then fits the points, loads the tiles under ui.map.tile-url (@2x at scale 2) and places the markers; pan and zoom move the view (zoom at most ui.map.max-zoom); select writes the state entry and centres; locate asks the device once, and a refusal shows its copy and moves nothing.",
+  "manifest": {
+    "messages": {
+      "blocks.value.geolocation": "{lat}, {lng}",
+      "kn.map.locate-denied": "Location access was refused",
+      "kn.map.locate-timeout": "Finding your location took too long",
+      "kn.map.locate-unavailable": "Your location is not available",
+      "kn.map.missing": {
+        "one": "{count} row has no location",
+        "other": "{count} rows have no location"
+      },
+      "kn.map.truncated": "Showing {shown} of {total} points",
+      "kn.map.unavailable": "The map could not load; the points are listed"
+    },
+    "settings": {
+      "ui.map.attribution": "© Example tiles",
+      "ui.map.max-zoom": 18,
+      "ui.map.tile-url": "https://tiles.example.test/{z}/{x}/{y}{scale}.png"
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/sites",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "50"
+              ],
+              [
+                "fields[sites]",
+                "name,where"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Sites",
+                          "role": "region",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "sites",
+                        "key": "kn.map",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending",
+                          "locate": {
+                            "message": null,
+                            "status": "idle"
+                          },
+                          "map": null,
+                          "notes": [],
+                          "points": [],
+                          "selected": null
+                        },
+                        "props": {
+                          "label": [
+                            "attributes",
+                            "name"
+                          ],
+                          "locate": true,
+                          "location": [
+                            "attributes",
+                            "where"
+                          ],
+                          "maxPoints": 2,
+                          "rows": [
+                            "data"
+                          ],
+                          "selectState": "picked",
+                          "source": "all",
+                          "title": "Sites"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-sites",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "5bf839db0b8d252d2e5d62fa4f6e784dd13272c9c52e8225db2e34627cecefb5",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "5bf839db0b8d252d2e5d62fa4f6e784dd13272c9c52e8225db2e34627cecefb5",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "sites",
+                      "kind": "component",
+                      "props": {
+                        "label": [
+                          "attributes",
+                          "name"
+                        ],
+                        "locate": true,
+                        "location": [
+                          "attributes",
+                          "where"
+                        ],
+                        "maxPoints": 2,
+                        "rows": [
+                          "data"
+                        ],
+                        "selectState": "picked",
+                        "source": "all",
+                        "title": "Sites"
+                      },
+                      "slots": {},
+                      "type": "kn.map"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "all": {
+                      "collection": "sites",
+                      "kind": "query",
+                      "pageSize": 50,
+                      "select": [
+                        "name",
+                        "where"
+                      ]
+                    }
+                  },
+                  "state": {
+                    "picked": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 64,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map",
+                "value": {
+                  "attribution": "© Example tiles",
+                  "canZoomIn": false,
+                  "canZoomOut": false,
+                  "clusters": [],
+                  "located": null,
+                  "markers": [],
+                  "tiles": [],
+                  "view": null
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/notes/-",
+                "value": "Showing 2 of 3 points"
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/notes/-",
+                "value": "1 row has no location"
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/points/-",
+                "value": {
+                  "coordinates": "52.1, 5.1",
+                  "key": "n",
+                  "label": "North site",
+                  "latitude": 52.1,
+                  "longitude": 5.1,
+                  "mapsUrl": null,
+                  "selected": false
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/points/-",
+                "value": {
+                  "coordinates": "48.8, 2.3",
+                  "key": "s",
+                  "label": "South site",
+                  "latitude": 48.8,
+                  "longitude": 2.3,
+                  "mapsUrl": null,
+                  "selected": false
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Sites",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "sites",
+                  "key": "kn.map",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "locate": {
+                      "message": null,
+                      "status": "idle"
+                    },
+                    "map": {
+                      "attribution": "© Example tiles",
+                      "canZoomIn": false,
+                      "canZoomOut": false,
+                      "clusters": [],
+                      "located": null,
+                      "markers": [],
+                      "tiles": [],
+                      "view": null
+                    },
+                    "notes": [
+                      "Showing 2 of 3 points",
+                      "1 row has no location"
+                    ],
+                    "points": [
+                      {
+                        "coordinates": "52.1, 5.1",
+                        "key": "n",
+                        "label": "North site",
+                        "latitude": 52.1,
+                        "longitude": 5.1,
+                        "mapsUrl": null,
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "48.8, 2.3",
+                        "key": "s",
+                        "label": "South site",
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "mapsUrl": null,
+                        "selected": false
+                      }
+                    ],
+                    "selected": null
+                  },
+                  "props": {
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "locate": true,
+                    "location": [
+                      "attributes",
+                      "where"
+                    ],
+                    "maxPoints": 2,
+                    "rows": [
+                      "data"
+                    ],
+                    "selectState": "picked",
+                    "source": "all",
+                    "title": "Sites"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-sites",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "5bf839db0b8d252d2e5d62fa4f6e784dd13272c9c52e8225db2e34627cecefb5",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "North site",
+                  "where": {
+                    "latitude": 52.1,
+                    "longitude": 5.1
+                  }
+                },
+                "id": "n",
+                "type": "sites"
+              },
+              {
+                "attributes": {
+                  "name": "South site",
+                  "where": {
+                    "latitude": 48.8,
+                    "longitude": 2.3
+                  }
+                },
+                "id": "s",
+                "type": "sites"
+              },
+              {
+                "attributes": {
+                  "name": "Nowhere",
+                  "where": null
+                },
+                "id": "x",
+                "type": "sites"
+              },
+              {
+                "attributes": {
+                  "name": "West site",
+                  "where": {
+                    "latitude": 51.5,
+                    "longitude": -0.1
+                  }
+                },
+                "id": "w",
+                "type": "sites"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "links": {}
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the rows: two points listed, one left out past maxPoints, one without a location"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/canZoomIn",
+                "value": true
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/canZoomOut",
+                "value": true
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/markers/-",
+                "value": {
+                  "key": "n",
+                  "label": "North site",
+                  "left": 351.86,
+                  "selected": false,
+                  "top": 85
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/markers/-",
+                "value": {
+                  "key": "s",
+                  "label": "South site",
+                  "left": 288.14,
+                  "selected": false,
+                  "top": 203
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/tiles/-",
+                "value": {
+                  "key": "5/15/10:-20.2",
+                  "left": -20.2,
+                  "src": "https://tiles.example.test/5/15/10@2x.png",
+                  "top": -57.24
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/tiles/-",
+                "value": {
+                  "key": "5/16/10:235.8",
+                  "left": 235.8,
+                  "src": "https://tiles.example.test/5/16/10@2x.png",
+                  "top": -57.24
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/tiles/-",
+                "value": {
+                  "key": "5/17/10:491.8",
+                  "left": 491.8,
+                  "src": "https://tiles.example.test/5/17/10@2x.png",
+                  "top": -57.24
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/tiles/-",
+                "value": {
+                  "key": "5/15/11:-20.2",
+                  "left": -20.2,
+                  "src": "https://tiles.example.test/5/15/11@2x.png",
+                  "top": 198.76
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/tiles/-",
+                "value": {
+                  "key": "5/16/11:235.8",
+                  "left": 235.8,
+                  "src": "https://tiles.example.test/5/16/11@2x.png",
+                  "top": 198.76
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/map/tiles/-",
+                "value": {
+                  "key": "5/17/11:491.8",
+                  "left": 491.8,
+                  "src": "https://tiles.example.test/5/17/11@2x.png",
+                  "top": 198.76
+                }
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/view",
+                "value": {
+                  "height": 288,
+                  "latitude": 50.478789,
+                  "longitude": 3.7,
+                  "width": 640,
+                  "zoom": 5
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Sites",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "sites",
+                  "key": "kn.map",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "locate": {
+                      "message": null,
+                      "status": "idle"
+                    },
+                    "map": {
+                      "attribution": "© Example tiles",
+                      "canZoomIn": true,
+                      "canZoomOut": true,
+                      "clusters": [],
+                      "located": null,
+                      "markers": [
+                        {
+                          "key": "n",
+                          "label": "North site",
+                          "left": 351.86,
+                          "selected": false,
+                          "top": 85
+                        },
+                        {
+                          "key": "s",
+                          "label": "South site",
+                          "left": 288.14,
+                          "selected": false,
+                          "top": 203
+                        }
+                      ],
+                      "tiles": [
+                        {
+                          "key": "5/15/10:-20.2",
+                          "left": -20.2,
+                          "src": "https://tiles.example.test/5/15/10@2x.png",
+                          "top": -57.24
+                        },
+                        {
+                          "key": "5/16/10:235.8",
+                          "left": 235.8,
+                          "src": "https://tiles.example.test/5/16/10@2x.png",
+                          "top": -57.24
+                        },
+                        {
+                          "key": "5/17/10:491.8",
+                          "left": 491.8,
+                          "src": "https://tiles.example.test/5/17/10@2x.png",
+                          "top": -57.24
+                        },
+                        {
+                          "key": "5/15/11:-20.2",
+                          "left": -20.2,
+                          "src": "https://tiles.example.test/5/15/11@2x.png",
+                          "top": 198.76
+                        },
+                        {
+                          "key": "5/16/11:235.8",
+                          "left": 235.8,
+                          "src": "https://tiles.example.test/5/16/11@2x.png",
+                          "top": 198.76
+                        },
+                        {
+                          "key": "5/17/11:491.8",
+                          "left": 491.8,
+                          "src": "https://tiles.example.test/5/17/11@2x.png",
+                          "top": 198.76
+                        }
+                      ],
+                      "view": {
+                        "height": 288,
+                        "latitude": 50.478789,
+                        "longitude": 3.7,
+                        "width": 640,
+                        "zoom": 5
+                      }
+                    },
+                    "notes": [
+                      "Showing 2 of 3 points",
+                      "1 row has no location"
+                    ],
+                    "points": [
+                      {
+                        "coordinates": "52.1, 5.1",
+                        "key": "n",
+                        "label": "North site",
+                        "latitude": 52.1,
+                        "longitude": 5.1,
+                        "mapsUrl": null,
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "48.8, 2.3",
+                        "key": "s",
+                        "label": "South site",
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "mapsUrl": null,
+                        "selected": false
+                      }
+                    ],
+                    "selected": null
+                  },
+                  "props": {
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "locate": true,
+                    "location": [
+                      "attributes",
+                      "where"
+                    ],
+                    "maxPoints": 2,
+                    "rows": [
+                      "data"
+                    ],
+                    "selectState": "picked",
+                    "source": "all",
+                    "title": "Sites"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-sites",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "5bf839db0b8d252d2e5d62fa4f6e784dd13272c9c52e8225db2e34627cecefb5",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "viewport",
+        "node": "sites",
+        "payload": {
+          "height": 288,
+          "scale": 2,
+          "width": 640
+        },
+        "session": "s1"
+      },
+      "note": "the viewport: fit, tiles and markers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers/0/left",
+                "value": 287.86
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers/1/left",
+                "value": 224.14
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/0/key",
+                "value": "5/15/10:-84.2"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/0/left",
+                "value": -84.2
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/1/key",
+                "value": "5/16/10:171.8"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/1/left",
+                "value": 171.8
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/2/key",
+                "value": "5/17/10:427.8"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/2/left",
+                "value": 427.8
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/3/key",
+                "value": "5/15/11:-84.2"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/3/left",
+                "value": -84.2
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/4/key",
+                "value": "5/16/11:171.8"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/4/left",
+                "value": 171.8
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/5/key",
+                "value": "5/17/11:427.8"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/5/left",
+                "value": 427.8
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/view/longitude",
+                "value": 6.5125
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "pan",
+        "node": "sites",
+        "payload": {
+          "dx": 64,
+          "dy": 0
+        },
+        "session": "s1"
+      },
+      "note": "pan right by 64 pixels"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers/0/left",
+                "value": 255.72
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers/0/top",
+                "value": 26
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers/1/left",
+                "value": 128.28
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers/1/top",
+                "value": 262
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles",
+                "value": [
+                  {
+                    "key": "6/31/21:-232.39",
+                    "left": -232.39,
+                    "src": "https://tiles.example.test/6/31/21@2x.png",
+                    "top": -2.48
+                  },
+                  {
+                    "key": "6/32/21:23.61",
+                    "left": 23.61,
+                    "src": "https://tiles.example.test/6/32/21@2x.png",
+                    "top": -2.48
+                  },
+                  {
+                    "key": "6/33/21:279.61",
+                    "left": 279.61,
+                    "src": "https://tiles.example.test/6/33/21@2x.png",
+                    "top": -2.48
+                  },
+                  {
+                    "key": "6/34/21:535.61",
+                    "left": 535.61,
+                    "src": "https://tiles.example.test/6/34/21@2x.png",
+                    "top": -2.48
+                  },
+                  {
+                    "key": "6/31/22:-232.39",
+                    "left": -232.39,
+                    "src": "https://tiles.example.test/6/31/22@2x.png",
+                    "top": 253.52
+                  },
+                  {
+                    "key": "6/32/22:23.61",
+                    "left": 23.61,
+                    "src": "https://tiles.example.test/6/32/22@2x.png",
+                    "top": 253.52
+                  },
+                  {
+                    "key": "6/33/22:279.61",
+                    "left": 279.61,
+                    "src": "https://tiles.example.test/6/33/22@2x.png",
+                    "top": 253.52
+                  },
+                  {
+                    "key": "6/34/22:535.61",
+                    "left": 535.61,
+                    "src": "https://tiles.example.test/6/34/22@2x.png",
+                    "top": 253.52
+                  }
+                ]
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/view/zoom",
+                "value": 6
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "zoom",
+        "node": "sites",
+        "payload": {
+          "by": 1
+        },
+        "session": "s1"
+      },
+      "note": "zoom in at the centre"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers",
+                "value": [
+                  {
+                    "key": "s",
+                    "label": "South site",
+                    "left": 320,
+                    "selected": true,
+                    "top": 144
+                  }
+                ]
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles",
+                "value": [
+                  {
+                    "key": "6/31/21:-40.68",
+                    "left": -40.68,
+                    "src": "https://tiles.example.test/6/31/21@2x.png",
+                    "top": -120.47
+                  },
+                  {
+                    "key": "6/32/21:215.32",
+                    "left": 215.32,
+                    "src": "https://tiles.example.test/6/32/21@2x.png",
+                    "top": -120.47
+                  },
+                  {
+                    "key": "6/33/21:471.32",
+                    "left": 471.32,
+                    "src": "https://tiles.example.test/6/33/21@2x.png",
+                    "top": -120.47
+                  },
+                  {
+                    "key": "6/31/22:-40.68",
+                    "left": -40.68,
+                    "src": "https://tiles.example.test/6/31/22@2x.png",
+                    "top": 135.53
+                  },
+                  {
+                    "key": "6/32/22:215.32",
+                    "left": 215.32,
+                    "src": "https://tiles.example.test/6/32/22@2x.png",
+                    "top": 135.53
+                  },
+                  {
+                    "key": "6/33/22:471.32",
+                    "left": 471.32,
+                    "src": "https://tiles.example.test/6/33/22@2x.png",
+                    "top": 135.53
+                  }
+                ]
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/view/latitude",
+                "value": 48.8
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/view/longitude",
+                "value": 2.3
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/points/1/selected",
+                "value": true
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/selected",
+                "value": "s"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Sites",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "sites",
+                  "key": "kn.map",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "locate": {
+                      "message": null,
+                      "status": "idle"
+                    },
+                    "map": {
+                      "attribution": "© Example tiles",
+                      "canZoomIn": true,
+                      "canZoomOut": true,
+                      "clusters": [],
+                      "located": null,
+                      "markers": [
+                        {
+                          "key": "s",
+                          "label": "South site",
+                          "left": 320,
+                          "selected": true,
+                          "top": 144
+                        }
+                      ],
+                      "tiles": [
+                        {
+                          "key": "6/31/21:-40.68",
+                          "left": -40.68,
+                          "src": "https://tiles.example.test/6/31/21@2x.png",
+                          "top": -120.47
+                        },
+                        {
+                          "key": "6/32/21:215.32",
+                          "left": 215.32,
+                          "src": "https://tiles.example.test/6/32/21@2x.png",
+                          "top": -120.47
+                        },
+                        {
+                          "key": "6/33/21:471.32",
+                          "left": 471.32,
+                          "src": "https://tiles.example.test/6/33/21@2x.png",
+                          "top": -120.47
+                        },
+                        {
+                          "key": "6/31/22:-40.68",
+                          "left": -40.68,
+                          "src": "https://tiles.example.test/6/31/22@2x.png",
+                          "top": 135.53
+                        },
+                        {
+                          "key": "6/32/22:215.32",
+                          "left": 215.32,
+                          "src": "https://tiles.example.test/6/32/22@2x.png",
+                          "top": 135.53
+                        },
+                        {
+                          "key": "6/33/22:471.32",
+                          "left": 471.32,
+                          "src": "https://tiles.example.test/6/33/22@2x.png",
+                          "top": 135.53
+                        }
+                      ],
+                      "view": {
+                        "height": 288,
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "width": 640,
+                        "zoom": 6
+                      }
+                    },
+                    "notes": [
+                      "Showing 2 of 3 points",
+                      "1 row has no location"
+                    ],
+                    "points": [
+                      {
+                        "coordinates": "52.1, 5.1",
+                        "key": "n",
+                        "label": "North site",
+                        "latitude": 52.1,
+                        "longitude": 5.1,
+                        "mapsUrl": null,
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "48.8, 2.3",
+                        "key": "s",
+                        "label": "South site",
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "mapsUrl": null,
+                        "selected": true
+                      }
+                    ],
+                    "selected": "s"
+                  },
+                  "props": {
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "locate": true,
+                    "location": [
+                      "attributes",
+                      "where"
+                    ],
+                    "maxPoints": 2,
+                    "rows": [
+                      "data"
+                    ],
+                    "selectState": "picked",
+                    "source": "all",
+                    "title": "Sites"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-sites",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "5bf839db0b8d252d2e5d62fa4f6e784dd13272c9c52e8225db2e34627cecefb5",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "select",
+        "node": "sites",
+        "payload": {
+          "key": "s"
+        },
+        "session": "s1"
+      },
+      "note": "choose South site: the state entry, centred"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accuracy": "fine",
+            "id": "e6",
+            "kind": "location.locate",
+            "timeoutMs": 10000
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/locate/status",
+                "value": "busy"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "locate",
+        "node": "sites",
+        "session": "s1"
+      },
+      "note": "locate: one device request"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/locate/message",
+                "value": "Location access was refused"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/locate/status",
+                "value": "denied"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "value": {
+            "refused": "denied"
+          }
+        }
+      },
+      "note": "refused: its copy, the view unmoved"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accuracy": "fine",
+            "id": "e7",
+            "kind": "location.locate",
+            "timeoutMs": 10000
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/locate/message",
+                "value": null
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/locate/status",
+                "value": "busy"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "locate",
+        "node": "sites",
+        "session": "s1"
+      },
+      "note": "locate again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/locate/status",
+                "value": "located"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/located",
+                "value": {
+                  "left": 320,
+                  "top": 144
+                }
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/markers",
+                "value": [
+                  {
+                    "key": "n",
+                    "label": "North site",
+                    "left": 370.06,
+                    "selected": false,
+                    "top": -8.07
+                  },
+                  {
+                    "key": "s",
+                    "label": "South site",
+                    "left": 242.63,
+                    "selected": true,
+                    "top": 227.93
+                  }
+                ]
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/0/key",
+                "value": "6/31/21:-118.04"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/0/left",
+                "value": -118.04
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/0/top",
+                "value": -36.55
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/1/key",
+                "value": "6/32/21:137.96"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/1/left",
+                "value": 137.96
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/1/top",
+                "value": -36.55
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/2/key",
+                "value": "6/33/21:393.96"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/2/left",
+                "value": 393.96
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/2/top",
+                "value": -36.55
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/3/key",
+                "value": "6/31/22:-118.04"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/3/left",
+                "value": -118.04
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/3/top",
+                "value": 219.45
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/4/key",
+                "value": "6/32/22:137.96"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/4/left",
+                "value": 137.96
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/4/top",
+                "value": 219.45
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/5/key",
+                "value": "6/33/22:393.96"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/5/left",
+                "value": 393.96
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/tiles/5/top",
+                "value": 219.45
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/view/latitude",
+                "value": 50
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map/view/longitude",
+                "value": 4
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Sites",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "sites",
+                  "key": "kn.map",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "locate": {
+                      "message": null,
+                      "status": "located"
+                    },
+                    "map": {
+                      "attribution": "© Example tiles",
+                      "canZoomIn": true,
+                      "canZoomOut": true,
+                      "clusters": [],
+                      "located": {
+                        "left": 320,
+                        "top": 144
+                      },
+                      "markers": [
+                        {
+                          "key": "n",
+                          "label": "North site",
+                          "left": 370.06,
+                          "selected": false,
+                          "top": -8.07
+                        },
+                        {
+                          "key": "s",
+                          "label": "South site",
+                          "left": 242.63,
+                          "selected": true,
+                          "top": 227.93
+                        }
+                      ],
+                      "tiles": [
+                        {
+                          "key": "6/31/21:-118.04",
+                          "left": -118.04,
+                          "src": "https://tiles.example.test/6/31/21@2x.png",
+                          "top": -36.55
+                        },
+                        {
+                          "key": "6/32/21:137.96",
+                          "left": 137.96,
+                          "src": "https://tiles.example.test/6/32/21@2x.png",
+                          "top": -36.55
+                        },
+                        {
+                          "key": "6/33/21:393.96",
+                          "left": 393.96,
+                          "src": "https://tiles.example.test/6/33/21@2x.png",
+                          "top": -36.55
+                        },
+                        {
+                          "key": "6/31/22:-118.04",
+                          "left": -118.04,
+                          "src": "https://tiles.example.test/6/31/22@2x.png",
+                          "top": 219.45
+                        },
+                        {
+                          "key": "6/32/22:137.96",
+                          "left": 137.96,
+                          "src": "https://tiles.example.test/6/32/22@2x.png",
+                          "top": 219.45
+                        },
+                        {
+                          "key": "6/33/22:393.96",
+                          "left": 393.96,
+                          "src": "https://tiles.example.test/6/33/22@2x.png",
+                          "top": 219.45
+                        }
+                      ],
+                      "view": {
+                        "height": 288,
+                        "latitude": 50,
+                        "longitude": 4,
+                        "width": 640,
+                        "zoom": 6
+                      }
+                    },
+                    "notes": [
+                      "Showing 2 of 3 points",
+                      "1 row has no location"
+                    ],
+                    "points": [
+                      {
+                        "coordinates": "52.1, 5.1",
+                        "key": "n",
+                        "label": "North site",
+                        "latitude": 52.1,
+                        "longitude": 5.1,
+                        "mapsUrl": null,
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "48.8, 2.3",
+                        "key": "s",
+                        "label": "South site",
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "mapsUrl": null,
+                        "selected": true
+                      }
+                    ],
+                    "selected": "s"
+                  },
+                  "props": {
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "locate": true,
+                    "location": [
+                      "attributes",
+                      "where"
+                    ],
+                    "maxPoints": 2,
+                    "rows": [
+                      "data"
+                    ],
+                    "selectState": "picked",
+                    "source": "all",
+                    "title": "Sites"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-sites",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "5bf839db0b8d252d2e5d62fa4f6e784dd13272c9c52e8225db2e34627cecefb5",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "value": {
+            "accuracyMeters": 20,
+            "latitude": 50.0,
+            "longitude": 4.0
+          }
+        }
+      },
+      "note": "located: centred on the device"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/map",
+                "value": null
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/notes/-",
+                "value": "The map could not load; the points are listed"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/points/0/mapsUrl",
+                "value": "https://www.openstreetmap.org/?mlat=52.1&mlon=5.1#map=16/52.1/5.1"
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/points/1/mapsUrl",
+                "value": "https://www.openstreetmap.org/?mlat=48.8&mlon=2.3#map=16/48.8/2.3"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Sites",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "sites",
+                  "key": "kn.map",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "locate": {
+                      "message": null,
+                      "status": "located"
+                    },
+                    "map": null,
+                    "notes": [
+                      "Showing 2 of 3 points",
+                      "1 row has no location",
+                      "The map could not load; the points are listed"
+                    ],
+                    "points": [
+                      {
+                        "coordinates": "52.1, 5.1",
+                        "key": "n",
+                        "label": "North site",
+                        "latitude": 52.1,
+                        "longitude": 5.1,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=52.1&mlon=5.1#map=16/52.1/5.1",
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "48.8, 2.3",
+                        "key": "s",
+                        "label": "South site",
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=48.8&mlon=2.3#map=16/48.8/2.3",
+                        "selected": true
+                      }
+                    ],
+                    "selected": "s"
+                  },
+                  "props": {
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "locate": true,
+                    "location": [
+                      "attributes",
+                      "where"
+                    ],
+                    "maxPoints": 2,
+                    "rows": [
+                      "data"
+                    ],
+                    "selectState": "picked",
+                    "source": "all",
+                    "title": "Sites"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-sites",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "5bf839db0b8d252d2e5d62fa4f6e784dd13272c9c52e8225db2e34627cecefb5",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "tilesFailed",
+        "node": "sites",
+        "session": "s1"
+      },
+      "note": "every tile failed: the list alone, with its note"
+    }
+  ]
+}

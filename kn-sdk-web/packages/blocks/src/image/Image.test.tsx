@@ -44,7 +44,12 @@ function files(contentType: string) {
 async function mount(props: Record<string, unknown>, contentType = 'image/png') {
   const definition = { nodes: [component('photo', 'kn.image', props)] };
   const modules = moduleHttp(definition, files(contentType));
-  const view = await renderCoreView({ definition, manifest: MANIFEST, registry: registry(), host: { http: modules.http } });
+  const view = await renderCoreView({
+    definition,
+    manifest: MANIFEST,
+    registry: registry(),
+    host: { http: modules.http },
+  });
   return { ...view, calls: modules.calls };
 }
 

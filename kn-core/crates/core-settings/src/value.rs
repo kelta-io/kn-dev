@@ -1077,15 +1077,27 @@ mod tests {
             Value::Null,
         );
         let none = view(vec![attribution.clone(), tiles.clone()], vec![]);
-        assert_eq!(codes(&tiles, json!("https://t.test/{z}/{x}/{y}.png"), &none), ["required"]);
+        assert_eq!(
+            codes(&tiles, json!("https://t.test/{z}/{x}/{y}.png"), &none),
+            ["required"]
+        );
         assert!(codes(&tiles, Value::Null, &none).is_empty(), "unsetting is free");
         let blank = view(
             vec![attribution.clone(), tiles.clone()],
             vec![("ui.map.attribution", json!("  "))],
         );
-        assert_eq!(codes(&tiles, json!("https://t.test/{z}/{x}/{y}.png"), &blank), ["required"]);
-        let set = view(vec![attribution, tiles.clone()], vec![("ui.map.attribution", json!("© T"))]);
-        for ok in ["https://t.test/{z}/{x}/{y}.png", "https://t.test/{style}/{z}/{x}/{y}{scale}?k={token}"] {
+        assert_eq!(
+            codes(&tiles, json!("https://t.test/{z}/{x}/{y}.png"), &blank),
+            ["required"]
+        );
+        let set = view(
+            vec![attribution, tiles.clone()],
+            vec![("ui.map.attribution", json!("© T"))],
+        );
+        for ok in [
+            "https://t.test/{z}/{x}/{y}.png",
+            "https://t.test/{style}/{z}/{x}/{y}{scale}?k={token}",
+        ] {
             assert!(codes(&tiles, json!(ok), &set).is_empty(), "{ok}");
         }
         for bad in [

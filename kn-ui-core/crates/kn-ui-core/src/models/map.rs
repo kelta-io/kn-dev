@@ -236,10 +236,13 @@ pub(crate) fn tiles_for(view: &View) -> Vec<Tile> {
     tiles
 }
 
+/// A point placed in the area: its index, left and top.
+type Placed = (usize, f64, f64);
+
 /// The points in view, as markers (index, left, top) and, above [`CLUSTER_ABOVE`] of them, grid
 /// clusters of [`CLUSTER_CELL`] pixels (R25): a cell with one point keeps its marker. Markers keep
 /// the points' order; clusters follow their first member.
-pub(crate) fn layout(view: &View, points: &[Point]) -> (Vec<(usize, f64, f64)>, Vec<Cluster>) {
+pub(crate) fn layout(view: &View, points: &[Point]) -> (Vec<Placed>, Vec<Cluster>) {
     let mut shown = Vec::new();
     for (index, point) in points.iter().enumerate() {
         let (left, top) = screen(view, point.latitude, point.longitude);
@@ -256,7 +259,7 @@ pub(crate) fn layout(view: &View, points: &[Point]) -> (Vec<(usize, f64, f64)>, 
             .collect();
         return (markers, Vec::new());
     }
-    let mut cells: Vec<((i64, i64), Vec<(usize, f64, f64)>)> = Vec::new();
+    let mut cells: Vec<((i64, i64), Vec<Placed>)> = Vec::new();
     let mut at: std::collections::HashMap<(i64, i64), usize> = std::collections::HashMap::new();
     for (index, left, top) in shown {
         // Cells of a view at most MAX_SIDE wide: small integers.
@@ -1003,10 +1006,9 @@ pub(crate) fn device_answered(
         return;
     };
     let Some((latitude, longitude)) = location_of(Some(value)) else {
-        let status = match str_of(value, "refused") {
-            Some(refused @ ("denied" | "timeout")) => refused,
-            _ => "unavailable",
-        };
+        let status = str_of(value, "refused")
+            .filter(|refused| matches!(*refused, "denied" | "timeout"))
+            .unwrap_or("unavailable");
         controller.set_local(
             io,
             node,

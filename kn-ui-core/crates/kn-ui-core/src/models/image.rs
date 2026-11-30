@@ -219,7 +219,8 @@ pub(crate) fn answered(
                 .and_then(|attributes| attributes.get("expiresAt"))
                 .and_then(instant_of);
             if let (Some(now), Some(expires)) = (now, expires) {
-                let wait = (expires.as_millisecond() - now.as_millisecond()).clamp(MIN_EXPIRY_MS, MAX_EXPIRY_MS);
+                let wait = (expires.as_millisecond() - now.as_millisecond())
+                    .clamp(MIN_EXPIRY_MS, MAX_EXPIRY_MS);
                 controller.block_timer(io, node, "expiry", u64::try_from(wait).unwrap_or(0));
             }
         }

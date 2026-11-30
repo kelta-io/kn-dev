@@ -90,7 +90,9 @@ describe('kn.map (view)', () => {
       expect((element as HTMLElement).tabIndex).toBe(-1);
     }
     expect(screen.getAllByTestId('kn-map-marker').map((marker) => marker.dataset.key)).toEqual(['n', 's']);
-    expect(area.querySelector('img')?.getAttribute('src')).toMatch(/^https:\/\/tiles\.example\.test\/\d+\/\d+\/\d+\.png$/);
+    expect(area.querySelector('img')?.getAttribute('src')).toMatch(
+      /^https:\/\/tiles\.example\.test\/\d+\/\d+\/\d+\.png$/,
+    );
     expect(screen.getByTestId('kn-map-attribution').textContent).toBe('© Example tiles');
     expect(listButtons()).toEqual(['North site', 'South site']);
     expect(screen.getByTestId('kn-map-caption').textContent).toContain('1 row has no location');

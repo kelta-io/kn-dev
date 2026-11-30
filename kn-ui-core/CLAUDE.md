@@ -62,6 +62,16 @@ in the settle loop until quiet.
   `action {key}` of a record action its model lists: the host runs its own dialog with the
   record as read; it has no answer (a write reaches the page through realtime). In a preview it
   is `inert` instead.
+- **Device effects** (kn-dev spec p2/45 R2): a block asks a device port through
+  `Controller::block_device` (`io::PendingKind::Device`), offered only when `Env::capable`
+  finds the port in the context's `capabilities`; the answer is `{value}`, back to the block's
+  `device_answered`. `kn.map`'s `locate` is `location.locate {accuracy, timeoutMs}`.
+- **Media models** (p2/45): `models/image.rs` (`kn.image`: an `https` URL through
+  `egress::image_url`, or a kn-files attachment read and its download link, marked `expired` at
+  `expiresAt` and asked again on the next `show`) and `models/map.rs` (`kn.map`: Web Mercator,
+  `fit_bounds`, `tiles_for`, grid clusters above 50 points, the view as node state fed by the
+  `viewport`, `pan` and `zoom` events; vectors `ui/conformance/map/`, `KN_WRITE_MAP_VECTORS=1`
+  records their `expected`).
 
 ## Fixtures and tests
 
@@ -79,7 +89,8 @@ in the settle loop until quiet.
 - `tests/fuzz_handle.rs` (R62): every fixture replayed with seeded mutations of one input; the
   core must not panic. 40 rounds per push; nightly runs the `#[ignore]`d 2,000
   (`KN_FUZZ_ROUNDS`). A failure names the fixture and the seed.
-- `benches/core.rs` (R57, R58): five cases at the spec's sizes, thresholds enforced, nightly
+- `benches/core.rs` (R57, R58; p2/45 R45's `map_points`, 2,000 points in 16 ms): six cases at
+  the spec's sizes, thresholds enforced, nightly
   (`UI core benches`); timings in `reports/p2-46-ui-core-performance.md`. Every projection of a
   table draws all its rows, so keep the per-row work (cells, row actions) cheap.
 - `scripts/ui_core_deps.py` (kn-dev root, R2): `cargo tree -e normal` of `kn-ui-core` and
