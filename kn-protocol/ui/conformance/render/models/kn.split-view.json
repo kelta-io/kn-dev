@@ -1,0 +1,959 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.split-view",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "detailLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "emptyTitle": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "primaryLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "ratio": {
+            "default": 0.35,
+            "maximum": 0.6,
+            "minimum": 0.2,
+            "type": "number"
+          },
+          "resizable": {
+            "default": true,
+            "type": "boolean"
+          },
+          "selectionState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "selectionState"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "detail"
+        },
+        {
+          "multiple": true,
+          "name": "primary"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.stat",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "compare": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "compareLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "delta": {
+            "default": "percent",
+            "enum": [
+              "percent",
+              "absolute"
+            ],
+            "type": "string"
+          },
+          "format": {
+            "additionalProperties": false,
+            "properties": {
+              "currency": {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "digits": {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "duration",
+                  "bytes",
+                  "currency",
+                  "datetime",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "enum": [
+                  "ms",
+                  "s",
+                  "min",
+                  "h"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "goodDirection": {
+            "default": "up",
+            "enum": [
+              "up",
+              "down",
+              "none"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "value": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple",
+        "watch"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.split-view 1.0.0 (kn-dev spec p2/45 R37–R40, p2/46 R25): with nothing chosen the detail slot is not mounted (left); with a selection it is (right). The primary percent is the stored ui.layout.split entry (right: 50 from the manifest over its ratio 0.3), else the ratio prop, else 35. A divider key moves it by 5 and writes the setting by read-modify-write (the other entry kept); Enter collapses and restores without a write; back writes null to the selection.",
+  "manifest": {
+    "settings": {
+      "ui.layout.split": {
+        "acme.page/right": 0.5
+      }
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "left",
+                        "key": "kn.split-view",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "compact": {
+                            "pane": "primary"
+                          },
+                          "expanded": {
+                            "ratio": 0.35,
+                            "resizable": true
+                          },
+                          "max": 60,
+                          "medium": {
+                            "ratio": 0.4,
+                            "resizable": false
+                          },
+                          "min": 20,
+                          "percent": 35,
+                          "selected": false
+                        },
+                        "props": {
+                          "detailLabel": "Item",
+                          "primaryLabel": "Items",
+                          "selectionState": "pick"
+                        },
+                        "slots": {
+                          "detail": [],
+                          "primary": [
+                            {
+                              "a11y": {
+                                "label": "Count",
+                                "role": "region",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "p1",
+                              "key": "kn.stat",
+                              "kind": "component",
+                              "model": {
+                                "compare": "none",
+                                "delta": null,
+                                "value": {
+                                  "raw": 3,
+                                  "readable": true,
+                                  "text": "⟦number:3|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "label": "Count",
+                                "value": 3
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-p1",
+                              "version": "1.2.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-left",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "right",
+                        "key": "kn.split-view",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "compact": {
+                            "pane": "detail"
+                          },
+                          "expanded": {
+                            "ratio": 0.5,
+                            "resizable": true
+                          },
+                          "max": 60,
+                          "medium": {
+                            "ratio": 0.4,
+                            "resizable": false
+                          },
+                          "min": 20,
+                          "percent": 50,
+                          "selected": true
+                        },
+                        "props": {
+                          "ratio": 0.3,
+                          "selectionState": "chosen"
+                        },
+                        "slots": {
+                          "detail": [
+                            {
+                              "a11y": {
+                                "label": "Chosen",
+                                "role": "region",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "d2",
+                              "key": "kn.stat",
+                              "kind": "component",
+                              "model": {
+                                "compare": "none",
+                                "delta": null,
+                                "value": {
+                                  "raw": "a1",
+                                  "readable": false,
+                                  "text": "—"
+                                }
+                              },
+                              "props": {
+                                "label": "Chosen",
+                                "value": "a1"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-d2",
+                              "version": "1.2.0"
+                            }
+                          ],
+                          "primary": [
+                            {
+                              "a11y": {
+                                "label": "Count",
+                                "role": "region",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "p2",
+                              "key": "kn.stat",
+                              "kind": "component",
+                              "model": {
+                                "compare": "none",
+                                "delta": null,
+                                "value": {
+                                  "raw": 4,
+                                  "readable": true,
+                                  "text": "⟦number:4|digits=3⟧"
+                                }
+                              },
+                              "props": {
+                                "label": "Count",
+                                "value": 4
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-p2",
+                              "version": "1.2.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-right",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "cd424e16a101f31e6b5e117bc76888efbadf9d03e31b3b0dd3f481cf41041053",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "cd424e16a101f31e6b5e117bc76888efbadf9d03e31b3b0dd3f481cf41041053",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "left",
+                      "kind": "component",
+                      "props": {
+                        "detailLabel": "Item",
+                        "primaryLabel": "Items",
+                        "selectionState": "pick"
+                      },
+                      "slots": {
+                        "detail": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "d1",
+                            "kind": "component",
+                            "props": {
+                              "label": "Chosen",
+                              "value": {
+                                "$state": "pick"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.stat"
+                          }
+                        ],
+                        "primary": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "p1",
+                            "kind": "component",
+                            "props": {
+                              "label": "Count",
+                              "value": 3
+                            },
+                            "slots": {},
+                            "type": "kn.stat"
+                          }
+                        ]
+                      },
+                      "type": "kn.split-view"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "right",
+                      "kind": "component",
+                      "props": {
+                        "ratio": 0.3,
+                        "selectionState": "chosen"
+                      },
+                      "slots": {
+                        "detail": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "d2",
+                            "kind": "component",
+                            "props": {
+                              "label": "Chosen",
+                              "value": {
+                                "$state": "chosen"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.stat"
+                          }
+                        ],
+                        "primary": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "p2",
+                            "kind": "component",
+                            "props": {
+                              "label": "Count",
+                              "value": 4
+                            },
+                            "slots": {},
+                            "type": "kn.stat"
+                          }
+                        ]
+                      },
+                      "type": "kn.split-view"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {
+                    "chosen": {
+                      "default": "a1",
+                      "schema": {
+                        "maxLength": 100,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "pick": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 100,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/setting-values",
+            "query": [
+              [
+                "filter[key]",
+                "ui.layout.split"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "left",
+                "op": "replace",
+                "path": "/model/expanded/ratio",
+                "value": 0.4
+              },
+              {
+                "id": "left",
+                "op": "replace",
+                "path": "/model/percent",
+                "value": 40
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "divider",
+        "node": "left",
+        "payload": {
+          "key": "ArrowRight"
+        },
+        "session": "s1"
+      },
+      "note": "ArrowRight: 35 → 40, the row is read first"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "value": {
+                    "acme.page/left": 0.4,
+                    "other/x": 0.5
+                  }
+                },
+                "id": "ui.layout.split",
+                "type": "setting-values"
+              }
+            },
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/me/setting-values/ui.layout.split",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "key": "ui.layout.split",
+                  "value": {
+                    "other/x": 0.5
+                  }
+                },
+                "id": "ui.layout.split",
+                "type": "setting-values"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the row: the PATCH keeps the other entry"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "key": "ui.layout.split",
+                "value": {
+                  "acme.page/left": 0.4,
+                  "other/x": 0.5
+                }
+              },
+              "id": "ui.layout.split",
+              "type": "setting-values"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the PATCH answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "right",
+                "op": "replace",
+                "path": "/model/collapsed",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "divider",
+        "node": "right",
+        "payload": {
+          "key": "Enter"
+        },
+        "session": "s1"
+      },
+      "note": "Enter collapses the primary; nothing is stored"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "right",
+                "op": "replace",
+                "path": "/model/collapsed",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "divider",
+        "node": "right",
+        "payload": {
+          "key": "Enter"
+        },
+        "session": "s1"
+      },
+      "note": "Enter restores it"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/setting-values",
+            "query": [
+              [
+                "filter[key]",
+                "ui.layout.split"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "right",
+                "op": "replace",
+                "path": "/model/expanded/ratio",
+                "value": 0.2
+              },
+              {
+                "id": "right",
+                "op": "replace",
+                "path": "/model/percent",
+                "value": 20
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "divider",
+        "node": "right",
+        "payload": {
+          "key": "Home"
+        },
+        "session": "s1"
+      },
+      "note": "Home: the least percent, stored"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "right",
+                "op": "replace",
+                "path": "/model/compact/pane",
+                "value": "primary"
+              },
+              {
+                "id": "right",
+                "op": "replace",
+                "path": "/model/selected",
+                "value": false
+              },
+              {
+                "id": "d2",
+                "op": "remove"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "back",
+        "node": "right",
+        "session": "s1"
+      },
+      "note": "back clears the selection: the detail is not mounted"
+    }
+  ]
+}

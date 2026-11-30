@@ -8,8 +8,9 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    favorites, layout, menu_tree, module_route_button, record_detail, record_form, record_input,
-    record_list, record_page, row_actions, stage_path, timeline, tree_block, upload_button,
+    favorites, image, layout, map, menu_tree, module_route_button, record_detail, record_form,
+    record_input, record_list, record_page, row_actions, signature, split_view, stage_path,
+    timeline, tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -32,6 +33,13 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.data-table"
             | "kn.module-route-button"
             | "kn.chart"
+            | signature::KEY
+            // kn-dev spec p2/45: an attachment's links, the map's view and its location.
+            | image::KEY
+            | map::KEY
+            // Spec p2/45: the wizard's submit run, the split view's `ui.layout.split` write.
+            | "kn.wizard"
+            | "kn.split-view"
             | "kn.tabs"
             | "kn.tab"
             | "kn.accordion"
@@ -40,7 +48,7 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.card"
             | "kn.stage-path"
             | "kn.timeline"
-    )
+    ) || value_input::KEYS.contains(&key)
 }
 
 /// The block's model members.
@@ -66,6 +74,14 @@ pub(crate) fn block_model(
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        key if value_input::KEYS.contains(&key) => {
+            value_input::model(controller, node, key, props, env)
+        }
+        signature::KEY => signature::model(controller, node, props, env),
+        image::KEY => image::model(controller, node, props, env),
+        map::KEY => map::model(controller, node, props, env),
+        "kn.wizard" => wizard::model(controller, node, env),
+        "kn.split-view" => split_view::model(controller, node, props, env),
         "kn.stage-path" => stage_path::model(controller, node, props, env),
         "kn.timeline" => timeline::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
@@ -86,6 +102,7 @@ pub(crate) fn restarts(key: &str) -> bool {
             | "kn.related-list"
             | "kn.record-form"
             | "kn.record-input"
+            | image::KEY
             | "kn.stage-path"
     )
 }
@@ -108,6 +125,10 @@ pub(crate) fn start(
         "kn.related-list" => record_page::related_start(controller, io, env, node, props),
         "kn.record-form" => record_form::start(controller, io, env, node, props),
         "kn.record-input" => record_input::start(controller, io, node, props),
+        key if value_input::KEYS.contains(&key) => {
+            value_input::start(controller, io, env, node, key, props);
+        }
+        signature::KEY => signature::start(controller, io, env, node, props),
         "kn.stage-path" => stage_path::start(controller, io, env, node, props),
         _ => {}
     }
@@ -140,6 +161,12 @@ pub(crate) fn answered(
         "kn.module-route-button" => {
             module_route_button::answered(controller, io, env, node, step, reply);
         }
+        key if value_input::KEYS.contains(&key) => {
+            value_input::answered(controller, io, node, key, step, reply);
+        }
+        signature::KEY => signature::answered(controller, io, env, node, step, reply),
+        image::KEY => image::answered(controller, io, env, node, step, reply),
+        "kn.split-view" => split_view::answered(controller, io, node, step, reply),
         "kn.stage-path" => stage_path::answered(controller, io, env, node, step, reply),
         _ => layout::answered(controller, io, env, node, key, step, reply),
     }
@@ -198,6 +225,10 @@ pub(crate) fn fired(
     match key {
         "kn.tree" => tree_block::fired(controller, io, env, node, step),
         "kn.record-list" => record_list::fired(controller, io, env, node, step),
+        key if value_input::KEYS.contains(&key) => {
+            value_input::fired(controller, io, env, node, key, step)
+        }
+        image::KEY => image::fired(controller, io, node, step),
         _ => {}
     }
 }
@@ -214,6 +245,26 @@ pub(crate) fn picked(
 ) {
     if key == "kn.upload-button" && step == "pick" {
         upload_button::picked(controller, io, env, node, files);
+    }
+    if key == signature::KEY && step == "ink" {
+        signature::rendered(controller, io, env, node, files);
+    }
+}
+
+/// A block's device port answer (`scanner.scan`, kn-dev spec p2/45 R1).
+pub(crate) fn device(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+    value: &Value,
+) {
+    if key == map::KEY {
+        map::device_answered(controller, io, env, node, step, value);
+    } else {
+        value_input::device(controller, io, env, node, key, step, value);
     }
 }
 
@@ -253,6 +304,14 @@ pub(crate) fn event(
         "kn.module-route-button" => {
             module_route_button::event(controller, io, env, node, props, name)
         }
+        key if value_input::KEYS.contains(&key) => {
+            value_input::event(controller, io, env, node, key, props, name, payload)
+        }
+        signature::KEY => signature::event(controller, io, env, node, props, name, payload),
+        image::KEY => image::event(controller, io, env, node, props, name),
+        map::KEY => map::event(controller, io, env, node, props, name, payload),
+        "kn.wizard" => wizard::event(controller, io, env, node, name),
+        "kn.split-view" => split_view::event(controller, io, env, node, props, name, payload),
         "kn.chart" if name == "toggleSeries" => {
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
             {

@@ -3,7 +3,7 @@
 import type { ViewDefinition, ViewDefinitionComponentNode, ViewDefinitionNode } from '@kn/sdk';
 import { describe, expect, it } from 'vitest';
 import { createFakeServer, errorResponse } from '../testing/fakeServer.ts';
-import { applyViewUpgrade, previewViewUpgrade, type ViewUpgrader } from './upgrade.ts';
+import { applyViewUpgrade, PACKAGED_UPGRADERS, previewViewUpgrade, type ViewUpgrader } from './upgrade.ts';
 import { deepFreeze } from './values.ts';
 
 const upgrader: ViewUpgrader = {
@@ -80,5 +80,41 @@ describe('upgrades', () => {
       nodes: [section('a', [], { componentVersion: '2.0.0' })],
     };
     expect(previewViewUpgrade(definition, [upgrader]).upgraded).toEqual([]);
+  });
+
+  // Kn-dev spec p2/45 C5: the setup collection wizard's 1.x nodes take their new keys, props kept.
+  it('kn.wizard@1 becomes kn.collection-wizard@1', () => {
+    const step = section('basics', [text('t', 'x')], {
+      type: 'kn.wizard-step',
+      props: { title: 'Basics', requiresCreate: 'collections' },
+    });
+    const definition: ViewDefinition = {
+      schemaVersion: 1,
+      state: {},
+      sources: {},
+      actions: {},
+      nodes: [
+        {
+          ...section('wizard', [], { type: 'kn.wizard', props: { submit: 'core.collections.create' } }),
+          slots: { steps: [step] },
+        },
+        section('runtime', [], { type: 'kn.wizard', componentVersion: '2.0.0', props: { label: 'New' } }),
+      ],
+    };
+    const { definition: next, upgraded } = previewViewUpgrade(definition, PACKAGED_UPGRADERS);
+    expect(upgraded).toEqual(['basics', 'wizard']);
+    const [wizard, runtime] = next.nodes as ViewDefinitionComponentNode[];
+    expect(wizard).toMatchObject({
+      type: 'kn.collection-wizard',
+      componentVersion: '1.0.0',
+      props: { submit: 'core.collections.create' },
+    });
+    expect(wizard?.slots.steps?.[0]).toMatchObject({
+      type: 'kn.collection-wizard-step',
+      componentVersion: '1.0.0',
+      props: { title: 'Basics', requiresCreate: 'collections' },
+    });
+    // A runtime wizard (2.x) is not an old major.
+    expect(runtime).toMatchObject({ type: 'kn.wizard', componentVersion: '2.0.0' });
   });
 });

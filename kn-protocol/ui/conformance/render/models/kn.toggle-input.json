@@ -1,0 +1,467 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "switch"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.toggle-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "field": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "offLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "onLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "boolean"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.toggle-input over a state entry (kn-dev spec p2/45 R5, R6): a null entry shows off; each change writes the boolean. A node with both state and field, or with neither, is `invalid` naming the prop, with kn.value-input.invalid (the server refuses both; the core draws them if they arrive).",
+  "manifest": {
+    "messages": {
+      "kn.value-input.invalid": "This input cannot be shown: it needs one state entry or one form field of a type it takes."
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Urgent only",
+                          "role": "switch",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "urgent",
+                        "key": "kn.toggle-input",
+                        "kind": "component",
+                        "model": {
+                          "disabled": false,
+                          "error": null,
+                          "help": null,
+                          "label": "Urgent only",
+                          "mode": "state",
+                          "required": false,
+                          "status": "ready",
+                          "value": false
+                        },
+                        "props": {
+                          "label": "Urgent only",
+                          "onLabel": "On",
+                          "state": "urgent"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-urgent",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Both",
+                          "role": "switch",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "both",
+                        "key": "kn.toggle-input",
+                        "kind": "component",
+                        "model": {
+                          "errorText": "This input cannot be shown: it needs one state entry or one form field of a type it takes.",
+                          "prop": "field",
+                          "status": "invalid"
+                        },
+                        "props": {
+                          "field": "done",
+                          "label": "Both",
+                          "state": "urgent"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-both",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Neither",
+                          "role": "switch",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "neither",
+                        "key": "kn.toggle-input",
+                        "kind": "component",
+                        "model": {
+                          "errorText": "This input cannot be shown: it needs one state entry or one form field of a type it takes.",
+                          "prop": "state",
+                          "status": "invalid"
+                        },
+                        "props": {
+                          "label": "Neither"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-neither",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "7aec31a46202a4e5b1652dde1848ca493d0435740b569b4179c94cf011dd84b2",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "7aec31a46202a4e5b1652dde1848ca493d0435740b569b4179c94cf011dd84b2",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "urgent",
+                      "kind": "component",
+                      "props": {
+                        "label": "Urgent only",
+                        "onLabel": "On",
+                        "state": "urgent"
+                      },
+                      "slots": {},
+                      "type": "kn.toggle-input"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "both",
+                      "kind": "component",
+                      "props": {
+                        "field": "done",
+                        "label": "Both",
+                        "state": "urgent"
+                      },
+                      "slots": {},
+                      "type": "kn.toggle-input"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "neither",
+                      "kind": "component",
+                      "props": {
+                        "label": "Neither"
+                      },
+                      "slots": {},
+                      "type": "kn.toggle-input"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {
+                    "urgent": {
+                      "default": null,
+                      "schema": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "urgent",
+                "op": "replace",
+                "path": "/model/value",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "urgent",
+        "payload": {
+          "value": true
+        },
+        "session": "s1"
+      },
+      "note": "on"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "urgent",
+                "op": "replace",
+                "path": "/model/value",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "urgent",
+        "payload": {
+          "value": false
+        },
+        "session": "s1"
+      },
+      "note": "off"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "urgent",
+        "payload": {
+          "value": "yes"
+        },
+        "session": "s1"
+      },
+      "note": "a non-boolean payload is dropped"
+    }
+  ]
+}

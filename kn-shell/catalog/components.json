@@ -334,13 +334,13 @@
     {
       "a11y": {
         "keyboard": [],
-        "notes": "No surface of its own: kn.wizard shows its outcome.",
+        "notes": "No surface of its own: kn.collection-wizard shows its outcome.",
         "pattern": "none"
       },
       "authorPermission": "CUSTOMIZE_APPLICATION",
       "category": "actions",
       "codeExport": null,
-      "description": "kn.wizard's submit action: one collection definition create, then the draft's grants. A failed grant keeps the collection and names the profile.",
+      "description": "kn.collection-wizard's submit action: one collection definition create, then the draft's grants. A failed grant keeps the collection and names the profile.",
       "displayName": "Create collection",
       "events": [],
       "icon": "plus",
@@ -3300,6 +3300,173 @@
     },
     {
       "a11y": {
+        "keyboard": [],
+        "notes": "The step indicator marks the current step with aria-current; a refused submit returns to the first step with each error at its input.",
+        "pattern": "none"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Steps over one draft, kept while the screen is closed. Next waits for the step's checks; the last step runs the submit action.",
+      "displayName": "Wizard",
+      "events": [],
+      "icon": "wand",
+      "key": "kn.collection-wizard",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelRoute": {
+            "title": "Cancel route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "doneRoute": {
+            "description": "Opened with the new id.",
+            "title": "Done route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "relatedRoute": {
+            "description": "Opens a profile whose grant failed, with its id.",
+            "title": "Related route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "submit": {
+            "enum": [
+              "core.collections.create"
+            ],
+            "title": "Submit action",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "submit"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "description": "The wizard steps, in order.",
+          "multiple": true,
+          "name": "steps"
+        }
+      ],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Goes to the previous step.",
+            "id": "wizard-back-button"
+          },
+          {
+            "description": "Leaves the wizard.",
+            "id": "wizard-cancel-button"
+          },
+          {
+            "description": "Runs the submit action on the last step.",
+            "id": "wizard-create-button"
+          },
+          {
+            "description": "The grants that failed after the create.",
+            "id": "wizard-grant-failures"
+          },
+          {
+            "description": "Goes to the next step.",
+            "id": "wizard-next-button"
+          },
+          {
+            "description": "The steps and the current one.",
+            "id": "wizard-step-indicator"
+          }
+        ],
+        "root": "collection-wizard-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "A section with the step's title as its h2; hidden while another step is current.",
+        "pattern": "none"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "One titled step of a wizard. A step that needs a create the caller lacks is left out.",
+      "displayName": "Wizard step",
+      "events": [],
+      "icon": "list",
+      "key": "kn.collection-wizard-step",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "requiresCreate": {
+            "description": "A collection; without create permission on it the step is left out.",
+            "title": "Requires create on",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "title": {
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "description": "The step's blocks.",
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [
           {
             "action": "On the Columns button, opens the chooser; on a checkbox, shows or hides; on Up or Down, moves.",
@@ -4270,6 +4437,154 @@
           }
         ],
         "root": "credential-editor"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "A region named by its title. Tiles are in reading order in the DOM; no CSS reorders them.",
+        "pattern": "region"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Dashboard"
+      },
+      "description": "Tiles in a grid, flowing in their order: each tile's child reads its own data, so tiles load on their own and one tile's error stays in it. Narrow screens take fewer columns.",
+      "displayName": "Dashboard",
+      "events": [],
+      "icon": "layout-grid",
+      "key": "kn.dashboard",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "default": 4,
+            "description": "The columns of a wide dashboard.",
+            "enum": [
+              3,
+              4,
+              6
+            ],
+            "title": "Columns",
+            "type": "integer",
+            "x-kn-order": 1
+          },
+          "title": {
+            "description": "The dashboard's heading and accessible name.",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "accepts": [
+            "kn.dashboard-tile"
+          ],
+          "description": "The kn.dashboard-tile nodes, 1 to 48, in reading order.",
+          "multiple": true,
+          "name": "tiles"
+        },
+        {
+          "description": "Controls over every tile, such as a kn.date-range-input.",
+          "multiple": true,
+          "name": "toolbar"
+        }
+      ],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [],
+        "root": "kn-dashboard"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "A section named by its title, with data-key (its node id) and data-span (its columns now).",
+        "pattern": "region"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "DashboardTile"
+      },
+      "description": "One tile: a titled section holding one stat, chart, list or other block, over some columns and rows.",
+      "displayName": "Dashboard tile",
+      "events": [],
+      "icon": "square",
+      "key": "kn.dashboard-tile",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "default": 1,
+            "description": "The tile's height in grid rows.",
+            "maximum": 4,
+            "minimum": 1,
+            "title": "Rows",
+            "type": "integer",
+            "x-kn-order": 2
+          },
+          "span": {
+            "default": 1,
+            "description": "The columns the tile takes, up to the dashboard's.",
+            "maximum": 6,
+            "minimum": 1,
+            "title": "Columns",
+            "type": "integer",
+            "x-kn-order": 1
+          },
+          "title": {
+            "description": "The tile's heading; without one, its child's title or label.",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "accepts": [
+            "kn.alert",
+            "kn.card",
+            "kn.chart",
+            "kn.map",
+            "kn.progress",
+            "kn.record-list",
+            "kn.stat",
+            "kn.timeline"
+          ],
+          "description": "The tile's one block.",
+          "multiple": false,
+          "name": "child"
+        }
+      ],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [],
+        "root": "kn-dashboard-tile"
       },
       "version": "1.0.0"
     },
@@ -7056,6 +7371,147 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "With zoom: opens the image full size; Escape closes it.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "An img with its alt text; decorative gives alt=\"\" and no role. data-state is loading, loaded or fallback. With zoom the image is a button named \"View <alt> full size\" that opens a dialog.",
+        "pattern": "img"
+      },
+      "category": "display",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Image"
+      },
+      "description": "One image from exactly one of an https URL or a kn-files attachment id, with its alt text, fit, aspect and size. An unsafe URL, a type that is not an image or a failed load shows a fallback of the same size.",
+      "displayName": "Image",
+      "events": [],
+      "icon": "image",
+      "key": "kn.image",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "alt": {
+            "description": "What the image shows. Required unless decorative.",
+            "maxLength": 500,
+            "title": "Alt text",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "aspect": {
+            "default": "auto",
+            "enum": [
+              "1:1",
+              "4:3",
+              "3:2",
+              "16:9",
+              "auto"
+            ],
+            "title": "Aspect",
+            "type": "string",
+            "x-kn-order": 5
+          },
+          "attachment": {
+            "description": "A kn-files attachment id, such as a signature's or an attachment field's: shown through its download link when it is a PNG, JPEG, GIF, WebP or HEIC image.",
+            "maxLength": 64,
+            "title": "Attachment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "decorative": {
+            "default": false,
+            "description": "The image adds nothing a reader needs: it gets alt=\"\" and no role.",
+            "title": "Decorative",
+            "type": "boolean",
+            "x-kn-order": 3
+          },
+          "fit": {
+            "default": "cover",
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "title": "Fit",
+            "type": "string",
+            "x-kn-order": 4
+          },
+          "radius": {
+            "default": "none",
+            "description": "A step of the theme's radius scale (ops/ui-portability R35).",
+            "enum": [
+              "none",
+              "sm",
+              "md",
+              "lg"
+            ],
+            "title": "Corner radius",
+            "type": "string",
+            "x-kn-order": 7
+          },
+          "size": {
+            "default": "md",
+            "description": "The largest width; at compact, md and lg take the full width.",
+            "enum": [
+              "sm",
+              "md",
+              "lg",
+              "full"
+            ],
+            "title": "Size",
+            "type": "string",
+            "x-kn-order": 6
+          },
+          "url": {
+            "description": "An https URL (no user info, at most 2048 characters). Exactly one of url or attachment.",
+            "maxLength": 2048,
+            "title": "URL",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "zoom": {
+            "default": false,
+            "description": "Choosing the image opens it at full size in a dialog.",
+            "title": "Zoom",
+            "type": "boolean",
+            "x-kn-order": 8
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The icon and alt text shown instead of the image, at its size.",
+            "id": "kn-image-fallback"
+          },
+          {
+            "description": "The full-size dialog.",
+            "id": "kn-image-zoom"
+          }
+        ],
+        "root": "kn-image"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Edits the text.",
             "keys": "Typing"
           }
@@ -7650,6 +8106,227 @@
       "testIds": {
         "parts": [],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "The map area is one tab stop; the list follows.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Pan the map.",
+            "keys": "Arrow keys"
+          },
+          {
+            "action": "Zoom in and out.",
+            "keys": "+, -"
+          },
+          {
+            "action": "In the list: chooses the point.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "The map is a supplement: every point is in the list, named by its label. The area is role=\"application\" with aria-roledescription \"map\"; markers are not tab stops. The attribution is visible text.",
+        "pattern": "region"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Map"
+      },
+      "description": "Points from a source's rows, or a record's geolocation field, always listed and drawn over raster tiles when the workspace names a tile provider (ui.map.tile-url). Choosing a point or list entry writes its key to a state entry; a key written elsewhere centres the map.",
+      "displayName": "Map",
+      "events": [
+        {
+          "description": "A point or list entry was chosen.",
+          "name": "select",
+          "payloadSchema": null
+        }
+      ],
+      "icon": "map",
+      "key": "kn.map",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "A GEOLOCATION field of the record in context: one point. Exactly one of source or field.",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-zA-Z0-9_]*$",
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 5
+          },
+          "height": {
+            "default": "md",
+            "enum": [
+              "sm",
+              "md",
+              "lg"
+            ],
+            "title": "Height",
+            "type": "string",
+            "x-kn-order": 8
+          },
+          "key": {
+            "default": [
+              "id"
+            ],
+            "description": "The path, within a row, to the point's key.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Key",
+            "type": "array",
+            "x-kn-order": 4
+          },
+          "label": {
+            "description": "The path, within a row (or the record, with field), to the point's label.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Label",
+            "type": "array",
+            "x-kn-order": 3
+          },
+          "locate": {
+            "default": false,
+            "description": "Offers a button that centres the map on the device's location, where the host can.",
+            "title": "Show my location",
+            "type": "boolean",
+            "x-kn-order": 9
+          },
+          "location": {
+            "description": "With source: the path, within a row, to its geolocation {latitude, longitude}.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Location",
+            "type": "array",
+            "x-kn-order": 2
+          },
+          "maxPoints": {
+            "default": 500,
+            "description": "Rows past this are left out, and a caption says how many.",
+            "maximum": 2000,
+            "minimum": 1,
+            "title": "Most points",
+            "type": "integer",
+            "x-kn-order": 7
+          },
+          "rows": {
+            "description": "With source: the path, from the source's result, to the array of rows.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array",
+            "x-kn-order": 1
+          },
+          "selectState": {
+            "description": "A string state entry: choosing a point writes its key; a key written there centres the map.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Selection entry",
+            "type": "string",
+            "x-kn-order": 6,
+            "x-kn-state": "string"
+          },
+          "source": {
+            "description": "A source of the view. Exactly one of source or field.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Source",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-source": true
+          },
+          "title": {
+            "description": "The map and its list are named by it.",
+            "maxLength": 200,
+            "title": "Accessible name",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 10
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The map area: tiles and markers, one tab stop.",
+            "id": "kn-map-area"
+          },
+          {
+            "description": "The tile provider's attribution text.",
+            "id": "kn-map-attribution"
+          },
+          {
+            "description": "How many rows were left out, or have no location.",
+            "id": "kn-map-caption"
+          },
+          {
+            "description": "A cluster of points, with its count; `data-count`.",
+            "id": "kn-map-cluster"
+          },
+          {
+            "description": "The source failed, with Retry.",
+            "id": "kn-map-error"
+          },
+          {
+            "description": "The points as a list of buttons, always present.",
+            "id": "kn-map-list"
+          },
+          {
+            "description": "The placeholder while the source reads.",
+            "id": "kn-map-loading"
+          },
+          {
+            "description": "The \"Show my location\" button.",
+            "id": "kn-map-locate"
+          },
+          {
+            "description": "A point on the map; `data-key`.",
+            "id": "kn-map-marker"
+          },
+          {
+            "description": "A point's \"Open in maps\" link, with no tile provider.",
+            "id": "kn-map-open"
+          }
+        ],
+        "root": "kn-map"
       },
       "version": "1.0.0"
     },
@@ -10830,6 +11507,15 @@
             "type": "object",
             "x-kn-order": 8
           },
+          "selectState": {
+            "description": "A string state entry (kn-dev spec p2/45 R38, since 1.9.0): choosing a row writes the row's id there instead of opening it, and the chosen row shows as selected. Pairs with a kn.split-view's selectionState.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Selection entry",
+            "type": "string",
+            "x-kn-order": 13,
+            "x-kn-state": "string"
+          },
           "slots": {
             "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
             "title": "Slot assignments",
@@ -11104,7 +11790,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.8.0"
+      "version": "1.9.0"
     },
     {
       "a11y": {
@@ -11776,6 +12462,149 @@
           }
         ],
         "root": "sandboxes"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "In the manual field, reads the typed code.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "The scan button is named \"Scan <label>\"; the manual field is labelled by the label. A result is announced in a polite live region (\"Scanned: <text>\"); a mismatch is shown in text. The web camera dialog is a WAI-ARIA dialog with a Cancel button and a text alternative for the viewfinder. At compact the scan button comes first, full width.",
+        "pattern": "group"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "ScanInput"
+      },
+      "description": "Reads a barcode or QR code through the host's scanner, or a typed code, into a string view state entry or a STRING field inside a record form, checked against a pattern; then runs its scan event.",
+      "displayName": "Scan input",
+      "events": [
+        {
+          "description": "A code was read (or entered) and written.",
+          "name": "scan",
+          "payloadSchema": null
+        }
+      ],
+      "icon": "scan-barcode",
+      "key": "kn.scan-input",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "Help text under the input: the input's accessible description.",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean",
+            "x-kn-bindable": true,
+            "x-kn-order": 5
+          },
+          "field": {
+            "description": "Inside a record form: the field the value is written to (STRING). Give this or a state entry.",
+            "maxLength": 128,
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "formats": {
+            "description": "The code formats the scanner looks for. Default: qr, code-128 and ean-13.",
+            "items": {
+              "enum": [
+                "qr",
+                "ean-13",
+                "ean-8",
+                "upc-a",
+                "upc-e",
+                "code-128",
+                "code-39",
+                "itf",
+                "data-matrix",
+                "pdf417"
+              ],
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Formats",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 6
+          },
+          "label": {
+            "description": "The visible label and accessible name.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "manual": {
+            "default": true,
+            "description": "A text field beside the scan button; where the host cannot scan it is the only input.",
+            "title": "Manual entry",
+            "type": "boolean",
+            "x-kn-order": 8
+          },
+          "pattern": {
+            "description": "A regular expression the whole text must match, in a field validation pattern's dialect.",
+            "maxLength": 200,
+            "title": "Pattern",
+            "type": "string",
+            "x-kn-order": 7
+          },
+          "required": {
+            "default": false,
+            "description": "Marks the input required, in text; in a form, the field's save check takes it too.",
+            "title": "Required",
+            "type": "boolean",
+            "x-kn-order": 4
+          },
+          "state": {
+            "description": "The view state entry the value is written to (string). Give this or a field.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "State entry",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The manual text field: Enter sends it.",
+            "id": "kn-scan-input-manual"
+          },
+          {
+            "description": "The scan button, shown only where the host offers a scanner.",
+            "id": "kn-scan-input-scan"
+          }
+        ],
+        "root": "kn-scan-input"
       },
       "version": "1.0.0"
     },
@@ -12657,6 +13486,153 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "On \"Type your name\": switches to a typed signature.",
+            "keys": "Enter, Space"
+          },
+          {
+            "action": "Moves through the toggle, the name field, Clear and Sign.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "The pad is role=\"img\" named by the label, with the consent text as its description; pointer, touch and stylus draw, and scrolling is suppressed only inside the pad. A typed signature works with the keyboard alone. A failure is announced with role=\"alert\", the signed state with role=\"status\".",
+        "pattern": "group"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "SignatureInput"
+      },
+      "description": "Captures a drawn or typed signature as an image attached to the record in context (kn-files). Who signed and when are kn-files' own record of the attachment, never the client's. Shown read-only to a caller who cannot edit the record.",
+      "displayName": "Signature",
+      "events": [],
+      "icon": "pen-line",
+      "key": "kn.signature-input",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "consent": {
+            "description": "What the signer agrees to, shown above the pad and read as its description.",
+            "maxLength": 2000,
+            "title": "Consent",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "field": {
+            "description": "A JSON field of the record that receives {attachment, sha256, method}. Without it, the newest signature of this node on the record is the current one.",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,99}$",
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 2
+          },
+          "label": {
+            "description": "The pad's accessible name.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "minInk": {
+            "default": 0.15,
+            "description": "Total stroke length Sign needs, in the pad's widths.",
+            "maximum": 2,
+            "minimum": 0.01,
+            "title": "Least ink",
+            "type": "number",
+            "x-kn-order": 5
+          },
+          "record": {
+            "additionalProperties": false,
+            "description": "The record to sign. Default: the enclosing record detail or form.",
+            "properties": {
+              "collection": {
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "id": {
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "collection",
+              "id"
+            ],
+            "title": "Record",
+            "type": "object",
+            "x-kn-order": 4
+          },
+          "typed": {
+            "default": true,
+            "description": "Offer \"Type your name\" beside drawing, for keyboard and assistive technology users.",
+            "title": "Offer a typed signature",
+            "type": "boolean",
+            "x-kn-order": 3
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Clears the pad.",
+            "id": "kn-signature-clear"
+          },
+          {
+            "description": "\"Signed by <name> on <date>\" of the current signature.",
+            "id": "kn-signature-current"
+          },
+          {
+            "description": "Why the last step failed.",
+            "id": "kn-signature-error"
+          },
+          {
+            "description": "The typed name field.",
+            "id": "kn-signature-name"
+          },
+          {
+            "description": "The drawing pad (role img), or the typed preview.",
+            "id": "kn-signature-pad"
+          },
+          {
+            "description": "Signs: renders, stores and links the signature.",
+            "id": "kn-signature-sign"
+          },
+          {
+            "description": "Save first, loading, or why the control cannot show.",
+            "id": "kn-signature-status"
+          },
+          {
+            "description": "The \"Type your name\" toggle (aria-pressed).",
+            "id": "kn-signature-typed"
+          },
+          {
+            "description": "Opens the current signature's download link.",
+            "id": "kn-signature-view"
+          }
+        ],
+        "root": "kn-signature-input"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "Decorative (aria-hidden); the busy region carries aria-busy.",
         "pattern": "none"
@@ -12681,6 +13657,216 @@
       "testIds": {
         "parts": [],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Adds a step (Left and Right mirror in right-to-left text).",
+            "keys": "ArrowRight / ArrowUp"
+          },
+          {
+            "action": "Removes a step.",
+            "keys": "ArrowLeft / ArrowDown"
+          },
+          {
+            "action": "Moves a tenth of the range.",
+            "keys": "PageUp / PageDown"
+          },
+          {
+            "action": "Goes to the minimum or the maximum.",
+            "keys": "Home / End"
+          }
+        ],
+        "notes": "A WAI-ARIA slider named by the label, with aria-valuemin, aria-valuemax, aria-valuenow and aria-valuetext from the format. A key moves the value at once and writes it after a 300 ms pause; a drag writes once, on release. At compact the touch target is at least 44 points.",
+        "pattern": "slider"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "SliderInput"
+      },
+      "description": "A slider that writes a number in a range to an integer view state entry, or to a number field inside a record form. Values snap to the step.",
+      "displayName": "Slider",
+      "events": [],
+      "icon": "sliders-horizontal",
+      "key": "kn.slider-input",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "Help text under the input: the input's accessible description.",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean",
+            "x-kn-bindable": true,
+            "x-kn-order": 5
+          },
+          "field": {
+            "description": "Inside a record form: the field the value is written to (INTEGER, LONG, DOUBLE, PERCENT or CURRENCY). Give this or a state entry.",
+            "maxLength": 128,
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "format": {
+            "additionalProperties": false,
+            "description": "The value's text for assistive technology.",
+            "properties": {
+              "currency": {
+                "description": "currency only: an ISO 4217 code.",
+                "pattern": "^[A-Z]{3}$",
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "digits": {
+                "description": "At most this many fractional digits.",
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "duration",
+                  "bytes",
+                  "currency",
+                  "datetime",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "description": "duration only: the unit of the value.",
+                "enum": [
+                  "ms",
+                  "s",
+                  "min",
+                  "h"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "Format",
+            "type": "object",
+            "x-kn-order": 10
+          },
+          "label": {
+            "description": "The visible label and accessible name.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "marks": {
+            "description": "Labelled points under the track.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "maxLength": 40,
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 11,
+            "title": "Marks",
+            "type": "array",
+            "x-kn-order": 9
+          },
+          "max": {
+            "title": "Maximum",
+            "type": "number",
+            "x-kn-order": 7
+          },
+          "min": {
+            "title": "Minimum",
+            "type": "number",
+            "x-kn-order": 6
+          },
+          "required": {
+            "default": false,
+            "description": "Marks the input required, in text; in a form, the field's save check takes it too.",
+            "title": "Required",
+            "type": "boolean",
+            "x-kn-order": 4
+          },
+          "showInput": {
+            "default": true,
+            "description": "A number field beside the slider (under it at compact).",
+            "title": "Number field",
+            "type": "boolean",
+            "x-kn-order": 11
+          },
+          "state": {
+            "description": "The view state entry the value is written to (integer). Give this or a field.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "State entry",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-state": "integer"
+          },
+          "step": {
+            "default": 1,
+            "description": "Values snap to min + n × step. Above 0; with a state entry, min, max and step are whole numbers.",
+            "title": "Step",
+            "type": "number",
+            "x-kn-order": 8
+          }
+        },
+        "required": [
+          "label",
+          "min",
+          "max"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The number field beside the slider.",
+            "id": "kn-slider-input-number"
+          },
+          {
+            "description": "The thumb: role=\"slider\".",
+            "id": "kn-slider-input-thumb"
+          }
+        ],
+        "root": "kn-slider-input"
       },
       "version": "1.0.0"
     },
@@ -12740,6 +13926,139 @@
       "testIds": {
         "parts": [],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "On the divider: moves it by 5 points of percent.",
+            "keys": "ArrowLeft / ArrowRight"
+          },
+          {
+            "action": "On the divider: 20 % or 60 %.",
+            "keys": "Home / End"
+          },
+          {
+            "action": "On the divider: collapses or restores the primary pane.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Each pane is a region named by its label. The divider is the WAI-ARIA window splitter (role separator, aria-valuenow the primary percent, 20 to 60). Compact: choosing moves focus to the detail, and Back (or the browser Back) returns it.",
+        "pattern": "none"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "SplitView"
+      },
+      "description": "A list or tree beside the chosen item. The panes talk only through one state entry: the primary writes it, the detail binds it. Narrow, one pane at a time with Back; wide, both, with a divider the user drags.",
+      "displayName": "Split view",
+      "events": [],
+      "icon": "list",
+      "key": "kn.split-view",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "detailLabel": {
+            "description": "The detail pane's accessible name.",
+            "maxLength": 200,
+            "title": "Detail label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "emptyTitle": {
+            "description": "Shown in the detail pane with nothing chosen.",
+            "maxLength": 200,
+            "title": "Empty title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 5
+          },
+          "primaryLabel": {
+            "description": "The primary pane's accessible name.",
+            "maxLength": 200,
+            "title": "Primary label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "ratio": {
+            "default": 0.35,
+            "description": "The primary pane's share of a wide split view, before the user moves the divider.",
+            "maximum": 0.6,
+            "minimum": 0.2,
+            "title": "Primary share",
+            "type": "number",
+            "x-kn-order": 3
+          },
+          "resizable": {
+            "default": true,
+            "description": "A wide split view has a divider; each user keeps their own ratio.",
+            "title": "Resizable",
+            "type": "boolean",
+            "x-kn-order": 4
+          },
+          "selectionState": {
+            "description": "The string state entry of the chosen item, null when none: a kn.record-list's selectState or a kn.tree's select writes it.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Selection entry",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "selectionState"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "description": "The chosen item, bound to the selection entry; not mounted with nothing chosen.",
+          "multiple": true,
+          "name": "detail"
+        },
+        {
+          "description": "The list or tree that chooses.",
+          "multiple": true,
+          "name": "primary"
+        }
+      ],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Compact: back to the primary pane; clears the selection.",
+            "id": "kn-split-view-back"
+          },
+          {
+            "description": "The detail pane, a region named by detailLabel.",
+            "id": "kn-split-view-detail"
+          },
+          {
+            "description": "The window splitter between the panes.",
+            "id": "kn-split-view-divider"
+          },
+          {
+            "description": "Nothing chosen.",
+            "id": "kn-split-view-empty"
+          },
+          {
+            "description": "The primary pane, a region named by primaryLabel.",
+            "id": "kn-split-view-primary"
+          }
+        ],
+        "root": "kn-split-view"
       },
       "version": "1.0.0"
     },
@@ -13865,6 +15184,193 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Opens the list and moves to the next option.",
+            "keys": "ArrowDown"
+          },
+          {
+            "action": "Adds the active option (or the typed text, for free text).",
+            "keys": "Enter"
+          },
+          {
+            "action": "Closes the list.",
+            "keys": "Escape"
+          },
+          {
+            "action": "In an empty input, moves focus to the last chip; on a chip, removes it.",
+            "keys": "Backspace"
+          },
+          {
+            "action": "On a chip, removes it.",
+            "keys": "Delete"
+          }
+        ],
+        "notes": "A WAI-ARIA combobox with a listbox popup marked aria-multiselectable=\"true\"; chosen options show aria-selected. Each chip has a button named \"Remove <label>\". Reaching the maximum says so in text; additions and removals are announced in a polite live region. At compact choosing opens a dialog with a search field and a checklist.",
+        "pattern": "combobox"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "TagInput"
+      },
+      "description": "A multi-select that shows the chosen values as removable chips and writes them, in the order chosen, to a string-array view state entry or a multi-picklist or array field inside a record form.",
+      "displayName": "Tags",
+      "events": [],
+      "icon": "tags",
+      "key": "kn.tag-input",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "description": "Offer this collection's records (their ids), searched by the first display field.",
+            "maxLength": 128,
+            "title": "Collection",
+            "type": "string",
+            "x-kn-order": 7
+          },
+          "description": {
+            "description": "Help text under the input: the input's accessible description.",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean",
+            "x-kn-bindable": true,
+            "x-kn-order": 5
+          },
+          "displayFields": {
+            "description": "The fields a record's label joins.",
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Display fields",
+            "type": "array",
+            "x-kn-order": 8
+          },
+          "field": {
+            "description": "Inside a record form: the field the value is written to (MULTI_PICKLIST or ARRAY). Give this or a state entry.",
+            "maxLength": 128,
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "free": {
+            "default": false,
+            "description": "Any text of 1–100 characters, with a state entry or an ARRAY field only.",
+            "title": "Free text",
+            "type": "boolean",
+            "x-kn-order": 9
+          },
+          "label": {
+            "description": "The visible label and accessible name.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "maxItems": {
+            "description": "At most this many; the entry's own maxItems caps it too (at most 100).",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Most values",
+            "type": "integer",
+            "x-kn-order": 10
+          },
+          "options": {
+            "description": "The values offered. Give options, a collection, free text, or a multi-picklist field.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "maxLength": 200,
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "value": {
+                  "maxLength": 200,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Options",
+            "type": "array",
+            "x-kn-order": 6
+          },
+          "placeholder": {
+            "maxLength": 200,
+            "title": "Placeholder",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 11
+          },
+          "required": {
+            "default": false,
+            "description": "Marks the input required, in text; in a form, the field's save check takes it too.",
+            "title": "Required",
+            "type": "boolean",
+            "x-kn-order": 4
+          },
+          "state": {
+            "description": "The view state entry the value is written to (string-array). Give this or a field.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "State entry",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-state": "string-array"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "A chosen value: data-value is the value.",
+            "id": "kn-tag-input-chip"
+          },
+          {
+            "description": "An offered option: data-value is the value.",
+            "id": "kn-tag-input-option"
+          },
+          {
+            "description": "The compact sheet: a dialog with a search and a checklist.",
+            "id": "kn-tag-input-sheet"
+          }
+        ],
+        "root": "kn-tag-input"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the filters, rows and their actions.",
             "keys": "Tab"
           }
@@ -14594,6 +16100,121 @@
       "testIds": {
         "parts": [],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Turns the switch on or off.",
+            "keys": "Space"
+          },
+          {
+            "action": "Turns the switch on or off.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "A WAI-ARIA switch: a button with role=\"switch\" and aria-checked, named by the label; the description is its accessible description. At compact the label leads and the switch trails.",
+        "pattern": "switch"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "ToggleInput"
+      },
+      "description": "A switch that writes a boolean view state entry, or a BOOLEAN field inside a record form. Null shows as off.",
+      "displayName": "Toggle",
+      "events": [],
+      "icon": "toggle-left",
+      "key": "kn.toggle-input",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "Help text under the input: the input's accessible description.",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean",
+            "x-kn-bindable": true,
+            "x-kn-order": 5
+          },
+          "field": {
+            "description": "Inside a record form: the field the value is written to (BOOLEAN). Give this or a state entry.",
+            "maxLength": 128,
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "label": {
+            "description": "The visible label and accessible name.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "offLabel": {
+            "description": "Shown beside the switch while it is off.",
+            "maxLength": 100,
+            "title": "Off text",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 7
+          },
+          "onLabel": {
+            "description": "Shown beside the switch while it is on.",
+            "maxLength": 100,
+            "title": "On text",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 6
+          },
+          "required": {
+            "default": false,
+            "description": "Marks the input required, in text; in a form, the field's save check takes it too.",
+            "title": "Required",
+            "type": "boolean",
+            "x-kn-order": 4
+          },
+          "state": {
+            "description": "The view state entry the value is written to (boolean). Give this or a field.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "State entry",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-state": "boolean"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The switch button: data-checked true or false.",
+            "id": "kn-toggle-input-switch"
+          }
+        ],
+        "root": "kn-toggle-input"
       },
       "version": "1.0.0"
     },
@@ -15533,18 +17154,35 @@
     },
     {
       "a11y": {
-        "keyboard": [],
-        "notes": "The step indicator marks the current step with aria-current; a refused submit returns to the first step with each error at its input.",
-        "pattern": "none"
+        "keyboard": [
+          {
+            "action": "In a text input it does not submit the wizard.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "The indicator is a nav with an ordered list and aria-current=\"step\". A step change moves focus to the step's heading and a polite live region says Step 2 of 4: title. A failed check focuses the first invalid input.",
+        "pattern": "region"
       },
-      "authorPermission": "CUSTOMIZE_APPLICATION",
-      "bundle": "setup",
-      "category": "setup",
-      "codeExport": null,
-      "description": "Steps over one draft, kept while the screen is closed. Next waits for the step's checks; the last step runs the submit action.",
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Wizard"
+      },
+      "description": "Steps one at a time. Next waits for the step's checks (its required inputs, its form fields' rules, its valid binding); Back keeps every value; the last step runs the submit event's actions, then done. Placed in a record form's section, it is over that form.",
       "displayName": "Wizard",
-      "events": [],
-      "icon": "wand",
+      "events": [
+        {
+          "description": "Every submit action succeeded (such as navigate to the new record).",
+          "name": "done",
+          "payloadSchema": null
+        },
+        {
+          "description": "Submit on the last step, once its checks pass: submitForm naming the enclosing form, invoke, setState, navigate.",
+          "name": "submit",
+          "payloadSchema": null
+        }
+      ],
+      "icon": "list-ordered",
       "key": "kn.wizard",
       "placements": [
         "view"
@@ -15552,52 +17190,25 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
-          "cancelRoute": {
-            "title": "Cancel route",
+          "label": {
+            "description": "The wizard's accessible name.",
+            "maxLength": 200,
+            "title": "Label",
             "type": "string",
-            "x-kn-order": 1,
-            "x-kn-ref": {
-              "by": "key",
-              "onDelete": "restrict",
-              "scope": "tenant",
-              "type": "ui-routes"
-            }
-          },
-          "doneRoute": {
-            "description": "Opened with the new id.",
-            "title": "Done route",
-            "type": "string",
-            "x-kn-order": 2,
-            "x-kn-ref": {
-              "by": "key",
-              "onDelete": "restrict",
-              "scope": "tenant",
-              "type": "ui-routes"
-            }
-          },
-          "relatedRoute": {
-            "description": "Opens a profile whose grant failed, with its id.",
-            "title": "Related route",
-            "type": "string",
-            "x-kn-order": 3,
-            "x-kn-ref": {
-              "by": "key",
-              "onDelete": "restrict",
-              "scope": "tenant",
-              "type": "ui-routes"
-            }
-          },
-          "submit": {
-            "enum": [
-              "core.collections.create"
-            ],
-            "title": "Submit action",
-            "type": "string",
+            "x-kn-bindable": true,
             "x-kn-order": 0
+          },
+          "submitLabel": {
+            "description": "The last step's button; default Submit.",
+            "maxLength": 100,
+            "title": "Submit label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
           }
         },
         "required": [
-          "submit"
+          "label"
         ],
         "type": "object"
       },
@@ -15606,56 +17217,65 @@
       ],
       "slots": [
         {
-          "description": "The wizard steps, in order.",
+          "accepts": [
+            "kn.wizard-step"
+          ],
+          "description": "The kn.wizard-step nodes, 2 to 12, in order.",
           "multiple": true,
           "name": "steps"
         }
       ],
-      "surface": "authoring",
+      "surface": "runtime",
       "testIds": {
         "parts": [
           {
-            "description": "Goes to the previous step.",
-            "id": "wizard-back-button"
+            "description": "The previous step; it never checks.",
+            "id": "kn-wizard-back"
           },
           {
-            "description": "Leaves the wizard.",
-            "id": "wizard-cancel-button"
+            "description": "The steps, the current one with aria-current=\"step\".",
+            "id": "kn-wizard-indicator"
           },
           {
-            "description": "Runs the submit action on the last step.",
-            "id": "wizard-create-button"
+            "description": "Checks the step, then moves on.",
+            "id": "kn-wizard-next"
           },
           {
-            "description": "The grants that failed after the create.",
-            "id": "wizard-grant-failures"
+            "description": "The step's checks failed.",
+            "id": "kn-wizard-problem"
           },
           {
-            "description": "Goes to the next step.",
-            "id": "wizard-next-button"
+            "description": "Compact: Step n of m with a progress bar.",
+            "id": "kn-wizard-progress"
           },
           {
-            "description": "The steps and the current one.",
-            "id": "wizard-step-indicator"
+            "description": "The current step, with data-key.",
+            "id": "kn-wizard-step"
+          },
+          {
+            "description": "The last step's submit; busy while its actions run.",
+            "id": "kn-wizard-submit"
           }
         ],
-        "root": "collection-wizard-page"
+        "root": "kn-wizard"
       },
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "a11y": {
         "keyboard": [],
-        "notes": "A section with the step's title as its h2; hidden while another step is current.",
+        "notes": "A section headed by the step's title; only the current step is mounted.",
         "pattern": "none"
       },
-      "bundle": "setup",
-      "category": "setup",
-      "codeExport": null,
-      "description": "One titled step of a wizard. A step that needs a create the caller lacks is left out.",
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "WizardStep"
+      },
+      "description": "One titled step of a wizard. A step whose visible rule is false is skipped and not counted.",
       "displayName": "Wizard step",
       "events": [],
-      "icon": "list",
+      "icon": "circle",
       "key": "kn.wizard-step",
       "placements": [
         "view"
@@ -15663,20 +17283,38 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
-          "requiresCreate": {
-            "description": "A collection; without create permission on it the step is left out.",
-            "title": "Requires create on",
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
             "type": "string",
-            "x-kn-order": 1
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "key": {
+            "description": "Names the step, unique in its wizard.",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "title": "Key",
+            "type": "string",
+            "x-kn-order": 0
           },
           "title": {
+            "maxLength": 200,
             "title": "Title",
             "type": "string",
             "x-kn-bindable": true,
-            "x-kn-order": 0
+            "x-kn-order": 1
+          },
+          "valid": {
+            "description": "A boolean binding ($state, $source or $formula): Next waits until it is true.",
+            "title": "Valid",
+            "type": "boolean",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
           }
         },
         "required": [
+          "key",
           "title"
         ],
         "type": "object"
@@ -15686,17 +17324,17 @@
       ],
       "slots": [
         {
-          "description": "The step's blocks.",
+          "description": "The step's inputs and content.",
           "multiple": true,
           "name": "children"
         }
       ],
-      "surface": "authoring",
+      "surface": "runtime",
       "testIds": {
         "parts": [],
-        "root": null
+        "root": "kn-wizard-step"
       },
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "a11y": {

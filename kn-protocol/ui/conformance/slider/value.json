@@ -1,0 +1,24 @@
+{
+  "description": "sliderValue(raw, min, max, step) → value (kn-dev spec p2/45 R7): exact in decimal. raw is clamped to [min, max], then snapped to the nearest step counted from min, ties up; a snap past max (a range that is not a whole number of steps) falls one step back. step defaults to 1. A value that is whole is an integer. A non-numeric raw, min, max or step, a step that is not positive, or max < min gives null. Run by kn-ui-core `models::slider::tests::slider_value_vectors`.",
+  "cases": [
+    { "name": "inside the range on a step", "raw": 4, "min": 0, "max": 10, "expected": 4 },
+    { "name": "below min clamps", "raw": -3, "min": 0, "max": 10, "expected": 0 },
+    { "name": "above max clamps", "raw": 12, "min": 0, "max": 10, "expected": 10 },
+    { "name": "snaps to the nearest step", "raw": 7, "min": 0, "max": 100, "step": 5, "expected": 5 },
+    { "name": "a tie snaps up", "raw": 7.5, "min": 0, "max": 100, "step": 5, "expected": 10 },
+    { "name": "steps count from min", "raw": 4, "min": 1, "max": 11, "step": 2, "expected": 5 },
+    { "name": "a decimal step stays exact", "raw": 0.3, "min": 0, "max": 1, "step": 0.1, "expected": 0.3 },
+    { "name": "0.1 + 0.2 is 0.3, not 0.30000000000000004", "raw": 0.30000000000000004, "min": 0, "max": 1, "step": 0.1, "expected": 0.3 },
+    { "name": "a decimal string is read exactly", "raw": "2.675", "min": 0, "max": 10, "step": 0.01, "expected": 2.68 },
+    { "name": "a snap past max falls one step back", "raw": 10, "min": 0, "max": 10, "step": 3, "expected": 9 },
+    { "name": "a negative range", "raw": -7.4, "min": -10, "max": -2, "step": 2, "expected": -8 },
+    { "name": "a tie in a negative range snaps up", "raw": -7, "min": -10, "max": -2, "step": 2, "expected": -6 },
+    { "name": "min equals max", "raw": 3, "min": 5, "max": 5, "expected": 5 },
+    { "name": "a fractional min", "raw": 1, "min": 0.5, "max": 2.5, "step": 0.5, "expected": 1 },
+    { "name": "a non-numeric raw", "raw": "abc", "min": 0, "max": 10, "expected": null },
+    { "name": "a null raw", "raw": null, "min": 0, "max": 10, "expected": null },
+    { "name": "a zero step", "raw": 1, "min": 0, "max": 10, "step": 0, "expected": null },
+    { "name": "a negative step", "raw": 1, "min": 0, "max": 10, "step": -1, "expected": null },
+    { "name": "max below min", "raw": 1, "min": 10, "max": 0, "expected": null }
+  ]
+}

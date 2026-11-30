@@ -335,6 +335,16 @@ pub(crate) fn redirect_target<'u>(url: &'u str, route: &Value) -> Option<&'u str
         .then_some(url)
 }
 
+/// The URL an image may load from (kn-dev spec p2/45 R20, R24): `https` with a host, no userinfo,
+/// at most 2048 characters. A `kn.image` URL, a download link's and a map tile's pass here before
+/// a renderer is given them, so an `http:` (or any other) URL never reaches an `img`; the shell's
+/// CSP (`img-src`, `edge.image-origins`) still decides which hosts load.
+pub(crate) fn image_url(url: &str) -> Option<&str> {
+    let parsed = absolute(url)?;
+    let authority = parsed.authority?;
+    (parsed.scheme == "https" && !authority.is_empty() && !authority.contains('@')).then_some(url)
+}
+
 /// Whether an `upload` may go to `url` (kn-dev spec p2/45 R4): HTTPS, no userinfo, and its origin
 /// (`https://host[:port]`) one of `edge.connect-origins`.
 pub(crate) fn upload_allowed(url: &str, origins: &[&str]) -> bool {

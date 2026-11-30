@@ -101,7 +101,17 @@ so the edge logs it and keeps the compiled default until core's migration rewrit
   load. With none, the placeholder and the space before it go: the seeded `shell` CSP's
   `img-src 'self' data: {imageOrigins};` becomes `img-src 'self' data:;`. An entry outside the
   setting's schema is left out and logged. An operator who sets `ui.map.image-url` adds its
-  origin here; a tenant can never widen the CSP.
+  origin here; a tenant can never widen the CSP. **Map tiles** (`kn.map`, kn-dev spec p2/45
+  R24) are the same: no tile provider is seeded, so maps show their points as a list until an
+  operator sets `ui.map.attribution` (the provider's required credit, shown on every map) and then
+  `ui.map.tile-url`, an `https://` template with `{z}`, `{x}`, `{y}` and optionally `{style}`,
+  `{token}` and `{scale}` (`@2x` on high-density screens), and adds the template's origin here.
+  Two examples: MapTiler, `https://api.maptiler.com/maps/{style}/{z}/{x}/{y}{scale}.png?key={token}`
+  with `ui.map.style` `streets-v2` and `ui.map.access-token` its browser key; or a self-hosted
+  OpenStreetMap tile server, `https://tiles.example.org/{z}/{x}/{y}.png` with
+  `© OpenStreetMap contributors`. The public `tile.openstreetmap.org` forbids heavy use by apps.
+  `ui.map.max-zoom` (default 19) is the provider's deepest level. `kn.image` attachments load
+  from kn-files' presigned download links: add the file store's public origin here too.
 - `{connectOrigins}` (kn-dev spec p6/04 C16): the origins of the setting `edge.connect-origins`,
   checked and filled exactly as `{imageOrigins}` (`https://host[:port]`, no wildcard, at most 50,
   default `[]`; an entry outside the schema is left out and logged). The seeded `shell` CSP has

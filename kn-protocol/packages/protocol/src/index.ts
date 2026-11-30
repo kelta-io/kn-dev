@@ -468,7 +468,7 @@ export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | Core
  *
  * Source: `schemas/ui/core-effect.v1.schema.json`.
  */
-export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
+export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectInk | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
 
 /**
  * CLI manifest v1
@@ -1785,6 +1785,37 @@ export type RenderModelChoiceInput = {
 };
 
 /**
+ * kn.dashboard-tile render model v1
+ *
+ * The `model` of a `kn.dashboard-tile` node (kn-dev spec p2/45 R41, R44): its heading `title`, its own or its child's (`title`, else `label`); null when neither names it.
+ *
+ * Source: `schemas/ui/render-models/kn.dashboard-tile.v1.schema.json`.
+ */
+export type RenderModelDashboardTile = {
+  title: string | null;
+};
+
+/**
+ * kn.dashboard render model v1
+ *
+ * The `model` of a `kn.dashboard` node (kn-dev spec p2/45 R41–R44, p2/46 R48): for each size class (the renderer picks by its own width, p2/44 R2) the grid's `columns` and each shown tile's placement (`key` its node id, 1-based `column` and `row`, `span`, `rows`), from `dashboardLayout` (kn-protocol `ui/conformance/dashboard/layout.json`). The tiles' order in the slot is the reading order; the dashboard reads nothing.
+ *
+ * Source: `schemas/ui/render-models/kn.dashboard.v1.schema.json`.
+ */
+export type RenderModelDashboard = {
+  columns: {
+    compact: number;
+    medium: number;
+    expanded: number;
+  };
+  placements: {
+    compact: RenderModelDashboardPlacement[];
+    medium: RenderModelDashboardPlacement[];
+    expanded: RenderModelDashboardPlacement[];
+  };
+};
+
+/**
  * kn.data-table render model v1
  *
  * The `model` of a `kn.data-table` node (kn-dev spec p4/16 G2, p2/46 R25, R33): where its source stands and, once it answered, its rows (key, cells as raw value, text and tone, chosen), whether rows can be chosen, the row actions' labels, each row's usable actions and a waiting confirmation, and the source's paging. The renderer sends `selectRow {key}`, `loadMore`, `rowAction {key, action}`, `confirmAction` and `cancelAction`; the words (`blocks.dataTable.*`) are its messages.
@@ -1892,6 +1923,25 @@ export type RenderModelHtmlDocument = {
 };
 
 /**
+ * kn.image render model v1
+ *
+ * The `model` of a `kn.image` node (kn-dev spec p2/45 R20–R22): where the image comes from and where it stands. The core decides what may load: a `url` only when it is `https` with no user info and at most 2048 characters, so an `http:` URL is never a `src`; an `attachment` through kn-files' `attachment` (GET) and `download-links` (POST) routes the manifest lists, when it is `STORED` and of an image type. A renderer sends `show` when the image is near the view (and again after `expired`, or when a load fails on an expired link); it draws `src` and reports nothing else: a load error is its own fallback.
+ *
+ * Source: `schemas/ui/render-models/kn.image.v1.schema.json`.
+ */
+export type RenderModelImage = {
+  source: "url" | "attachment";
+  /** `idle`: an attachment not asked for yet (the renderer's `show` asks). `loading`: its read or link is in flight. `ready`: `src` may load. `fallback`: nothing loads (an unsafe URL, a missing or non-image attachment, a failed read); the renderer shows its icon and the alt text at the image's size. */
+  status: "idle" | "loading" | "ready" | "fallback";
+  /** The `https` URL to load: the `url`, or the attachment's download link. */
+  src: string | null;
+  /** The download link's `expiresAt` passed: the next `show` asks for a fresh one. */
+  expired: boolean;
+  /** The alt text; empty when `decorative`. */
+  alt: string;
+};
+
+/**
  * kn.interval-tree render model v1
  *
  * The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`.
@@ -1917,6 +1967,73 @@ export type RenderModelIntervalTree = {
     text: string;
   }[];
   selectable?: boolean;
+};
+
+/**
+ * kn.map render model v1
+ *
+ * The `model` of a `kn.map` node (kn-dev spec p2/45 R23–R28): the points as a list (always), the captions, and, when the workspace names a tile provider (`ui.map.tile-url` and `ui.map.attribution`), the drawn map placed in the area's CSS pixels. The core never measures: the renderer reports the area's size with `viewport {width, height, scale}` and moves it with `pan {dx, dy}` and `zoom {by, x?, y?}`; the core keeps the view as the node's local state. Other events: `select {key}` (writes `selectState`, centres), `cluster {id}` (zooms into it), `locate` (the `location.locate` effect, only when `locate` is set and the host offers `location`), `openMaps {key}` (an `openExternal` of the web maps link, with no tile provider) and `tilesFailed` (every tile of the view failed: the list shows alone with `kn.map.unavailable`).
+ *
+ * Source: `schemas/ui/render-models/kn.map.v1.schema.json`.
+ */
+export type RenderModelMap = {
+  /** The source's (or the record's) read. */
+  data: "ready" | "pending" | "error";
+  /** The points with a valid location, at most `maxPoints`, in row order. */
+  points: ({
+    key: string;
+    label: string;
+    latitude: number;
+    longitude: number;
+    /** `blocks.value.geolocation` of the point. */
+    coordinates: string;
+    selected: boolean;
+    /** With no tile provider: the web's maps link (`openMaps` opens it); null when the map is drawn. */
+    mapsUrl: string | null;
+  })[];
+  /** The chosen key, when it is one of the points. */
+  selected: string | null;
+  /** Captions: `kn.map.truncated` (rows past `maxPoints`), `kn.map.missing` (rows without a valid location), `kn.map.unavailable` (the tiles failed). */
+  notes: string[];
+  map: (null | {
+    attribution: string;
+    view: (null | {
+      latitude: number;
+      longitude: number;
+      zoom: number;
+      width: number;
+      height: number;
+    });
+    canZoomIn: boolean;
+    canZoomOut: boolean;
+    tiles: {
+      key: string;
+      /** The tile's `https` URL from `ui.map.tile-url`. */
+      src: string;
+      left: number;
+      top: number;
+    }[];
+    markers: {
+      key: string;
+      label: string;
+      left: number;
+      top: number;
+      selected: boolean;
+    }[];
+    clusters: {
+      id: string;
+      count: number;
+      left: number;
+      top: number;
+    }[];
+    /** The device's position, after `locate`. */
+    located: (null | RenderModelMapPosition);
+  });
+  locate: (null | {
+    status: "idle" | "busy" | "located" | "denied" | "timeout" | "unavailable";
+    /** `kn.map.locate-<status>` for a refusal; nothing else changes. */
+    message: string | null;
+  });
 };
 
 /**
@@ -2316,6 +2433,8 @@ export type RenderModelRecordList = {
     delete?: {
       label: string;
     };
+    /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. */
+    selected?: boolean;
   })[];
   actionsLabel?: string;
   pagination?: {
@@ -2457,6 +2576,8 @@ export type RenderModelRecordList = {
       delete?: {
         label: string;
       };
+      /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. */
+      selected?: boolean;
     })[];
     actionsLabel?: string;
     groupNotice?: string;
@@ -2553,6 +2674,158 @@ export type RenderModelRecordSection = {
  * Source: `schemas/ui/render-models/kn.related-list.v1.schema.json`.
  */
 export type RenderModelRelatedList = unknown;
+
+/**
+ * kn.scan-input render model v1
+ *
+ * The `model` of a `kn.scan-input` node (kn-dev spec p2/45 R29–R31). `scanner` says the host offers the `Scanner` port (context `capabilities`), so the scan button shows; `manual` the text field. Events: `submit {text}` (the manual field's Enter) and `scanStart` (the button: the effect `scanner.scan {formats, prompt}`). A text is trimmed and checked against `pattern`: a mismatch sets `error` (`kn.scan-input.mismatch`) and writes nothing; else it is written in one commit, `announce` says `kn.scan-input.scanned`, and the node's `scan` event runs.
+ *
+ * Source: `schemas/ui/render-models/kn.scan-input.v1.schema.json`.
+ */
+export type RenderModelScanInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: string | null;
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+  scanner: boolean;
+  manual: boolean;
+  scanLabel: string;
+  scanning: boolean;
+  /** `kn.scan-input.unavailable` with `manual: false` and no scanner. */
+  unavailableText: string | null;
+  announce: string | null;
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
+
+/**
+ * kn.signature-input render model v1
+ *
+ * The `model` of a `kn.signature-input` node (kn-dev spec p2/45 R12–R19): the core holds the strokes and runs the signing (`ink.render`, the kn-files create, the presigned `upload`, the completion, and with `field` the record's `PATCH`). `status`: `noRecord` (no record in context: draw nothing), `saveFirst` (a create form: show `text`, `kn.signature-input.save-first`), `loading`, `error` (`text`: a `field` that is not a JSON field, or the node's own record read failed) or `ready`. `key` and `text` are the status copy. When ready: `canSign` false means read-only (R13: no pad, no Clear, no Sign; the current signature only); `typedAllowed` offers the "Type your name" toggle, `typed` is its state and `name` the typed text; `strokes` are the pad's strokes, each a list of `[x, y]` points normalized to 0–1 of the pad (the renderer draws them, and its own stroke in progress); `canSubmit` enables Sign, `canClear` Clear; `busy` with `step` (`rendering`, `creating`, `uploading`, `completing`, `linking`) while signing; `failure` is the last step's (`key` the message key, null for kn-files' own detail; `text` its words); `relink` when the attachment is stored but its link to the record's field is not written yet (Sign writes it again); `current` is the current signature (`attachment` id, `signer` name or null, `date` text, `key` `kn.signature-input.signed-by` or `.signed-on`, `text` "Signed by <name> on <date>", `canView` when the caller may ask for its download link: the renderer sends `view`); `conflict` is the node's own record's conflict dialog (only for a `record` prop; the renderer sends `reload`). The renderer sends `stroke`, `clear`, `typed`, `name`, `sign`, `view` and `reload`.
+ *
+ * Source: `schemas/ui/render-models/kn.signature-input.v1.schema.json`.
+ */
+export type RenderModelSignatureInput = {
+  status: "noRecord" | "saveFirst" | "loading" | "error" | "ready";
+  key: string | null;
+  text: string | null;
+  canSign?: boolean;
+  typedAllowed?: boolean;
+  typed?: boolean;
+  name?: string;
+  strokes?: unknown[][][];
+  canSubmit?: boolean;
+  canClear?: boolean;
+  busy?: boolean;
+  step?: null | "rendering" | "creating" | "uploading" | "completing" | "linking";
+  failure?: (null | {
+    key: string | null;
+    text: string | null;
+  });
+  relink?: boolean;
+  current?: (null | {
+    attachment: string;
+    signer: string | null;
+    date: string;
+    key: "kn.signature-input.signed-by" | "kn.signature-input.signed-on";
+    text: string | null;
+    canView: boolean;
+  });
+  conflict?: (null | {
+    title: string | null;
+    description: string | null;
+    reload: string | null;
+  });
+};
+
+/**
+ * kn.slider-input render model v1
+ *
+ * The `model` of a `kn.slider-input` node (kn-dev spec p2/45 R5, R7, R8). `value` is the draft while keys or a drag move it, else the written value (null when there is none); `now` is what `aria-valuenow` shows (`value`, else `min`), `position` its place in the range (0–1). Events: `key {key, rtl}` moves the draft at once and writes it after a 300 ms pause; `drag {value}` moves the draft and `release` writes it once; `change {value}` (the number field) writes at once. Every value is `sliderValue(raw, min, max, step)`, exact in decimal (kn-protocol `ui/conformance/slider/value.json`).
+ *
+ * Source: `schemas/ui/render-models/kn.slider-input.v1.schema.json`.
+ */
+export type RenderModelSliderInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: number | null;
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+  now: number;
+  min: number;
+  max: number;
+  step: number;
+  position: number;
+  /** `aria-valuetext`: `now` through the `format` prop (p2/43 R33); null without one. */
+  valueText: string | null;
+  showInput: boolean;
+  /** The number field's accessible name (`kn.slider-input.number`). */
+  numberLabel: string;
+  marks: {
+    value: number;
+    label: string;
+    position: number;
+  }[];
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
+
+/**
+ * kn.split-view render model v1
+ *
+ * The `model` of a `kn.split-view` node (kn-dev spec p2/45 R37–R40, p2/46 R48): `selected` (the selection entry names something; with nothing chosen the `detail` slot is empty, so nothing in it reads), and each size class's layout, which the renderer picks by its own width (p2/44 R2): `compact.pane` (the one pane shown), `medium` and `expanded` (`ratio`, the primary's share, and `resizable`). `percent` is the expanded primary's whole percent (the divider's aria-valuenow, `min` 20 to `max` 60): the user's in `ui.layout.split` under `<view>/<node>`, else the `ratio` prop, else 35. `collapsed`: Enter on the divider hid the primary. Events: `back` (writes null), `divider {key}` (ArrowLeft, ArrowRight, Home, End, Enter), `resize {percent}`.
+ *
+ * Source: `schemas/ui/render-models/kn.split-view.v1.schema.json`.
+ */
+export type RenderModelSplitView = {
+  selected: boolean;
+  compact: {
+    pane: "primary" | "detail";
+  };
+  medium: {
+    ratio: number;
+    resizable: boolean;
+  };
+  expanded: {
+    ratio: number;
+    resizable: boolean;
+  };
+  percent: number;
+  min: number;
+  max: number;
+  collapsed: boolean;
+};
 
 /**
  * kn.stage-path render model v1
@@ -2661,6 +2934,66 @@ export type RenderModelTabs = {
 };
 
 /**
+ * kn.tag-input render model v1
+ *
+ * The `model` of a `kn.tag-input` node (kn-dev spec p2/45 R9–R11). `chips` are the chosen values in the order chosen; `options` what the source offers now (`options`, the field's active picklist options, a `collection` search's ten rows, or none for `free`), filtered by `query` for a local source. Events: `search {text}`, `add {value}`, `remove {value}` and `toggle {value}` (the compact sheet's checklist); a duplicate, a value no option holds (but `free` text of 1–100 characters) and an add at `maxItems` change nothing. `announce` is the polite live region's last text.
+ *
+ * Source: `schemas/ui/render-models/kn.tag-input.v1.schema.json`.
+ */
+export type RenderModelTagInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: string[];
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+  source: "options" | "picklist" | "collection" | "free";
+  chips: {
+    value: string;
+    /** The option's label; the raw value when no option holds it (R10). */
+    label: string;
+    /** False when the label is the raw value: an inactive option, an unreadable record. */
+    known: boolean;
+    /** The remove button's name (`kn.tag-input.remove`). */
+    removeLabel: string;
+  }[];
+  options: {
+    value: string;
+    label: string;
+    selected: boolean;
+    /** At `maxItems`, an option not chosen cannot be added. */
+    disabled: boolean;
+  }[];
+  query: string;
+  /** A `collection` source's search. */
+  search: "idle" | "loading" | "ready" | "error";
+  maxItems: number;
+  full: boolean;
+  /** `kn.tag-input.max` at `maxItems`, else null. */
+  maxText: string | null;
+  placeholder: string;
+  announce: string | null;
+  sheetTitle: string;
+  doneLabel: string;
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
+
+/**
  * kn.text-input render model v1
  *
  * The `model` of a `kn.text-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the text the input shows; `null` while the entry has none. `maxLength` caps what the input takes. The renderer shows it and sends `change {value}`; it never keeps a value of its own.
@@ -2716,6 +3049,38 @@ export type RenderModelTimeline = ({
   moreLabel: string;
   selectable: boolean;
   selected: unknown;
+});
+
+/**
+ * kn.toggle-input render model v1
+ *
+ * The `model` of a `kn.toggle-input` node (kn-dev spec p2/45 R5, R6): the switch's value from its view state entry (`state`) or its form's field (`field`); null shows as off. The renderer draws a WAI-ARIA switch and sends `change {value}`; the core writes the entry in one commit, or the field through its form, so field security, client rules, `required` and the save's errors apply.
+ *
+ * Source: `schemas/ui/render-models/kn.toggle-input.v1.schema.json`.
+ */
+export type RenderModelToggleInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: boolean;
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
 });
 
 /**
@@ -2801,6 +3166,43 @@ export type RenderModelUploadButton = {
     name: string;
     text: string | null;
   });
+};
+
+/**
+ * kn.wizard-step render model v1
+ *
+ * The `model` of a `kn.wizard-step` 2.0.0 node (kn-dev spec p2/45 R35): its place among its wizard's visible steps (`index` from 0, null when it does not show) of `count`. Only the current step is projected.
+ *
+ * Source: `schemas/ui/render-models/kn.wizard-step.v1.schema.json`.
+ */
+export type RenderModelWizardStep = {
+  index: number | null;
+  count: number;
+};
+
+/**
+ * kn.wizard render model v1
+ *
+ * The `model` of a `kn.wizard` 2.0.0 node (kn-dev spec p2/45 R32–R36, p2/46 R48): the visible steps in order (`steps`, each `{key, node, title, state}` with `state` `done`, `current` or `upcoming`), the current one (`index` from 0 of `count`, `key`, `title`), whether it is the `first` or the `last`, and the last check's outcome: `invalid` (the node ids of failed view inputs and steps; a form field's error is the form's), `message` (`incomplete` or `invalid`, null when the checks passed) and `refused` (a refused submit returned to this step). Only the current step is in the `steps` slot. The renderer sends `next`, `back` and `submit`; the node is `busy` while the submit event's actions run.
+ *
+ * Source: `schemas/ui/render-models/kn.wizard.v1.schema.json`.
+ */
+export type RenderModelWizard = {
+  steps: ({
+    key: string;
+    node: string;
+    title: string;
+    state: "done" | "current" | "upcoming";
+  })[];
+  index: number;
+  count: number;
+  key: string | null;
+  title: string | null;
+  first: boolean;
+  last: boolean;
+  invalid: string[];
+  message: "incomplete" | "invalid" | null;
+  refused: boolean;
 };
 
 /** Source: `schemas/config/config-export.v1.schema.json#/$defs/ItemReference`. */
@@ -4034,7 +4436,7 @@ export type CoreInputAnswer = {
 };
 
 /**
- * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
+ * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). A signature input's `stroke {points, width, height}` (one finished stroke, at most 1,000 normalized points, with the pad's size in points), `clear`, `typed {on}`, `name {text}`, `sign {width, height}`, `view` and `reload` (p2/45 R14–R17). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/event`.
  */
@@ -4292,15 +4694,40 @@ export type CoreEffectFiles = {
 };
 
 /**
- * `scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`.
+ * `scanner.scan`, `location.locate` (p2/45), each only when offered; answered `{value}`. `scanner.scan {formats, prompt}` (R1) is answered `{value: {format, text}}`; `{value: null}` (or a `failure`) is a cancel, which writes nothing. `location.locate` (R2) carries `accuracy` (`coarse` or `fine`) and `timeoutMs` (10000): the host asks the platform's permission at the call, gives up after `timeoutMs`, and answers `{value: {latitude, longitude, accuracyMeters}}` or `{value: {refused: "denied" | "unavailable" | "timeout"}}`.
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/device`.
  */
 export type CoreEffectDevice = {
-  kind: "scanner.scan" | "location.locate" | "ink.render";
+  kind: "scanner.scan" | "location.locate";
   id: CoreEffectEffectId;
+  formats?: ("qr" | "ean-13" | "ean-8" | "upc-a" | "upc-e" | "code-128" | "code-39" | "itf" | "data-matrix" | "pdf417")[];
+  /** The scan's text for the camera dialog: `kn.scan-input.scan` for the node's label. */
+  prompt?: string;
+  /** The camera dialog's Cancel button (`kn.scan-input.cancel`). */
+  cancelLabel?: string;
+  /** The viewfinder's text alternative (`kn.scan-input.viewfinder`). */
+  viewfinderText?: string;
+  accuracy?: "coarse" | "fine";
+  timeoutMs?: number;
   [key: string]: unknown;
 };
+
+/**
+ * The `Ink` port (p2/45 R3), only when the context offers `ink`: a PNG of `strokes` (each a list of `[x, y]` points normalized to 0–1 of the pad, drawn as round-capped lines 2 points wide) or of `text` (centred in the platform's system font), on `background`, at `width` × `height` points times `scale` pixels per point (at most 1200 × 400 pixels). Answered like a pick, `{files: [{file, name, type: "image/png", size, sha256}]}` with the host's handle and the PNG's SHA-256, so the bytes never enter the core; `{files: []}` when it could not render.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/ink`.
+ */
+export type CoreEffectInk = {
+  kind: "ink.render";
+  id: CoreEffectEffectId;
+  strokes?: unknown[][][];
+  text?: string;
+  width: number;
+  height: number;
+  scale: number;
+  background: string;
+} & (unknown | unknown);
 
 /**
  * A `realtime.v1` client frame for the host's socket: `view.subscribe`, `view.unsubscribe`, a collection hold (R40).
@@ -7679,6 +8106,22 @@ export type SearchReindexRequest = {
     };
   };
   jsonapi?: Record<string, unknown>;
+};
+
+/** Source: `schemas/ui/render-models/kn.dashboard.v1.schema.json#/$defs/placement`. */
+export type RenderModelDashboardPlacement = {
+  key: string;
+  column: number;
+  row: number;
+  span: number;
+  rows: number;
+};
+
+/** Source: `schemas/ui/render-models/kn.map.v1.schema.json#/$defs/position`. */
+export type RenderModelMapPosition = {
+  left: number;
+  top: number;
+  [key: string]: unknown;
 };
 
 /** Source: `schemas/ui/render-models/kn.menu-tree.v1.schema.json#/$defs/choice`. */

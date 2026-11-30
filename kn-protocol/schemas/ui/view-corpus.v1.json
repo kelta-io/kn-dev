@@ -634,6 +634,347 @@
       "renderers": [
         "web"
       ]
+    },
+    {
+      "key": "kn.toggle-input",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "boolean"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "onLabel": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "offLabel": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.slider-input",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "min",
+          "max"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "integer"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.tag-input",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string-array"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "maxItems": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.scan-input",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "pattern": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.record-form",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        }
+      },
+      "events": [],
+      "slots": [
+        {
+          "name": "sections",
+          "multiple": true
+        }
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.image",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "x-kn-bindable": true
+          },
+          "attachment": {
+            "type": "string",
+            "maxLength": 64,
+            "x-kn-bindable": true
+          },
+          "alt": {
+            "type": "string",
+            "maxLength": 500,
+            "x-kn-bindable": true
+          },
+          "decorative": {
+            "type": "boolean"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.map",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "x-kn-source": true
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "location": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "label": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "events": [
+        {
+          "name": "select",
+          "payloadSchema": null
+        }
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
     }
   ],
   "cases": [
@@ -3406,6 +3747,434 @@
       },
       "valid": true,
       "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "input-state-and-field",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "on": {
+            "schema": {
+              "type": "boolean"
+            },
+            "default": false
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "on",
+            "type": "kn.toggle-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "on",
+              "field": "active",
+              "label": "Active"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/field"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "input-neither-state-nor-field",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "on",
+            "type": "kn.toggle-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Active"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/state"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "input-field-outside-form",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "on",
+            "type": "kn.toggle-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "field": "active",
+              "label": "Active"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/field"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "toggle-field-wrong-type",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "sections": [
+                {
+                  "kind": "component",
+                  "id": "on",
+                  "type": "kn.toggle-input",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "status",
+                    "label": "Status"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/sections/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "slider-state-non-integer",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "level": {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "default": 0
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "level",
+            "type": "kn.slider-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "level",
+              "label": "Level",
+              "min": 0,
+              "max": 1,
+              "step": 0.5
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/step"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "tag-input-writes-a-string-array",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "tags": {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "maxItems": 10
+            },
+            "default": []
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tags",
+            "type": "kn.tag-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "tags",
+              "label": "Tags"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "tag-input-array-of-integers",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "tags": {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9
+              },
+              "maxItems": 10
+            },
+            "default": []
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tags",
+            "type": "kn.tag-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "state": "tags",
+              "label": "Tags"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_STATE_ASSIGNMENT",
+          "pointer": "/nodes/0/props/state"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "image-url-and-attachment",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "photo",
+            "type": "kn.image",
+            "componentVersion": "1.0.0",
+            "props": {
+              "url": "https://images.example.test/a.png",
+              "attachment": "x",
+              "alt": "A"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/attachment"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "image-without-alt",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "photo",
+            "type": "kn.image",
+            "componentVersion": "1.0.0",
+            "props": {
+              "url": "https://images.example.test/a.png"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "deco",
+            "type": "kn.image",
+            "componentVersion": "1.0.0",
+            "props": {
+              "url": "https://images.example.test/b.png",
+              "decorative": true
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/alt"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "map-source-without-label",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "all": {
+            "kind": "query",
+            "collection": "tickets",
+            "pageSize": 50,
+            "select": [
+              "status"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "sites",
+            "type": "kn.map",
+            "componentVersion": "1.0.0",
+            "props": {
+              "source": "all",
+              "rows": [
+                "data"
+              ],
+              "location": [
+                "attributes",
+                "where"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/label"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "map-without-data",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "sites",
+            "type": "kn.map",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/source"
+        }
+      ],
+      "onlyErrors": true,
       "schemaValid": true
     }
   ]

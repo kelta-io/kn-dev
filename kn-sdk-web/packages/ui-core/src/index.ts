@@ -11,11 +11,19 @@ export {
   externalAllowed,
   type FilesSaveEffect,
   FileTable,
+  geolocationLocate,
   type Host,
+  type Located,
+  type LocateRequest,
   pathAllowed,
+  type ScanRequest,
+  type ScanResult,
+  scannerAvailable,
   sendUpload,
   uploadAllowed,
+  webScan,
 } from './host/index.ts';
+export { drawInk, type InkContext, type InkRequest, inkAllowed, inkPixels, renderInk } from './host/ink.ts';
 export { type CoreLocale, type FormatSpec, formatSpec, intlLocale, pluralOf } from './locale.ts';
 export { CoreRuntime, type CoreRuntimeOptions, type OpenOptions, type OpenTarget } from './runtime.ts';
 export { type NodeRecord, TreeStore } from './store.ts';

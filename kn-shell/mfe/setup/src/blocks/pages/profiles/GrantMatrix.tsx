@@ -3,7 +3,7 @@
 // bar. `profile` is bound to the record's id. Save writes the scope's changes as record writes, one
 // at a time, and stops at the first error. Every control that writes follows `/api/me`'s
 // `objectPermissions`; the server decides either way. In draft mode (`mode: draft`, inside
-// `kn.wizard`) it lists the profiles with the four object flags for the collection being created,
+// `kn.collection-wizard`) it lists the profiles with the four object flags for the collection being created,
 // kept in the wizard's draft; the wizard's submit action writes them (R15).
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import {

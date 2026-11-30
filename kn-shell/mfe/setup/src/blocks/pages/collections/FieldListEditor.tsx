@@ -3,7 +3,7 @@
 // record mode (`id`, bound to the route's collection id) it lists the collection's fields, audit
 // fields marked "System" and read-only, with add, edit and delete over `POST` / `PATCH /api/fields`
 // (spec 07) and the confirmation flow, and, with `rules`, its validation rules beside them. In draft
-// mode (`mode: draft`, inside `kn.wizard`) it edits the wizard draft's fields: nothing is written
+// mode (`mode: draft`, inside `kn.collection-wizard`) it edits the wizard draft's fields: nothing is written
 // until the wizard's submit action runs. Formula checks call p2/16's check API from the dialog, as
 // before; the block runs no second validator.
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';

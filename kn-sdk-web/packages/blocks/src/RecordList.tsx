@@ -105,6 +105,11 @@ export interface RecordListProps {
   readonly hierarchy?: 'tree' | 'scoped' | undefined;
   /** Deprecated with `hierarchy`: the `ui-hierarchies` row a `tree` route shows. */
   readonly tree?: string | undefined;
+  /**
+   * 1.9.0 (kn-dev spec p2/45 R38): a view state a row click writes the record id to, instead of
+   * opening the record's route; only on the view path, where the core keeps the selection.
+   */
+  readonly selectState?: string | undefined;
 }
 
 /**

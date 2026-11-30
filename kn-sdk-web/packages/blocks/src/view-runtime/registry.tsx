@@ -26,10 +26,12 @@ import { type ComponentType, lazy, type ReactNode, Suspense } from 'react';
 import { ActionButtonNode } from '../ActionButton.tsx';
 import { ChoiceInputNode } from '../ChoiceInput.tsx';
 import { ChartNode } from '../chart/Chart.tsx';
+import { DashboardNode, DashboardTileNode } from '../dashboard/Dashboard.tsx';
 import { DataTableNode } from '../data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../date-range/DateRangeInput.tsx';
 import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
 import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
+import { ImageNode } from '../image/Image.tsx';
 import { IntervalTreeNode } from '../interval-tree/IntervalTree.tsx';
 import { AccordionItemNode, AccordionNode } from '../layout/Accordion.tsx';
 import { AlertNode } from '../layout/Alert.tsx';
@@ -48,18 +50,29 @@ import { RecordInputNode } from '../RecordInput.tsx';
 import { RecordListNode } from '../RecordList.tsx';
 import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
+import { ScanInputNode } from '../scan/ScanInput.tsx';
+import { SliderInputNode } from '../slider/SliderInput.tsx';
+import { SplitViewNode } from '../split-view/SplitView.tsx';
 import { StagePathNode } from '../stage-path/StagePath.tsx';
 import { StatNode } from '../stat/Stat.tsx';
 import { TextInputNode } from '../TextInput.tsx';
+import { TagInputNode } from '../tags/TagInput.tsx';
 import { TimelineNode } from '../timeline/Timeline.tsx';
-
+import { ToggleInputNode } from '../toggle/ToggleInput.tsx';
 import { UploadButtonNode } from '../upload-button/UploadButton.tsx';
+import { WizardNode, WizardStepNode } from '../wizard/Wizard.tsx';
 import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
 
 // `kn.tree` loads with the first view that places it: it stays out of the first page's graph.
 const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).TreeNode }));
+// `kn.signature-input` is a lazy chunk too (kn-dev spec p2/45 R45).
+const LazySignatureInput = lazy(async () => ({
+  default: (await import('../signature/SignatureInput.tsx')).SignatureInputNode,
+}));
+// `kn.map` too (kn-dev spec p2/45 R45).
+const LazyMap = lazy(async () => ({ default: (await import('../map/Map.tsx')).MapNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -214,6 +227,17 @@ const IMPLEMENTATIONS: Readonly<
   'kn.chart': { Component: ChartNode as never },
   'kn.stat': { Component: StatNode as never },
   'kn.date-range-input': { Component: DateRangeInputNode as never },
+  // The value inputs (kn-dev spec p2/45 §B, §F): a state entry or a form field, the core's model.
+  'kn.toggle-input': { Component: ToggleInputNode as never },
+  'kn.slider-input': { Component: SliderInputNode as never },
+  'kn.tag-input': { Component: TagInputNode as never },
+  'kn.scan-input': { Component: ScanInputNode as never },
+  // The composites (kn-dev spec p2/45 R32–R44): they place their children; the core decides what shows.
+  'kn.wizard': { Component: WizardNode as never },
+  'kn.wizard-step': { Component: WizardStepNode as never },
+  'kn.split-view': { Component: SplitViewNode as never },
+  'kn.dashboard': { Component: DashboardNode as never },
+  'kn.dashboard-tile': { Component: DashboardTileNode as never },
   // Layout and display controls (kn-dev spec p2/44): the core decides, the block draws.
   'kn.tabs': { Component: TabsNode as never },
   'kn.tab': { Component: TabNode as never },
@@ -228,6 +252,23 @@ const IMPLEMENTATIONS: Readonly<
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-tree-loading`} />}>
         <LazyTree {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  // kn-dev spec p2/45 R12–R19: the core signs; the pad draws its model.
+  'kn.signature-input': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="aspect-[3/1] w-full max-w-[600px]" testId="kn-signature-loading" />}>
+        <LazySignatureInput {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  // Images and maps (kn-dev spec p2/45 R20–R28): the core decides what loads and places the map.
+  'kn.image': { Component: ImageNode as never },
+  'kn.map': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-72 w-full" data-testid="kn-map-loading" />}>
+        <LazyMap {...(node as ViewComponentProps<never>)} />
       </Suspense>
     ),
   },

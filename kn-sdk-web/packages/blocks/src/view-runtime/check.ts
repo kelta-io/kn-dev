@@ -1017,10 +1017,13 @@ export function catalogProblems(
   }
   const problems: ViewProblem[] = [];
   const initialized = new Set<string>();
+  // The `kn.record-form` nodes seen so far (pre-order): a value input's `field` sits in one.
+  const forms: string[] = [];
   for (const { node, pointer } of walkNodes(definition.nodes)) {
     if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
       continue;
     }
+    if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);
     const contract = contractOf(node.type);
     if (contract === undefined) {
       problems.push({ code: 'VIEW_COMPONENT_UNKNOWN', pointer: `${pointer}/type` });
@@ -1033,9 +1036,37 @@ export function catalogProblems(
         ...sourceRefProblems(node, contract, isRecord(definition.sources) ? definition.sources : {}, pointer),
       );
       problems.push(...componentRuleProblems(node, contract, initialized, pointer));
+      const inForm = forms.some((form) => pointer.startsWith(form));
+      problems.push(...valueInputProblems(node, contract.key, inForm, pointer));
     }
   }
   return problems;
+}
+
+/** The value inputs of kn-dev spec p2/45 R5 and R29. */
+const VALUE_INPUTS = new Set(['kn.toggle-input', 'kn.slider-input', 'kn.tag-input', 'kn.scan-input']);
+
+/**
+ * Kn-dev spec p2/45 R5, R7, R29, as Core's `value_input_rules` reports them: a value input
+ * writes exactly one of `state` and `field`; a `field` sits inside a `kn.record-form`; a slider
+ * over state has integer `min`, `max` and `step`. Each is `VIEW_PROP_INVALID` at the prop. The
+ * field's type is the server's (`serverOnly` in the corpus) and the core's model's.
+ */
+export function valueInputProblems(
+  node: Readonly<Record<string, unknown>>,
+  key: string,
+  inForm: boolean,
+  pointer: string,
+): ViewProblem[] {
+  if (!VALUE_INPUTS.has(key)) return [];
+  const props = isRecord(node.props) ? node.props : {};
+  const named = (name: string) => typeof props[name] === 'string' && props[name] !== '';
+  const at = (name: string) => ({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/${name}` });
+  if (named('state') && named('field')) return [at('field')];
+  if (!named('state') && !named('field')) return [at('state')];
+  if (named('field')) return inForm ? [] : [at('field')];
+  if (key !== 'kn.slider-input') return [];
+  return ['min', 'max', 'step'].filter((name) => name in props && !Number.isInteger(props[name])).map(at);
 }
 
 /** The props of a `date-range` initializer that name the entries it writes (kn-dev spec p2/43 R31). */
@@ -1083,6 +1114,32 @@ export function componentRuleProblems(
     props.measures.length > 1
   ) {
     problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/seriesBy` });
+  }
+  problems.push(...mediaRuleProblems(contract.key, props, pointer));
+  return problems;
+}
+
+/**
+ * Kn-dev spec p2/45 R20, R23, as Core's `media_rules` reports them (all `VIEW_PROP_INVALID`):
+ * `kn.image` names exactly one of `url` and `attachment`, and an `alt` unless it is
+ * `decorative`; `kn.map` names exactly one of `source` and `field`, and a source map names its
+ * `rows`, `location` and `label`.
+ */
+function mediaRuleProblems(key: string, props: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const pair =
+    key === 'kn.image' ? (['url', 'attachment'] as const) : key === 'kn.map' ? (['source', 'field'] as const) : null;
+  if (pair === null) return [];
+  const named = (name: string) => props[name] !== undefined && props[name] !== null && props[name] !== '';
+  const at = (name: string): ViewProblem => ({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/${name}` });
+  const problems: ViewProblem[] = [];
+  const [one, other] = pair;
+  if (named(one) && named(other)) problems.push(at(other));
+  if (!named(one) && !named(other)) problems.push(at(one));
+  if (key === 'kn.image' && props.decorative !== true && !named('alt')) problems.push(at('alt'));
+  if (key === 'kn.map' && named('source')) {
+    for (const name of ['rows', 'location', 'label']) {
+      if (!named(name)) problems.push(at(name));
+    }
   }
   return problems;
 }

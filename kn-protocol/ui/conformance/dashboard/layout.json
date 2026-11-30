@@ -1,0 +1,127 @@
+{
+  "description": "dashboardLayout(tiles, columns, sizeClass) → [{key, column, row, span, rows}] (kn-dev spec p2/45 R42). Tiles flow in slot order, left to right; each goes to the first free place at or after the end of the previous tile (sparse auto-placement, never dense), so reading order is visual order. compact: 2 tracks, a tile whose child is a kn.stat spans 1 and any other spans 2. medium: 2 tracks, the span halved and rounded up. expanded: `columns` tracks, the span clamped to 1..columns. `rows` (1–4) is kept in every class. column and row are 1-based.",
+  "cases": [
+    {
+      "name": "expanded: four columns in slot order",
+      "columns": 4,
+      "sizeClass": "expanded",
+      "tiles": [
+        { "key": "a", "span": 1, "stat": true },
+        { "key": "b", "span": 2 },
+        { "key": "c", "span": 1, "stat": true },
+        { "key": "d", "span": 4 }
+      ],
+      "expected": [
+        { "key": "a", "column": 1, "row": 1, "span": 1, "rows": 1 },
+        { "key": "b", "column": 2, "row": 1, "span": 2, "rows": 1 },
+        { "key": "c", "column": 4, "row": 1, "span": 1, "rows": 1 },
+        { "key": "d", "column": 1, "row": 2, "span": 4, "rows": 1 }
+      ]
+    },
+    {
+      "name": "compact: a stat takes one of two tracks, any other tile both, and no tile moves back",
+      "columns": 4,
+      "sizeClass": "compact",
+      "tiles": [
+        { "key": "a", "span": 1, "stat": true },
+        { "key": "b", "span": 2 },
+        { "key": "c", "span": 1, "stat": true },
+        { "key": "d", "span": 4 }
+      ],
+      "expected": [
+        { "key": "a", "column": 1, "row": 1, "span": 1, "rows": 1 },
+        { "key": "b", "column": 1, "row": 2, "span": 2, "rows": 1 },
+        { "key": "c", "column": 1, "row": 3, "span": 1, "rows": 1 },
+        { "key": "d", "column": 1, "row": 4, "span": 2, "rows": 1 }
+      ]
+    },
+    {
+      "name": "compact: stats pair up",
+      "columns": 4,
+      "sizeClass": "compact",
+      "tiles": [
+        { "key": "s1", "span": 1, "stat": true },
+        { "key": "s2", "span": 2, "stat": true },
+        { "key": "s3", "span": 1, "stat": true },
+        { "key": "n", "span": 1 }
+      ],
+      "expected": [
+        { "key": "s1", "column": 1, "row": 1, "span": 1, "rows": 1 },
+        { "key": "s2", "column": 2, "row": 1, "span": 1, "rows": 1 },
+        { "key": "s3", "column": 1, "row": 2, "span": 1, "rows": 1 },
+        { "key": "n", "column": 1, "row": 3, "span": 2, "rows": 1 }
+      ]
+    },
+    {
+      "name": "medium: two tracks, spans halved and rounded up",
+      "columns": 4,
+      "sizeClass": "medium",
+      "tiles": [
+        { "key": "a", "span": 1, "stat": true },
+        { "key": "b", "span": 2 },
+        { "key": "c", "span": 1, "stat": true },
+        { "key": "d", "span": 4 }
+      ],
+      "expected": [
+        { "key": "a", "column": 1, "row": 1, "span": 1, "rows": 1 },
+        { "key": "b", "column": 2, "row": 1, "span": 1, "rows": 1 },
+        { "key": "c", "column": 1, "row": 2, "span": 1, "rows": 1 },
+        { "key": "d", "column": 1, "row": 3, "span": 2, "rows": 1 }
+      ]
+    },
+    {
+      "name": "medium: a span of 3 or 6 is 2",
+      "columns": 6,
+      "sizeClass": "medium",
+      "tiles": [
+        { "key": "a", "span": 3 },
+        { "key": "b", "span": 1 },
+        { "key": "c", "span": 6 }
+      ],
+      "expected": [
+        { "key": "a", "column": 1, "row": 1, "span": 2, "rows": 1 },
+        { "key": "b", "column": 1, "row": 2, "span": 1, "rows": 1 },
+        { "key": "c", "column": 1, "row": 3, "span": 2, "rows": 1 }
+      ]
+    },
+    {
+      "name": "no dense packing: a gap left by a wide tile stays",
+      "columns": 4,
+      "sizeClass": "expanded",
+      "tiles": [
+        { "key": "x", "span": 3 },
+        { "key": "y", "span": 2 },
+        { "key": "z", "span": 1 }
+      ],
+      "expected": [
+        { "key": "x", "column": 1, "row": 1, "span": 3, "rows": 1 },
+        { "key": "y", "column": 1, "row": 2, "span": 2, "rows": 1 },
+        { "key": "z", "column": 3, "row": 2, "span": 1, "rows": 1 }
+      ]
+    },
+    {
+      "name": "a tall tile keeps its cells in the rows below",
+      "columns": 3,
+      "sizeClass": "expanded",
+      "tiles": [
+        { "key": "p", "span": 1, "rows": 2 },
+        { "key": "q", "span": 2 },
+        { "key": "r", "span": 1 },
+        { "key": "s", "span": 3 }
+      ],
+      "expected": [
+        { "key": "p", "column": 1, "row": 1, "span": 1, "rows": 2 },
+        { "key": "q", "column": 2, "row": 1, "span": 2, "rows": 1 },
+        { "key": "r", "column": 2, "row": 2, "span": 1, "rows": 1 },
+        { "key": "s", "column": 1, "row": 3, "span": 3, "rows": 1 }
+      ]
+    },
+    {
+      "name": "expanded: a span past the columns is clamped",
+      "columns": 3,
+      "sizeClass": "expanded",
+      "tiles": [{ "key": "w", "span": 6 }],
+      "expected": [{ "key": "w", "column": 1, "row": 1, "span": 3, "rows": 1 }]
+    }
+  ]
+}

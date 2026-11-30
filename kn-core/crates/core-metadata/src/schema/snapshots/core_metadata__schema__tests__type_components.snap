@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {

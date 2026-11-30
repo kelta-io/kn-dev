@@ -39,7 +39,10 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 // Kn-dev spec p2/43 raised it to its measured 1,008,006 plus 4%: the view contracts of `kn.chart`, `kn.stat` and
 // `kn.date-range-input` in `compiled.json`, their `blocks.*` messages and `@kn/ui`'s chart palette; the blocks
 // themselves are view-runtime code outside the walk.
-export const END_USER_JS_BUDGET = 1_048_326;
+// Kn-dev spec p2/45 raised it to its measured 1,054,834 plus 4%: the view contracts of its ten keys in
+// `compiled.json` (+9.7 kB), their `blocks.*` messages and the web device ports the shell offers the core
+// (`webScan`, `renderInk`, `geolocationLocate`; +7.8 kB in the entry); the blocks are lazy view-runtime chunks.
+export const END_USER_JS_BUDGET = 1_097_027;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a

@@ -128,6 +128,13 @@ It moves no gate suite. It adds cases to `acceptance/ui-runtime`, `acceptance/ap
 | R33 | Hosts provide a `Files` port with these members: <ul><li>`pick({accept, maxBytes, multiple})` → `{name, type, size, bytes()}`;</li><li>optional `capture({kind: photo \| video \| document})`;</li><li>`save({name, type, data})`, where `data` is bytes or a presigned `{url}`;</li><li>optional `share`.</li></ul> The size limit (`shell.fileInput.tooLarge`) is decided from `size` before any read. A block shows capture or share only when the host offers it. | `fileInput.tsx`, `documents.tsx` |
 | R34 | The file input, the documents download and `PdfDocument`'s kn-files download link use the port. `<input type="file">`, `FileReader`, `createObjectURL` and `<a download>` appear only in the web host's implementation. The presigned link flow is unchanged and works outside a browser (spec p6/04). The web host's `webFiles` (`blocks/src/web/files.ts`) offers `pick` and `save`, no capture or share. The setup bundle's package import and inspector keep their own file inputs: authoring screens, not runtime blocks. | `PdfDocument.tsx:32-49` |
 
+**Device ports (spec p2/45 R1–R4).** Three more host ports join `Files`, each a shared-core effect
+the host carries out and offers only through the context's `capabilities`: `scanner.scan`
+(capability `scanner`; the web's `BarcodeDetector` dialog), `location.locate` (capability
+`location`; the web's `navigator.geolocation`, 10 s at most) and `ink.render` (capability `ink`; a
+PNG of strokes or typed text that joins the host's file table, answered like a pick). The upload
+of a presigned link is the core's existing `upload` effect: `Files` gained no `upload` member.
+
 ### J. Theme scale tokens
 
 | # | Rule | Source |

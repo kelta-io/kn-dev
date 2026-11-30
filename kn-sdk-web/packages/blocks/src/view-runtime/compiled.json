@@ -627,6 +627,104 @@
   },
   {
     "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.dashboard",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "default": 4,
+          "enum": [
+            3,
+            4,
+            6
+          ],
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.dashboard-tile"
+        ],
+        "multiple": true,
+        "name": "tiles"
+      },
+      {
+        "multiple": true,
+        "name": "toolbar"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.dashboard-tile",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "default": 1,
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "span": {
+          "default": 1,
+          "maximum": 6,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.alert",
+          "kn.card",
+          "kn.chart",
+          "kn.map",
+          "kn.progress",
+          "kn.record-list",
+          "kn.stat",
+          "kn.timeline"
+        ],
+        "multiple": false,
+        "name": "child"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "table"
     },
     "bundle": null,
@@ -1120,6 +1218,92 @@
   },
   {
     "a11y": {
+      "pattern": "img"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.image",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "alt": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "aspect": {
+          "default": "auto",
+          "enum": [
+            "1:1",
+            "4:3",
+            "3:2",
+            "16:9",
+            "auto"
+          ],
+          "type": "string"
+        },
+        "attachment": {
+          "maxLength": 64,
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-kn-bindable": true
+        },
+        "decorative": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fit": {
+          "default": "cover",
+          "enum": [
+            "cover",
+            "contain"
+          ],
+          "type": "string"
+        },
+        "radius": {
+          "default": "none",
+          "enum": [
+            "none",
+            "sm",
+            "md",
+            "lg"
+          ],
+          "type": "string"
+        },
+        "size": {
+          "default": "md",
+          "enum": [
+            "sm",
+            "md",
+            "lg",
+            "full"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "zoom": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "list"
     },
     "bundle": null,
@@ -1228,6 +1412,117 @@
     "slots": [],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [
+      "select"
+    ],
+    "key": "kn.map",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-zA-Z0-9_]*$",
+          "type": "string"
+        },
+        "height": {
+          "default": "md",
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "type": "string"
+        },
+        "key": {
+          "default": [
+            "id"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "label": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "locate": {
+          "default": false,
+          "type": "boolean"
+        },
+        "location": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "maxPoints": {
+          "default": 500,
+          "maximum": 2000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rows": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "selectState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-source": true
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
   },
   {
     "a11y": {
@@ -2082,6 +2377,12 @@
           },
           "type": "object"
         },
+        "selectState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
         "slots": {
           "type": "boolean"
         },
@@ -2116,7 +2417,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.8.0"
+    "version": "1.9.0"
   },
   {
     "a11y": {
@@ -2219,6 +2520,88 @@
   },
   {
     "a11y": {
+      "pattern": "group"
+    },
+    "bundle": null,
+    "events": [
+      "scan"
+    ],
+    "key": "kn.scan-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "field": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "formats": {
+          "items": {
+            "enum": [
+              "qr",
+              "ean-13",
+              "ean-8",
+              "upc-a",
+              "upc-e",
+              "code-128",
+              "code-39",
+              "itf",
+              "data-matrix",
+              "pdf417"
+            ],
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "manual": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pattern": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "region"
     },
     "bundle": null,
@@ -2250,6 +2633,267 @@
     ],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "group"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.signature-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "consent": {
+          "maxLength": 2000,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "field": {
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,99}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "minInk": {
+          "default": 0.15,
+          "maximum": 2,
+          "minimum": 0.01,
+          "type": "number"
+        },
+        "record": {
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "maxLength": 100,
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "id": {
+              "maxLength": 100,
+              "type": "string",
+              "x-kn-bindable": true
+            }
+          },
+          "required": [
+            "collection",
+            "id"
+          ],
+          "type": "object"
+        },
+        "typed": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "slider"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.slider-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "field": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "format": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "digits": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "number",
+                "integer",
+                "percent",
+                "duration",
+                "bytes",
+                "currency",
+                "datetime",
+                "text"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "ms",
+                "s",
+                "min",
+                "h"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "marks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 40,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 11,
+          "type": "array"
+        },
+        "max": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "showInput": {
+          "default": true,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "integer"
+        },
+        "step": {
+          "default": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.split-view",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "detailLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "emptyTitle": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "primaryLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "ratio": {
+          "default": 0.35,
+          "maximum": 0.6,
+          "minimum": 0.2,
+          "type": "number"
+        },
+        "resizable": {
+          "default": true,
+          "type": "boolean"
+        },
+        "selectionState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "selectionState"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "detail"
+      },
+      {
+        "multiple": true,
+        "name": "primary"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
   },
   {
     "a11y": {
@@ -2729,6 +3373,109 @@
   },
   {
     "a11y": {
+      "pattern": "combobox"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.tag-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "displayFields": {
+          "items": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "field": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "free": {
+          "default": false,
+          "type": "boolean"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "maxItems": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "value": {
+                "maxLength": 200,
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
+        },
+        "placeholder": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string-array"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "textbox"
     },
     "bundle": null,
@@ -2936,6 +3683,68 @@
   },
   {
     "a11y": {
+      "pattern": "switch"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.toggle-input",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "field": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "offLabel": {
+          "maxLength": 100,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "onLabel": {
+          "maxLength": 100,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "boolean"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "tree"
     },
     "bundle": null,
@@ -3129,5 +3938,97 @@
     "slots": [],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [
+      "done",
+      "submit"
+    ],
+    "key": "kn.wizard",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "submitLabel": {
+          "maxLength": 100,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.wizard-step"
+        ],
+        "multiple": true,
+        "name": "steps"
+      }
+    ],
+    "surface": "runtime",
+    "version": "2.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.wizard-step",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "key": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "valid": {
+          "type": "boolean",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "2.0.0"
   }
 ]

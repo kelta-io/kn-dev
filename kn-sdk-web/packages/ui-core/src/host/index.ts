@@ -6,6 +6,11 @@
  * `mailto` or `tel`. Credentials are the host's (R43): no effect carries one.
  */
 import type { AnswerResult, CoreEffect, HttpEffect } from '../types.ts';
+import type { ScanRequest, ScanResult } from './scanner.ts';
+
+export { type ScanRequest, type ScanResult, scannerAvailable, webScan } from './scanner.ts';
+
+import { type InkRequest, inkAllowed, renderInk } from './ink.ts';
 
 /** What a web host provides. Every member is the host's own implementation. */
 export interface Host {
@@ -36,6 +41,11 @@ export interface Host {
     body: Blob,
     signal: AbortSignal,
   ): Promise<AnswerResult>;
+  /**
+   * The `Ink` port (p2/45 R3): a PNG of a signature's strokes or typed text. Absent: `renderInk`,
+   * a detached canvas. The web host always offers `ink`.
+   */
+  renderInk?(request: InkRequest, signal: AbortSignal): Promise<Blob>;
   /** Moves focus to `node`'s control, or to its field `field`. */
   focus?(node: string, field: string | undefined): void;
   /** Draws the workspace's look whole (R50). */
@@ -47,6 +57,69 @@ export interface Host {
    * for the record as read. The web's detail opens its actions in the block, so the web omits it.
    */
   recordAction?(session: string, node: string, key: string, record: Readonly<Record<string, unknown>>): void;
+  /**
+   * The `Scanner` port (kn-dev spec p2/45 R1): reads one code, `null` on a cancel. Offer
+   * `scanner` in the context's capabilities only with it (the web's: `webScan`, where
+   * `scannerAvailable()`).
+   */
+  scan?(request: ScanRequest, signal: AbortSignal): Promise<ScanResult | null>;
+  /**
+   * The device's location, once (`location.locate`, kn-dev spec p2/45 R2): offered only with the
+   * `location` capability; the user's gesture asked for it. A host without one answers
+   * `unavailable`. See `geolocationLocate` for the browser's.
+   */
+  locate?(request: LocateRequest, signal: AbortSignal): Promise<Located>;
+}
+
+/** A `location.locate` request (kn-dev spec p2/45 R2). */
+export interface LocateRequest {
+  readonly accuracy: 'coarse' | 'fine';
+  readonly timeoutMs: number;
+}
+
+/** A `location.locate` answer: a position, or why there is none. */
+export type Located =
+  | { readonly latitude: number; readonly longitude: number; readonly accuracyMeters: number }
+  | { readonly refused: 'denied' | 'unavailable' | 'timeout' };
+
+/** The longest a locate waits, whatever the request asks. */
+const LOCATE_MAX_MS = 10_000;
+
+/**
+ * The browser's `locate`, over `navigator.geolocation`: one position, no watch, never one older
+ * than a minute, and at most `timeoutMs` (capped at 10 s). The browser's own permission prompt is
+ * the user's consent; a refusal is `denied`.
+ */
+export function geolocationLocate(geolocation: Geolocation): NonNullable<Host['locate']> {
+  return (request, signal) =>
+    new Promise<Located>((resolve) => {
+      const wait = Math.min(Math.max(request.timeoutMs, 1), LOCATE_MAX_MS);
+      let done = false;
+      const finish = (located: Located) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', aborted);
+        resolve(located);
+      };
+      const aborted = () => finish({ refused: 'unavailable' });
+      const timer = setTimeout(() => finish({ refused: 'timeout' }), wait);
+      signal.addEventListener('abort', aborted);
+      if (signal.aborted) {
+        aborted();
+        return;
+      }
+      geolocation.getCurrentPosition(
+        ({ coords }) =>
+          finish(
+            Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)
+              ? { latitude: coords.latitude, longitude: coords.longitude, accuracyMeters: coords.accuracy }
+              : { refused: 'unavailable' },
+          ),
+        (error) => finish({ refused: error.code === 1 ? 'denied' : error.code === 3 ? 'timeout' : 'unavailable' }),
+        { enableHighAccuracy: request.accuracy === 'fine', timeout: wait, maximumAge: 60_000 },
+      );
+    });
 }
 
 /** A `files.save` effect (p4/16 G9). */
@@ -176,6 +249,17 @@ async function pick(
   return { files: answered } as AnswerResult;
 }
 
+/** An `ink.render`: the PNG joins the file table, and the core gets its handle and digest. */
+async function ink(host: Host, files: FileTable, request: InkRequest, signal: AbortSignal): Promise<AnswerResult> {
+  if (!inkAllowed(request)) return { files: [] } as AnswerResult;
+  const blob = await (host.renderInk ?? renderInk)(request, signal);
+  if (signal.aborted || blob.type !== 'image/png' || blob.size === 0) return { files: [] } as AnswerResult;
+  const file = new File([blob], 'signature.png', { type: 'image/png' });
+  return {
+    files: [{ file: files.put(file), name: file.name, type: file.type, size: file.size, sha256: await sha256(file) }],
+  } as AnswerResult;
+}
+
 const SAFE_PATH = /^\/(?:api|modules)\/[^?#\\\s]*$/;
 
 /** Whether the host sends `path`: the core's rule again, before `fetch`. */
@@ -218,8 +302,9 @@ export interface Pending {
 /**
  * Carries out one effect that is not the driver's own (`timer` and `cancel` are). Answers a
  * `Pending` for an effect that answers, `null` otherwise; an effect it does not know is dropped
- * (`files.capture`, `files.share` and the device ports are never offered on the web, so the core
- * never asks for them).
+ * (`files.capture` and `files.share` are not offered by this host, so the core never asks for
+ * them; `scanner.scan` is where `BarcodeDetector` exists, `location.locate` where the browser has
+ * geolocation, and `ink.render` always, p2/45 R1–R3).
  */
 export function execute(
   host: Host,
@@ -251,6 +336,11 @@ export function execute(
       const answer = pick(host, files, request, signal).catch((): AnswerResult => ({ files: [] }) as AnswerResult);
       return { id: request.id, answer };
     }
+    case 'ink.render': {
+      const request = effect as unknown as InkRequest & { readonly id: string };
+      const answer = ink(host, files, request, signal).catch((): AnswerResult => ({ files: [] }) as AnswerResult);
+      return { id: request.id, answer };
+    }
     case 'files.save': {
       const save = effect as unknown as FilesSaveEffect;
       const answer =
@@ -258,6 +348,18 @@ export function execute(
           ? host.saveFile(save, signal).catch(failed)
           : Promise.resolve<AnswerResult>({ failure: 'network' });
       return { id: save.id, answer };
+    }
+    case 'location.locate': {
+      const locate = effect as unknown as { id: string; accuracy?: string; timeoutMs?: number };
+      const request: LocateRequest = {
+        accuracy: locate.accuracy === 'fine' ? 'fine' : 'coarse',
+        timeoutMs: typeof locate.timeoutMs === 'number' ? locate.timeoutMs : LOCATE_MAX_MS,
+      };
+      const unavailable: Located = { refused: 'unavailable' };
+      const answer = (host.locate === undefined ? Promise.resolve(unavailable) : host.locate(request, signal))
+        .catch(() => unavailable)
+        .then((value) => ({ value }) as AnswerResult);
+      return { id: locate.id, answer };
     }
     case 'focus': {
       const focus = effect as { node: string; field?: string };
@@ -276,6 +378,26 @@ export function execute(
       const run = effect as { session: string; node: string; key: string; record: Readonly<Record<string, unknown>> };
       host.recordAction?.(run.session, run.node, run.key, run.record);
       return null;
+    }
+    case 'scanner.scan': {
+      const scan = effect as unknown as ScanRequest & { readonly id: string };
+      const cancelled = (): AnswerResult => ({ value: null }) as AnswerResult;
+      const answer =
+        host.scan === undefined
+          ? Promise.resolve(cancelled())
+          : host
+              .scan(
+                {
+                  formats: scan.formats ?? [],
+                  prompt: scan.prompt ?? '',
+                  cancelLabel: scan.cancelLabel ?? '',
+                  viewfinderText: scan.viewfinderText ?? '',
+                },
+                signal,
+              )
+              .then((value): AnswerResult => ({ value }) as AnswerResult)
+              .catch(cancelled);
+      return { id: scan.id, answer };
     }
     case 'confirm': {
       const confirm = effect as { readonly id: string; readonly prompt: unknown };

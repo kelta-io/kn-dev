@@ -1,0 +1,664 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "button"
+      },
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "switch"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.toggle-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "field": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "offLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "onLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "boolean"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.toggle-input: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (kn-dev spec p2/45 R53).",
+  "manifest": {},
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open: a watch first"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack: the render read goes after it"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "button",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [
+                          "click"
+                        ],
+                        "id": "flip",
+                        "key": "kn.button",
+                        "kind": "component",
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "id": "flipText",
+                              "kind": "text",
+                              "status": "ready",
+                              "testId": "view-node-flipText",
+                              "text": "Open"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-flip",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "switch",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "error": {
+                          "code": "VIEW_PROPS_INVALID",
+                          "retryable": true
+                        },
+                        "events": [],
+                        "id": "invalid",
+                        "key": "kn.toggle-input",
+                        "kind": "component",
+                        "props": {},
+                        "slots": {},
+                        "status": "error",
+                        "testId": "view-node-invalid",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "kn.toggle-input",
+                          "role": "unsupported",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "unsupported",
+                        "key": "kn.toggle-input",
+                        "kind": "component",
+                        "props": {},
+                        "slots": {},
+                        "status": "unsupported",
+                        "testId": "view-node-unsupported",
+                        "version": "2.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "7c3b172c480a1c8cc3c10513203ae5ef45a06e7ad7902266e33fc05b4dc11268",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "7c3b172c480a1c8cc3c10513203ae5ef45a06e7ad7902266e33fc05b4dc11268",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {
+                    "open": {
+                      "kind": "setState",
+                      "name": "gate",
+                      "value": "x"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {
+                        "click": [
+                          "open"
+                        ]
+                      },
+                      "id": "flip",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "id": "flipText",
+                            "kind": "text",
+                            "value": "Open"
+                          }
+                        ]
+                      },
+                      "type": "kn.button"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "pending",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.toggle-input",
+                      "visible": {
+                        "$source": "gate",
+                        "path": [
+                          "meta",
+                          "page",
+                          "shown"
+                        ]
+                      }
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "invalid",
+                      "kind": "component",
+                      "props": {
+                        "zzz": 1
+                      },
+                      "slots": {},
+                      "type": "kn.toggle-input"
+                    },
+                    {
+                      "componentVersion": "2.0.0",
+                      "events": {},
+                      "id": "unsupported",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.toggle-input"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "gate": {
+                      "activation": "control",
+                      "collection": "gates",
+                      "filter": {
+                        "name": {
+                          "eq": {
+                            "$state": "gate"
+                          }
+                        }
+                      },
+                      "kind": "query",
+                      "pageSize": 20,
+                      "select": [
+                        "name"
+                      ]
+                    }
+                  },
+                  "state": {
+                    "choice": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "gate": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "name": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/gates",
+            "query": [
+              [
+                "filter[name][eq]",
+                "x"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[gates]",
+                "name"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "index": 1,
+                "node": {
+                  "a11y": {
+                    "role": "switch",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pending",
+                  "key": "kn.toggle-input",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "pending",
+                  "testId": "view-node-pending",
+                  "version": "1.0.0"
+                },
+                "op": "insert",
+                "parent": "$root",
+                "slot": "children"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [
+                    "click"
+                  ],
+                  "id": "flip",
+                  "key": "kn.button",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "flipText",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-flipText",
+                        "text": "Open"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-flip",
+                  "version": "1.1.0"
+                },
+                {
+                  "a11y": {
+                    "role": "switch",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "pending",
+                  "key": "kn.toggle-input",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "pending",
+                  "testId": "view-node-pending",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "switch",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "error": {
+                    "code": "VIEW_PROPS_INVALID",
+                    "retryable": true
+                  },
+                  "events": [],
+                  "id": "invalid",
+                  "key": "kn.toggle-input",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "error",
+                  "testId": "view-node-invalid",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "kn.toggle-input",
+                    "role": "unsupported",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unsupported",
+                  "key": "kn.toggle-input",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "unsupported",
+                  "testId": "view-node-unsupported",
+                  "version": "2.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "7c3b172c480a1c8cc3c10513203ae5ef45a06e7ad7902266e33fc05b4dc11268",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "click",
+        "node": "flip",
+        "session": "s1"
+      },
+      "note": "the gate reads: the node waits on it"
+    }
+  ]
+}

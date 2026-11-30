@@ -277,10 +277,40 @@ fn tree_expand() -> Duration {
 }
 
 /// A case: its name, its measure and its limit in milliseconds.
+/// Kn-dev spec p2/45 R45: `kn.map` over 2,000 points, from the rows' answer through the
+/// viewport's fit, tiles and clusters (16 ms on the CI runner).
+fn map_points() -> Duration {
+    let fixture = fixture("models/kn.map.json");
+    let mut inputs = inputs(&fixture);
+    let view = definition(&mut inputs);
+    view["nodes"][0]["props"]["maxPoints"] = json!(2000);
+    // A query page holds at most 1,000 rows; an aggregate's answer is read whole, so it carries
+    // the 2,000 rows here (the map reads `data` either way).
+    view["sources"]["all"] =
+        json!({"kind": "aggregate", "collection": "sites", "groupBy": ["name"]});
+    // A deterministic spread over western Europe: 50 × 40 points, 0.25° apart.
+    let rows: Vec<Value> = (0..2000)
+        .map(|index| {
+            let latitude = 43.0 + f64::from(index / 50) * 0.25;
+            let longitude = -4.0 + f64::from(index % 50) * 0.25;
+            json!({
+                "type": "sites",
+                "id": format!("p{index}"),
+                "attributes": {
+                    "name": format!("Site {index}"),
+                    "where": {"latitude": latitude, "longitude": longitude},
+                },
+            })
+        })
+        .collect();
+    inputs[3]["result"]["body"]["data"] = Value::Array(rows);
+    time(&fixture, &inputs, 3..5)
+}
+
 type Case = (&'static str, fn() -> Duration, u64);
 
 fn main() {
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
         ("open: 200 nodes to the first tree (R57)", open, 10),
         (
             "form_change: a change on a 60-field form (R58)",
@@ -297,6 +327,11 @@ fn main() {
             "tree_expand: an expand among 2,000 rows (R58)",
             tree_expand,
             8,
+        ),
+        (
+            "map_points: 2,000 points clustered and laid out (p2/45 R45)",
+            map_points,
+            16,
         ),
     ];
     let mut report = String::new();

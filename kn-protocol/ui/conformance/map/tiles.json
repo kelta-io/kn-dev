@@ -1,0 +1,218 @@
+{
+  "cases": [
+    {
+      "expected": [
+        {
+          "left": 0,
+          "top": 0,
+          "x": 0,
+          "y": 0,
+          "z": 1
+        },
+        {
+          "left": 256,
+          "top": 0,
+          "x": 1,
+          "y": 0,
+          "z": 1
+        },
+        {
+          "left": 0,
+          "top": 256,
+          "x": 0,
+          "y": 1,
+          "z": 1
+        },
+        {
+          "left": 256,
+          "top": 256,
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      ],
+      "kind": "tiles",
+      "name": "zoom 1: the world in four tiles",
+      "view": {
+        "height": 512,
+        "latitude": 0,
+        "longitude": 0,
+        "width": 512,
+        "zoom": 1
+      }
+    },
+    {
+      "expected": [
+        {
+          "left": -65.71,
+          "top": -215.71,
+          "x": 525,
+          "y": 336,
+          "z": 10
+        },
+        {
+          "left": 190.29,
+          "top": -215.71,
+          "x": 526,
+          "y": 336,
+          "z": 10
+        },
+        {
+          "left": 446.29,
+          "top": -215.71,
+          "x": 527,
+          "y": 336,
+          "z": 10
+        },
+        {
+          "left": -65.71,
+          "top": 40.29,
+          "x": 525,
+          "y": 337,
+          "z": 10
+        },
+        {
+          "left": 190.29,
+          "top": 40.29,
+          "x": 526,
+          "y": 337,
+          "z": 10
+        },
+        {
+          "left": 446.29,
+          "top": 40.29,
+          "x": 527,
+          "y": 337,
+          "z": 10
+        },
+        {
+          "left": -65.71,
+          "top": 296.29,
+          "x": 525,
+          "y": 338,
+          "z": 10
+        },
+        {
+          "left": 190.29,
+          "top": 296.29,
+          "x": 526,
+          "y": 338,
+          "z": 10
+        },
+        {
+          "left": 446.29,
+          "top": 296.29,
+          "x": 527,
+          "y": 338,
+          "z": 10
+        }
+      ],
+      "kind": "tiles",
+      "name": "an offset view at zoom 10",
+      "view": {
+        "height": 480,
+        "latitude": 52.1,
+        "longitude": 5.1,
+        "width": 640,
+        "zoom": 10
+      }
+    },
+    {
+      "expected": [
+        {
+          "left": -212,
+          "top": 185.05,
+          "x": 0,
+          "y": 0,
+          "z": 2
+        },
+        {
+          "left": 44,
+          "top": 185.05,
+          "x": 1,
+          "y": 0,
+          "z": 2
+        },
+        {
+          "left": 300,
+          "top": 185.05,
+          "x": 2,
+          "y": 0,
+          "z": 2
+        },
+        {
+          "left": 556,
+          "top": 185.05,
+          "x": 3,
+          "y": 0,
+          "z": 2
+        },
+        {
+          "left": -212,
+          "top": 441.05,
+          "x": 0,
+          "y": 1,
+          "z": 2
+        },
+        {
+          "left": 44,
+          "top": 441.05,
+          "x": 1,
+          "y": 1,
+          "z": 2
+        },
+        {
+          "left": 300,
+          "top": 441.05,
+          "x": 2,
+          "y": 1,
+          "z": 2
+        },
+        {
+          "left": 556,
+          "top": 441.05,
+          "x": 3,
+          "y": 1,
+          "z": 2
+        }
+      ],
+      "kind": "tiles",
+      "name": "the north edge keeps y inside the world",
+      "view": {
+        "height": 600,
+        "latitude": 80,
+        "longitude": 0,
+        "width": 600,
+        "zoom": 2
+      }
+    },
+    {
+      "expected": [
+        {
+          "left": -22.94,
+          "top": -21.41,
+          "x": 8296,
+          "y": 5640,
+          "z": 14
+        },
+        {
+          "left": 233.06,
+          "top": -21.41,
+          "x": 8297,
+          "y": 5640,
+          "z": 14
+        }
+      ],
+      "kind": "tiles",
+      "name": "an odd size at zoom 14",
+      "view": {
+        "height": 200,
+        "latitude": 48.8,
+        "longitude": 2.3,
+        "width": 300,
+        "zoom": 14
+      }
+    }
+  ],
+  "description": "tilesFor(view) → [{z, x, y, left, top}] (kn-dev spec p2/45 R25): the 256 px tiles that cover a view of {latitude, longitude, zoom, width, height}, row by row; x wraps round the world, y stays inside it; left and top are the tile's offset in the area's pixels (2 decimals). Past 64 tiles only the 64 nearest the centre are kept."
+}

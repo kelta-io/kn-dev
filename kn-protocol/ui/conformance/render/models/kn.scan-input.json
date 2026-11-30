@@ -1,0 +1,721 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "group"
+      },
+      "bundle": null,
+      "events": [
+        "scan"
+      ],
+      "key": "kn.scan-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "field": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "formats": {
+            "items": {
+              "enum": [
+                "qr",
+                "ean-13",
+                "ean-8",
+                "upc-a",
+                "upc-e",
+                "code-128",
+                "code-39",
+                "itf",
+                "data-matrix",
+                "pdf417"
+              ],
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "manual": {
+            "default": true,
+            "type": "boolean"
+          },
+          "pattern": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [
+      "scanner"
+    ],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.scan-input over string state entries with a scanner offered (kn-dev spec p2/45 R29–R31): a manual text that fails `pattern` shows kn.scan-input.mismatch and writes nothing; a match is trimmed, written and runs the `scan` event. Scan sends `scanner.scan {formats, prompt, cancelLabel, viewfinderText}`; while it is open the button is `scanning`; its answer writes and announces \"Scanned: <text>\"; a `{value: null}` answer is a cancel and writes nothing. Without the capability the scan button goes and an input with `manual: false` shows kn.scan-input.unavailable.",
+  "manifest": {
+    "messages": {
+      "kn.scan-input.cancel": "Cancel",
+      "kn.scan-input.mismatch": "This code does not match the expected format.",
+      "kn.scan-input.scan": "Scan {label}",
+      "kn.scan-input.scanned": "Scanned: {text}",
+      "kn.scan-input.unavailable": "Scanning is not available on this device.",
+      "kn.scan-input.viewfinder": "Camera view: hold the code inside the frame."
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Serial",
+                          "role": "group",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [
+                          "scan"
+                        ],
+                        "id": "serial",
+                        "key": "kn.scan-input",
+                        "kind": "component",
+                        "model": {
+                          "announce": null,
+                          "disabled": false,
+                          "error": null,
+                          "help": null,
+                          "label": "Serial",
+                          "manual": true,
+                          "mode": "state",
+                          "required": false,
+                          "scanLabel": "Scan Serial",
+                          "scanner": true,
+                          "scanning": false,
+                          "status": "ready",
+                          "unavailableText": null,
+                          "value": null
+                        },
+                        "props": {
+                          "label": "Serial",
+                          "pattern": "^SN-[0-9]+$",
+                          "state": "serial"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-serial",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Code",
+                          "role": "group",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "codes",
+                        "key": "kn.scan-input",
+                        "kind": "component",
+                        "model": {
+                          "announce": null,
+                          "disabled": false,
+                          "error": null,
+                          "help": null,
+                          "label": "Code",
+                          "manual": false,
+                          "mode": "state",
+                          "required": false,
+                          "scanLabel": "Scan Code",
+                          "scanner": true,
+                          "scanning": false,
+                          "status": "ready",
+                          "unavailableText": null,
+                          "value": null
+                        },
+                        "props": {
+                          "formats": [
+                            "ean-13"
+                          ],
+                          "label": "Code",
+                          "manual": false,
+                          "state": "code"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-codes",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "id": "found-echo",
+                        "kind": "text",
+                        "status": "ready",
+                        "testId": "view-node-found-echo",
+                        "text": ""
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "aaab96c8cdf745128c186103ff28ba756819229afb3df1d7b900e1dd7b0d7609",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "aaab96c8cdf745128c186103ff28ba756819229afb3df1d7b900e1dd7b0d7609",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {
+                    "find": {
+                      "kind": "setState",
+                      "name": "found",
+                      "value": "yes"
+                    }
+                  },
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {
+                        "scan": [
+                          "find"
+                        ]
+                      },
+                      "id": "serial",
+                      "kind": "component",
+                      "props": {
+                        "label": "Serial",
+                        "pattern": "^SN-[0-9]+$",
+                        "state": "serial"
+                      },
+                      "slots": {},
+                      "type": "kn.scan-input"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "codes",
+                      "kind": "component",
+                      "props": {
+                        "formats": [
+                          "ean-13"
+                        ],
+                        "label": "Code",
+                        "manual": false,
+                        "state": "code"
+                      },
+                      "slots": {},
+                      "type": "kn.scan-input"
+                    },
+                    {
+                      "id": "found-echo",
+                      "kind": "text",
+                      "value": {
+                        "$state": "found"
+                      }
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {
+                    "code": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "found": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 10,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "serial": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/error",
+                "value": "This code does not match the expected format."
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "submit",
+        "node": "serial",
+        "payload": {
+          "text": "XX-1"
+        },
+        "session": "s1"
+      },
+      "note": "a mismatch writes nothing"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/announce",
+                "value": "Scanned: SN-7"
+              },
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/error",
+                "value": null
+              },
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/value",
+                "value": "SN-7"
+              },
+              {
+                "id": "found-echo",
+                "op": "replace",
+                "path": "/text",
+                "value": "yes"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "submit",
+        "node": "serial",
+        "payload": {
+          "text": " SN-7 "
+        },
+        "session": "s1"
+      },
+      "note": "a match is trimmed, written and runs scan"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "cancelLabel": "Cancel",
+            "formats": [
+              "qr",
+              "code-128",
+              "ean-13"
+            ],
+            "id": "e4",
+            "kind": "scanner.scan",
+            "prompt": "Scan Serial",
+            "viewfinderText": "Camera view: hold the code inside the frame."
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/scanning",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "scanStart",
+        "node": "serial",
+        "session": "s1"
+      },
+      "note": "scan asks the scanner"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/announce",
+                "value": "Scanned: SN-42"
+              },
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/scanning",
+                "value": false
+              },
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/value",
+                "value": "SN-42"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "value": {
+            "format": "qr",
+            "text": "SN-42"
+          }
+        }
+      },
+      "note": "the scanner answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "cancelLabel": "Cancel",
+            "formats": [
+              "ean-13"
+            ],
+            "id": "e5",
+            "kind": "scanner.scan",
+            "prompt": "Scan Code",
+            "viewfinderText": "Camera view: hold the code inside the frame."
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "codes",
+                "op": "replace",
+                "path": "/model/scanning",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "scanStart",
+        "node": "codes",
+        "session": "s1"
+      },
+      "note": "the other input asks"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "codes",
+                "op": "replace",
+                "path": "/model/scanning",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "value": null
+        }
+      },
+      "note": "a cancel writes nothing"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "serial",
+                "op": "replace",
+                "path": "/model/scanner",
+                "value": false
+              },
+              {
+                "id": "codes",
+                "op": "replace",
+                "path": "/model/scanner",
+                "value": false
+              },
+              {
+                "id": "codes",
+                "op": "replace",
+                "path": "/model/unavailableText",
+                "value": "Scanning is not available on this device."
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "context": {
+          "capabilities": [],
+          "locale": "x-fixture",
+          "now": "2026-03-31T12:00:00Z",
+          "renderer": "web",
+          "slug": "acme",
+          "timeZone": "Europe/Berlin",
+          "weekStart": 1
+        },
+        "kind": "context"
+      },
+      "note": "the host stops offering the scanner: no scan button; with manual off, unavailable"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 /** K8 (spec p2/09 → Versions): component versions against the catalog at the latest `v*` tag. */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ComponentDescriptor } from '@kn/protocol';
@@ -15,6 +15,8 @@ import {
   checkAgainstLatestTag,
   contractChanges,
   k8Verdict,
+  latestTag,
+  shellReleased,
   versionProblems,
 } from './catalog-versions.ts';
 
@@ -203,6 +205,23 @@ describe('component versions', () => {
     expect(checkAgainstLatestTag(repoAddingButton('mirror: kn-dev@0123abc')).problems).toEqual([]);
     const [problem] = checkAgainstLatestTag(repoAddingButton('feat: add the button')).problems;
     expect(problem).toContain('a new descriptor starts at 1.0.0, not 1.1.0');
+  });
+
+  // kn-dev only: the exported mirror has neither kn-shell beside the package nor kn-dev's tags.
+  it.runIf(existsSync(join(import.meta.dirname, '../../kn-shell/catalog/components.json')))(
+    "a key moved from the shell's released catalog keeps its version as the baseline",
+    { timeout: 120_000 },
+    () => {
+      expect(shellReleased(null).size).toBe(0);
+      // A CI checkout has no tags: `latestTag` fetches the release tags first.
+      expect(latestTag()).not.toBeNull();
+      expect(shellReleased('sdk-web/v0.12.0').get('kn.wizard')?.version).toBe('1.0.0');
+    },
+  );
+
+  it('in the mirror (no kn-shell beside the package) there is nothing to move from', () => {
+    expect(shellReleased(null).size).toBe(0);
+    expect(shellReleased('v0.1.0', repoAddingButton('feat: add the button')).size).toBe(0);
   });
 
   it('the committed catalogs agree with the latest release', { timeout: 120_000 }, () => {

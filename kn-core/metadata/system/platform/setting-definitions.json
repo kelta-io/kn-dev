@@ -1619,6 +1619,26 @@
       "userEditable": true
     },
     {
+      "key": "ui.layout.split",
+      "label": "Split view widths",
+      "description": "The width a user gave each split view's primary pane (kn-dev spec p2/45 R39): a view and node, as <view>/<node>, to the primary's share of the width, 0.2 to 0.6. It wins over the split view's own ratio on every device the user signs in on. Its size is bounded by settings.value-max-bytes; the UI keeps the newest 500.",
+      "category": "ui",
+      "schema": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 0.6
+        }
+      },
+      "default": {},
+      "allowedScopes": [
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
       "key": "ui.layout.dismissed",
       "label": "Dismissed alerts",
       "description": "The alerts a user dismissed for good (kn-dev spec p2/44 R23): a view and node, as <view>/<node>, to the dismissal's time. The alert stays hidden on every device the user signs in on; to show it again, the view's author changes the node's id. Its size is bounded by settings.value-max-bytes; the blocks keep the newest 500.",
@@ -1835,6 +1855,65 @@
         "maximum": 22
       },
       "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.tile-url",
+      "label": "Map tile URL",
+      "description": "The raster tiles kn.map draws (kn-dev spec p2/45 R24): an https:// URL template holding {z}, {x} and {y}, and optionally {style} (ui.map.style), {token} (ui.map.access-token) and {scale} (@2x on a high-density screen). Set ui.map.attribution first: a template is refused while it is empty. Unset: maps show their points as a list only. Add its origin to edge.image-origins.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048,
+        "x-kn-check": {
+          "name": "map-tile-url",
+          "sibling": "attribution"
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.attribution",
+      "label": "Map attribution",
+      "description": "The tile provider's attribution text, shown on every map that draws ui.map.tile-url's tiles (for example © OpenStreetMap contributors). Required before ui.map.tile-url can be set; while it is empty no tiles are drawn.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 300
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.max-zoom",
+      "label": "Map maximum zoom",
+      "description": "The deepest zoom level kn.map asks ui.map.tile-url for: the provider's own limit.",
+      "category": "ui.map",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 22
+      },
+      "default": 19,
       "allowedScopes": [
         "platform",
         "tenant"

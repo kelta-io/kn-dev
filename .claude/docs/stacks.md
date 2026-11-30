@@ -544,7 +544,9 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
 Spec p6/04 C1, C17 → kn-files and its store. Each file declares `x-kn-phase: 6`, so
 `distribution.py` reads them only for a Phase 6 distribution, and `stack-files --phase 6` layers
 them after Phase 5's (there is no shared `compose.p6.yaml`: kn-files is a split-only service, and a
-shared overlay reaches `kn` too). The gate overlays are below (Phase 6 gate overlays).
+shared overlay reaches `kn` too). The gate overlays are below (Phase 6 gate overlays). The
+kn-ui-runtime suite's signature cases (`controls-input.spec.ts`, spec p2/45) need this stack: they
+are `forSlice('p6/04')`, so they run at the Phase 6 gate, not Phase 5's.
 
 - **kn-files on split** (`compose.split.p6.yaml`): `kn-files-migrate` (`migrate`, after
   `kn-mcp-migrate`, the order of `kn migrate`) and `kn-files` (`serve`) from `KN_FILES_IMAGE`,

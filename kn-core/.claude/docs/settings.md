@@ -64,7 +64,9 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
   it fails, code `maxBytes`), every failing schema keyword (codes `type`, `nullable`, `enum`,
   `minValue`, `maxValue`, `minLength`, `maxLength`, `pattern`, `format`, …), then the check the
   schema names in `x-kn-check` (`tier-code`, `time-zone`, `log-filter`, `window-of`,
-  `at-least-twice`, `holds`, `response-header-profiles`).
+  `at-least-twice`, `holds`, `map-tile-url`, `response-header-profiles`). `map-tile-url`
+  (kn-dev spec p2/45 R24) reads its sibling: a `ui.map.tile-url` value is refused, code
+  `required`, while `ui.map.attribution` is empty.
 - Tenant writes: the pipeline on `setting-values` in the caller's `TenantTx` (row, version and
   `ConfigChanged` commit together, C9). Its `setting-value-checks` validator runs checks 2, 3
   and 6 for generic CRUD too. Checks 2 and 4 run at stage 1a in core-authz's `setting-access`
@@ -282,3 +284,10 @@ Seeded beside `ui.layout.collapsed`, with the same scope, exposure and storage: 
 `<view>/<node>` to the dismissal's time (a string of at most 40 characters), default `{}`. The
 shared core writes it when a `kn.alert` is dismissed and keeps the newest entries; a dismissed
 alert stays dismissed until the author changes its node id. kn-core reads nothing from it.
+
+## The `ui.layout.split` user setting (kn-dev spec p2/45 R39)
+
+Seeded beside `ui.layout.collapsed`, with the same scope, exposure and default: an object from
+`<view>/<node>` to the primary pane's share of a `kn.split-view`, a number from 0.2 to 0.6. The
+UI core writes it by read-modify-write when the user moves the divider and keeps the newest 500
+entries; kn-core reads nothing from it.

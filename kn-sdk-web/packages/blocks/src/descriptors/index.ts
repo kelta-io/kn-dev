@@ -13,6 +13,8 @@ import { chartDescriptor } from './chart.ts';
 import { choiceInputDescriptor } from './choice-input.ts';
 import { columnChooserDescriptor } from './column-chooser.ts';
 import { confirmDialogDescriptor } from './confirm-dialog.ts';
+// Kn-dev spec p2/45: the composites.
+import { dashboardDescriptor, dashboardTileDescriptor } from './dashboard.ts';
 import { dataTableDescriptor } from './data-table.ts';
 import { dateRangeInputDescriptor } from './date-range-input.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
@@ -21,9 +23,11 @@ import { fieldValueDescriptor } from './field-value.ts';
 import { filterBuilderDescriptor } from './filter-builder.ts';
 import { formulaEditorDescriptor } from './formula-editor.ts';
 import { htmlDocumentDescriptor } from './html-document.ts';
+import { imageDescriptor } from './image.ts';
 import { intervalTreeDescriptor } from './interval-tree.ts';
 import { jsonSchemaFormDescriptor } from './json-schema-form.ts';
 import { listModePickerDescriptor } from './list-mode-picker.ts';
+import { mapDescriptor } from './map.ts';
 import { menuTreeDescriptor } from './menu-tree.ts';
 import { moduleRouteButtonDescriptor } from './module-route-button.ts';
 import { progressDescriptor } from './progress.ts';
@@ -40,17 +44,24 @@ import { recordPageProviderDescriptor } from './record-page-provider.ts';
 import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { routeLinkDescriptor } from './route-link.ts';
+import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
+import { signatureInputDescriptor } from './signature-input.ts';
+import { sliderInputDescriptor } from './slider-input.ts';
+import { splitViewDescriptor } from './split-view.ts';
 import { stagePathDescriptor } from './stage-path.ts';
 import { statDescriptor } from './stat.ts';
 import { tabDescriptor } from './tab.ts';
 import { tabsDescriptor } from './tabs.ts';
+import { tagInputDescriptor } from './tag-input.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
 import { timelineDescriptor } from './timeline.ts';
+import { toggleInputDescriptor } from './toggle-input.ts';
 import { treeDescriptor } from './tree.ts';
 import { treeSelectDescriptor } from './tree-select.ts';
 import { uploadButtonDescriptor } from './upload-button.ts';
+import { wizardDescriptor, wizardStepDescriptor } from './wizard.ts';
 
 export {
   accordionDescriptor,
@@ -63,6 +74,8 @@ export {
   choiceInputDescriptor,
   columnChooserDescriptor,
   confirmDialogDescriptor,
+  dashboardDescriptor,
+  dashboardTileDescriptor,
   dataTableDescriptor,
   dateRangeInputDescriptor,
   favoriteToggleDescriptor,
@@ -71,9 +84,11 @@ export {
   filterBuilderDescriptor,
   formulaEditorDescriptor,
   htmlDocumentDescriptor,
+  imageDescriptor,
   intervalTreeDescriptor,
   jsonSchemaFormDescriptor,
   listModePickerDescriptor,
+  mapDescriptor,
   menuTreeDescriptor,
   moduleRouteButtonDescriptor,
   progressDescriptor,
@@ -90,17 +105,25 @@ export {
   recordSectionDescriptor,
   relatedListDescriptor,
   routeLinkDescriptor,
+  scanInputDescriptor,
   searchBoxDescriptor,
+  signatureInputDescriptor,
+  sliderInputDescriptor,
+  splitViewDescriptor,
   stagePathDescriptor,
   statDescriptor,
   tabDescriptor,
   tabsDescriptor,
+  tagInputDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
   timelineDescriptor,
+  toggleInputDescriptor,
   treeDescriptor,
   treeSelectDescriptor,
   uploadButtonDescriptor,
+  wizardDescriptor,
+  wizardStepDescriptor,
 };
 
 /** Every descriptor of the package. */
@@ -144,6 +167,21 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   chartDescriptor,
   statDescriptor,
   dateRangeInputDescriptor,
+  // Kn-dev spec p2/45 §B, §F: the value inputs.
+  toggleInputDescriptor,
+  sliderInputDescriptor,
+  tagInputDescriptor,
+  scanInputDescriptor,
+  signatureInputDescriptor,
+  // kn-dev spec p2/45 D, E.
+  imageDescriptor,
+  mapDescriptor,
+  // Kn-dev spec p2/45: the composites.
+  wizardDescriptor,
+  wizardStepDescriptor,
+  splitViewDescriptor,
+  dashboardDescriptor,
+  dashboardTileDescriptor,
   tabsDescriptor,
   tabDescriptor,
   accordionDescriptor,

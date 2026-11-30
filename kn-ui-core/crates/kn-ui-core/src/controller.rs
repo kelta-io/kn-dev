@@ -40,6 +40,9 @@ pub(crate) struct Env<'a> {
     pub(crate) time_zone: &'a str,
     pub(crate) week_start: i64,
     pub(crate) slug: &'a str,
+    /// The host context (`core-input.v1` `hostContext`): its `capabilities` say which device
+    /// ports the host offers (kn-dev spec p2/45 R1–R3).
+    pub(crate) context: &'a Value,
     /// The host's `format` and `plural` (R11).
     pub(crate) locale: &'a dyn Locale,
     /// The core's memo of formatted cell texts (R58).
@@ -47,6 +50,14 @@ pub(crate) struct Env<'a> {
 }
 
 impl Env<'_> {
+    /// Whether the host offers the device port `capability` (`scanner`, `location`, …).
+    pub(crate) fn offers(&self, capability: &str) -> bool {
+        self.context
+            .get("capabilities")
+            .and_then(Value::as_array)
+            .is_some_and(|offered| offered.iter().any(|each| each == capability))
+    }
+
     /// A client setting of the manifest (R36), such as `edge.connect-origins`.
     pub(crate) fn setting(&self, name: &str) -> Option<&Value> {
         self.manifest
@@ -1569,6 +1580,96 @@ impl Controller {
         true
     }
 
+    /// A block's device port effect (`scanner.scan {formats, prompt}`, kn-dev spec p2/45 R1),
+    /// answered `{value}`. One of the same step still open is withdrawn first.
+    pub(crate) fn block_device(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        kind: &str,
+        fields: Value,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let pending = PendingKind::Device {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.device(self.session, kind, fields, pending);
+        calls.insert(step.to_owned(), id);
+        true
+    }
+
+    /// A block's device port answer: dropped when the block left or asked again since.
+    pub(crate) fn block_device_answered(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        value: &Value,
+    ) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::device(self, io, env, node, &key, step, value);
+    }
+
+    /// A block's `ink.render` (p2/45 R3), answered like a pick (`{files}`: one PNG handle with its
+    /// size and SHA-256, so the bytes never enter the core). One of the same step still open is
+    /// withdrawn first.
+    pub(crate) fn block_ink(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        request: Map<String, Value>,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let kind = PendingKind::Pick {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.ink(self.session, request, kind);
+        calls.insert(step.to_owned(), id);
+        true
+    }
+
+    /// The mounted blocks of `key`.
+    pub(crate) fn mounted_of(&self, key: &str) -> Vec<String> {
+        self.blocks
+            .keys()
+            .filter(|node| {
+                self.node(node)
+                    .and_then(|definition| str_of(definition, "type"))
+                    == Some(key)
+            })
+            .cloned()
+            .collect()
+    }
+
     /// A block's `files.save` of a module route's file through egress (R44); false (nothing
     /// emitted) for a refused path. One of the same step in flight is withdrawn first.
     pub(crate) fn block_download(
@@ -2145,7 +2246,7 @@ impl Controller {
             return;
         };
         let Some(action_id) = current.list.get(current.index).cloned() else {
-            self.finish(io, run);
+            self.finish(io, env, run, true);
             return;
         };
         let action = self.action(&action_id).cloned().unwrap_or(Value::Null);
@@ -2169,10 +2270,10 @@ impl Controller {
                 if current.index < current.list.len() {
                     self.step(io, env, run);
                 } else {
-                    self.finish(io, run);
+                    self.finish(io, env, run, true);
                 }
             }
-            StepOutcome::Stop => self.finish(io, run),
+            StepOutcome::Stop => self.finish(io, env, run, false),
             StepOutcome::Failed(failure) => {
                 let entry = FailureEntry {
                     failure,
@@ -2181,15 +2282,23 @@ impl Controller {
                 };
                 let node = current.node.clone();
                 self.failures.insert(node, entry);
-                self.finish(io, run);
+                self.finish(io, env, run, false);
             }
         }
     }
 
-    fn finish(&mut self, io: &mut Io, run: u64) {
+    /// The run ended: `ok` when every action of it was done.
+    fn finish(&mut self, io: &mut Io, env: &Env<'_>, run: u64, ok: bool) {
         if let Some(done) = self.runs.remove(&run) {
-            self.running.remove(&(done.node, done.event));
+            self.running
+                .remove(&(done.node.clone(), done.event.clone()));
             self.changed(io);
+            // Spec p2/45 R34: a wizard's submit ends in `done`, or back at the first refused step.
+            if self.node(&done.node).and_then(|node| str_of(node, "type"))
+                == Some(crate::models::wizard::KEY)
+            {
+                crate::models::wizard::finished(self, io, env, &done.node, &done.event, ok);
+            }
         }
     }
 

@@ -8,7 +8,17 @@ import { CoreRuntimeContext } from '@kn/blocks/view-runtime';
 import blocksCompiled from '@kn/blocks/view-runtime/compiled.json' with { type: 'json' };
 import { useApi } from '@kn/sdk/react';
 import { Button, Dialog, type ToastTone, toast } from '@kn/ui';
-import { type AnswerResult, CoreRuntime, type FilesSaveEffect, type Host, intlLocale, loadUiCore } from '@kn/ui-core';
+import {
+  type AnswerResult,
+  CoreRuntime,
+  type FilesSaveEffect,
+  geolocationLocate,
+  type Host,
+  intlLocale,
+  loadUiCore,
+  scannerAvailable,
+  webScan,
+} from '@kn/ui-core';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { PrincipalPermissions } from '../boot/loads.ts';
 import { bridgeCoreRealtime } from '../realtime/coreBridge.ts';
@@ -141,6 +151,13 @@ export function coreManifest(
   return { ...document, settings, principal };
 }
 
+/** Whether the browser has geolocation and the page's policy does not forbid it, where it says. */
+function geolocationOffered(): boolean {
+  if (typeof navigator === 'undefined' || navigator.geolocation === undefined) return false;
+  const policy = (document as { featurePolicy?: { allowsFeature(feature: string): boolean } }).featurePolicy;
+  return policy === undefined || policy.allowsFeature('geolocation');
+}
+
 export function CoreRuntimeProvider({ children }: { readonly children: ReactNode }): ReactNode {
   const client = useApi();
   const shell = useShell();
@@ -165,7 +182,12 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       // Never inside the core's own call: a frame is the next input.
       queueMicrotask(() => made?.send({ kind: 'realtime', frame } as never));
     const realtime = bridgeCoreRealtime(registry, watches, deliver);
+    // `location.locate` (kn-dev spec p2/45 R2): offered where the browser has geolocation and the
+    // page's Permissions-Policy allows it (the seeded `shell` profile says `geolocation=()`); the
+    // browser's own permission prompt is the user's consent.
+    const geolocation = geolocationOffered() ? navigator.geolocation : undefined;
     const host: Host = {
+      ...(geolocation === undefined ? {} : { locate: geolocationLocate(geolocation) }),
       http: clientHttp(client),
       navigate: (route, params, replace) => latest.current.navigation.navigate(route, params, { replace }),
       openExternal: (url, newTab, replace) => latest.current.navigation.openExternal({ url, newTab, replace }),
@@ -183,6 +205,8 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
           setAsked({ prompt: prompt as Prompt, answer: resolve });
         }),
       realtimeSend: (frame) => realtime.send(frame),
+      // The camera dialog, where the browser can read codes (kn-dev spec p2/45 R1).
+      scan: webScan,
       // The client's own `401` handling already ends the session.
       signedOut: () => {},
       pickFiles: (accept, multiple, signal) => {
@@ -239,7 +263,13 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             locale,
             weekStart: weekStart(settings['calendar.week-start']),
             renderer: 'web',
-            capabilities: [],
+            // The web host draws `ink.render` on a detached canvas (`@kn/ui-core` `host/ink.ts`), scans
+            // only where `BarcodeDetector` exists (p2/45 §5 Q1), and locates where the browser can.
+            capabilities: [
+              'ink',
+              ...(scannerAvailable() ? ['scanner'] : []),
+              ...(geolocation === undefined ? [] : ['location']),
+            ],
             slug: workspace.slug,
             safeMode,
           },

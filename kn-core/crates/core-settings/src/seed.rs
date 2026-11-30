@@ -381,6 +381,10 @@ mod tests {
         ("formula.time-zone", r#""UTC""#, "N", "admin", false),
         ("ui.map.access-token", r#"null"#, "P N", "client", false),
         ("ui.map.zoom", r#"null"#, "P N", "client", false),
+        // Kn-dev spec p2/45 R24: no tile provider until an operator picks one.
+        ("ui.map.tile-url", r#"null"#, "P N", "client", false),
+        ("ui.map.attribution", r#"null"#, "P N", "client", false),
+        ("ui.map.max-zoom", r#"19"#, "P N", "client", false),
         // Spec p2/02 → Settings.
         ("realtime.socket.max-per-tenant", r#"100"#, "P T N", "admin", true),
         ("realtime.socket.max-per-user", r#"20"#, "P T N", "admin", true),
@@ -561,6 +565,8 @@ mod tests {
         // Kn-dev spec ops/ui-portability R20.
         ("ui.layout.collapsed", r#"{}"#, "U", "client", false),
         ("ui.layout.dismissed", r#"{}"#, "U", "client", false),
+        // Kn-dev spec p2/45 R39: a split view's primary pane width, per user.
+        ("ui.layout.split", r#"{}"#, "U", "client", false),
         // Spec p2/42 R25: a tree's expanded nodes, selection and scroll, per user.
         ("ui.tree.state", r#"{}"#, "U", "client", false),
         ("jobs.scheduler.tick-seconds", r#"5"#, "P", "platform", false),

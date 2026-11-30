@@ -710,6 +710,8 @@ Updated 2026-10-31 from the Phase 0 spike results ([`specs/p0/README.md`](specs/
 | Vitest, Playwright | keep |
 | Capacitor | **none**: fully native renderers over the shared Rust UI core `kn-ui-core` (uniffi), no WebView shell. Apple: one multiplatform **SwiftUI** app for iPhone, iPad and Mac (native macOS, not Catalyst; spec p8/02), Swift Charts, APNs through kn-notify (HTTP/2 over `reqwest`); Android: **Jetpack Compose**; Windows and Linux: **Compose Multiplatform** (the `desktop` renderer) |
 | Recharts (dashboard charts) | **none on the web**: inline SVG from `@kn/blocks`' pure chart model and layout (spec p2/43 C8); native renderers use **Swift Charts** (apple) and **Vico** for Compose (android) |
+| maplibre-gl / Mapbox (maps) | **none on the web**: positioned raster tiles and SVG markers from the core's `models/map.rs`, tiles from the `ui.map.tile-url` setting (no default provider; spec p2/45 §5 Q4); native renderers use **MapLibre Native** |
+| Image loading (android) | **Coil** (spec p2/45 D) |
 
 ## Specification approach
 

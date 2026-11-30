@@ -1,0 +1,1248 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "img"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.image",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "alt": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "aspect": {
+            "default": "auto",
+            "enum": [
+              "1:1",
+              "4:3",
+              "3:2",
+              "16:9",
+              "auto"
+            ],
+            "type": "string"
+          },
+          "attachment": {
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "decorative": {
+            "default": false,
+            "type": "boolean"
+          },
+          "fit": {
+            "default": "cover",
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "type": "string"
+          },
+          "radius": {
+            "default": "none",
+            "enum": [
+              "none",
+              "sm",
+              "md",
+              "lg"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "sm",
+              "md",
+              "lg",
+              "full"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "zoom": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.image (kn-dev spec p2/45 R20–R22, p2/46 R25): an https url is ready with its src; an http one is a fallback with no src, so it never reaches an img; decorative gives alt \"\". An attachment is idle until shown, then read through kn-files' attachment route: a STORED image asks for a download link, whose https url is the src, marked expired at its expiresAt (a timer); a show after that asks for a new link. A stored PDF is a fallback with no link asked for.",
+  "manifest": {
+    "moduleRoutes": [
+      {
+        "key": "attachment",
+        "methods": [
+          "GET"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*"
+      },
+      {
+        "key": "download-links",
+        "methods": [
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*/download-links"
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "note": "open",
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "note": "the ack",
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      }
+    },
+    {
+      "note": "the render",
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "50faca57d0e089c9f1de642073ac4d8a8271d2aef8f6ac9b56305c064fccfbc7",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "web",
+                      "kind": "component",
+                      "props": {
+                        "alt": "A site",
+                        "aspect": "16:9",
+                        "url": "https://images.example.test/a.png"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "plain",
+                      "kind": "component",
+                      "props": {
+                        "alt": "Plain",
+                        "url": "http://insecure.example.test/a.png"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "deco",
+                      "kind": "component",
+                      "props": {
+                        "decorative": true,
+                        "url": "https://images.example.test/b.png"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "att",
+                      "kind": "component",
+                      "props": {
+                        "alt": "Upload",
+                        "attachment": "0190a0c0-0000-7000-8000-0000000000f1",
+                        "zoom": true
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "doc",
+                      "kind": "component",
+                      "props": {
+                        "alt": "A document",
+                        "attachment": "0190a0c0-0000-7000-8000-0000000000f2"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "img",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "web",
+                        "key": "kn.image",
+                        "kind": "component",
+                        "model": {
+                          "alt": "A site",
+                          "expired": false,
+                          "source": "url",
+                          "src": "https://images.example.test/a.png",
+                          "status": "ready"
+                        },
+                        "props": {
+                          "alt": "A site",
+                          "aspect": "16:9",
+                          "url": "https://images.example.test/a.png"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-web",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "img",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "plain",
+                        "key": "kn.image",
+                        "kind": "component",
+                        "model": {
+                          "alt": "Plain",
+                          "expired": false,
+                          "source": "url",
+                          "src": null,
+                          "status": "fallback"
+                        },
+                        "props": {
+                          "alt": "Plain",
+                          "url": "http://insecure.example.test/a.png"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-plain",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "img",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "deco",
+                        "key": "kn.image",
+                        "kind": "component",
+                        "model": {
+                          "alt": "",
+                          "expired": false,
+                          "source": "url",
+                          "src": "https://images.example.test/b.png",
+                          "status": "ready"
+                        },
+                        "props": {
+                          "decorative": true,
+                          "url": "https://images.example.test/b.png"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-deco",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "img",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "att",
+                        "key": "kn.image",
+                        "kind": "component",
+                        "model": {
+                          "alt": "Upload",
+                          "expired": false,
+                          "source": "attachment",
+                          "src": null,
+                          "status": "idle"
+                        },
+                        "props": {
+                          "alt": "Upload",
+                          "attachment": "0190a0c0-0000-7000-8000-0000000000f1",
+                          "zoom": true
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-att",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "img",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "doc",
+                        "key": "kn.image",
+                        "kind": "component",
+                        "model": {
+                          "alt": "A document",
+                          "expired": false,
+                          "source": "attachment",
+                          "src": null,
+                          "status": "idle"
+                        },
+                        "props": {
+                          "alt": "A document",
+                          "attachment": "0190a0c0-0000-7000-8000-0000000000f2"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-doc",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "50faca57d0e089c9f1de642073ac4d8a8271d2aef8f6ac9b56305c064fccfbc7",
+              "name": "acme.page"
+            }
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "web",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "A site",
+                    "expired": false,
+                    "source": "url",
+                    "src": "https://images.example.test/a.png",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "alt": "A site",
+                    "aspect": "16:9",
+                    "url": "https://images.example.test/a.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-web",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "plain",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "Plain",
+                    "expired": false,
+                    "source": "url",
+                    "src": null,
+                    "status": "fallback"
+                  },
+                  "props": {
+                    "alt": "Plain",
+                    "url": "http://insecure.example.test/a.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-plain",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "deco",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "",
+                    "expired": false,
+                    "source": "url",
+                    "src": "https://images.example.test/b.png",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "decorative": true,
+                    "url": "https://images.example.test/b.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-deco",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "att",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "Upload",
+                    "expired": false,
+                    "source": "attachment",
+                    "src": null,
+                    "status": "idle"
+                  },
+                  "props": {
+                    "alt": "Upload",
+                    "attachment": "0190a0c0-0000-7000-8000-0000000000f1",
+                    "zoom": true
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-att",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "doc",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "A document",
+                    "expired": false,
+                    "source": "attachment",
+                    "src": null,
+                    "status": "idle"
+                  },
+                  "props": {
+                    "alt": "A document",
+                    "attachment": "0190a0c0-0000-7000-8000-0000000000f2"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-doc",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "50faca57d0e089c9f1de642073ac4d8a8271d2aef8f6ac9b56305c064fccfbc7",
+            "name": "acme.page"
+          }
+        }
+      }
+    },
+    {
+      "note": "the attachment comes near the view: read through kn-files",
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "show",
+        "node": "att",
+        "session": "s1"
+      },
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/modules/kn-files/attachments/0190a0c0-0000-7000-8000-0000000000f1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "att",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "loading"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      }
+    },
+    {
+      "note": "a stored PNG: ask for its download link",
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "contentType": "image/png",
+                "status": "STORED"
+              },
+              "id": "0190a0c0-0000-7000-8000-0000000000f1",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e6",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/kn-files/attachments/0190a0c0-0000-7000-8000-0000000000f1/download-links",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      }
+    },
+    {
+      "note": "the link: the src, and its expiry timer",
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "expiresAt": "2026-03-31T12:05:00Z",
+                "url": "https://store.example.test/b/k?sig=1"
+              },
+              "id": "l1",
+              "type": "download-links"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "expect": {
+        "effects": [
+          {
+            "afterMs": 300000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "att",
+                "op": "replace",
+                "path": "/model/src",
+                "value": "https://store.example.test/b/k?sig=1"
+              },
+              {
+                "id": "att",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "web",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "A site",
+                    "expired": false,
+                    "source": "url",
+                    "src": "https://images.example.test/a.png",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "alt": "A site",
+                    "aspect": "16:9",
+                    "url": "https://images.example.test/a.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-web",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "plain",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "Plain",
+                    "expired": false,
+                    "source": "url",
+                    "src": null,
+                    "status": "fallback"
+                  },
+                  "props": {
+                    "alt": "Plain",
+                    "url": "http://insecure.example.test/a.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-plain",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "deco",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "",
+                    "expired": false,
+                    "source": "url",
+                    "src": "https://images.example.test/b.png",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "decorative": true,
+                    "url": "https://images.example.test/b.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-deco",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "att",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "Upload",
+                    "expired": false,
+                    "source": "attachment",
+                    "src": "https://store.example.test/b/k?sig=1",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "alt": "Upload",
+                    "attachment": "0190a0c0-0000-7000-8000-0000000000f1",
+                    "zoom": true
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-att",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "doc",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "A document",
+                    "expired": false,
+                    "source": "attachment",
+                    "src": null,
+                    "status": "idle"
+                  },
+                  "props": {
+                    "alt": "A document",
+                    "attachment": "0190a0c0-0000-7000-8000-0000000000f2"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-doc",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "50faca57d0e089c9f1de642073ac4d8a8271d2aef8f6ac9b56305c064fccfbc7",
+            "name": "acme.page"
+          }
+        }
+      }
+    },
+    {
+      "note": "the link expires",
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      },
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "att",
+                "op": "replace",
+                "path": "/model/expired",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      }
+    },
+    {
+      "note": "shown again: a new link",
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "show",
+        "node": "att",
+        "session": "s1"
+      },
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e9",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/kn-files/attachments/0190a0c0-0000-7000-8000-0000000000f1/download-links",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e10",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      }
+    },
+    {
+      "note": "the document comes near the view",
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "show",
+        "node": "doc",
+        "session": "s1"
+      },
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e11",
+            "kind": "http",
+            "method": "GET",
+            "path": "/modules/kn-files/attachments/0190a0c0-0000-7000-8000-0000000000f2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e12",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "doc",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "loading"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      }
+    },
+    {
+      "note": "a stored PDF: the fallback, no link",
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "contentType": "application/pdf",
+                "status": "STORED"
+              },
+              "id": "0190a0c0-0000-7000-8000-0000000000f2",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "doc",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "fallback"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "web",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "A site",
+                    "expired": false,
+                    "source": "url",
+                    "src": "https://images.example.test/a.png",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "alt": "A site",
+                    "aspect": "16:9",
+                    "url": "https://images.example.test/a.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-web",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "plain",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "Plain",
+                    "expired": false,
+                    "source": "url",
+                    "src": null,
+                    "status": "fallback"
+                  },
+                  "props": {
+                    "alt": "Plain",
+                    "url": "http://insecure.example.test/a.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-plain",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "deco",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "",
+                    "expired": false,
+                    "source": "url",
+                    "src": "https://images.example.test/b.png",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "decorative": true,
+                    "url": "https://images.example.test/b.png"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-deco",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "att",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "Upload",
+                    "expired": true,
+                    "source": "attachment",
+                    "src": "https://store.example.test/b/k?sig=1",
+                    "status": "ready"
+                  },
+                  "props": {
+                    "alt": "Upload",
+                    "attachment": "0190a0c0-0000-7000-8000-0000000000f1",
+                    "zoom": true
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-att",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "role": "img",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "doc",
+                  "key": "kn.image",
+                  "kind": "component",
+                  "model": {
+                    "alt": "A document",
+                    "expired": false,
+                    "source": "attachment",
+                    "src": null,
+                    "status": "fallback"
+                  },
+                  "props": {
+                    "alt": "A document",
+                    "attachment": "0190a0c0-0000-7000-8000-0000000000f2"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-doc",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "50faca57d0e089c9f1de642073ac4d8a8271d2aef8f6ac9b56305c064fccfbc7",
+            "name": "acme.page"
+          }
+        }
+      }
+    }
+  ]
+}

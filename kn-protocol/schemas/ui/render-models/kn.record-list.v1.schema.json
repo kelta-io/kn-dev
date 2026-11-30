@@ -491,6 +491,10 @@
                 "type": "string"
               }
             }
+          },
+          "selected": {
+            "type": "boolean",
+            "description": "With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id."
           }
         }
       }

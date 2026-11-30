@@ -25,6 +25,7 @@ export { CoreRuntimeContext } from './runtime.ts';
 export { ViewError, ViewLoading, ViewNotFound } from './states.tsx';
 export {
   applyViewUpgrade,
+  PACKAGED_UPGRADERS,
   previewViewUpgrade,
   type ViewUpgradePreview,
   type ViewUpgrader,

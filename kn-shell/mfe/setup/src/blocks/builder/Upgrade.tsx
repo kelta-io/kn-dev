@@ -1,14 +1,14 @@
 // Upgrade (spec p2/35 R18, p2/29 Q3): a node of an old major stays until the author asks. The
 // compiled upgraders' preview shows the new definition and its diagnostics; applying it is an
 // ordinary edit, saved by the same `PATCH`. Nothing upgrades on its own.
-import { previewViewUpgrade, type ViewUpgrader } from '@kn/blocks/view-runtime';
+import { PACKAGED_UPGRADERS, previewViewUpgrade, type ViewUpgrader } from '@kn/blocks/view-runtime';
 import { Button, Dialog, useT } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import type { ComponentNode } from './model.ts';
 
 /** The upgraders of this build. A retired major adds one here with its replacement. */
-export const UPGRADERS: { current: readonly ViewUpgrader[] } = { current: [] };
+export const UPGRADERS: { current: readonly ViewUpgrader[] } = { current: PACKAGED_UPGRADERS };
 
 export function UpgradeButton({ node }: { readonly node: ComponentNode }): ReactNode {
   const t = useT();

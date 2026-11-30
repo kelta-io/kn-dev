@@ -448,6 +448,8 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
             .and_then(|slots| slots.get(name))
             .and_then(Value::as_array)
         {
+            let shown = composite_children(context, node, &props, name, children);
+            let children = shown.as_deref().unwrap_or(children);
             slots.insert(name.to_owned(), Value::Array(node_list(children, context)));
         }
     }
@@ -501,6 +503,38 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         }
     }
     out
+}
+
+/// Spec p2/45: a wizard projects only its current step (R35), a split view its detail only once
+/// something is chosen (R38), so nothing else in them mounts or reads. `None`: every child.
+fn composite_children(
+    context: &Context<'_, '_>,
+    node: &Value,
+    props: &Map<String, Value>,
+    slot: &str,
+    children: &[Value],
+) -> Option<Vec<Value>> {
+    let id = str_of(node, "id").unwrap_or_default();
+    match (str_of(node, "type")?, slot) {
+        (crate::models::wizard::KEY, "steps") => {
+            let shown = crate::models::wizard::shown_step(context.controller, context.env, id);
+            Some(
+                children
+                    .iter()
+                    .filter(|child| str_of(child, "id") == shown.as_deref())
+                    .cloned()
+                    .collect(),
+            )
+        }
+        (crate::models::split_view::KEY, "detail") => Some(
+            if crate::models::split_view::selected(context.controller, props) {
+                children.to_vec()
+            } else {
+                Vec::new()
+            },
+        ),
+        _ => None,
+    }
 }
 
 /// A component's model (`render-models/<key>`): pure reads of the controller.
@@ -662,6 +696,22 @@ fn draw_model(
         && let Value::Object(list) = property_list_model(props.get("value"))
     {
         model.extend(list);
+    }
+    // Spec p2/45 R35, R42: a wizard step's place, a dashboard's placements, a tile's title.
+    let composite = match key {
+        crate::models::wizard::STEP_KEY => {
+            crate::models::wizard::step_model(controller, &id, context.env)
+        }
+        crate::models::dashboard::KEY => {
+            crate::models::dashboard::model(controller, context.env, node, props)
+        }
+        crate::models::dashboard::TILE_KEY => {
+            crate::models::dashboard::tile_model(controller, context.env, node, props)
+        }
+        _ => Value::Null,
+    };
+    if let Value::Object(composite) = composite {
+        model.extend(composite);
     }
 }
 
