@@ -17,9 +17,11 @@ import { fieldValueDescriptor } from './field-value.ts';
 import { filterBuilderDescriptor } from './filter-builder.ts';
 import { formulaEditorDescriptor } from './formula-editor.ts';
 import { htmlDocumentDescriptor } from './html-document.ts';
+import { imageDescriptor } from './image.ts';
 import { intervalTreeDescriptor } from './interval-tree.ts';
 import { jsonSchemaFormDescriptor } from './json-schema-form.ts';
 import { listModePickerDescriptor } from './list-mode-picker.ts';
+import { mapDescriptor } from './map.ts';
 import { menuTreeDescriptor } from './menu-tree.ts';
 import { moduleRouteButtonDescriptor } from './module-route-button.ts';
 import { propertyListDescriptor } from './property-list.ts';
@@ -63,9 +65,11 @@ export {
   filterBuilderDescriptor,
   formulaEditorDescriptor,
   htmlDocumentDescriptor,
+  imageDescriptor,
   intervalTreeDescriptor,
   jsonSchemaFormDescriptor,
   listModePickerDescriptor,
+  mapDescriptor,
   menuTreeDescriptor,
   moduleRouteButtonDescriptor,
   propertyListDescriptor,
@@ -142,4 +146,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   tagInputDescriptor,
   scanInputDescriptor,
   signatureInputDescriptor,
+  // kn-dev spec p2/45 D, E.
+  imageDescriptor,
+  mapDescriptor,
 ];

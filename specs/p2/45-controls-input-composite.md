@@ -102,7 +102,7 @@ no logic module names a browser API.
 | # | Rule |
 |---|---|
 | R20 | `kn.image` 1.0.0 shows one image from exactly one of: <ul><li>`attachment`: a binding to a kn-files attachment id (such as a signature's, or an attachment field's), shown through a download link (p6/04 → Download) when its `contentType` is `image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/heic` (other types show the fallback);</li><li>`url`: a binding or literal; only `https:` URLs (no userinfo, at most 2048 characters) load.</li></ul> Props: `alt` (text, `$message` or binding; required unless `decorative: true`), `fit` (`cover` default, `contain`), `aspect` (`1:1`, `4:3`, `3:2`, `16:9`, `auto`), `size` (`sm`, `md`, `lg`, `full`), `radius` (theme scale token, ops/ui-portability R35), `zoom` (default `false`: choosing the image opens it at full size in a dialog). |
-| R21 | **What may load is decided by the CSP**, not by the block: the web shell's `img-src` holds `'self' data:` and `edge.image-origins` (kn-edge `headers.rs`). The block adds the `https:` check, `referrerpolicy="no-referrer"`, `loading="lazy"` and `decoding="async"`. A load error shows the fallback (an icon and the alt text) at the same size: no layout shift. A download link is fetched when the image scrolls near view and again when it expires (`expiresAt`). Native hosts apply the same origin list from the client settings. |
+| R21 | **What may load is decided by the CSP**, not by the block: the web shell's `img-src` holds `'self' data:` and `edge.image-origins` (kn-edge `headers.rs`). The block adds the `https:` check, `referrerpolicy="no-referrer"`, `loading="lazy"` and `decoding="async"`. A load error shows the fallback (an icon and the alt text) at the same size: no layout shift. A download link is fetched when the image scrolls near view and again when it expires (`expiresAt`). Native hosts apply the same origin list from the client settings. *Built:* the seeded `shell` profile already has `img-src 'self' data: {imageOrigins}`, so kn-edge is unchanged; an attachment's store origin must be in `edge.image-origins`. The `https:` check is the core's (`egress::image_url`): an http URL never reaches an `img`. Each link is a kn-files audit event, so the core marks a link `expired` at its `expiresAt` and asks for a new one only on the next show (the image scrolled back, a zoom, a load error), not on the timer alone (§10). |
 | R22 | **Accessibility:** an `img` with `alt`; `decorative: true` gives `alt=""` and no role. With `zoom`, the image is a button named "View <alt> full size" opening a WAI-ARIA dialog. Size classes: `size` is a maximum; at compact `md` and `lg` become `full` width. Test ids: `kn-image` (with `data-state` `loading`, `loaded` or `fallback`), `kn-image-zoom`. Renderers: **apple** `AsyncImage`; **android** Coil's `AsyncImage` (the one image library, a new pick). |
 
 ### E. `kn.map`
@@ -111,7 +111,7 @@ no logic module names a browser API.
 |---|---|
 | R23 | `kn.map` 1.0.0 shows points. Its data is one of: <ul><li>`source` with `rows`, and per row the paths `location` (a `GEOLOCATION` value `{latitude, longitude}`), `label` (required), `key` (default `["id"]`);</li><li>`field`: a `GEOLOCATION` field of the record in context, one point.</li></ul> Props: `selectState` (optional `x-kn-state: string`: choosing a point writes its key; a key written by another control centres the map on it), `maxPoints` (default 500, at most 2000), `height` (`sm`, `md`, `lg`), `locate` (default `false`: a "Show my location" button through `Location`, R2). |
 | R24 | **Tiles are settings** (rule 1). New settings beside the existing `ui.map.*` (p2/05): <ul><li>`ui.map.tile-url`: an `https://` URL template with `{z}`, `{x}`, `{y}` and optionally `{style}`, `{token}` (filled from `ui.map.style` and `ui.map.access-token`), `{scale}`; default `null`;</li><li>`ui.map.attribution`: the text the provider requires, required when `tile-url` is set (`400` at its pointer otherwise);</li><li>`ui.map.max-zoom` (1–22, default 19).</li></ul> Each is scopes platform and tenant, exposure `client`. The template's origin must be in `edge.image-origins`, as `ui.map.image-url`'s must. With no `tile-url`, the map is not drawn: the points list (R26) shows alone, with each point's coordinates and an "Open in maps" link through `openExternal` (`geo:` on native hosts, the platform maps URL on the web). |
-| R25 | **The map model** is pure, in `@kn/blocks/src/map/model.ts`: Web Mercator projection, `fitBounds(points, size) → {centre, zoom}` (one point: `ui.map.zoom`, default 14), the tiles a viewport needs (`tilesFor(view) → {z, x, y}[]`, at most 64), and grid clustering above 50 points in view (a cluster shows its count; choosing it zooms in). Vectors: `kn-protocol/ui/conformance/map/`. The web renderer draws positioned `img` tiles and SVG markers from the model, with no map library (as p2/43 C8 chose for charts); pan is pointer drag, zoom is wheel, pinch and the +/− buttons. |
+| R25 | **The map model** is pure, in the shared core (`kn-ui-core/src/models/map.rs`, not `@kn/blocks/src/map/model.ts`: §10): Web Mercator projection, `fitBounds(points, size) → {centre, zoom}` (one point: `ui.map.zoom`, default 14), the tiles a viewport needs (`tilesFor(view) → {z, x, y}[]`, at most 64), and grid clustering above 50 points in view (a cluster shows its count; choosing it zooms in). Vectors: `kn-protocol/ui/conformance/map/`. The web renderer draws positioned `img` tiles and SVG markers from the model, with no map library (as p2/43 C8 chose for charts); pan is pointer drag, zoom is wheel, pinch and the +/− buttons. *Built:* the renderer reports its area's size (`viewport {width, height, scale}`), a drag's or arrow's distance (`pan {dx, dy}`) and a zoom (`zoom {by, x?, y?}`) as events; the core keeps the view as node state and answers tiles, markers and clusters in area pixels. |
 | R26 | **Accessibility:** the map is a supplement, never the only way to the data. The points are always in a list (`kn-map-list`, the rows' labels as buttons), visually collapsible beside or under the map; choosing a list entry centres the map and writes `selectState`. The map area is one tab stop (`role="application"` with `aria-roledescription` "map", named by the node), where arrows pan and `+`/`-` zoom; markers are not separate tab stops. The attribution is visible text. |
 | R27 | **Limits and errors:** past `maxPoints`, the first `maxPoints` rows show and a caption says how many were left out (`kn.map.truncated`). Rows without a valid location are counted in the caption, not drawn. A tile that fails shows a blank cell; when all fail, the list shows alone with `kn.map.unavailable`. `Location` denied or timed out shows its copy and changes nothing. |
 | R28 | **Size classes:** compact shows the map at full width with the list as a sheet behind a "List" toggle; medium stacks the list under the map; expanded puts the list beside the map (one third). Test ids: `kn-map`, `kn-map-marker` (with `data-key`), `kn-map-list`, `kn-map-attribution`, `kn-map-locate`. Renderers: **apple** and **android** MapLibre Native over the same `tile-url`, so every host shows the same provider and attribution (Apple MapKit and Google Maps would each bring their own tiles and terms). |
@@ -156,7 +156,7 @@ no logic module names a browser API.
 
 | # | Rule |
 |---|---|
-| R45 | The ten web renderers add no runtime dependency (no map, signature, scanner or chart library), and the end-user budget B5 (p2/09a, `kn-shell/scripts/check-bundles.mjs`) still holds; the map, signature and scan renderers are lazy chunks loaded on first use. A map of 2,000 points clusters and lays out under 16 ms on the CI runner (`map.bench.ts`). A dashboard of 12 tiles over one date range makes one request per tile source on load and on each range change, and none twice. |
+| R45 | The ten web renderers add no runtime dependency (no map, signature, scanner or chart library), and the end-user budget B5 (p2/09a, `kn-shell/scripts/check-bundles.mjs`) still holds; the map, signature and scan renderers are lazy chunks loaded on first use. A map of 2,000 points clusters and lays out under 16 ms on the CI runner (`kn-ui-core/benches/core.rs` → `map_points`, not `map.bench.ts`: §10). A dashboard of 12 tiles over one date range makes one request per tile source on load and on each range change, and none twice. |
 
 ## 3. Deliberate changes
 
@@ -242,7 +242,7 @@ Design calls taken here, not questions:
 | R20, R21, R22 | `controls-input.spec.ts › an image loads https only, falls back at the same size, and has its alt` | Kelta Next suite |
 | R23–R27 | `controls-input.spec.ts › a map without a tile provider shows the points list; choosing a point writes the selection` | Kelta Next suite |
 | R24 | `controls-input.spec.ts › ui.map.tile-url needs ui.map.attribution` | Kelta Next suite |
-| R25 | `blocks/src/map/model.test.ts` against `conformance/map/*.json` (fit, tiles, clusters, antimeridian) | kn-sdk-web unit |
+| R25 | `kn-ui-core` `models::map::tests` against `conformance/map/*.json` (fit, tiles, clusters, antimeridian); render fixtures `models/kn.map.json`, `models/kn.map.list.json` | kn-ui-core unit |
 | R26, R28 | `Map.test.tsx › with tiles the map is one tab stop; arrows pan; the list is always present` | kn-sdk-web unit |
 | R29, R30, R31 | `controls-input.spec.ts › scan input without a scanner offers manual entry, checks the pattern and fires scan` | Kelta Next suite |
 | R30 | `ScanInput.test.tsx › a scanned result is written once and announced` (fake `Scanner`) | kn-sdk-web unit |
@@ -254,7 +254,7 @@ Design calls taken here, not questions:
 | R39 | `SplitView.test.tsx › the divider stores the ratio per user and the host back clears the selection` | kn-sdk-web unit |
 | R41–R44 | `controls-input.spec.ts › a dashboard flows tiles in reading order and drops to one column at compact` | Kelta Next suite |
 | R42 | `blocks/src/dashboard/model.test.ts` against `conformance/dashboard/*.json` | kn-sdk-web unit |
-| R43, R45 | `controls-input.spec.ts › a dashboard flows tiles …` (one read per tile source); `blocks/src/map/map.bench.ts`; `check-bundles.mjs` (B5) | Kelta Next suite; bench; kn-shell CI |
+| R43, R45 | `controls-input.spec.ts › a dashboard flows tiles …` (one read per tile source); `kn-ui-core/benches/core.rs` `map_points`; `check-bundles.mjs` (B5) | Kelta Next suite; bench; kn-shell CI |
 | K1–K5 | covered above (K1: R6–R11; K2: R20, R21; K3: R23, R24, R27; K4: R33, R34; K5: R41–R43) | — |
 | C5 | `kn-shell/scripts/check-catalog.test.mjs › kn.wizard 2.0.0 is runtime; kn.collection-wizard is authoring`; `view-runtime/upgrade.test.ts › kn.wizard@1 becomes kn.collection-wizard@1`; `acceptance/ui/tests/admin/collection-wizard.spec.ts` stays green | kn-shell unit; kn-sdk-web unit; suite |
 | C1–C4, C6–C8 | covered by R5, R12–R17, R24–R28, R37–R39, R41 and R1–R4 | — |
@@ -286,7 +286,7 @@ each describe `forSlice('p2/45')`. The signature cases need a stack with kn-file
 - `core.ui-messages`: `kn.toggle-input.*`, `kn.slider-input.*`, `kn.tag-input.*`,
   `kn.signature-input.*`, `kn.image.*`, `kn.map.*`, `kn.scan-input.*`, `kn.wizard.*`,
   `kn.split-view.*`, `kn.dashboard.*`.
-- `ROADMAP.md` → Library picks: "Maps (web): none, raster tiles from `@kn/blocks/src/map/model.ts`;
+- `ROADMAP.md` → Library picks: "Maps (web): none, raster tiles from the core's `models/map.rs`;
   native: MapLibre Native" and "Images (android): Coil".
 
 **Renderers.** Each control's apple and android notes are in its §2 rows. Nothing is claimed until a
@@ -371,3 +371,44 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
   The read-only view is tested with a principal in the manifest; giving the web core the caller's
   permissions is a shared follow-up, not this control's.
 - **Not built:** the compact rotate offer (R19, web only), and `blocks/src/web/files.ts` (R4).
+## 10. What the build changed
+
+`kn.image`, `kn.map` and the web `Location` (branch `p2-45/image-map`):
+
+- **The models live in the shared core** (kn-dev spec p2/46), not in `@kn/blocks`:
+  `kn-ui-core/src/models/image.rs` and `models/map.rs`, with render-model schemas
+  `kn.image.v1` and `kn.map.v1`. The web renderers (`blocks/src/image/Image.tsx`,
+  `blocks/src/map/Map.tsx`, a lazy chunk) only draw the model and send events.
+- **The map's viewport is an event** (R25): `viewport`, `pan`, `zoom`, `select`, `cluster`,
+  `locate`, `openMaps` and `tilesFailed`. The core keeps the size and view as node state; a key
+  written to `selectState` elsewhere centres the map (the view remembers the key it followed).
+  Coordinates are rounded (6 decimals, pixels 2) so the WASM and native builds agree.
+- **`maxPoints` counts points**, not rows: the first `maxPoints` rows with a valid location are
+  drawn and listed; the caption gives how many were left out (`kn.map.truncated {shown, total}`)
+  and how many rows had no location (`kn.map.missing`, plural).
+- **Attribution is enforced twice** (R24): the setting check `{"name": "map-tile-url",
+  "sibling": "attribution"}` refuses a `ui.map.tile-url` write (`400`, code `required`, at the
+  value) while `ui.map.attribution` is empty, and the core draws no tiles unless both are set (an
+  attribution cleared later turns the map off, not unattributed). The check also requires `{z}`,
+  `{x}` and `{y}` and admits only `{style}`, `{token}` and `{scale}` besides.
+- **"Open in maps" on the web** is `https://www.openstreetmap.org/?mlat=…&mlon=…#map=16/…`
+  through `openExternal`, offered only when no tiles are drawn.
+- **A download link is asked for lazily** (R21): at `expiresAt` the core marks the link expired
+  (a timer of at most a day); the next show, zoom or load error asks for a new one. Each link
+  is a kn-files audit event, so an image never refreshes on a timer alone.
+- **`Location` is the `device` effect `location.locate {accuracy, timeoutMs}`**, offered with the
+  context capability `location`; the answer is `{value: {latitude, longitude, accuracyMeters}}`
+  or `{value: {refused: denied | unavailable | timeout}}`. The web host's `geolocationLocate`
+  (`@kn/ui-core` `host/`) caps the wait at 10 s. The shell offers `location` only where the page's
+  Permissions-Policy allows geolocation: the seeded `edge.response-headers` `shell` profile says
+  `geolocation=()`, so `locate` stays hidden until an operator (or a later security PR) allows
+  `geolocation=(self)`.
+- **Copy:** the renderer's own words are `blocks.image.*` and `blocks.map.*` (`@kn/blocks`
+  `messages.ts`); what the core resolves is `kn.map.*` in `core.ui-messages`.
+- **The bench** is `kn-ui-core/benches/core.rs` → `map_points` (2,000 points, the rows' answer
+  and the viewport's layout, 16 ms), not `map.bench.ts`.
+- **View rules** (`VIEW_PROP_INVALID`, kn-core `media_rules` and `check.ts`
+  `mediaRuleProblems`): `kn.image` names exactly one of `url` and `attachment`, and `alt` unless
+  `decorative`; `kn.map` names exactly one of `source` and `field`, and a source map its `rows`,
+  `location` and `label`. Corpus cases `image-url-and-attachment`, `image-without-alt`,
+  `map-source-without-label`, `map-without-data`.

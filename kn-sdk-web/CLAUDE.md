@@ -133,6 +133,15 @@ too) installs them as pnpm git dependencies at a release tag of the mirror
   `localStorage`. A failed save focuses the first invalid field through a ref. `@kn/ui`'s theme is
   `resolveTheme` (pure) handed to a `Theme` host (`webTheme(root)` on the web, with
   `storageThemeCache` as its `ThemeCache`).
+- **Device ports through the core** (kn-dev spec p2/45 R2): `@kn/ui-core`'s `Host.locate`
+  answers the core's `location.locate` effect (`geolocationLocate(navigator.geolocation)` on the
+  web, 10 s at most; no `locate` answers `unavailable`), offered only with the context
+  capability `location`. `host/` is a security path.
+- **`kn.image` and `kn.map`** (p2/45): `blocks/src/image/Image.tsx` and the lazy
+  `blocks/src/map/Map.tsx` draw the core's models (`kn-ui-core` `models/image.rs`,
+  `models/map.rs`): positioned `img` tiles and SVG markers, no map library; the map reports its
+  size (`viewport`), drags and arrows (`pan`) and zooms as events; `kn-map-list` is always in the
+  DOM. Copy: `blocks.image.*`, `blocks.map.*`; the core's `kn.map.*`.
 - **Descriptors carry `surface` and `renderers`** (spec ops/ui-portability R1, R2): a placed
   descriptor writes `surface: 'runtime'` and `renderers: ['web']` (a native renderer is claimed
   only with its manifest, R14); a code-only one neither. Changing `surface` or removing a renderer

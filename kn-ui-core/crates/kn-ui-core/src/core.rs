@@ -211,9 +211,9 @@ impl Shared<'_> {
             time_zone: self.time_zone,
             week_start: self.week_start,
             slug: str_of(self.context, "slug").unwrap_or_default(),
+            context: self.context,
             locale: self.locale,
             cells: self.cells,
-            context: self.context,
         }
     }
 

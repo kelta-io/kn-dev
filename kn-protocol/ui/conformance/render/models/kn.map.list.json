@@ -1,0 +1,815 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [
+        "select"
+      ],
+      "key": "kn.map",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "maxLength": 64,
+            "pattern": "^[a-z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "height": {
+            "default": "md",
+            "enum": [
+              "sm",
+              "md",
+              "lg"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "default": [
+              "id"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "label": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "locate": {
+            "default": false,
+            "type": "boolean"
+          },
+          "location": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxPoints": {
+            "default": 500,
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.map with no tile provider (kn-dev spec p2/45 R24, R26): no map, the points list with each point's coordinates and an Open in maps link, which openMaps sends to openExternal; a tile url with no attribution draws no tiles either. A field map shows the record's one point.",
+  "manifest": {
+    "messages": {
+      "blocks.value.geolocation": "{lat}, {lng}",
+      "kn.map.locate-denied": "Location access was refused",
+      "kn.map.locate-timeout": "Finding your location took too long",
+      "kn.map.locate-unavailable": "Your location is not available",
+      "kn.map.missing": {
+        "one": "{count} row has no location",
+        "other": "{count} rows have no location"
+      },
+      "kn.map.truncated": "Showing {shown} of {total} points",
+      "kn.map.unavailable": "The map could not load; the points are listed"
+    },
+    "settings": {
+      "ui.map.tile-url": "https://tiles.example.test/{z}/{x}/{y}.png"
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/sites",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "50"
+              ],
+              [
+                "fields[sites]",
+                "name,where"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Sites",
+                          "role": "region",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "sites",
+                        "key": "kn.map",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending",
+                          "locate": null,
+                          "map": null,
+                          "notes": [],
+                          "points": [],
+                          "selected": null
+                        },
+                        "props": {
+                          "label": [
+                            "attributes",
+                            "name"
+                          ],
+                          "locate": true,
+                          "location": [
+                            "attributes",
+                            "where"
+                          ],
+                          "maxPoints": 500,
+                          "rows": [
+                            "data"
+                          ],
+                          "selectState": "picked",
+                          "source": "all",
+                          "title": "Sites"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-sites",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "88a9ca5743a6d6ddcbbd78c2ed9c1828ee2f2c3e3aa7e41991d102a089e1d1e3",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "88a9ca5743a6d6ddcbbd78c2ed9c1828ee2f2c3e3aa7e41991d102a089e1d1e3",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "sites",
+                      "kind": "component",
+                      "props": {
+                        "label": [
+                          "attributes",
+                          "name"
+                        ],
+                        "locate": true,
+                        "location": [
+                          "attributes",
+                          "where"
+                        ],
+                        "maxPoints": 500,
+                        "rows": [
+                          "data"
+                        ],
+                        "selectState": "picked",
+                        "source": "all",
+                        "title": "Sites"
+                      },
+                      "slots": {},
+                      "type": "kn.map"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "all": {
+                      "collection": "sites",
+                      "kind": "query",
+                      "pageSize": 50,
+                      "select": [
+                        "name",
+                        "where"
+                      ]
+                    }
+                  },
+                  "state": {
+                    "picked": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 64,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/notes/-",
+                "value": "1 row has no location"
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/points/-",
+                "value": {
+                  "coordinates": "52.1, 5.1",
+                  "key": "n",
+                  "label": "North site",
+                  "latitude": 52.1,
+                  "longitude": 5.1,
+                  "mapsUrl": "https://www.openstreetmap.org/?mlat=52.1&mlon=5.1#map=16/52.1/5.1",
+                  "selected": false
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/points/-",
+                "value": {
+                  "coordinates": "48.8, 2.3",
+                  "key": "s",
+                  "label": "South site",
+                  "latitude": 48.8,
+                  "longitude": 2.3,
+                  "mapsUrl": "https://www.openstreetmap.org/?mlat=48.8&mlon=2.3#map=16/48.8/2.3",
+                  "selected": false
+                }
+              },
+              {
+                "id": "sites",
+                "op": "add",
+                "path": "/model/points/-",
+                "value": {
+                  "coordinates": "51.5, -0.1",
+                  "key": "w",
+                  "label": "West site",
+                  "latitude": 51.5,
+                  "longitude": -0.1,
+                  "mapsUrl": "https://www.openstreetmap.org/?mlat=51.5&mlon=-0.1#map=16/51.5/-0.1",
+                  "selected": false
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Sites",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "sites",
+                  "key": "kn.map",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "locate": null,
+                    "map": null,
+                    "notes": [
+                      "1 row has no location"
+                    ],
+                    "points": [
+                      {
+                        "coordinates": "52.1, 5.1",
+                        "key": "n",
+                        "label": "North site",
+                        "latitude": 52.1,
+                        "longitude": 5.1,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=52.1&mlon=5.1#map=16/52.1/5.1",
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "48.8, 2.3",
+                        "key": "s",
+                        "label": "South site",
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=48.8&mlon=2.3#map=16/48.8/2.3",
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "51.5, -0.1",
+                        "key": "w",
+                        "label": "West site",
+                        "latitude": 51.5,
+                        "longitude": -0.1,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=51.5&mlon=-0.1#map=16/51.5/-0.1",
+                        "selected": false
+                      }
+                    ],
+                    "selected": null
+                  },
+                  "props": {
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "locate": true,
+                    "location": [
+                      "attributes",
+                      "where"
+                    ],
+                    "maxPoints": 500,
+                    "rows": [
+                      "data"
+                    ],
+                    "selectState": "picked",
+                    "source": "all",
+                    "title": "Sites"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-sites",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "88a9ca5743a6d6ddcbbd78c2ed9c1828ee2f2c3e3aa7e41991d102a089e1d1e3",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "North site",
+                  "where": {
+                    "latitude": 52.1,
+                    "longitude": 5.1
+                  }
+                },
+                "id": "n",
+                "type": "sites"
+              },
+              {
+                "attributes": {
+                  "name": "South site",
+                  "where": {
+                    "latitude": 48.8,
+                    "longitude": 2.3
+                  }
+                },
+                "id": "s",
+                "type": "sites"
+              },
+              {
+                "attributes": {
+                  "name": "Nowhere",
+                  "where": null
+                },
+                "id": "x",
+                "type": "sites"
+              },
+              {
+                "attributes": {
+                  "name": "West site",
+                  "where": {
+                    "latitude": 51.5,
+                    "longitude": -0.1
+                  }
+                },
+                "id": "w",
+                "type": "sites"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "links": {}
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the rows: every valid point listed, no map, no locate without the capability"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "openExternal",
+            "newTab": true,
+            "replace": false,
+            "url": "https://www.openstreetmap.org/?mlat=48.8&mlon=2.3#map=16/48.8/2.3"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "openMaps",
+        "node": "sites",
+        "payload": {
+          "key": "s"
+        },
+        "session": "s1"
+      },
+      "note": "open South site in maps"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/points/0/selected",
+                "value": true
+              },
+              {
+                "id": "sites",
+                "op": "replace",
+                "path": "/model/selected",
+                "value": "n"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Sites",
+                    "role": "region",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "sites",
+                  "key": "kn.map",
+                  "kind": "component",
+                  "model": {
+                    "data": "ready",
+                    "locate": null,
+                    "map": null,
+                    "notes": [
+                      "1 row has no location"
+                    ],
+                    "points": [
+                      {
+                        "coordinates": "52.1, 5.1",
+                        "key": "n",
+                        "label": "North site",
+                        "latitude": 52.1,
+                        "longitude": 5.1,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=52.1&mlon=5.1#map=16/52.1/5.1",
+                        "selected": true
+                      },
+                      {
+                        "coordinates": "48.8, 2.3",
+                        "key": "s",
+                        "label": "South site",
+                        "latitude": 48.8,
+                        "longitude": 2.3,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=48.8&mlon=2.3#map=16/48.8/2.3",
+                        "selected": false
+                      },
+                      {
+                        "coordinates": "51.5, -0.1",
+                        "key": "w",
+                        "label": "West site",
+                        "latitude": 51.5,
+                        "longitude": -0.1,
+                        "mapsUrl": "https://www.openstreetmap.org/?mlat=51.5&mlon=-0.1#map=16/51.5/-0.1",
+                        "selected": false
+                      }
+                    ],
+                    "selected": "n"
+                  },
+                  "props": {
+                    "label": [
+                      "attributes",
+                      "name"
+                    ],
+                    "locate": true,
+                    "location": [
+                      "attributes",
+                      "where"
+                    ],
+                    "maxPoints": 500,
+                    "rows": [
+                      "data"
+                    ],
+                    "selectState": "picked",
+                    "source": "all",
+                    "title": "Sites"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-sites",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "88a9ca5743a6d6ddcbbd78c2ed9c1828ee2f2c3e3aa7e41991d102a089e1d1e3",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "select",
+        "node": "sites",
+        "payload": {
+          "key": "n"
+        },
+        "session": "s1"
+      },
+      "note": "choose North site"
+    }
+  ]
+}

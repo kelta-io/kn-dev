@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AnswerResult, CoreEffect } from '../types.ts';
-import { execute, FileTable, type Host, uploadAllowed } from './index.ts';
+import { execute, FileTable, geolocationLocate, type Host, uploadAllowed } from './index.ts';
 
 function host(overrides: Partial<Host> = {}): Host {
   return {
@@ -133,5 +133,38 @@ describe('execute', () => {
     expect(applyTheme).toHaveBeenCalledWith({ mode: 'dark' });
     expect(inert).toHaveBeenCalledWith('s1', 'navigate');
     expect(execute(host(), effect({ kind: 'focus', node: 'n1' }), signal())).toBeNull();
+  });
+});
+
+describe('location.locate (kn-dev spec p2/45 R2)', () => {
+  const locate = () => effect({ kind: 'location.locate', id: 'e9', accuracy: 'fine', timeoutMs: 10_000 });
+
+  it('answers the host position as the device value', async () => {
+    const position = { latitude: 52.1, longitude: 5.1, accuracyMeters: 12 };
+    const located = vi.fn(() => Promise.resolve(position));
+    const pending = execute(host({ locate: located }), locate(), signal());
+    expect(await pending?.answer).toEqual({ value: position });
+    expect(located).toHaveBeenCalledWith({ accuracy: 'fine', timeoutMs: 10_000 }, expect.anything());
+  });
+
+  it('a host with no locate, or one that throws, answers unavailable', async () => {
+    expect(await execute(host(), locate(), signal())?.answer).toEqual({ value: { refused: 'unavailable' } });
+    const broken = host({ locate: () => Promise.reject(new Error('x')) });
+    expect(await execute(broken, locate(), signal())?.answer).toEqual({ value: { refused: 'unavailable' } });
+  });
+
+  it('geolocationLocate maps the browser answer, its refusals and its timeout', async () => {
+    const coords = { latitude: 1, longitude: 2, accuracy: 30 };
+    const ask = (geolocation: unknown) =>
+      geolocationLocate(geolocation as Geolocation)({ accuracy: 'fine', timeoutMs: 50 }, signal());
+    const ok = { getCurrentPosition: (yes: PositionCallback) => yes({ coords } as GeolocationPosition) };
+    expect(await ask(ok)).toEqual({ latitude: 1, longitude: 2, accuracyMeters: 30 });
+    const refused = (code: number) => ({
+      getCurrentPosition: (_: PositionCallback, no: PositionErrorCallback) => no({ code } as GeolocationPositionError),
+    });
+    expect(await ask(refused(1))).toEqual({ refused: 'denied' });
+    expect(await ask(refused(2))).toEqual({ refused: 'unavailable' });
+    expect(await ask(refused(3))).toEqual({ refused: 'timeout' });
+    expect(await ask({ getCurrentPosition: () => {} })).toEqual({ refused: 'timeout' });
   });
 });

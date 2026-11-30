@@ -8,8 +8,9 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
-    record_list, record_page, row_actions, signature, tree_block, upload_button, value_input,
+    favorites, image, map, menu_tree, module_route_button, record_detail, record_form,
+    record_input, record_list, record_page, row_actions, signature, tree_block, upload_button,
+    value_input,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -33,6 +34,9 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.module-route-button"
             | "kn.chart"
             | signature::KEY
+            // kn-dev spec p2/45: an attachment's links, the map's view and its location.
+            | image::KEY
+            | map::KEY
     ) || value_input::KEYS.contains(&key)
 }
 
@@ -63,6 +67,8 @@ pub(crate) fn block_model(
             value_input::model(controller, node, key, props, env)
         }
         signature::KEY => signature::model(controller, node, props, env),
+        image::KEY => image::model(controller, node, props, env),
+        map::KEY => map::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
@@ -81,6 +87,7 @@ pub(crate) fn restarts(key: &str) -> bool {
             | "kn.related-list"
             | "kn.record-form"
             | "kn.record-input"
+            | image::KEY
     )
 }
 
@@ -141,6 +148,7 @@ pub(crate) fn answered(
             value_input::answered(controller, io, node, key, step, reply);
         }
         signature::KEY => signature::answered(controller, io, env, node, step, reply),
+        image::KEY => image::answered(controller, io, env, node, step, reply),
         _ => {}
     }
 }
@@ -200,6 +208,7 @@ pub(crate) fn fired(
         key if value_input::KEYS.contains(&key) => {
             value_input::fired(controller, io, env, node, key, step)
         }
+        image::KEY => image::fired(controller, io, node, step),
         _ => {}
     }
 }
@@ -232,7 +241,11 @@ pub(crate) fn device(
     step: &str,
     value: &Value,
 ) {
-    value_input::device(controller, io, env, node, key, step, value);
+    if key == map::KEY {
+        map::device_answered(controller, io, env, node, step, value);
+    } else {
+        value_input::device(controller, io, env, node, key, step, value);
+    }
 }
 
 /// A block's event; `true` when the block took it.
@@ -275,6 +288,8 @@ pub(crate) fn event(
             value_input::event(controller, io, env, node, key, props, name, payload)
         }
         signature::KEY => signature::event(controller, io, env, node, props, name, payload),
+        image::KEY => image::event(controller, io, env, node, props, name),
+        map::KEY => map::event(controller, io, env, node, props, name, payload),
         "kn.chart" if name == "toggleSeries" => {
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
             {

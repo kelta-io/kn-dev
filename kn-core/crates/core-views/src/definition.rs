@@ -987,6 +987,36 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
             "seriesBy splits exactly one measure",
         );
     }
+    media_rules(&descriptor.key, props, at, walk);
+}
+
+/// Kn-dev spec p2/45 R20, R23 (the client's `mediaRuleProblems` reports the same codes at the
+/// same pointers, all `VIEW_PROP_INVALID`): `kn.image` names exactly one of `url` and
+/// `attachment`, and an `alt` unless it is `decorative`; `kn.map` names exactly one of `source`
+/// and `field`, and a source map names its `rows`, `location` and `label`.
+fn media_rules(key: &str, props: &serde_json::Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let named = |name: &str| props.get(name).is_some_and(|value| !value.is_null() && value != "");
+    let mut invalid = |name: &str, message: &str| walk.report.error("VIEW_PROP_INVALID", child(at, name), message);
+    let (one, other, kind) = match key {
+        "kn.image" => ("url", "attachment", "an image"),
+        "kn.map" => ("source", "field", "a map"),
+        _ => return,
+    };
+    match (named(one), named(other)) {
+        (true, true) => invalid(other, &format!("{kind} names exactly one of {one} and {other}")),
+        (false, false) => invalid(one, &format!("{kind} names one of {one} and {other}")),
+        _ => {}
+    }
+    if key == "kn.image" && props.get("decorative") != Some(&Value::Bool(true)) && !named("alt") {
+        invalid("alt", "An image that is not decorative needs its alt text");
+    }
+    if key == "kn.map" && named("source") {
+        for name in ["rows", "location", "label"] {
+            if !named(name) {
+                invalid(name, "A map of a source names its rows, location and label");
+            }
+        }
+    }
 }
 
 /// The value inputs of kn-dev spec p2/45 R5 and R29.

@@ -416,4 +416,17 @@ export const blocksMessages: Messages = {
   'blocks.signature.typedLabel': 'Type your full name',
   'blocks.signature.unavailable': 'The signature cannot be shown',
   'blocks.signature.view': 'View signature',
+  // kn-dev spec p2/45 D, E: the image and map chrome. The map's captions and location refusals
+  // are `core.ui-messages` (`kn.map.*`), resolved by the core.
+  'blocks.image.zoom': 'View {alt} full size',
+  'blocks.map.failed': 'The points could not be loaded',
+  'blocks.map.list': 'List',
+  'blocks.map.locate': 'Show my location',
+  'blocks.map.minus': '−',
+  'blocks.map.name': 'Map',
+  'blocks.map.open': 'Open in maps',
+  'blocks.map.points': 'Points of {name}',
+  'blocks.map.roleDescription': 'map',
+  'blocks.map.zoomIn': 'Zoom in',
+  'blocks.map.zoomOut': 'Zoom out',
 };

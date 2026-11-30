@@ -146,7 +146,8 @@ pub(crate) enum PendingKind {
         node: String,
         step: String,
     },
-    /// A device port's effect of a block (`scanner.scan`, kn-dev spec p2/45 R1).
+    /// A device port's effect of a block (`scanner.scan`, `location.locate`, kn-dev spec p2/45 R1,
+    /// R2): answered `{value}`, which the block reads by node and step.
     Device {
         controller: u64,
         node: String,
@@ -325,7 +326,9 @@ impl Io {
         id
     }
 
-    /// A device port's effect (`scanner.scan`, …): `kind`, its id, and `fields`' members.
+    /// A device port's effect (kn-dev spec p2/45 R1–R3): `kind` with its own members, offered only
+    /// when the host context lists its capability (the caller checks). The host enforces its
+    /// `timeoutMs` and answers `{value}`.
     pub(crate) fn device(
         &mut self,
         session: u64,

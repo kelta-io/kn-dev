@@ -1823,6 +1823,65 @@
       "exposure": "client"
     },
     {
+      "key": "ui.map.tile-url",
+      "label": "Map tile URL",
+      "description": "The raster tiles kn.map draws (kn-dev spec p2/45 R24): an https:// URL template holding {z}, {x} and {y}, and optionally {style} (ui.map.style), {token} (ui.map.access-token) and {scale} (@2x on a high-density screen). Set ui.map.attribution first: a template is refused while it is empty. Unset: maps show their points as a list only. Add its origin to edge.image-origins.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048,
+        "x-kn-check": {
+          "name": "map-tile-url",
+          "sibling": "attribution"
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.attribution",
+      "label": "Map attribution",
+      "description": "The tile provider's attribution text, shown on every map that draws ui.map.tile-url's tiles (for example © OpenStreetMap contributors). Required before ui.map.tile-url can be set; while it is empty no tiles are drawn.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 300
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.max-zoom",
+      "label": "Map maximum zoom",
+      "description": "The deepest zoom level kn.map asks ui.map.tile-url for: the provider's own limit.",
+      "category": "ui.map",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 22
+      },
+      "default": 19,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "users.locale.default",
       "label": "Default locale",
       "description": "The locale of a new user who names none.",

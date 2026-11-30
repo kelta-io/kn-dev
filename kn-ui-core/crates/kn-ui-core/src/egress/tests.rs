@@ -1,7 +1,8 @@
 use serde_json::{Map, json};
 
 use super::{
-    Request, external_url, redirect_target, request_path_allowed, route_listed, upload_allowed,
+    Request, external_url, image_url, redirect_target, request_path_allowed, route_listed,
+    upload_allowed,
 };
 use crate::io::{HttpCont, Io};
 
@@ -240,4 +241,30 @@ fn a_download_names_only_a_module_path() {
     assert_eq!(io.effects[0]["path"], "/modules/ops/jobs/j1/log");
     assert_eq!(io.effects[0]["maxBytes"], super::MAX_SAVE_BYTES);
     assert_eq!(io.effects[1]["kind"], "timer");
+}
+
+#[test]
+fn image_urls_are_https_only() {
+    for refused in [
+        "http://insecure.example.test/a.png",
+        "HTTP://a.example/x.png",
+        "data:image/png;base64,AAAA",
+        "javascript:alert(1)",
+        "https://user@a.example/x.png",
+        "https:///x.png",
+        "//a.example/x.png",
+        "/api/x.png",
+        "https://a.example/\\x.png",
+        "https://a.example/ x.png",
+    ] {
+        assert_eq!(image_url(refused), None, "{refused}");
+    }
+    let long = format!("https://a.example/{}", "x".repeat(2049));
+    assert_eq!(image_url(&long), None);
+    for allowed in [
+        "https://images.example.test/a.png",
+        "HTTPS://a.example:8443/t/1/2/3.png?k=v",
+    ] {
+        assert_eq!(image_url(allowed), Some(allowed), "{allowed}");
+    }
 }

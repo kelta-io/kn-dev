@@ -30,6 +30,7 @@ import { DataTableNode } from '../data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../date-range/DateRangeInput.tsx';
 import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
 import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
+import { ImageNode } from '../image/Image.tsx';
 import { IntervalTreeNode } from '../interval-tree/IntervalTree.tsx';
 import { MenuTreeNode } from '../MenuTree.tsx';
 import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
@@ -61,6 +62,8 @@ const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).Tree
 const LazySignatureInput = lazy(async () => ({
   default: (await import('../signature/SignatureInput.tsx')).SignatureInputNode,
 }));
+// `kn.map` too (kn-dev spec p2/45 R45).
+const LazyMap = lazy(async () => ({ default: (await import('../map/Map.tsx')).MapNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -232,6 +235,15 @@ const IMPLEMENTATIONS: Readonly<
     Component: (node) => (
       <Suspense fallback={<Skeleton className="aspect-[3/1] w-full max-w-[600px]" testId="kn-signature-loading" />}>
         <LazySignatureInput {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  // Images and maps (kn-dev spec p2/45 R20–R28): the core decides what loads and places the map.
+  'kn.image': { Component: ImageNode as never },
+  'kn.map': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-72 w-full" data-testid="kn-map-loading" />}>
+        <LazyMap {...(node as ViewComponentProps<never>)} />
       </Suspense>
     ),
   },

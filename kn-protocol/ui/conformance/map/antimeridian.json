@@ -1,0 +1,164 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "latitude": -15.759363,
+        "longitude": -176.7,
+        "zoom": 6
+      },
+      "height": 600,
+      "kind": "fit",
+      "name": "Fiji and Samoa fit across the line",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": -17.7,
+          "longitude": 178.4
+        },
+        {
+          "key": "p1",
+          "latitude": -13.8,
+          "longitude": -171.8
+        }
+      ],
+      "width": 800
+    },
+    {
+      "expected": {
+        "latitude": 5.019148,
+        "longitude": -180,
+        "zoom": 5
+      },
+      "height": 600,
+      "kind": "fit",
+      "name": "three points either side fit across the line",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 0,
+          "longitude": 170
+        },
+        {
+          "key": "p1",
+          "latitude": 0,
+          "longitude": -170
+        },
+        {
+          "key": "p2",
+          "latitude": 10,
+          "longitude": 179
+        }
+      ],
+      "width": 800
+    },
+    {
+      "expected": [
+        {
+          "key": "p0",
+          "left": 363.59,
+          "top": 340.42
+        },
+        {
+          "key": "p1",
+          "left": 586.6,
+          "top": 248.19
+        }
+      ],
+      "kind": "screen",
+      "name": "points either side of the centre",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": -17.7,
+          "longitude": 178.4
+        },
+        {
+          "key": "p1",
+          "latitude": -13.8,
+          "longitude": -171.8
+        }
+      ],
+      "view": {
+        "height": 600,
+        "latitude": -16,
+        "longitude": 180,
+        "width": 800,
+        "zoom": 5
+      }
+    },
+    {
+      "expected": [
+        {
+          "left": -255.43,
+          "top": -128,
+          "x": 6,
+          "y": 3,
+          "z": 3
+        },
+        {
+          "left": 0.57,
+          "top": -128,
+          "x": 7,
+          "y": 3,
+          "z": 3
+        },
+        {
+          "left": 256.57,
+          "top": -128,
+          "x": 0,
+          "y": 3,
+          "z": 3
+        },
+        {
+          "left": -255.43,
+          "top": 128,
+          "x": 6,
+          "y": 4,
+          "z": 3
+        },
+        {
+          "left": 0.57,
+          "top": 128,
+          "x": 7,
+          "y": 4,
+          "z": 3
+        },
+        {
+          "left": 256.57,
+          "top": 128,
+          "x": 0,
+          "y": 4,
+          "z": 3
+        }
+      ],
+      "kind": "tiles",
+      "name": "tiles wrap x at the line",
+      "view": {
+        "height": 256,
+        "latitude": 0,
+        "longitude": 179.9,
+        "width": 512,
+        "zoom": 3
+      }
+    },
+    {
+      "dx": 100,
+      "dy": 0,
+      "expected": {
+        "latitude": 0,
+        "longitude": -162.521875,
+        "zoom": 3
+      },
+      "kind": "pan",
+      "name": "a pan east across the line",
+      "view": {
+        "height": 256,
+        "latitude": 0,
+        "longitude": 179.9,
+        "width": 512,
+        "zoom": 3
+      }
+    }
+  ],
+  "description": "The antimeridian (kn-dev spec p2/45 R25): a fit takes the shorter way round the world, a point east of the line shows to the west of one on it the short way, tiles wrap their x, and a pan across the line wraps the longitude into -180..180."
+}

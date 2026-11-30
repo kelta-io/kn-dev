@@ -190,7 +190,7 @@
     "device": {
       "type": "object",
       "required": ["kind", "id"],
-      "description": "`scanner.scan`, `location.locate` (p2/45), each only when offered; answered `{value}`. `scanner.scan {formats, prompt}` (R1) is answered `{value: {format, text}}`; `{value: null}` (or a `failure`) is a cancel, which writes nothing.",
+      "description": "`scanner.scan`, `location.locate` (p2/45), each only when offered; answered `{value}`. `scanner.scan {formats, prompt}` (R1) is answered `{value: {format, text}}`; `{value: null}` (or a `failure`) is a cancel, which writes nothing. `location.locate` (R2) carries `accuracy` (`coarse` or `fine`) and `timeoutMs` (10000): the host asks the platform's permission at the call, gives up after `timeoutMs`, and answers `{value: {latitude, longitude, accuracyMeters}}` or `{value: {refused: \"denied\" | \"unavailable\" | \"timeout\"}}`.",
       "properties": {
         "kind": { "enum": ["scanner.scan", "location.locate"] },
         "id": { "$ref": "#/$defs/effectId" },
@@ -202,7 +202,9 @@
         },
         "prompt": { "type": "string", "description": "The scan's text for the camera dialog: `kn.scan-input.scan` for the node's label." },
         "cancelLabel": { "type": "string", "description": "The camera dialog's Cancel button (`kn.scan-input.cancel`)." },
-        "viewfinderText": { "type": "string", "description": "The viewfinder's text alternative (`kn.scan-input.viewfinder`)." }
+        "viewfinderText": { "type": "string", "description": "The viewfinder's text alternative (`kn.scan-input.viewfinder`)." },
+        "accuracy": { "enum": ["coarse", "fine"] },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
       }
     },
     "ink": {

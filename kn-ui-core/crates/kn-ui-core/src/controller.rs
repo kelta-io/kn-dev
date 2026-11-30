@@ -40,12 +40,13 @@ pub(crate) struct Env<'a> {
     pub(crate) time_zone: &'a str,
     pub(crate) week_start: i64,
     pub(crate) slug: &'a str,
+    /// The host context (`core-input.v1` `hostContext`): its `capabilities` say which device
+    /// ports the host offers (kn-dev spec p2/45 R1–R3).
+    pub(crate) context: &'a Value,
     /// The host's `format` and `plural` (R11).
     pub(crate) locale: &'a dyn Locale,
     /// The core's memo of formatted cell texts (R58).
     pub(crate) cells: &'a crate::models::data_table::CellMemo,
-    /// The host's context (`core-input.v1` `hostContext`): its offered `capabilities`.
-    pub(crate) context: &'a Value,
 }
 
 impl Env<'_> {
