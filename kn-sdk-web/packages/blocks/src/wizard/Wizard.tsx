@@ -8,7 +8,7 @@
 import type { RenderModelWizard, RenderModelWizardStep } from '@kn/protocol';
 import { Button, cn, LiveRegion, useT } from '@kn/ui';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 const EMPTY: RenderModelWizard = {
@@ -42,8 +42,7 @@ export function WizardNode({
   pending,
 }: ViewComponentProps<RenderModelWizard>): ReactNode {
   const t = useT();
-  const root = useRef<HTMLElement>(null);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLElement>();
   const shown = useRef<string | null | undefined>(undefined);
   const [announced, setAnnounced] = useState('');
   const label = typeof props.label === 'string' ? props.label : '';
@@ -58,7 +57,7 @@ export function WizardNode({
     // A refused submit focuses the field that holds the error (the core's `focus`), not the heading.
     if (model.refused) return;
     root.current?.querySelector<HTMLElement>('[data-testid="kn-wizard-step"] [data-wizard-heading]')?.focus();
-  }, [model.key, model.title, model.refused, position, t]);
+  }, [model.key, model.title, model.refused, position, t, root.current?.querySelector]);
 
   const compact = size === 'compact';
   const current = model.steps[model.index];

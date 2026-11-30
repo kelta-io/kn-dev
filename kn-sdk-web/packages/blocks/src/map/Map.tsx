@@ -18,7 +18,7 @@ import {
   useState,
   type WheelEvent,
 } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 /** One arrow key's pan, in pixels. */
@@ -372,8 +372,7 @@ function PointList({
 /** `kn.map` in a view: the points, always as a list, over tiles when the workspace has a provider. */
 export function MapNode({ props, model = PENDING, dispatch }: ViewComponentProps<RenderModelMap>): ReactNode {
   const t = useT();
-  const root = useRef<HTMLElement>(null);
-  const sizeClass = useSizeClass(root);
+  const [root, sizeClass] = useSizeClass<HTMLElement>();
   const [listOpen, setListOpen] = useState(false);
   const name = typeof props.title === 'string' && props.title !== '' ? props.title : t('blocks.map.name');
   const height = HEIGHT_CLASS[typeof props.height === 'string' ? props.height : 'md'] ?? 'h-72';

@@ -1,0 +1,40 @@
+{
+  "description": "sizeClass(width) → compact | medium | expanded (kn-dev spec p2/44 R2): compact below 600 logical points, medium from 600 to 839, expanded from 840.",
+  "cases": [
+    {
+      "name": "zero",
+      "width": 0,
+      "expect": "compact"
+    },
+    {
+      "name": "just compact",
+      "width": 599,
+      "expect": "compact"
+    },
+    {
+      "name": "fraction below 600",
+      "width": 599.5,
+      "expect": "compact"
+    },
+    {
+      "name": "medium starts",
+      "width": 600,
+      "expect": "medium"
+    },
+    {
+      "name": "medium ends",
+      "width": 839,
+      "expect": "medium"
+    },
+    {
+      "name": "expanded starts",
+      "width": 840,
+      "expect": "expanded"
+    },
+    {
+      "name": "wide",
+      "width": 1920,
+      "expect": "expanded"
+    }
+  ]
+}

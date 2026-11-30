@@ -6,8 +6,8 @@
  * reads nothing: each tile's child reads its own sources.
  */
 import type { RenderModelDashboard, RenderModelDashboardPlacement, RenderModelDashboardTile } from '@kn/protocol';
-import { type CSSProperties, createContext, type ReactNode, useContext, useMemo, useRef } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { type CSSProperties, createContext, type ReactNode, useContext, useMemo } from 'react';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 /** Each tile's placement in the dashboard's current size class, by node id. */
@@ -23,8 +23,7 @@ const ROW = '9rem';
 
 /** `kn.dashboard` in a view: a titled region of tiles. */
 export function DashboardNode({ props, model = EMPTY, slots }: ViewComponentProps<RenderModelDashboard>): ReactNode {
-  const root = useRef<HTMLElement>(null);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLElement>();
   const title = typeof props.title === 'string' ? props.title : undefined;
   const placements = useMemo(
     () => new Map(model.placements[size].map((placement) => [placement.key, placement] as const)),

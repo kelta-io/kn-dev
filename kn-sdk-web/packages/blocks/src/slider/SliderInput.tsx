@@ -1,7 +1,7 @@
 import type { RenderModelSliderInput } from '@kn/protocol';
 import { cn, Label } from '@kn/ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useId, useRef } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import { notReady } from '../value-input/shared.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
@@ -27,10 +27,9 @@ function SliderInputReady({
   dispatch,
 }: ViewComponentProps<RenderModelSliderInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
-  const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLDivElement>();
   const ready = model;
   const compact = size === 'compact';
   const percent = `${ready.position * 100}%`;

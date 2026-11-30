@@ -1,7 +1,7 @@
 import type { RenderModelScanInput } from '@kn/protocol';
 import { Button, cn, ErrorMessage, Label } from '@kn/ui';
-import { type ReactNode, useId, useRef } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { type ReactNode, useId } from 'react';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import { Announce, notReady } from '../value-input/shared.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
@@ -25,8 +25,7 @@ function ScanInputReady({
   dispatch,
 }: ViewComponentProps<RenderModelScanInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLDivElement>();
   const ready = model;
   const compact = size === 'compact';
   const describedBy = [ready.help ? `${id}-help` : null, ready.error ? `${id}-error` : null].filter(Boolean).join(' ');

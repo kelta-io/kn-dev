@@ -8,8 +8,8 @@
  */
 import type { RenderModelImage } from '@kn/protocol';
 import { Dialog, Icon, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { type ReactNode, useEffect, useState } from 'react';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 const ASPECT_CLASS: Readonly<Record<string, string>> = {
@@ -46,8 +46,7 @@ export function ImageNode({
   dispatch,
 }: ViewComponentProps<RenderModelImage>): ReactNode {
   const t = useT();
-  const box = useRef<HTMLDivElement>(null);
-  const sizeClass = useSizeClass(box);
+  const [box, sizeClass] = useSizeClass<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Shown>('loading');
   const [open, setOpen] = useState(false);
   const { status, src, expired, alt, source } = model;
@@ -76,7 +75,7 @@ export function ImageNode({
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [source, status, dispatch]);
+  }, [source, status, dispatch, box.current]);
 
   const shown: Shown = status === 'fallback' ? 'fallback' : status === 'ready' && src !== null ? loaded : 'loading';
   const size = sizeClass === 'compact' && (props.size === 'md' || props.size === 'lg') ? 'full' : props.size;

@@ -1,7 +1,7 @@
 import type { RenderModelTagInput } from '@kn/protocol';
 import { Button, Checkbox, cn, Dialog, Icon, Label } from '@kn/ui';
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import { Announce, notReady } from '../value-input/shared.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
@@ -26,12 +26,11 @@ function TagInputReady({
   dispatch,
 }: ViewComponentProps<RenderModelTagInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
-  const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const chips = useRef<(HTMLLIElement | null)[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLDivElement>();
   const ready = model;
   const compact = size === 'compact';
   const listbox = `${id}-listbox`;

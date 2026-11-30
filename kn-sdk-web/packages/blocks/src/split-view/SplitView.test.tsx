@@ -15,6 +15,7 @@ import { component, renderCoreView } from '../testing/coreView.tsx';
 import { ALL_ALLOWED, FIELD_TYPES, PEOPLE, PEOPLE_RECORDS, TASK_RECORDS, TASKS } from '../testing/fixtures.ts';
 import { FALLBACKS, ROUTES } from '../testing/harness.tsx';
 import { MESSAGES } from '../testing/render.tsx';
+import { observedWidth } from '../testing/resize.ts';
 
 const NAVIGATION: BlocksNavigation = {
   href: (name) => `/${name}`,
@@ -66,9 +67,10 @@ async function open() {
   });
 }
 
-/** jsdom has no layout: the split view's own width, as `useSizeClass` measures it. */
+/** jsdom has no layout: the split view's own width, as its `ResizeObserver` reports it. */
 function width(value: number): void {
   vi.restoreAllMocks();
+  observedWidth(value);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
     width: value,
     height: 800,

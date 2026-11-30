@@ -8,7 +8,7 @@
 import type { RenderModelSplitView } from '@kn/protocol';
 import { Button, EmptyState, Icon, useT } from '@kn/ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 const EMPTY: RenderModelSplitView = {
@@ -40,9 +40,8 @@ export function SplitViewNode({
   dispatch,
 }: ViewComponentProps<RenderModelSplitView>): ReactNode {
   const t = useT();
-  const root = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLElement>(null);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLDivElement>();
   const [dragging, setDragging] = useState<number | null>(null);
   const pushed = useRef(false);
   const primaryLabel = typeof props.primaryLabel === 'string' ? props.primaryLabel : t('blocks.splitView.primary');

@@ -1,7 +1,7 @@
 import type { RenderModelSignatureInput } from '@kn/protocol';
 import { Button, Field, Input, Skeleton, useT } from '@kn/ui';
 import { type PointerEvent, type ReactNode, useId, useRef, useState } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 export interface SignatureInputProps {
@@ -53,9 +53,8 @@ export function SignatureInputNode({
   const t = useT();
   const consentId = useId();
   const nameId = useId();
-  const root = useRef<HTMLDivElement>(null);
   const pad = useRef<HTMLDivElement>(null);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLDivElement>();
   const [drawing, setDrawing] = useState<readonly Point[] | null>(null);
   const { label, consent } = props as unknown as SignatureInputProps;
   if (model === undefined || model.status === 'noRecord') {

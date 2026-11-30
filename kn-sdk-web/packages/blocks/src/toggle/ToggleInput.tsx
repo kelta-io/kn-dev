@@ -1,7 +1,7 @@
 import type { RenderModelToggleInput } from '@kn/protocol';
 import { cn, Label, Switch } from '@kn/ui';
-import { type ReactNode, useId, useRef } from 'react';
-import { useSizeClass } from '../layout/useSizeClass.tsx';
+import { type ReactNode, useId } from 'react';
+import { useSizeClass } from '../layout/useSizeClass.ts';
 import { notReady } from '../value-input/shared.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
@@ -24,8 +24,7 @@ function ToggleInputReady({
   dispatch,
 }: ViewComponentProps<RenderModelToggleInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const size = useSizeClass(root);
+  const [root, size] = useSizeClass<HTMLDivElement>();
   const on = model.value;
   const stateText = (on ? props.onLabel : props.offLabel) as string | undefined;
   const describedBy = [model.help ? `${id}-help` : null, model.error ? `${id}-error` : null].filter(Boolean).join(' ');

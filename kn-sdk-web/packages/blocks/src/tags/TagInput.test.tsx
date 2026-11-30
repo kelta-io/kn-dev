@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { component, renderCoreView } from '../testing/coreView.tsx';
+import { observedWidth } from '../testing/resize.ts';
 import { createViewRegistry } from '../view-runtime/registry.tsx';
 
 /** The copy the core reads for this control (kn-core's `ui-messages`, en). */
@@ -22,6 +23,7 @@ const OPTIONS = [
 
 /** The container's width: the size class follows it (p2/44 R2). */
 function width(px: number) {
+  observedWidth(px);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
     width: px,
     height: 40,
