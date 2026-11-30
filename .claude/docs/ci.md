@@ -64,9 +64,17 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   - `rustup` (the script adds the pinned toolchain, the Apple targets and the watch nightly);
   - a sudoers rule `/etc/sudoers.d/github-runner` that allows only `/usr/bin/xcode-select` and
     `/usr/bin/automationmodetool` without a password;
-  - the runner (`~/actions-runner`) as a LaunchAgent in a logged-in session, sleep off: UI tests
-    need the window server. With FileVault on there is no automatic login, so after a reboot
-    someone logs in (or reboots with `sudo fdesetup authrestart`).
+  - developer mode on and the runner's user in `_developer` (`sudo DevToolsSecurity -enable`,
+    `sudo dseditgroup -o edit -a <user> -t user _developer`): without them `xcodebuild` asks for
+    an administrator before it drives the app, and the macOS UI tests wait out their 15 minutes;
+  - the runner (`~/actions-runner`) as a LaunchAgent in a logged-in session, never asleep or
+    locked: UI tests need the window server and an unlocked screen (`sudo pmset -a sleep 0
+    displaysleep 0 disksleep 0`, `defaults -currentHost write com.apple.screensaver idleTime -int
+    0`, Lock Screen's password after screen saver or display off set to Never). With FileVault on
+    there is no automatic login, so after a reboot someone logs in (or reboots with
+    `sudo fdesetup authrestart`).
+  - The first UI-test run on a new Mac may still ask once to let the test runner control the
+    computer: rerun the job while someone watches the screen (Screen Sharing) and allows it.
 
   Cargo's `target/` is a link to `~/.cache/kn-dev-apple-target`, so the Apple slices build
   incrementally across runs. A new Xcode is installed there by hand, under the name the pin
