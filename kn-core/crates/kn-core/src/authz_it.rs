@@ -2776,8 +2776,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS.
-        43
+        // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
+        // p8/02 R52: one row of SEND_PUSH.
+        44
     );
 }
 
