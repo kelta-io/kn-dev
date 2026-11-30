@@ -207,7 +207,7 @@ describe('component versions', () => {
     expect(problem).toContain('a new descriptor starts at 1.0.0, not 1.1.0');
   });
 
-  it("a key moved from the shell's released catalog keeps its version as the baseline", () => {
+  it("a key moved from the shell's released catalog keeps its version as the baseline", { timeout: 120_000 }, () => {
     expect(shellReleased(null).size).toBe(0);
     // A CI checkout has no tags: `latestTag` fetches the release tags first.
     expect(latestTag()).not.toBeNull();
