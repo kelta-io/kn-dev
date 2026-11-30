@@ -40,7 +40,9 @@ export function setupMfeBuilt(): boolean {
 // Kn-dev spec p2/43 raised it to its measured 1,008,006 plus 4%: the view contracts of `kn.chart`, `kn.stat` and
 // `kn.date-range-input` in `compiled.json`, their `blocks.*` messages and `@kn/ui`'s chart palette; the blocks
 // themselves are view-runtime code outside the walk.
-export const END_USER_JS_BUDGET = 1_048_326;
+// Kn-dev spec p2/45 raised it to its measured 1,054,834 plus 4%: its ten keys' view contracts in `compiled.json`,
+// their `blocks.*` messages and the web device ports the shell offers the core; the blocks are lazy chunks.
+export const END_USER_JS_BUDGET = 1_097_027;
 
 /** Where the setup bundle is served (spec p2/09a Serving). */
 export const SETUP_PREFIX = '/ui/setup/';
