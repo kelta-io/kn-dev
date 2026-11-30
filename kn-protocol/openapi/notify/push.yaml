@@ -14,7 +14,7 @@ info:
     APNs answers `410 Unregistered` or `400 BadDeviceToken` for is deleted.
 
     Register, in this order: (1) spec p2/40's negotiation and write rules; (2) the attributes
-    (`400` `VALIDATION_FAILED` per field); (3) an `ACTIVE` user (`403` `FORBIDDEN`) of an `ACTIVE`
+    (`400` per field at its pointer, with the field's code: `unknown`, `required`, `type`, `enum`, `format` or `size`, from kn-protocol `errors.yaml`); (3) an `ACTIVE` user (`403` `FORBIDDEN`) of an `ACTIVE`
     tenant (`404` `TENANT_NOT_FOUND`); (4) `appId` in `native.apple.app-ids` (`422`
     `PUSH_APP_UNKNOWN`); (5) a new token while the caller has 20 other devices (`409`
     `PUSH_DEVICE_LIMIT`); (6) `201` for a new token, `200` for a token of that app id already
@@ -22,9 +22,9 @@ info:
     environment and locale).
 
     Send, in this order: (1) negotiation and write rules; (2) the attributes and the `recipient`
-    relationship (`400` `VALIDATION_FAILED`); (3) `SEND_PUSH` and an `ACTIVE` user (`403`);
+    relationship (`400` per field at its pointer, with the field's code); (3) `SEND_PUSH` and an `ACTIVE` user (`403`);
     (4) an `ACTIVE` tenant (`404`); (5) `notify.push.enabled` (`409` `PUSH_DISABLED`); (6) the
-    recipient an `ACTIVE` user of the tenant (`400` `VALIDATION_FAILED` at
+    recipient an `ACTIVE` user of the tenant (`400` `inactive` at
     `/data/relationships/recipient`); (7) the variant and its variables, as the email send's
     steps 6–8 (`400` `UNKNOWN_TEMPLATE`, `VALIDATION_FAILED`, `TEMPLATE_RENDER_FAILED`); (8) `201`.
 servers:

@@ -5,9 +5,9 @@
 > message copy with the iOS result bundles (kelta-io/kn-dev#899) are merged, each after Craig's
 > review. The `Apple` CI job runs every KeltaKit test and the macOS, iPhone, iPad and watch UI
 > tests on the self-hosted Mac (`.claude/docs/ci.md` → Apple); the first unattended run on `main`
-> passed 2026-11-30. What each PR built and moved is under §7. **Not done:**
-> - the black-box cases tagged `forSlice('p8/02')` (`acceptance/edge/tests/apple-app-site-association.spec.ts`,
->   `acceptance/api/tests/push-devices.spec.ts`) have not run: no stack runs at `KN_PHASE=8`;
+> passed 2026-11-30. The black-box cases tagged `forSlice('p8/02')` pass on a local test stack
+> (2026-11-30, §7 → The black-box run): `apple-app-site-association.spec.ts` 3 of 3,
+> `push-devices.spec.ts` 4 of 4. What each PR built and moved is under §7. **Not done:**
 > - a signed archive and the TestFlight upload (`apple-release.yml`) need the `apple-release`
 >   environment's secrets, which are not set;
 > - the work §7 moved: R62's other smoke flows and the nightly live stack, R47's offline cache,
@@ -576,6 +576,21 @@ are merged, so PR 1b joins them:
     approvals record actions in the core; it lands after both, with the notification part of
     `WatchSmokeTests`.
   - **The watch has no logic fixtures of its own**: they run in the core, as PR 2 moved them.
+
+- **The black-box run** (2026-11-30, after kelta-io/kn-dev#899). No stack runs at `KN_PHASE=8`,
+  so the slice's cases had never run. They ran once on a fresh local test stack (`compose.yaml` and
+  `compose.test.yaml`, images built from the branch) through the gate's runner image and
+  `acceptance/gate/fixtures.sh` at `KN_PHASE=1`, then each case file with `KN_PHASE=8`, the
+  platform settings `native.apple.app-ids` and `native.android.app-ids` set to test ids. They
+  found two faults, fixed in the same PR:
+  - **kn-notify stored a device's locale lower-cased** (`en-US` became `en-us`), against
+    `push-device.v1` and `locale::normalize`'s own rule (comparison only). The registration now
+    stores the spelling sent and refuses one the contract does not admit (`en_US`, `EN-us`);
+    `push::api::tests::a_registration_keeps_the_locale_as_sent`.
+  - **The push contracts named `VALIDATION_FAILED` for a bad attribute.** kn-notify answers the
+    field's code at its pointer (`enum`, `type`, `format`, …; kn-protocol `errors.yaml`), as core
+    and the email API do; `push.yaml`, `push-device.v1` and `push-message.v1` (`inactive` for the
+    recipient) and the case now say so.
 
 ## 8. Docs to update
 

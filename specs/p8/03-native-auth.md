@@ -4,11 +4,14 @@
 > acceptance suites; kelta-io/kn-dev#885), PR 2 (the Apple app: KeltaKit `Auth/`, `KeltaKitTesting`,
 > the menu actions, the hygiene rules, the XCUITest flows; kelta-io/kn-dev#887) and PR 3 (the
 > watch, §2.H, with p8/02 PR 4 in kelta-io/kn-dev#898) are merged, each after Craig's review; what
-> PR 3 moved is under §9. The app's unit and UI tests run in the `Apple` CI job. **Not done:** the
-> black-box cases tagged `forSlice('p8/03')` (`acceptance/identity/tests/native-client.spec.ts`,
-> `device-grant.spec.ts`, `device-sessions.spec.ts`, the P8.03 cases of `refresh.spec.ts` and
-> `revocation.spec.ts`, `acceptance/ui/tests/end-user/device-sessions.spec.ts`) have not run: no
-> stack runs at `KN_PHASE=8`. §5 answered by Craig (2026-11-28), each as recommended. Security
+> PR 3 moved is under §9. The app's unit and UI tests run in the `Apple` CI job. The black-box cases
+> tagged `forSlice('p8/03')` pass on a local test stack (2026-11-30, p8/02 §7 → The black-box run):
+> the identity suite's 34 (`native-client.spec.ts`, `device-grant.spec.ts`,
+> `device-sessions.spec.ts`, the P8.03 cases of `refresh.spec.ts` and `revocation.spec.ts`) and
+> `acceptance/ui/tests/end-user/device-sessions.spec.ts`. The run corrected one case: `› a password
+> change revokes the native family` changed the password with the native family's own token, which
+> the change keeps (`UserExcept`, R11); it now changes it from a web sign-in. No stack runs at
+> `KN_PHASE=8` yet, so no CI run repeats them. §5 answered by Craig (2026-11-28), each as recommended. Security
 > slice (rule 10): every PR waits for Craig, and the spec gets the reviewer bot.
 > **Repos:** kn-dev (`kn-identity/`, `kn-protocol/`, `kn-apple/`, `kn-shell/`, `acceptance/`,
 > `scripts/`) · **Extractor session:** the session that adds this file · **Implementer session:**

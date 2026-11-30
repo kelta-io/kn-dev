@@ -176,8 +176,11 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
             "The app id must be <TEAMID>.<bundle id>",
         ));
     }
-    let locale = crate::locale::normalize(&locale)
-        .ok_or_else(|| invalid("locale", "format", "The locale must be a BCP 47 tag"))?;
+    // The device's spelling is stored as sent (`push-device.v1`: `en-US` stays `en-US`);
+    // `locale::normalize` is for comparison only, when a push picks its template variant.
+    if !is_device_locale(&locale) {
+        return Err(invalid("locale", "format", "The locale must be a BCP 47 tag"));
+    }
     Ok(Registration {
         platform,
         token,
@@ -185,6 +188,15 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
         app_id,
         locale,
     })
+}
+
+/// `message-template.v1`'s locale: a BCP 47 tag whose language subtag is lower-case, `-` between
+/// subtags. `locale::normalize` alone would also take `EN_us`, which the contract does not.
+fn is_device_locale(locale: &str) -> bool {
+    let language = locale.split('-').next().unwrap_or_default();
+    !locale.contains('_')
+        && language.bytes().all(|byte| byte.is_ascii_lowercase())
+        && crate::locale::normalize(locale).is_some()
 }
 
 async fn tenant_tx<'a>(api: &'a Api, caller: &Caller) -> Result<kn_db::TenantTx<'a>, ApiError> {
@@ -592,6 +604,18 @@ mod tests {
     }
 
     #[test]
+    fn a_registration_keeps_the_locale_as_sent() {
+        for locale in ["en-US", "pt-BR", "zh-Hant-TW", "de"] {
+            let mut attributes = good();
+            attributes["locale"] = json!(locale);
+            let Ok(registration) = registration(&device_body(attributes)) else {
+                unreachable!("{locale} must be accepted")
+            };
+            assert_eq!(registration.locale, locale);
+        }
+    }
+
+    #[test]
     fn a_registration_is_checked_at_its_pointers() {
         assert!(registration(&device_body(good())).is_ok());
         for (name, value) in [
@@ -608,6 +632,11 @@ mod tests {
             };
             assert_eq!(error.status(), StatusCode::BAD_REQUEST, "{name}");
             assert_eq!(pointer(&error), format!("/data/attributes/{name}"));
+        }
+        for locale in ["EN-us", "en_US"] {
+            let mut attributes = good();
+            attributes["locale"] = json!(locale);
+            assert!(registration(&device_body(attributes)).is_err(), "{locale}");
         }
         let mut extra = good();
         extra["userId"] = json!("x");
