@@ -115,6 +115,12 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   rest. Such a run is evidence, never a
   gate pass. Its run id is `local-<time>`; `pair` gives both runs one (`KN_GATE_LOCAL_RUN_ID`), so
   `merge` reads them as one job. Python is the one `distribution.py` needs (`KN_GATE_PYTHON`).
+  Two knobs, off CI only, make a list workable one suite at a time: `KN_GATE_SUITES=<id>,<id>`
+  keeps only those suites in the plan (the verdict then fails on the rest, so the run is never a
+  pass), and `KN_GATE_KEEP=1` leaves the stack and the runner container up after the run, so a
+  case can be rerun or probed by hand (`docker exec <project>-runner …`); the next run of the same
+  project removes them. On Docker Desktop, run `gate.sh` from a Linux container with the Docker
+  socket mounted and the checkout at its own path (bash 5, GNU coreutils).
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
   `concurrency: kn-gate`. `plan` (above), then a matrix job per topology (`runs × run + 45` minutes:
   preflight, prepare, run 1 and, when `runs` is 2, run 2, each run `timeouts.run`), each uploading

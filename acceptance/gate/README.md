@@ -200,7 +200,9 @@ file is written before the exit.
   counts; runs are deduplicated. `gate.json` keeps every run verdict (R20).
   Off CI, `meta.json`'s run id is `local-<time>`; `gate.sh pair` gives both runs of a
   pair one `KN_GATE_LOCAL_RUN_ID`, so they merge as one job. A local run is evidence, never a gate
-  pass: its images are local builds, not the pinned digests.
+  pass: its images are local builds, not the pinned digests. `KN_GATE_SUITES` (a subset of the
+  list) and `KN_GATE_KEEP=1` (the stack stays up) are for such runs only
+  ([`.claude/docs/gate.md`](../../.claude/docs/gate.md) → Locally).
 
 ## Fixtures (`fixtures.sh`, `env.sh`)
 
