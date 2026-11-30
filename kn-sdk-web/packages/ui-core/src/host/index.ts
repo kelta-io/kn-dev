@@ -9,6 +9,7 @@ import type { AnswerResult, CoreEffect, HttpEffect } from '../types.ts';
 import type { ScanRequest, ScanResult } from './scanner.ts';
 
 export { type ScanRequest, type ScanResult, scannerAvailable, webScan } from './scanner.ts';
+
 import { type InkRequest, inkAllowed, renderInk } from './ink.ts';
 
 /** What a web host provides. Every member is the host's own implementation. */

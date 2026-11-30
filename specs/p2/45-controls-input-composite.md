@@ -1,10 +1,9 @@
 # 2.45 — Input and composite controls: toggle, slider, tags, signature, image, map, scan, wizard, split view, dashboard
 
-> **Status:** ⚪ Draft (2026-11-27); §5 answered 2026-11-30. Building: the value inputs and the web
-> `Scanner` (R1 web, R5–R11, R29–R31) are built, §9.
+> **Status:** ✅ Built (2026-11-30); §5 answered 2026-11-30. What the build changed is §9.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-files (read only), acceptance ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W4) ·
-> **Implementer session:** —
+> **Implementer session:** the p2/45 implementer (a session started by the Phase 5 gate session)
 > **Reference:** `kelta-io/kelta` at `0e1bb42b`. Its jobs come from:
 > - the page builder's input widgets: `kelta-ui/app/src/pages/PageBuilderPage/widgets/builtins/
 >   inputs/` (`CheckboxInput`, `NumberInput`, `MultiPicklistInput`, `DropdownInput`), and
@@ -224,8 +223,8 @@ Design calls taken here, not questions:
 
 | Rule | Test | Where |
 |---|---|---|
-| R1–R4 | `blocks/src/ports.test.ts › a logic module reaches the camera, location, ink and uploads only through ports` (fake hosts); the Biome guard (ops/ui-portability R16) | kn-sdk-web unit; lint |
-| R4 | `blocks/src/web/files.test.ts › upload PUTs to the link with its headers and times out` | kn-sdk-web unit |
+| R1–R4 | `kn-ui-core/tests/device_ports.rs › a_port_is_asked_for_only_when_the_host_offers_it` (every render fixture, with and without the context's `capabilities`); `ui-core/src/host/scanner.test.ts`; the Biome guard (ops/ui-portability R16) | kn-ui-core integration; kn-sdk-web unit; lint |
+| R4 | the core's `upload` effect and the web host's `upload` (p4/16 G7), unchanged: `kn.signature-input.failed-upload.json` render fixture | render fixture |
 | R5 | `view-corpus.v1.json` cases `input-state-and-field`, `input-field-outside-form`, `toggle-field-wrong-type`, `slider-state-non-integer` | kn-core + kn-sdk-web unit |
 | R5, R6 | `acceptance/ui-runtime/tests/controls-input.spec.ts › a toggle writes a boolean entry and a list bound to it narrows` | Kelta Next suite |
 | R5, R6 | `controls-input.spec.ts › a toggle in a record form saves its field` | Kelta Next suite |
@@ -263,7 +262,7 @@ Design calls taken here, not questions:
 
 The black-box cases are written with this spec: `acceptance/ui-runtime/tests/controls-input.spec.ts`,
 each describe `forSlice('p2/45')`. The signature cases need a stack with kn-files (Phase 6 overlays,
-`stacks.md`); they skip until slice p6/04 is built on the stack (`sliceBuilt('p6/04')`).
+`stacks.md`), so their describe is `forSlice('p6/04')`: they belong to the Phase 6 gate.
 
 ## 7. Contracts touched
 
@@ -301,23 +300,6 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
 (`packages/blocks/src/web/files.ts`) sends to presigned links: add it to
 `.github/security-paths.yaml` (spec p6/04) in the PR that adds it, so Craig reviews it.
 
-### What the build changed (G–I, C5)
-
-- **Models in the core.** The wizard's step model, the split view's panes and percent and the
-  dashboard's layout are the UI core's (R35, R42; p2/46), so a native renderer draws the same model.
-  The wizard and split view keep their step, percent and collapse as block locals.
-- **Messages** are `blocks.wizard.*` and `blocks.splitView.*` in `@kn/blocks` (as p2/43's
-  `blocks.stat.*`), not `core.ui-messages` `kn.wizard.*` (§7).
-- **Slot counts** (2–12 steps, 1–48 tiles) and the tile title "required unless the child names
-  itself" are not in the props schema: slot schemas carry no counts. No slot `accepts` yet.
-- **Compact progress** is drawn by the wizard itself (a `progressbar`), not a `kn.progress` node.
-- **Over a form**, the form's own Save is hidden while it holds a wizard; Submit saves it. A required
-  view input or a false `valid` shows one wizard-level message (`kn-wizard-problem`) and focuses the
-  input, not an error at each view input; form fields show their errors as in p2/34.
-- **C5's upgrade** is `PACKAGED_UPGRADERS` in `view-runtime/upgrade.ts`, which the builder's
-  Upgrade runs; the seeded setup view is rewritten in `ui-views.json`.
-- **`ui.layout.split`** stores the ratio (0.2–0.6); the divider's `aria-valuenow` is its percent.
-
 ## 8. Docs to update
 
 **Specs and inventory**
@@ -335,7 +317,21 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
 
 **Phase index**: `specs/p2/README.md` slice table, row 45.
 
-## 9. What the build changed: the value inputs (R1 web, R5–R11, R29–R31)
+## 9. What the build changed
+
+**Shared.** Every model of this slice is the Rust UI core's (p2/46 R48: a control spec still in
+draft lands its model in the core), so the TS `model.ts` files of §2 and §6 are kn-ui-core
+modules with their vectors under `kn-protocol/ui/conformance/`; the web renderers draw the render
+models and send events. The device ports are core effects offered by the context's
+`capabilities`: `scanner.scan` and `location.locate` (the `device` effect, answered `{value}`) and
+`ink.render` (answered like a pick), described in `core-effect.v1` and ops/ui-portability §I, so
+no `kn-protocol/ui/ports.md` is added and `@kn/blocks` has no port types for them. p2/44's shared rules (§2.A: slot `accepts`, `x-kn-design`,
+typed `x-kn-state`) came in as p2/44's own commit; `kn.wizard`'s `steps`, `kn.dashboard`'s
+`tiles` and `kn.dashboard-tile`'s `child` declare `accepts`. The tile's child takes the keys that
+exist now (`kn.card`, `kn.chart`, `kn.map`, `kn.record-list`, `kn.stat`); p2/44's `kn.progress`,
+`kn.timeline` and `kn.alert` join the list when that slice lands.
+
+### Value inputs (R1 web, R5–R11, R29–R31)
 
 - **Models in the core.** Each input's model, its writes and its checks are kn-ui-core's
   (`models/value_input.rs`, `slider.rs`, `tag_input.rs`); the web renderers only draw the model and
@@ -350,8 +346,8 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
 - **Field mode** reuses `kn.record-control`'s form plumbing: the four keys are field controls of the
   form like it (its label, `description` as help, required, read-only and hidden). A change is the
   form's change, not a state write.
-- **`string-array`** joins `x-kn-state` (an array of strings with `maxItems`); the tags' limit is the
-  least of the prop, the entry's `maxItems` and 100.
+- **`string-array`** is p2/44's `x-kn-state` value (an array whose items are strings); the tags'
+  limit is the least of the prop, the entry's `maxItems` and 100.
 - **Event names.** The renderers send `change`, `key {key, rtl}`, `drag {value}`, `release`
   (slider), `search`, `toggle`, `add`, `remove` (tags), `submit {text}` and `scanStart` (scan), so
   none collides with the definition's `scan` event.
@@ -365,9 +361,9 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
   `{value: null}`. The web's `Scanner` is `@kn/ui-core`'s `host/scanner.ts` (`webScan`,
   `scannerAvailable`); the shell offers `scanner` only where `BarcodeDetector` and
   `getUserMedia` exist.
-## 10. What the build changed
 
-**Signature (R3, R4, R12–R19).**
+### Signature (R3, R4, R12–R19)
+
 - **The model is in the core.** R18 named a TS model in `@kn/blocks`; p2/46 R48 puts every model in
   the Rust core, so the stroke model, the context, the sign chain and the current signature are
   `kn-ui-core` `models/signature.rs`, and the web renderer only draws the render model
@@ -390,9 +386,9 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
   The read-only view is tested with a principal in the manifest; giving the web core the caller's
   permissions is a shared follow-up, not this control's.
 - **Not built:** the compact rotate offer (R19, web only), and `blocks/src/web/files.ts` (R4).
-## 10. What the build changed
 
-`kn.image`, `kn.map` and the web `Location` (branch `p2-45/image-map`):
+### `kn.image`, `kn.map` and the web `Location` (D, E, R2)
+
 
 - **The models live in the shared core** (kn-dev spec p2/46), not in `@kn/blocks`:
   `kn-ui-core/src/models/image.rs` and `models/map.rs`, with render-model schemas
@@ -431,3 +427,20 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
   `decorative`; `kn.map` names exactly one of `source` and `field`, and a source map its `rows`,
   `location` and `label`. Corpus cases `image-url-and-attachment`, `image-without-alt`,
   `map-source-without-label`, `map-without-data`.
+
+### Wizard, split view and dashboard (G–I, C5)
+
+- **Models in the core.** The wizard's step model, the split view's panes and percent and the
+  dashboard's layout are the UI core's (R35, R42; p2/46), so a native renderer draws the same model.
+  The wizard and split view keep their step, percent and collapse as block locals.
+- **Messages** are `blocks.wizard.*` and `blocks.splitView.*` in `@kn/blocks` (as p2/43's
+  `blocks.stat.*`), not `core.ui-messages` `kn.wizard.*` (§7).
+- **Slot counts** (2–12 steps, 1–48 tiles) and the tile title "required unless the child names
+  itself" are not in the props schema: slot schemas carry no counts.
+- **Compact progress** is drawn by the wizard itself (a `progressbar`), not a `kn.progress` node.
+- **Over a form**, the form's own Save is hidden while it holds a wizard; Submit saves it. A required
+  view input or a false `valid` shows one wizard-level message (`kn-wizard-problem`) and focuses the
+  input, not an error at each view input; form fields show their errors as in p2/34.
+- **C5's upgrade** is `PACKAGED_UPGRADERS` in `view-runtime/upgrade.ts`, which the builder's
+  Upgrade runs; the seeded setup view is rewritten in `ui-views.json`.
+- **`ui.layout.split`** stores the ratio (0.2–0.6); the divider's `aria-valuenow` is its percent.

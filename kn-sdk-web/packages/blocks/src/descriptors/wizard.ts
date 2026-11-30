@@ -53,7 +53,12 @@ export const wizardDescriptor: ComponentDescriptor = {
     },
   ],
   slots: [
-    { name: 'steps', description: 'The kn.wizard-step nodes, 2 to 12, in order.', multiple: true, accepts: ['kn.wizard-step'] },
+    {
+      name: 'steps',
+      description: 'The kn.wizard-step nodes, 2 to 12, in order.',
+      multiple: true,
+      accepts: ['kn.wizard-step'],
+    },
   ],
   testIds: {
     root: 'kn-wizard',

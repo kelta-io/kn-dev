@@ -69,7 +69,7 @@
     - "kn-dev:acceptance/ui/tests/admin/profiles.spec.ts"
   notes: |
     Slice p1/07 built 2026-11-01 (kn-core v0.8.0, #12): the API half is `POST /api/collections/_define`, a collection, its fields and its table in one transaction, every error answered at once on its pointer (`core_metadata::define`); the route is mounted by kn-core#14 (v0.11.0). The wizard page is slice 11's. kn-acceptance `kn/api/tests/collection-wizard.spec.ts` runs when slices 06, 08, 09a and 10 land, so the row stays open until it passes.
-    Spec p2/45 (draft, 2026-11-27) C5: the setup block is renamed `kn.collection-wizard` / `kn.collection-wizard-step` 1.0.0 (authoring, unchanged); `kn.wizard` 2.0.0 becomes the generic runtime wizard (row `shell.wizard`).
+    Spec p2/45 (built 2026-11-30) C5: the setup block is renamed `kn.collection-wizard` / `kn.collection-wizard-step` 1.0.0 (authoring, unchanged); `kn.wizard` 2.0.0 becomes the generic runtime wizard (row `shell.wizard`).
 
 
 - id: core.metadata.fields
@@ -7677,7 +7677,7 @@
   name: "Toggle input block kn.toggle-input (a boolean state entry or form field)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A switch that writes one boolean view state entry or a BOOLEAN field in a record form"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7687,15 +7687,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: the page builder's `CheckboxInput` (`widgets/builtins/inputs/`).
+    built: slice p2/45: kn-ui-core `models/value_input.rs` (state or form field, `x-kn-state: boolean`), `@kn/blocks` `toggle/` 1.0.0; render fixtures `kn.toggle-input*.json`.
 
 
 - id: shell.slider-input
   name: "Slider input block kn.slider-input (a number in a range)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A slider that writes an integer state entry or a numeric field, snapped to its step exactly in decimal"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7705,15 +7706,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: the page builder's `NumberInput`; no slider.
+    built: slice p2/45: kn-ui-core `models/slider.rs` (exact decimal snapping against `ui/conformance/slider/value.json`, the 300 ms pause), `@kn/blocks` `slider/` 1.0.0.
 
 
 - id: shell.tag-input
   name: "Tag input block kn.tag-input (multi-select chips)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A multi-select of chips over literal options, a multi-picklist, records of a collection or free text, writing a string array or a field"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7723,15 +7725,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: `MultiPicklistSelect` and the page builder's `MultiPicklistInput`.
+    built: slice p2/45: kn-ui-core `models/tag_input.rs` (literal, picklist, record and free options; `x-kn-state: string-array`), `@kn/blocks` `tags/` 1.0.0.
 
 
 - id: shell.signature-input
   name: "Signature input block kn.signature-input (a kn-files attachment on the record)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A drawn or typed signature stored as a PNG attachment in kn-files, whose signer and time are kn-files' own audit, optionally linked in a JSON field"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7743,16 +7746,16 @@
     - "kn-dev:kn-sdk-web/packages/blocks/src/signature/SignatureInput.test.tsx"
     - "kn-dev:kn-sdk-web/packages/ui-core/src/host/ink.test.ts"
   notes: |
-    Built (p2/45 §10): the model and sign chain in kn-ui-core `models/signature.rs` (vectors `kn-protocol/ui/conformance/signature/strokes.json`, render fixtures `kn.signature-input*.json`), the `ink.render` effect and the web Ink port in `@kn/ui-core` `src/host/ink.ts`, the renderer in `@kn/blocks` `signature/`. Planned until the black-box cases pass on a stack with kn-files.
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: none. Not legal e-signature (`documents.e-signature` stays later).
+    built: slice p2/45: kn-ui-core `models/signature.rs` (strokes against `ui/conformance/signature/strokes.json`; the `ink.render` effect, then kn-files' create, `upload` and completion, then the field `PATCH`), `@kn/ui-core` `host/ink.ts`, `@kn/blocks` `signature/` 1.0.0. Its black-box cases are the Phase 6 gate's (`forSlice('p6/04')`).
 
 
 - id: shell.image
   name: "Image block kn.image (an attachment or an https URL)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "An image from a kn-files attachment or an https URL, bounded by the CSP, with alt text and a same-size fallback"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7762,15 +7765,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: the page builder's `image` widget (`widgets/builtins/image.tsx`, `urlSafety.ts`).
+    built: slice p2/45: kn-ui-core `models/image.rs` (an `https` URL through egress, or a kn-files attachment's download link asked for again after `expiresAt`), `@kn/blocks` `image/` 1.0.0.
 
 
 - id: shell.map
   name: "Map block kn.map (points over tile settings, points list always)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Points from any source or a record's geolocation on a slippy map whose tiles are settings, with the points list always present; no web map library, MapLibre Native on phones"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7780,15 +7784,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: `AddressMap` / `InteractiveMap` (maplibre-gl, Mapbox or OSM) and `MapSettingsPage`.
+    built: slice p2/45: kn-ui-core `models/map.rs` (Web Mercator, fit, tiles, grid clusters; `ui/conformance/map/`; bench `map_points`), the `ui.map.tile-url` setting with its attribution check, `location.locate` through `@kn/ui-core` `host/`, `@kn/blocks` `map/` 1.0.0 (positioned tiles and SVG, no map library).
 
 
 - id: shell.scan-input
   name: "Scan input block kn.scan-input (barcode and QR through the host)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A barcode or QR read through the host's Scanner port (native first, BarcodeDetector on the web) with manual entry everywhere, written to state or a field"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7798,15 +7803,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: none.
+    built: slice p2/45: kn-ui-core `models/value_input.rs` (the `scanner.scan` effect, `pattern`, manual entry), `@kn/ui-core` `host/scanner.ts` (`BarcodeDetector` over `getUserMedia` where both exist), `@kn/blocks` `scan/` 1.0.0.
 
 
 - id: shell.wizard
   name: "Runtime wizard block kn.wizard 2.0.0 (steps over state or a record form)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A generic runtime wizard whose steps check required inputs and client rules before Next and whose Submit runs view actions; the setup wizard becomes kn.collection-wizard"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7816,15 +7822,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: Kelta Next `kn.wizard` 1.0.0 is setup only (the collection wizard).
+    built: slice p2/45: kn-ui-core `models/wizard.rs` (the step, its checks, a refused submit back to its step; `ui/conformance/wizard/state.json`), `@kn/blocks` `wizard/` 2.0.0; the setup block is `kn.collection-wizard` (C5).
 
 
 - id: shell.split-view
   name: "Split view block kn.split-view (master-detail through view state)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A primary pane (list or tree) and a detail pane joined only by a selection state entry; one pane with Back at compact, a resizable divider stored per user at expanded"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7834,15 +7841,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: none; p2/42's hierarchy page needs it.
+    built: slice p2/45: kn-ui-core `models/split_view.rs` (the selection entry, the per-user `ui.layout.split`), `@kn/blocks` `split-view/` 1.0.0 (a WAI-ARIA splitter; one pane with Back at compact); `kn.record-list` 1.9.0's `selectState`.
 
 
 - id: shell.dashboard
   name: "Dashboard block kn.dashboard (a grid of stat, chart and other tiles)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A grid of tiles holding p2/43's kn.stat and kn.chart and other blocks, flowing in reading order and adapting columns by size class; the tiles read their own sources"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7852,8 +7860,9 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: `DashboardViewPage` (`analytics.dashboards`, dropped; spec p2/43 C5).
+    built: slice p2/45: kn-ui-core `models/dashboard.rs` (placements per size class; `ui/conformance/dashboard/layout.json`), `@kn/blocks` `dashboard/` 1.0.0.
 
 
 - id: shell.i18n-bundles

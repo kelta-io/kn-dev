@@ -41,8 +41,8 @@ import { relatedListDescriptor } from './related-list.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
-import { sliderInputDescriptor } from './slider-input.ts';
 import { signatureInputDescriptor } from './signature-input.ts';
+import { sliderInputDescriptor } from './slider-input.ts';
 import { splitViewDescriptor } from './split-view.ts';
 import { statDescriptor } from './stat.ts';
 import { tagInputDescriptor } from './tag-input.ts';
@@ -93,8 +93,8 @@ export {
   routeLinkDescriptor,
   scanInputDescriptor,
   searchBoxDescriptor,
-  sliderInputDescriptor,
   signatureInputDescriptor,
+  sliderInputDescriptor,
   splitViewDescriptor,
   statDescriptor,
   tagInputDescriptor,

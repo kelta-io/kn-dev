@@ -143,8 +143,8 @@ export {
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
-export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
+export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';
 export { SliderInputNode as SliderInput } from './slider/SliderInput.tsx';
 export { SplitViewNode as SplitView } from './split-view/SplitView.tsx';
 export { StatNode as Stat } from './stat/Stat.tsx';
