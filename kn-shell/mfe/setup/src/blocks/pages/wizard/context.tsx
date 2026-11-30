@@ -1,4 +1,4 @@
-// The working draft of `kn.wizard` (spec p2/41 → Pages and chrome become blocks): held in block
+// The working draft of `kn.collection-wizard` (spec p2/41 → Pages and chrome become blocks): held in block
 // context, as p2/34 R4 holds a record, because a view's typed `state` is not a form store. Nothing in
 // it is bindable. The children of its steps (`kn.collection-basics`, `kn.field-list-editor` and
 // `kn.grant-matrix` in draft mode, `kn.collection-review`) read and change it here, and each child

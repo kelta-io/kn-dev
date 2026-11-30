@@ -70,7 +70,7 @@ export function renderSetup(path: string, options: Parameters<typeof renderShell
 /** What a test may set of a block's `ViewComponentProps`; the rest gets the runtime's defaults. */
 export interface BlockOptions {
   readonly slots?: Readonly<Record<string, ReactNode>>;
-  /** The draft the host keeps for the node (`kn.wizard`). */
+  /** The draft the host keeps for the node (`kn.collection-wizard`). */
   readonly draft?: Readonly<Record<string, unknown>>;
   readonly on?: ViewComponentProps['on'];
 }

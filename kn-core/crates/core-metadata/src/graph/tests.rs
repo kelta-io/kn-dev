@@ -334,8 +334,8 @@ fn a_view_depends_on_the_components_it_places() {
         "definition": {"schemaVersion": 1, "nodes": [
             {"kind": "component", "id": "heading", "type": "kn.page-header", "slots": {}},
             {"kind": "text", "id": "note", "value": "kn.not-a-component"},
-            {"kind": "component", "id": "wizard", "type": "kn.wizard", "slots": {"steps": [
-                {"kind": "component", "id": "basics", "type": "kn.wizard-step", "slots": {"children/a": [
+            {"kind": "component", "id": "wizard", "type": "kn.collection-wizard", "slots": {"steps": [
+                {"kind": "component", "id": "basics", "type": "kn.collection-wizard-step", "slots": {"children/a": [
                     {"kind": "component", "id": "form", "type": "kn.collection-basics", "slots": {}}
                 ]}}
             ]}}
@@ -353,9 +353,9 @@ fn a_view_depends_on_the_components_it_places() {
             ),
             (
                 "/definition/nodes/2/slots/steps/0/type".to_owned(),
-                "kn.wizard-step".to_owned()
+                "kn.collection-wizard-step".to_owned()
             ),
-            ("/definition/nodes/2/type".to_owned(), "kn.wizard".to_owned()),
+            ("/definition/nodes/2/type".to_owned(), "kn.collection-wizard".to_owned()),
         ]
     );
     assert!(edges.iter().all(|e| e.from == view

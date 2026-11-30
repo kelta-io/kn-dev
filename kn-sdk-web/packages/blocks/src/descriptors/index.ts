@@ -9,6 +9,8 @@ import { chartDescriptor } from './chart.ts';
 import { choiceInputDescriptor } from './choice-input.ts';
 import { columnChooserDescriptor } from './column-chooser.ts';
 import { confirmDialogDescriptor } from './confirm-dialog.ts';
+// Kn-dev spec p2/45: the composites.
+import { dashboardDescriptor, dashboardTileDescriptor } from './dashboard.ts';
 import { dataTableDescriptor } from './data-table.ts';
 import { dateRangeInputDescriptor } from './date-range-input.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
@@ -41,6 +43,7 @@ import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
 import { sliderInputDescriptor } from './slider-input.ts';
 import { signatureInputDescriptor } from './signature-input.ts';
+import { splitViewDescriptor } from './split-view.ts';
 import { statDescriptor } from './stat.ts';
 import { tagInputDescriptor } from './tag-input.ts';
 import { textInputDescriptor } from './text-input.ts';
@@ -49,6 +52,7 @@ import { toggleInputDescriptor } from './toggle-input.ts';
 import { treeDescriptor } from './tree.ts';
 import { treeSelectDescriptor } from './tree-select.ts';
 import { uploadButtonDescriptor } from './upload-button.ts';
+import { wizardDescriptor, wizardStepDescriptor } from './wizard.ts';
 
 export {
   actionButtonDescriptor,
@@ -57,6 +61,8 @@ export {
   choiceInputDescriptor,
   columnChooserDescriptor,
   confirmDialogDescriptor,
+  dashboardDescriptor,
+  dashboardTileDescriptor,
   dataTableDescriptor,
   dateRangeInputDescriptor,
   favoriteToggleDescriptor,
@@ -89,6 +95,7 @@ export {
   searchBoxDescriptor,
   sliderInputDescriptor,
   signatureInputDescriptor,
+  splitViewDescriptor,
   statDescriptor,
   tagInputDescriptor,
   textInputDescriptor,
@@ -97,6 +104,8 @@ export {
   treeDescriptor,
   treeSelectDescriptor,
   uploadButtonDescriptor,
+  wizardDescriptor,
+  wizardStepDescriptor,
 };
 
 /** Every descriptor of the package. */
@@ -149,4 +158,10 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   // kn-dev spec p2/45 D, E.
   imageDescriptor,
   mapDescriptor,
+  // Kn-dev spec p2/45: the composites.
+  wizardDescriptor,
+  wizardStepDescriptor,
+  splitViewDescriptor,
+  dashboardDescriptor,
+  dashboardTileDescriptor,
 ];

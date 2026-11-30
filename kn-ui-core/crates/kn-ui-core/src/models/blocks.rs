@@ -9,8 +9,8 @@ use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
     favorites, image, map, menu_tree, module_route_button, record_detail, record_form,
-    record_input, record_list, record_page, row_actions, signature, tree_block, upload_button,
-    value_input,
+    record_input, record_list, record_page, row_actions, signature, split_view, tree_block,
+    upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -37,6 +37,9 @@ pub(crate) fn has_reads(key: &str) -> bool {
             // kn-dev spec p2/45: an attachment's links, the map's view and its location.
             | image::KEY
             | map::KEY
+            // Spec p2/45: the wizard's submit run, the split view's `ui.layout.split` write.
+            | "kn.wizard"
+            | "kn.split-view"
     ) || value_input::KEYS.contains(&key)
 }
 
@@ -69,6 +72,8 @@ pub(crate) fn block_model(
         signature::KEY => signature::model(controller, node, props, env),
         image::KEY => image::model(controller, node, props, env),
         map::KEY => map::model(controller, node, props, env),
+        "kn.wizard" => wizard::model(controller, node, env),
+        "kn.split-view" => split_view::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
@@ -149,6 +154,7 @@ pub(crate) fn answered(
         }
         signature::KEY => signature::answered(controller, io, env, node, step, reply),
         image::KEY => image::answered(controller, io, env, node, step, reply),
+        "kn.split-view" => split_view::answered(controller, io, node, step, reply),
         _ => {}
     }
 }
@@ -290,6 +296,8 @@ pub(crate) fn event(
         signature::KEY => signature::event(controller, io, env, node, props, name, payload),
         image::KEY => image::event(controller, io, env, node, props, name),
         map::KEY => map::event(controller, io, env, node, props, name, payload),
+        "kn.wizard" => wizard::event(controller, io, env, node, name),
+        "kn.split-view" => split_view::event(controller, io, env, node, props, name, payload),
         "kn.chart" if name == "toggleSeries" => {
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
             {

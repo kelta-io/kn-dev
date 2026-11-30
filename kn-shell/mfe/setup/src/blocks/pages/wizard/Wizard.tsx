@@ -1,7 +1,7 @@
-// `kn.wizard` and `kn.wizard-step` (spec p2/41, were the collection wizard page; spec p1/11 →
+// `kn.collection-wizard` and `kn.collection-wizard-step` (spec p2/41, were the collection wizard page; spec p1/11 →
 // Collection wizard, R18, C9). The wizard holds the draft in block context (`context.tsx`) and the
 // host's draft port (`useNodeDraft`), so a close keeps what was typed; its `steps` slot holds
-// `kn.wizard-step`s, each a `title` and one slot. A step whose `requiresCreate` collection the caller
+// `kn.collection-wizard-step`s, each a `title` and one slot. A step whose `requiresCreate` collection the caller
 // cannot create is left out (the Authorization step, kn-dev spec p2/04 R15). Next is disabled only by
 // the current step's client checks; the last step runs the `submit` action. A refused create goes
 // back to the first step with each message at its input or field row, and never disables Next

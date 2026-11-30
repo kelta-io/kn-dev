@@ -1,4 +1,5 @@
 import type { ComponentDescriptor } from '@kn/sdk';
+import { STATE_NAME } from './format-prop.ts';
 
 /** `kn.record-list`: A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name. */
 export const recordListDescriptor: ComponentDescriptor = {
@@ -8,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.8.0',
+  version: '1.9.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -245,6 +246,16 @@ export const recordListDescriptor: ComponentDescriptor = {
         minLength: 1,
         maxLength: 100,
         'x-kn-order': 12,
+      },
+      selectState: {
+        type: 'string',
+        title: 'Selection entry',
+        description:
+          "A string state entry (kn-dev spec p2/45 R38, since 1.9.0): choosing a row writes the row's id there instead of opening it, and the chosen row shows as selected. Pairs with a kn.split-view's selectionState.",
+        pattern: STATE_NAME,
+        maxLength: 64,
+        'x-kn-state': 'string',
+        'x-kn-order': 13,
       },
     },
     additionalProperties: false,

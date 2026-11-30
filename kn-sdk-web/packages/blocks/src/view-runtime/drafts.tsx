@@ -1,4 +1,4 @@
-// A host block's draft (kn-dev spec p2/41 → Drafts): what a setup block such as `kn.wizard` was
+// A host block's draft (kn-dev spec p2/41 → Drafts): what a setup block such as `kn.collection-wizard` was
 // typing, kept by the host for the life of the view's route, so a close and reopen keeps it. The
 // shared core holds no draft of a host block's own state; only setup views get a port.
 import { createContext, useContext, useMemo } from 'react';

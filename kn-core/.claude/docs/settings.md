@@ -277,3 +277,10 @@ boolean. kn-core serves it in `GET /api/me/settings` and stores each user's valu
 `/api/me/setting-values` like `ui.list.mode-choices`; `settings.value-max-bytes` bounds it, and
 `@kn/blocks`' `UserPrefs` keeps the newest 500 entries. kn-core reads nothing from it: it is the
 user's section collapse state, read and written only by the UI.
+
+## The `ui.layout.split` user setting (kn-dev spec p2/45 R39)
+
+Seeded beside `ui.layout.collapsed`, with the same scope, exposure and default: an object from
+`<view>/<node>` to the primary pane's share of a `kn.split-view`, a number from 0.2 to 0.6. The
+UI core writes it by read-modify-write when the user moves the divider and keeps the newest 500
+entries; kn-core reads nothing from it.

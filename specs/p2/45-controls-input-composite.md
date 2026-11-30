@@ -131,7 +131,7 @@ no logic module names a browser API.
 | R32 | `kn.wizard` 2.0.0 is a runtime block (`surface: runtime`), and `kn.wizard-step` 2.0.0 its step. Props: `label` (required), `submitLabel` (default `kn.wizard.submit`). Placed inside a `kn.record-form` (in a section's children), the wizard is **over that form**: its steps hold the form's controls, and Submit saves the form. Slot `steps` (`accepts: ["kn.wizard-step"]`, 2–12). A step: `key`, `title` (text or `$message`), `description`, and an optional `valid` binding (a boolean: a `$state`, a `$source` path or a `$formula`). Slot `children`. A step whose `visible` rule is false is skipped and not counted. |
 | R33 | **Next** checks the step, and moves on only when every check passes: <ul><li>every required input inside the step (`required` on a view input, or a required field of the form) has a value;</li><li>over a form, the client rules of the step's fields (p2/34) show no error;</li><li>`valid`, when given, is `true`.</li></ul> A failed check shows each error at its input and moves focus to the first. **Back** never checks and keeps every value. Values live in view state or the form's draft, both page-local, so leaving the page loses them (§5 Q3). |
 | R34 | On the last step, **Submit** fires the event `submit`, whose actions run in order (p2/29: `submitForm` naming the enclosing form for a wizard over one, `invoke`, `setState`, `navigate`). While an action runs, Submit is busy and the steps are locked. A refused `submitForm` returns to the first step holding an error, with each error at its input (K4). Success fires `done` (such as `navigate` to the new record). |
-| R35 | **The step model** is pure, `wizardState(steps, visible, current, checks) → {index, count, canNext, canSubmit, firstInvalid}` in `@kn/blocks/src/wizard/model.ts`, with vectors. Only the current step is mounted; the other steps' inputs keep their values in state or the form draft. |
+| R35 | **The step model** is pure, `wizard_state(steps, visible, current, checks) → {index, count, key, previous, next, canNext, canSubmit, firstInvalid}` in the UI core (`kn-ui-core` `models/wizard.rs`, p2/46: every renderer shares it), with vectors in `kn-protocol/ui/conformance/wizard/state.json`. Only the current step is mounted; the other steps' inputs keep their values in state or the form draft. |
 | R36 | **Accessibility:** the step indicator is a `nav` with an ordered list and `aria-current="step"` (as `kn.stepper`). On a step change, focus moves to the new step's heading, and a polite live region says "Step 2 of 4: <title>". Enter in a text input does not submit the wizard. **Size classes:** compact shows "Step 2 of 4" with a `kn.progress` bar instead of the full indicator, and keeps Back and Next in a footer that stays in view; medium and expanded show the indicator above the step. Test ids: `kn-wizard`, `kn-wizard-step` (with `data-key`), `kn-wizard-next`, `kn-wizard-back`, `kn-wizard-submit`, `kn-wizard-indicator`. Renderers: **apple** a `NavigationStack`-free paged view with a toolbar; **android** a `Scaffold` with a bottom bar. |
 
 ### H. `kn.split-view`
@@ -148,7 +148,7 @@ no logic module names a browser API.
 | # | Rule |
 |---|---|
 | R41 | `kn.dashboard` 1.0.0 arranges tiles in a grid. Props: `title` (text or `$message`), `columns` at expanded (`4` default, or `3`, `6`). Slots `toolbar` (such as a `kn.date-range-input`, p2/43 R27) and `tiles` (`accepts: ["kn.dashboard-tile"]`, 1–48). `kn.dashboard-tile` 1.0.0 props: `title` (text or `$message`; required unless its child names itself, such as a `kn.chart`'s `title`), `span` (1 to `columns`, default 1), `rows` (1–4, default 1: the tile's height in grid rows). Slot `child` (exactly one; `accepts: ["kn.stat", "kn.chart", "kn.progress", "kn.timeline", "kn.record-list", "kn.map", "kn.alert", "kn.card"]`). |
-| R42 | **The layout model** is pure, `dashboardLayout(tiles, columns, sizeClass) → placements[{key, column, row, span, rows}]` in `@kn/blocks/src/dashboard/model.ts`: tiles flow in their slot order, left to right, each placed at the first row where its span fits (dense packing is not used, so reading order equals visual order). Compact uses 2 columns for tiles whose child is a `kn.stat` and 1 for others, every span clamped; medium uses 2 columns, spans halved and rounded up; expanded uses `columns`. Vectors: `kn-protocol/ui/conformance/dashboard/`. |
+| R42 | **The layout model** is pure, `dashboard_layout(tiles, columns, sizeClass) → placements[{key, column, row, span, rows}]` in the UI core (`kn-ui-core` `models/dashboard.rs`, p2/46): tiles flow in their slot order, left to right, each placed at the first row where its span fits (dense packing is not used, so reading order equals visual order). Compact uses 2 columns for tiles whose child is a `kn.stat` and 1 for others, every span clamped; medium uses 2 columns, spans halved and rounded up; expanded uses `columns`. Vectors: `kn-protocol/ui/conformance/dashboard/`. |
 | R43 | **Data stays the children's.** The dashboard reads nothing itself: each tile's child reads its own sources, so tiles load in parallel, one tile's error stays in that tile (p2/44 R9), and a `toolbar` date range drives every tile through state (p2/43 R32). A tile's pending skeleton has its final size (no layout shift). |
 | R44 | **Accessibility:** the dashboard is a `region` named by `title`; each tile is a `section` named by its title; DOM order equals the layout's reading order (R42), so no CSS reorders content. Size classes: R42. Test ids: `kn-dashboard`, `kn-dashboard-tile` (with `data-key`, `data-span`). Renderers: **apple** a `LazyVGrid` with adaptive columns from the model; **android** a `LazyVerticalGrid` with `GridItemSpan` from the model. The builder resizes a tile by editing `span` and `rows` in the inspector; it adds no drag-resize handle (p2/44 R8). |
 
@@ -247,14 +247,16 @@ Design calls taken here, not questions:
 | R29, R30, R31 | `controls-input.spec.ts › scan input without a scanner offers manual entry, checks the pattern and fires scan` | Kelta Next suite |
 | R30 | `ScanInput.test.tsx › a scanned result is written once and announced` (fake `Scanner`) | kn-sdk-web unit |
 | R32–R35 | `controls-input.spec.ts › a wizard over a record form checks each step, keeps values on Back and submits` | Kelta Next suite |
-| R35 | `blocks/src/wizard/model.test.ts` against `conformance/wizard/*.json` | kn-sdk-web unit |
+| R35 | kn-ui-core `models::wizard::tests::state_vectors` against `conformance/wizard/state.json`; render fixture `models/kn.wizard.json` | kn-ui-core unit |
 | R36 | `Wizard.test.tsx › a step change moves focus to its heading and announces it` | kn-sdk-web unit |
 | R37–R40 | `controls-input.spec.ts › a split view shows the chosen record beside the list, and one pane with Back at compact` | Kelta Next suite |
-| R38 | `RecordList.test.tsx › selectState writes the row id instead of navigating` | kn-sdk-web unit |
+| R38 | `RecordList.node.test.tsx › selectState writes the row id instead of navigating` | kn-sdk-web unit |
 | R39 | `SplitView.test.tsx › the divider stores the ratio per user and the host back clears the selection` | kn-sdk-web unit |
 | R41–R44 | `controls-input.spec.ts › a dashboard flows tiles in reading order and drops to one column at compact` | Kelta Next suite |
 | R42 | `blocks/src/dashboard/model.test.ts` against `conformance/dashboard/*.json` | kn-sdk-web unit |
 | R43, R45 | `controls-input.spec.ts › a dashboard flows tiles …` (one read per tile source); `kn-ui-core/benches/core.rs` `map_points`; `check-bundles.mjs` (B5) | Kelta Next suite; bench; kn-shell CI |
+| R42 | kn-ui-core `models::dashboard::tests::layout_vectors` against `conformance/dashboard/layout.json`; render fixture `models/kn.dashboard.json` | kn-ui-core unit |
+| R43, R45 | `controls-input.spec.ts › a dashboard flows tiles …` (one read per tile source); `blocks/src/map/map.bench.ts`; `check-bundles.mjs` (B5) | Kelta Next suite; bench; kn-shell CI |
 | K1–K5 | covered above (K1: R6–R11; K2: R20, R21; K3: R23, R24, R27; K4: R33, R34; K5: R41–R43) | — |
 | C5 | `kn-shell/scripts/check-catalog.test.mjs › kn.wizard 2.0.0 is runtime; kn.collection-wizard is authoring`; `view-runtime/upgrade.test.ts › kn.wizard@1 becomes kn.collection-wizard@1`; `acceptance/ui/tests/admin/collection-wizard.spec.ts` stays green | kn-shell unit; kn-sdk-web unit; suite |
 | C1–C4, C6–C8 | covered by R5, R12–R17, R24–R28, R37–R39, R41 and R1–R4 | — |
@@ -298,6 +300,23 @@ upload goes through it (R4 keeps it out: `Files.upload` is a host port, not the 
 signature flow calls kn-files' routes as an ordinary client. The `Files` port's web implementation
 (`packages/blocks/src/web/files.ts`) sends to presigned links: add it to
 `.github/security-paths.yaml` (spec p6/04) in the PR that adds it, so Craig reviews it.
+
+### What the build changed (G–I, C5)
+
+- **Models in the core.** The wizard's step model, the split view's panes and percent and the
+  dashboard's layout are the UI core's (R35, R42; p2/46), so a native renderer draws the same model.
+  The wizard and split view keep their step, percent and collapse as block locals.
+- **Messages** are `blocks.wizard.*` and `blocks.splitView.*` in `@kn/blocks` (as p2/43's
+  `blocks.stat.*`), not `core.ui-messages` `kn.wizard.*` (§7).
+- **Slot counts** (2–12 steps, 1–48 tiles) and the tile title "required unless the child names
+  itself" are not in the props schema: slot schemas carry no counts. No slot `accepts` yet.
+- **Compact progress** is drawn by the wizard itself (a `progressbar`), not a `kn.progress` node.
+- **Over a form**, the form's own Save is hidden while it holds a wizard; Submit saves it. A required
+  view input or a false `valid` shows one wizard-level message (`kn-wizard-problem`) and focuses the
+  input, not an error at each view input; form fields show their errors as in p2/34.
+- **C5's upgrade** is `PACKAGED_UPGRADERS` in `view-runtime/upgrade.ts`, which the builder's
+  Upgrade runs; the seeded setup view is rewritten in `ui-views.json`.
+- **`ui.layout.split`** stores the ratio (0.2–0.6); the divider's `aria-valuenow` is its percent.
 
 ## 8. Docs to update
 

@@ -848,6 +848,72 @@ pub(crate) fn submit(
     None
 }
 
+/// The form's checks of `names` only, for a wizard step over the form (kn-dev spec p2/45 R33):
+/// each field's client check (`required` included, with its control's overrides) and the
+/// definition's client rules whose `errorField` is one of them. Their errors replace those
+/// fields' old ones, and later changes check again. The invalid names, in `names`' order; `None`
+/// while the form is not ready to check.
+pub(crate) fn check_fields(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    names: &[String],
+) -> Option<Vec<String>> {
+    let props = controller.block_props(node).cloned()?;
+    let (schema, types) = schema_types(controller, &props)?;
+    if controller
+        .local(node, "recordStatus")
+        .and_then(Value::as_str)
+        != Some("ready")
+    {
+        return None;
+    }
+    let update = !creating(controller, node, &props);
+    let all = checked_fields(
+        controller,
+        node,
+        &editable_fields(controller, env, node, &schema, &props),
+    );
+    let values = local_object(controller, node, "values");
+    let mut errors = local_object(controller, node, "errors");
+    for name in names {
+        errors.remove(name);
+    }
+    for field in all
+        .iter()
+        .filter(|field| names.iter().any(|n| n == name_of(field)))
+    {
+        let value = values.get(name_of(field)).unwrap_or(&Value::Null);
+        if let Some(text) = check(env, field, &types, value, update) {
+            errors.insert(name_of(field).to_owned(), error_entry("client", text));
+        }
+    }
+    let record = record_of(controller, node);
+    for failure in failed_rules(
+        env,
+        &schema,
+        &types,
+        &rule_values(env, &schema, &types, record.as_ref(), &all, &values),
+        !update,
+    ) {
+        if let Some(field) = failure.field.filter(|field| names.contains(field))
+            && failure.error
+            && !errors.contains_key(&field)
+        {
+            errors.insert(field, error_entry("rule", failure.message));
+        }
+    }
+    let invalid = names
+        .iter()
+        .filter(|name| errors.contains_key(name.as_str()))
+        .cloned()
+        .collect();
+    controller.set_local(io, node, "errors", Value::Object(errors));
+    controller.set_local(io, node, "stepChecked", Value::Bool(true));
+    Some(invalid)
+}
+
 fn after_save(io: &mut Io, env: &Env<'_>, props: &Map<String, Value>, collection: &str, id: &str) {
     if let Some(detail) = route_name(props, "detail") {
         io.navigate(
@@ -993,12 +1059,14 @@ fn change(
         dirty.push(field.to_owned());
         controller.set_local(io, node, "dirty", Value::from(dirty));
     }
-    // After a submit a change checks its field again (`reValidateMode: onChange`).
+    // After a submit (or a wizard step's check) a change checks its field again
+    // (`reValidateMode: onChange`).
     if controller
         .local(node, "submits")
         .and_then(Value::as_u64)
         .unwrap_or(0)
         > 0
+        || controller.local(node, "stepChecked") == Some(&Value::Bool(true))
     {
         let mut errors = local_object(controller, node, "errors");
         let update = !creating(controller, node, props);
@@ -1545,7 +1613,10 @@ pub(crate) fn model(
     }
     let saving = controller.block_busy(node, SAVE_STEP);
     model["saving"] = Value::Bool(saving);
-    if schema["readOnly"] != Value::Bool(true) {
+    // A wizard over the form saves it from its last step (spec p2/45 R32): no Save of its own.
+    if schema["readOnly"] != Value::Bool(true)
+        && !crate::models::wizard::holds_wizard(controller.node(node))
+    {
         model["saveLabel"] = text("blocks.form.save");
     }
     let (route, params) = match &record {

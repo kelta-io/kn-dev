@@ -1,0 +1,85 @@
+{
+  "description": "wizardState(steps, visible, current, checks) → {index, count, key, previous, next, canNext, canSubmit, firstInvalid} (kn-dev spec p2/45 R32, R33, R35). `steps` are the step keys in slot order, `visible` whether each shows (a hidden step is skipped and not counted), `current` the kept key, `checks` each step's invalid inputs in order. The current step is `current` when it shows; a hidden one falls back to the nearest shown step before it, else the first shown; a missing or unknown one is the first shown. index counts shown steps from 0. canNext: not the last shown step and no invalid input; canSubmit: the last shown step and no invalid input. With no shown step: index 0, count 0, every key null, both false.",
+  "cases": [
+    {
+      "name": "no current is the first step",
+      "steps": ["basics", "details", "review"],
+      "visible": [true, true, true],
+      "current": null,
+      "checks": {},
+      "expected": { "index": 0, "count": 3, "key": "basics", "previous": null, "next": "details", "canNext": true, "canSubmit": false, "firstInvalid": null }
+    },
+    {
+      "name": "an invalid input blocks Next and names the first",
+      "steps": ["basics", "details", "review"],
+      "visible": [true, true, true],
+      "current": "basics",
+      "checks": { "basics": ["c-name", "c-code"] },
+      "expected": { "index": 0, "count": 3, "key": "basics", "previous": null, "next": "details", "canNext": false, "canSubmit": false, "firstInvalid": "c-name" }
+    },
+    {
+      "name": "another step's failures do not block this one",
+      "steps": ["basics", "details", "review"],
+      "visible": [true, true, true],
+      "current": "details",
+      "checks": { "basics": ["c-name"] },
+      "expected": { "index": 1, "count": 3, "key": "details", "previous": "basics", "next": "review", "canNext": true, "canSubmit": false, "firstInvalid": null }
+    },
+    {
+      "name": "the last step submits",
+      "steps": ["basics", "details"],
+      "visible": [true, true],
+      "current": "details",
+      "checks": {},
+      "expected": { "index": 1, "count": 2, "key": "details", "previous": "basics", "next": null, "canNext": false, "canSubmit": true, "firstInvalid": null }
+    },
+    {
+      "name": "the last step with an invalid input cannot submit",
+      "steps": ["basics", "details"],
+      "visible": [true, true],
+      "current": "details",
+      "checks": { "details": ["c-level"] },
+      "expected": { "index": 1, "count": 2, "key": "details", "previous": "basics", "next": null, "canNext": false, "canSubmit": false, "firstInvalid": "c-level" }
+    },
+    {
+      "name": "a hidden step is skipped and not counted",
+      "steps": ["basics", "access", "review"],
+      "visible": [true, false, true],
+      "current": "basics",
+      "checks": {},
+      "expected": { "index": 0, "count": 2, "key": "basics", "previous": null, "next": "review", "canNext": true, "canSubmit": false, "firstInvalid": null }
+    },
+    {
+      "name": "a current step that became hidden falls back to the shown step before it",
+      "steps": ["basics", "access", "review"],
+      "visible": [true, false, true],
+      "current": "access",
+      "checks": {},
+      "expected": { "index": 0, "count": 2, "key": "basics", "previous": null, "next": "review", "canNext": true, "canSubmit": false, "firstInvalid": null }
+    },
+    {
+      "name": "a hidden first step falls forward",
+      "steps": ["intro", "basics"],
+      "visible": [false, true],
+      "current": "intro",
+      "checks": {},
+      "expected": { "index": 0, "count": 1, "key": "basics", "previous": null, "next": null, "canNext": false, "canSubmit": true, "firstInvalid": null }
+    },
+    {
+      "name": "an unknown current is the first step",
+      "steps": ["basics", "details"],
+      "visible": [true, true],
+      "current": "gone",
+      "checks": {},
+      "expected": { "index": 0, "count": 2, "key": "basics", "previous": null, "next": "details", "canNext": true, "canSubmit": false, "firstInvalid": null }
+    },
+    {
+      "name": "no shown step",
+      "steps": ["basics"],
+      "visible": [false],
+      "current": "basics",
+      "checks": {},
+      "expected": { "index": 0, "count": 0, "key": null, "previous": null, "next": null, "canNext": false, "canSubmit": false, "firstInvalid": null }
+    }
+  ]
+}
