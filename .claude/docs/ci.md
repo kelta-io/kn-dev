@@ -66,6 +66,15 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   on the iPhone. `affects.toml` runs it on `kn-apple/**`, the hygiene scripts,
   `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**`, the portability rule's paths, and the two
   `compiled.json` catalogs the app bundles (kn-sdk-web's blocks and kn-shell's views).
+  The Release build must also embed the Mac Notification Service Extension
+  (`KeltaNotificationServiceMac.appex`) and name no `KN_UI_TEST_*` switch.
+- **`apple-release.yml`** (spec p8/02 R58): dispatched on `main` with `version` (`YYYY.M.n`, the
+  platform version, as `CFBundleShortVersionString`) and `dry-run`; the build number is the run
+  number. In the `apple-release` environment it imports the signing `.p12` into a temporary
+  keychain, writes the App Store Connect key, runs `kn-apple/scripts/archive.sh` (archives for iOS
+  and macOS, automatic signing with the key, exported `.ipa` and `.pkg`) and, unless a dry run,
+  uploads both to TestFlight with `altool`; a dry run keeps the exports as an artifact for 7 days.
+  `nightly.yml` calls it with `unsigned: true`: the same archives, no secret, no signing.
 - **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
   each when its paths change. `acceptance` also builds the gate runner image
   (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside
@@ -88,12 +97,12 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   ones too (`--run-ignored all`), in `ci.yml`'s shards, plus `pnpm -r test` and `test:browser`,
   and `UI core benches` (`cargo bench -p kn-ui-core --bench core`, spec p2/46 R57/R58, thresholds
   enforced, the timings in the step summary; it has no pass marker, since the runner's timing is
-  what it measures). It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
+  what it measures). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`). It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
   required. A slow or Docker-heavy suite is `#[ignore]`d so pull requests skip it.
 - **Other workflows:** `identity-conformance.yml` (OpenID conformance, scheduled),
   `kn-core-generated-contracts.yml` and `kn-core-postgres-diagnostics.yml` (manual diagnostics),
   `sdk-web-release-check.yml` (on `sdk-web/v*` tags), `security-paths.yml` (the `security` label),
-  `distribution.yml`, `gate.yml`, `parity.yml`, `release.yml`, `sdk-release.yml`,
+  `distribution.yml`, `gate.yml`, `parity.yml`, `release.yml`, `sdk-release.yml`, `apple-release.yml`,
   `staging-mirror.yml`, `config.yml`, `config-staging.yml`.
 - **Before every push** of a kn-core change, run `kn-core/scripts/precheck.sh` (fmt, the two
   wiring greps, clippy, the `fast` profile; a few minutes, no Docker) until green, and the tests of

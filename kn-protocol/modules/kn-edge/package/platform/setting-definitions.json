@@ -1131,6 +1131,26 @@
       "protected": true
     },
     {
+      "key": "native.apple.min-version",
+      "label": "Minimum Apple app version",
+      "description": "The oldest native Apple app version (<YYYY>.<M>.<n>, the platform version it was released with) this platform serves (kn-dev spec p8/02 R59): an older app shows Update required and does nothing else. Null serves every version.",
+      "category": "native",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[0-9]{4}\\.[0-9]{1,2}\\.[0-9]{1,4}$",
+        "maxLength": 20
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "client",
+      "protected": true
+    },
+    {
       "key": "native.android.app-ids",
       "label": "Android app ids",
       "description": "The native Android app builds of this platform, as package names: each, lower-cased, is an app scheme the native client may redirect to (kn-dev spec p8/03 R3, R29).",

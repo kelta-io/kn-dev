@@ -1,7 +1,8 @@
 # The whole platform, every night (spec ops/monorepo D7.5): every Rust test of the workspace with the
 # #[ignore]d ones (the kn-outbox crash suite, kn-identity's equal-timing suite, …) in ci.yml's shards,
 # `pnpm -r test` and `test:browser`. It replaces kn-sdk-rust's and kn-identity's nightlies and
-# catches what the affected set missed (D7.4). Its `nightly / Quality Gate` is not a required check.
+# catches what the affected set missed (D7.4). It also archives the apple app unsigned
+# (apple-release.yml, spec p8/02 R58). Its `nightly / Quality Gate` is not a required check.
 # The SDK mirror export joins it with the export (D13).
 name: nightly
 
@@ -213,9 +214,17 @@ jobs:
           cat "$RUNNER_TEMP/bench.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+  # p8/02 R58: the apple app's release archives, unsigned and with no secret, so a broken release
+  # build shows the next morning. apple-release.yml's signed run is dispatched on main.
+  apple-release:
+    name: Apple release (unsigned)
+    uses: ./.github/workflows/apple-release.yml
+    with:
+      unsigned: true
+
   quality-gate:
     name: Quality Gate
-    needs: [plan, rust, typescript, browser, ui-core-bench]
+    needs: [plan, rust, typescript, browser, ui-core-bench, apple-release]
     if: always()
     runs-on: kelta-small
     timeout-minutes: 5

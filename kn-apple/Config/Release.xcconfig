@@ -6,6 +6,11 @@ SWIFT_COMPILATION_MODE = wholemodule
 DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 VALIDATE_PRODUCT = YES
 
+// A release registers with APNs' production environment and claims its host's links (R54, R55).
+KN_APS_ENVIRONMENT = production
+KN_ENTITLEMENTS_IOS = Config/Kelta-iOS.entitlements
+KN_ENTITLEMENTS_MACOS = Config/Kelta-macOS-signed.entitlements
+
 // Notarized Mac builds run hardened; a Debug build signed to run locally does not (its test
 // runner is ad-hoc signed, which library validation would refuse).
 ENABLE_HARDENED_RUNTIME[sdk=macosx*] = YES

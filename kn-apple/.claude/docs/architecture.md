@@ -35,7 +35,7 @@ its node and draws it. It never reads view metadata.
 | later | R62's other flows, R47's core cache and `OfflineTests`; the shell route pages, `kn.documents`, `kn.file-input` and `core.approvals.*` once the core models them |
 | p8/03 PR 2 (built) | `Auth/`: `WorkspaceAuth` (the `AuthPort`: keychain record, DPoP-bound single-flight refresh, sign-out with revocation), `SignIn` through `WebAuthenticationSession`, `KeltaKitTesting` (`FixtureIssuer`, the doubles), `shell.sign-out` and `shell.switch-workspace` (R17, R57) |
 | p8/03 PR 3 | the watch hand-over through the device grant, with p8/02 PR 4 |
-| p8/02 PR 3 | push: kn-notify's APNs channel, the device registry, registration and the Notification Service Extension per platform (R52–R54), `apple-release.yml` (R58), `native.apple.min-version` (R59) |
+| p8/02 PR 3 (built) | push: kn-notify's APNs channel and device registry; here `Push/PushRegistration` (R54), `Wire/PushPayload` and `App/PushDelegate` (R53), the Notification Service Extension per platform (`NotificationService/`, R2), the entitlements from `$(KN_*)` (R55), `scripts/archive.sh` and `apple-release.yml` (R58), `Workspace/Compatibility` and "Update required" (R59) |
 | p8/02 PR 4 | the watch target and `renderer-watch.json` (W1–W6) |
 
 ## The accessibility snapshot
@@ -57,7 +57,29 @@ and macOS does not.
 
 No bundle id, team, profile, key or app name is in the repo (rule 0, R55, R56). The xcconfigs
 name `$(KN_*)` variables; CI's unsigned build passes `KN_BUNDLE_ID=test.kn-apple.unsigned`; the
-release workflow (PR 3) passes the `apple-release` environment's values.
+release workflow (`apple-release.yml`, R58) passes the `apple-release` environment's values to
+`scripts/archive.sh` as `KN_*` build settings; the export options and the keychain are made in the
+run and never written to the repo.
+
+## Push (R53, R54)
+
+```
+APNs ──token──▶ KeltaAppDelegate ─▶ PushInbox ─▶ AppModel.pushToken ─▶ PushRegistrations
+                                                     (signed-in workspace)   POST /{slug}/api/notify/push-devices
+user taps ─▶ UNUserNotificationCenterDelegate (PushInbox) ─▶ PushPayload(userInfo:) ─▶ AppModel.openPush
+                                                     opens kn.workspace, then the route in its core
+```
+
+- The app asks the OS for permission only from `PushExplanation`, after the first sign-in, once
+  (`DeviceKey.pushAsked`). At launch it only re-registers when permission was already given.
+- The registration carries the app id `<team>.<bundle id>` and the APNs environment from the build
+  (Info.plist `KNAppIdentifier`, `KNPushEnvironment`); kn-notify sends to that environment. An
+  unsigned build has no team and registers nothing.
+- A push names its workspace by URL. A push for another workspace switches to it (signing in if
+  needed); its route waits in `AppModel.pushRoute` until that workspace's core is running.
+- Sign-out deletes the workspace's row before the session goes, so the server stops sending.
+- The extension changes no content and makes no request: a push carries only what the user's
+  notification already says (no record data, spec p8/02 R53).
 
 ## Native sign-in (spec p8/03)
 
