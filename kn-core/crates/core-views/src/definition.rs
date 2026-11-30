@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 
 use crate::binding::{self, Position, is_binding};
+use core_formula::ValueType;
+
 use crate::catalog::{Catalog, Descriptor};
 use crate::portability::{self, Refusal};
 use crate::value::check;
@@ -57,6 +59,9 @@ pub(crate) struct Walk<'a> {
     nodes: u64,
     /// State entries a node's initializer writes (kn-dev spec p2/43 R31): each at most once.
     initialized: BTreeSet<String>,
+    /// The `kn.record-form`s the walk is inside, innermost last, each with its literal
+    /// `collection` (kn-dev spec p2/45 R5: a value input's `field` is one of the form's).
+    forms: Vec<Option<String>>,
 }
 
 impl Walk<'_> {
@@ -96,6 +101,7 @@ pub fn validate(input: &Input<'_>) -> Report {
         ids: BTreeSet::new(),
         nodes: 0,
         initialized: BTreeSet::new(),
+        forms: Vec::new(),
     };
     for name in root.keys() {
         if !matches!(
@@ -770,7 +776,19 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
     record_actions(descriptor, members.get("props"), &child(at, "props"), walk);
     check_props(descriptor, members.get("props"), &child(at, "props"), walk);
     component_rules(descriptor, members.get("props"), &child(at, "props"), walk);
+    let form = descriptor.key == crate::record::RECORD_FORM;
+    if form {
+        let collection = members
+            .get("props")
+            .and_then(|props| props.get("collection"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        walk.forms.push(collection);
+    }
     check_slots(descriptor, members.get("slots"), &child(at, "slots"), depth, walk);
+    if form {
+        walk.forms.pop();
+    }
     check_events(descriptor, members.get("events"), &child(at, "events"), walk);
 }
 
@@ -953,6 +971,9 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
             );
         }
     }
+    if VALUE_INPUTS.contains(&descriptor.key.as_str()) {
+        value_input_rules(&descriptor.key, props, at, walk);
+    }
     if descriptor.key == "kn.chart"
         && props.contains_key("seriesBy")
         && props
@@ -965,6 +986,65 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
             child(at, "seriesBy"),
             "seriesBy splits exactly one measure",
         );
+    }
+}
+
+/// The value inputs of kn-dev spec p2/45 R5 and R29.
+const VALUE_INPUTS: [&str; 4] = ["kn.toggle-input", "kn.slider-input", "kn.tag-input", "kn.scan-input"];
+
+/// Kn-dev spec p2/45 R5, R7, R29: a value input writes exactly one of `state` and `field`; a
+/// `field` sits inside a `kn.record-form` and, where the catalog knows its type, is one the input
+/// takes; a slider over state has integer `min`, `max` and `step`. Each is `VIEW_PROP_INVALID` at
+/// the prop. The client's `componentRuleProblems` reports the same, but the field's type.
+fn value_input_rules(key: &str, props: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let named = |name: &str| props.get(name).and_then(Value::as_str).filter(|value| !value.is_empty());
+    match (named("state"), named("field")) {
+        (Some(_), Some(_)) => walk.report.error(
+            "VIEW_PROP_INVALID",
+            child(at, "field"),
+            "An input writes a state entry or a field, not both",
+        ),
+        (None, None) => walk.report.error(
+            "VIEW_PROP_INVALID",
+            child(at, "state"),
+            "An input writes a state entry or a field",
+        ),
+        (None, Some(field)) => match walk.forms.last().cloned() {
+            None => walk.report.error(
+                "VIEW_PROP_INVALID",
+                child(at, "field"),
+                "A field input sits inside a record form",
+            ),
+            Some(collection) => {
+                let wanted = match key {
+                    "kn.toggle-input" => ValueType::Boolean,
+                    "kn.slider-input" => ValueType::Number,
+                    "kn.tag-input" => ValueType::Json,
+                    _ => ValueType::Text,
+                };
+                let found = collection.and_then(|collection| walk.input.catalog.field_type(&collection, field));
+                if found.is_some_and(|found| found != wanted) {
+                    walk.report.error(
+                        "VIEW_PROP_INVALID",
+                        child(at, "field"),
+                        "This input does not take a field of this type",
+                    );
+                }
+            }
+        },
+        (Some(_), None) => {
+            if key == "kn.slider-input" {
+                for name in ["min", "max", "step"] {
+                    if props.get(name).is_some_and(|value| !(value.is_i64() || value.is_u64())) {
+                        walk.report.error(
+                            "VIEW_PROP_INVALID",
+                            child(at, name),
+                            "A slider over a state entry moves by whole numbers",
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -982,7 +1062,15 @@ fn check_state_ref(writes: &str, entry: &str, at: &str, walk: &mut Walk<'_>) {
         _ => Vec::new(),
     };
     let concrete: Vec<&str> = types.into_iter().filter(|name| *name != "null").collect();
-    if concrete != [writes] {
+    // `string-array` (kn-dev spec p2/44 R4): an array of strings with `maxItems`.
+    let holds = if writes == "string-array" {
+        concrete == ["array"]
+            && schema.pointer("/items/type") == Some(&Value::from("string"))
+            && schema.get("maxItems").is_some_and(Value::is_u64)
+    } else {
+        concrete == [writes]
+    };
+    if !holds {
         walk.report.error(
             "VIEW_STATE_ASSIGNMENT",
             at,

@@ -371,6 +371,13 @@ fn state_entry_type(entry: &Value) -> Option<&str> {
         .filter(|t| t.as_str() != Some("null"))
         .collect();
     match concrete.as_slice() {
+        // `string-array` (kn-dev spec p2/44 R4): an array of strings with `maxItems`.
+        [one] if *one == "array" => {
+            let schema = &entry["schema"];
+            let items = schema.get("items").and_then(|items| items.get("type"));
+            (items == Some(&Value::from("string")) && schema.get("maxItems").is_some_and(Value::is_u64))
+                .then_some("string-array")
+        }
         [one] => one.as_str(),
         _ => None,
     }

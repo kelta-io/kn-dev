@@ -20,6 +20,11 @@ const RECORD_FIELD: &str = "kn.record-field";
 const RECORD_CONTROL: &str = "kn.record-control";
 const RECORD_HEADER: &str = "kn.record-header";
 const RELATED_LIST: &str = "kn.related-list";
+// The value inputs that are a form's field controls when they name a `field` (kn-dev spec p2/45 R5).
+const TOGGLE_INPUT: &str = "kn.toggle-input";
+const SLIDER_INPUT: &str = "kn.slider-input";
+const TAG_INPUT: &str = "kn.tag-input";
+const SCAN_INPUT: &str = "kn.scan-input";
 
 const UNKNOWN: &str = "VIEW_FIELD_UNKNOWN";
 const DUPLICATE: &str = "VIEW_FIELD_DUPLICATE";
@@ -183,7 +188,7 @@ fn related(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
 fn tree<'a>(node: &'a Value, at: &str, columns: Option<u64>, page: &mut Page<'a, '_>, walk: &mut Walk<'_>) {
     let mut columns = columns;
     match component(node) {
-        Some(RECORD_FIELD | RECORD_CONTROL) => {
+        Some(RECORD_FIELD | RECORD_CONTROL | TOGGLE_INPUT | SLIDER_INPUT | TAG_INPUT | SCAN_INPUT) => {
             if let Some(name) = literal(node, "field") {
                 place(name, &child(&child(at, "props"), "field"), page, walk);
             }
