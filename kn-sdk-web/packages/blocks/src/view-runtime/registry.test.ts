@@ -35,6 +35,7 @@ describe('the view registry', () => {
         'kn.record-section',
         'kn.related-list',
         'kn.section',
+        'kn.signature-input',
         'kn.stack',
         'kn.stat',
         'kn.table',

@@ -1,0 +1,1030 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "group"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.signature-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "consent": {
+            "maxLength": 2000,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "field": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,99}$",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "minInk": {
+            "default": 0.15,
+            "maximum": 2,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "record": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "id": {
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "collection",
+              "id"
+            ],
+            "type": "object"
+          },
+          "typed": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [
+      "ink"
+    ],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.signature-input (kn-dev spec p2/45 R14, R19): a failed upload keeps the strokes and words its failure; Sign retries the whole chain from the render, under a new idempotency key.",
+  "manifest": {
+    "messages": {
+      "kn.signature-input.complete-failed": "Could not complete",
+      "kn.signature-input.create-failed": "Could not store",
+      "kn.signature-input.render-failed": "Could not draw",
+      "kn.signature-input.signed-by": "Signed by {name} on {date}",
+      "kn.signature-input.signed-on": "Signed on {date}",
+      "kn.signature-input.upload-failed": "Could not upload; sign again"
+    },
+    "moduleRoutes": [
+      {
+        "key": "attachments",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments"
+      },
+      {
+        "key": "attachment",
+        "methods": [
+          "GET",
+          "DELETE"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*"
+      },
+      {
+        "key": "completions",
+        "methods": [
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*/completions"
+      },
+      {
+        "key": "download-links",
+        "methods": [
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*/download-links"
+      }
+    ],
+    "principal": {
+      "displayName": "Alex Example",
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "tasks": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          }
+        }
+      }
+    },
+    "settings": {
+      "edge.connect-origins": [
+        "https://store.example.com"
+      ]
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/tasks/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Inspector signature",
+                          "role": "group",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "sig",
+                        "key": "kn.signature-input",
+                        "kind": "component",
+                        "model": {
+                          "key": null,
+                          "status": "loading",
+                          "text": null
+                        },
+                        "props": {
+                          "consent": "I confirm the inspection.",
+                          "field": "details",
+                          "label": "Inspector signature",
+                          "record": {
+                            "collection": "tasks",
+                            "id": "r1"
+                          }
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-sig",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "sig",
+                      "kind": "component",
+                      "props": {
+                        "consent": "I confirm the inspection.",
+                        "field": "details",
+                        "label": "Inspector signature",
+                        "record": {
+                          "collection": "tasks",
+                          "id": "r1"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.signature-input"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer: the signature reads its own record"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/canClear",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/canSign",
+                "value": true
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/canSubmit",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/conflict",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/current",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/failure",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/name",
+                "value": ""
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/relink",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/step",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/strokes",
+                "value": []
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/typed",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/typedAllowed",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "details": null,
+                "title": "Inspect the pump"
+              },
+              "id": "r1",
+              "type": "tasks"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "\"v1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the record answers with no signature: the pad is ready, Sign waits for ink"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canClear",
+                "value": true
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canSubmit",
+                "value": true
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/strokes/-",
+                "value": [
+                  [
+                    0.1,
+                    0.5
+                  ],
+                  [
+                    0.3,
+                    0.4
+                  ],
+                  [
+                    0.5,
+                    0.6
+                  ],
+                  [
+                    0.7,
+                    0.4
+                  ],
+                  [
+                    0.9,
+                    0.5
+                  ]
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "stroke",
+        "node": "sig",
+        "payload": {
+          "height": 200,
+          "points": [
+            [
+              0.1,
+              0.5
+            ],
+            [
+              0.3,
+              0.4
+            ],
+            [
+              0.5,
+              0.6
+            ],
+            [
+              0.7,
+              0.4
+            ],
+            [
+              0.9,
+              0.5
+            ]
+          ],
+          "width": 600
+        },
+        "session": "s1"
+      },
+      "note": "a stroke: Sign is enabled"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "background": "#ffffff",
+            "height": 200.0,
+            "id": "e6",
+            "kind": "ink.render",
+            "scale": 2.0,
+            "strokes": [
+              [
+                [
+                  0.1,
+                  0.5
+                ],
+                [
+                  0.3,
+                  0.4
+                ],
+                [
+                  0.5,
+                  0.6
+                ],
+                [
+                  0.7,
+                  0.4
+                ],
+                [
+                  0.9,
+                  0.5
+                ]
+              ]
+            ],
+            "width": 600.0
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canClear",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canSubmit",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/step",
+                "value": "rendering"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "sign",
+        "node": "sig",
+        "payload": {
+          "height": 200,
+          "width": 600
+        },
+        "session": "s1"
+      },
+      "note": "sign: the Ink port renders the strokes"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "collection": "tasks",
+                  "declaredType": "image/png",
+                  "name": "signature-sig-20260331T120000Z.png",
+                  "record": "r1",
+                  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "size": 2048
+                },
+                "type": "attachments"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000002"
+            },
+            "id": "e7",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/kn-files/attachments",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/step",
+                "value": "creating"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "files": [
+            {
+              "file": "f1",
+              "name": "signature.png",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "size": 2048,
+              "type": "image/png"
+            }
+          ]
+        }
+      },
+      "note": "the PNG: its facts go to kn-files with an idempotency key"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "file": "f1",
+            "headers": {
+              "content-type": "image/png",
+              "if-none-match": "*",
+              "x-amz-checksum-sha256": "qqo="
+            },
+            "id": "e9",
+            "kind": "upload",
+            "timeoutMs": 600000,
+            "url": "https://store.example.com/b/att-1?sig=1"
+          },
+          {
+            "afterMs": 600000,
+            "id": "e10",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/step",
+                "value": "uploading"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "status": "PENDING"
+              },
+              "id": "att-1",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "upload": {
+                "expiresAt": "2026-03-31T12:15:00Z",
+                "headers": {
+                  "Content-Type": "image/png",
+                  "If-None-Match": "*",
+                  "x-amz-checksum-sha256": "qqo="
+                },
+                "method": "PUT",
+                "url": "https://store.example.com/b/att-1?sig=1"
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "the create answers its link: the bytes go to the store, only its headers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canClear",
+                "value": true
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canSubmit",
+                "value": true
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/failure",
+                "value": {
+                  "key": "kn.signature-input.upload-failed",
+                  "text": "Could not upload; sign again"
+                }
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/step",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e9",
+        "kind": "answer",
+        "result": {
+          "headers": {},
+          "status": 503
+        }
+      },
+      "note": "the store refuses: the failure shows, the strokes stay, Sign is enabled again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "background": "#ffffff",
+            "height": 200.0,
+            "id": "e11",
+            "kind": "ink.render",
+            "scale": 2.0,
+            "strokes": [
+              [
+                [
+                  0.1,
+                  0.5
+                ],
+                [
+                  0.3,
+                  0.4
+                ],
+                [
+                  0.5,
+                  0.6
+                ],
+                [
+                  0.7,
+                  0.4
+                ],
+                [
+                  0.9,
+                  0.5
+                ]
+              ]
+            ],
+            "width": 600.0
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": true
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canClear",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/canSubmit",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/failure",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/step",
+                "value": "rendering"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "sign",
+        "node": "sig",
+        "payload": {
+          "height": 200,
+          "width": 600
+        },
+        "session": "s1"
+      },
+      "note": "sign again: the same strokes render again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "collection": "tasks",
+                  "declaredType": "image/png",
+                  "name": "signature-sig-20260331T120000Z.png",
+                  "record": "r1",
+                  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "size": 2048
+                },
+                "type": "attachments"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000003"
+            },
+            "id": "e12",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/kn-files/attachments",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/step",
+                "value": "creating"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "files": [
+            {
+              "file": "f1",
+              "name": "signature.png",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "size": 2048,
+              "type": "image/png"
+            }
+          ]
+        }
+      },
+      "note": "the PNG: a new create, under a new idempotency key"
+    }
+  ]
+}

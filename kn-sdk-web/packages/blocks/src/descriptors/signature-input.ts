@@ -77,15 +77,15 @@ export const signatureInputDescriptor: ComponentDescriptor = {
   testIds: {
     root: 'kn-signature-input',
     parts: [
-      { id: 'kn-signature-pad', description: 'The drawing pad (role img), or the typed preview.' },
       { id: 'kn-signature-clear', description: 'Clears the pad.' },
-      { id: 'kn-signature-sign', description: 'Signs: renders, stores and links the signature.' },
-      { id: 'kn-signature-typed', description: 'The "Type your name" toggle (aria-pressed).' },
-      { id: 'kn-signature-name', description: 'The typed name field.' },
       { id: 'kn-signature-current', description: '"Signed by <name> on <date>" of the current signature.' },
-      { id: 'kn-signature-view', description: "Opens the current signature's download link." },
       { id: 'kn-signature-error', description: 'Why the last step failed.' },
+      { id: 'kn-signature-name', description: 'The typed name field.' },
+      { id: 'kn-signature-pad', description: 'The drawing pad (role img), or the typed preview.' },
+      { id: 'kn-signature-sign', description: 'Signs: renders, stores and links the signature.' },
       { id: 'kn-signature-status', description: 'Save first, loading, or why the control cannot show.' },
+      { id: 'kn-signature-typed', description: 'The "Type your name" toggle (aria-pressed).' },
+      { id: 'kn-signature-view', description: "Opens the current signature's download link." },
     ],
   },
   a11y: {

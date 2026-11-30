@@ -1,0 +1,736 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "group"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.signature-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "consent": {
+            "maxLength": 2000,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "field": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,99}$",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "minInk": {
+            "default": 0.15,
+            "maximum": 2,
+            "minimum": 0.01,
+            "type": "number"
+          },
+          "record": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "id": {
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "collection",
+              "id"
+            ],
+            "type": "object"
+          },
+          "typed": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [
+      "ink"
+    ],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.signature-input (kn-dev spec p2/45 R13, R15, R16): a caller without edit on the record sees the current signature read-only: the field names the attachment, kn-files' record of it gives who stored it and when, and that user's name reads; View opens a download link. No pad, no Sign.",
+  "manifest": {
+    "messages": {
+      "kn.signature-input.complete-failed": "Could not complete",
+      "kn.signature-input.create-failed": "Could not store",
+      "kn.signature-input.render-failed": "Could not draw",
+      "kn.signature-input.signed-by": "Signed by {name} on {date}",
+      "kn.signature-input.signed-on": "Signed on {date}",
+      "kn.signature-input.upload-failed": "Could not upload; sign again"
+    },
+    "moduleRoutes": [
+      {
+        "key": "attachments",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments"
+      },
+      {
+        "key": "attachment",
+        "methods": [
+          "GET",
+          "DELETE"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*"
+      },
+      {
+        "key": "completions",
+        "methods": [
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*/completions"
+      },
+      {
+        "key": "download-links",
+        "methods": [
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*/download-links"
+      }
+    ],
+    "principal": {
+      "displayName": "Alex Example",
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "tasks": {
+            "canCreate": true,
+            "canDelete": false,
+            "canEdit": false,
+            "canRead": true
+          }
+        }
+      }
+    },
+    "settings": {
+      "edge.connect-origins": [
+        "https://store.example.com"
+      ]
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/tasks/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Inspector signature",
+                          "role": "group",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "sig",
+                        "key": "kn.signature-input",
+                        "kind": "component",
+                        "model": {
+                          "key": null,
+                          "status": "loading",
+                          "text": null
+                        },
+                        "props": {
+                          "consent": "I confirm the inspection.",
+                          "field": "details",
+                          "label": "Inspector signature",
+                          "record": {
+                            "collection": "tasks",
+                            "id": "r1"
+                          }
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-sig",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "sig",
+                      "kind": "component",
+                      "props": {
+                        "consent": "I confirm the inspection.",
+                        "field": "details",
+                        "label": "Inspector signature",
+                        "record": {
+                          "collection": "tasks",
+                          "id": "r1"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.signature-input"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/modules/kn-files/attachments/att-9",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/canClear",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/canSign",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/canSubmit",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/conflict",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/current",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/failure",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/name",
+                "value": ""
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/relink",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/step",
+                "value": null
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/strokes",
+                "value": []
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/typed",
+                "value": false
+              },
+              {
+                "id": "sig",
+                "op": "add",
+                "path": "/model/typedAllowed",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "details": {
+                  "attachment": "att-9",
+                  "method": "typed",
+                  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                },
+                "title": "Inspect the pump"
+              },
+              "id": "r1",
+              "type": "tasks"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "\"v1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the record names a signature: kn-files reads it"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/users/u2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/current",
+                "value": {
+                  "attachment": "att-9",
+                  "canView": true,
+                  "date": "⟦datetime:2026-03-31T12:00:05Z|timeZone=Europe/Berlin⟧",
+                  "key": "kn.signature-input.signed-on",
+                  "signer": null,
+                  "text": "Signed on ⟦datetime:2026-03-31T12:00:05Z|timeZone=Europe/Berlin⟧"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "collection": "tasks",
+                "contentType": "image/png",
+                "createdAt": "2026-03-31T12:00:00Z",
+                "createdBy": {
+                  "id": "u2",
+                  "type": "user"
+                },
+                "declaredType": "image/png",
+                "name": "signature-sig-20260331T120000Z.png",
+                "record": "r1",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "size": 2048,
+                "status": "STORED",
+                "storedAt": "2026-03-31T12:00:05Z"
+              },
+              "id": "att-9",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "stored by another user: their name reads"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/current/key",
+                "value": "kn.signature-input.signed-by"
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/current/signer",
+                "value": "Sam Lee"
+              },
+              {
+                "id": "sig",
+                "op": "replace",
+                "path": "/model/current/text",
+                "value": "Signed by Sam Lee on ⟦datetime:2026-03-31T12:00:05Z|timeZone=Europe/Berlin⟧"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "email": "sam@example.com",
+                "firstName": "Sam",
+                "lastName": "Lee"
+              },
+              "id": "u2",
+              "type": "users"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the user answers: \"Signed by\" with no pad and no Sign (the caller cannot edit tasks)"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e10",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/kn-files/attachments/att-9/download-links",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "view",
+        "node": "sig",
+        "session": "s1"
+      },
+      "note": "view: a download link"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "openExternal",
+            "newTab": true,
+            "replace": false,
+            "url": "https://store.example.com/b/att-9?get=1"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "url": "https://store.example.com/b/att-9?get=1"
+              },
+              "id": "l1",
+              "type": "attachment-download-links"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "the link opens in a new tab"
+    }
+  ]
+}
