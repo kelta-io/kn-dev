@@ -5,7 +5,7 @@
 import { type BlocksContextValue, BlocksProvider, type RecordAction, useBlocks } from '@kn/blocks';
 import { type ReactNode, useMemo } from 'react';
 
-/** `children` with `actions` added to the provider's record actions; none adds no provider. */
+/** `children` with `actions` added to the provider's record actions, under the same provider with or without them. */
 export function WithRecordActions({
   actions,
   children,
@@ -14,10 +14,12 @@ export function WithRecordActions({
   readonly children: ReactNode;
 }): ReactNode {
   const blocks: BlocksContextValue = useBlocks();
-  const held = useMemo(() => ({ ...blocks.recordActions, ...actions }), [blocks.recordActions, actions]);
-  if (Object.keys(actions).length === 0) {
-    return children;
-  }
+  const held = useMemo(
+    () => (Object.keys(actions).length === 0 ? blocks.recordActions : { ...blocks.recordActions, ...actions }),
+    [blocks.recordActions, actions],
+  );
+  // Always the provider: a setup view's actions load after it renders, and a changed wrapper
+  // would remount the view under it, reopening its session.
   return (
     <BlocksProvider
       navigation={blocks.navigation}
@@ -27,6 +29,7 @@ export function WithRecordActions({
       settings={blocks.settings}
       userId={blocks.userId}
       realtime={blocks.realtime}
+      moduleRoutes={blocks.moduleRoutes}
       files={blocks.files}
     >
       {children}

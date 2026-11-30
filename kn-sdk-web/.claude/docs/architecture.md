@@ -88,6 +88,9 @@ model's `shows`). A section in code shows. The section stays mounted, `hidden`. 
 the user's setting `ui.layout.collapsed` under `<view>/<node>` (`prefKey`, R20).
 `RecordPageProvider` carries the host route's names and slot items;
 `RecordPageChildren` clears the items under a record block, so a slot's view cannot nest itself.
+`useRecordPage()` reads the value, so a host wrapper with nothing to add passes the outer value on
+under the same provider: a wrapper that changes element type remounts the view under it, and a
+remounted view reopens its core session (kn-shell's `ViewRouteSlots`, `WithRecordActions`).
 
 ## The view runtime (spec p2/29, p2/46)
 
