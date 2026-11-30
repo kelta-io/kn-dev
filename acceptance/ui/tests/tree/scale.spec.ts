@@ -113,13 +113,13 @@ test.describe('P2.42 tree scale', forSlice('p2/42'), () => {
     expect(new URL(reads[0].url()).searchParams.get('filter[parentFolder][isnull]')).toBe('true');
     // Show more reads the next page only: one request each.
     for (let more = 1; more <= 4; more += 1) {
-      await page.getByTestId('library-tree-more').scrollIntoViewIfNeeded();
-      await page.getByTestId('library-tree-more').click();
+      await page.getByTestId('view-node-library-tree-more').scrollIntoViewIfNeeded();
+      await page.getByTestId('view-node-library-tree-more').click();
       await expect.poll(() => reads.length).toBe(more + 1);
       expect(new URL(reads[more].url()).searchParams.get('page[number]')).toBe(String(more + 1));
     }
     // R18: 1,000 loaded, but only the rows in view plus the overscan are in the DOM.
-    await expect(page.getByTestId('library-tree-more')).toHaveCount(1);
+    await expect(page.getByTestId('view-node-library-tree-more')).toHaveCount(1);
     const rendered = await items.count();
     test.info().annotations.push({ type: 'dom-rows', description: String(rendered) });
     expect(rendered).toBeGreaterThan(0);

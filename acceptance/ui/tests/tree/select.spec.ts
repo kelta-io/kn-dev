@@ -22,7 +22,7 @@ test.describe('P2.42 tree selection', forSlice('p2/42'), () => {
     fixture = await makeTree(page.request, data);
     view = await treeView(page.request, fixture, { persistKey: '', selection: 'checkbox' });
     await page.goto(viewPath(view));
-    await page.getByTestId(`library-tree-toggle-folder/${fixture.ids.Projects}`).click();
+    await page.getByTestId(`view-node-library-tree-toggle-folder/${fixture.ids.Projects}`).click();
     await expect(node(page, 'Alpha')).toBeVisible();
     await node(page, 'Projects').click();
     await expect(node(page, 'Projects')).toHaveAttribute('aria-checked', 'true');

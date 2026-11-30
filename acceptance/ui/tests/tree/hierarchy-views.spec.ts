@@ -49,7 +49,7 @@ test.describe('P2.42 trees in the app', forSlice('p2/42'), () => {
     });
     await page.goto(viewPath(view));
     await expect(treeOf(page).getByRole('treeitem')).toHaveText([/Archive/, /Projects/]);
-    await page.getByTestId('library-tree-preset').click();
+    await page.getByTestId('view-node-library-tree-preset').click();
     await page.getByRole('option', { name: 'Closed folders' }).click();
     await expect(node(page, 'Beta')).toBeVisible();
     await expect(node(page, 'Archive')).toBeVisible();

@@ -25,7 +25,7 @@ test.describe('P2.42 tree state', forSlice('p2/42'), () => {
     view = await treeView(page.request, fixture);
     await clearTreeState(page.request);
     await page.goto(viewPath(view));
-    await page.getByTestId(`library-tree-toggle-folder/${fixture.ids.Projects}`).click();
+    await page.getByTestId(`view-node-library-tree-toggle-folder/${fixture.ids.Projects}`).click();
     await node(page, 'Alpha').click();
     await expect(node(page, 'Alpha')).toHaveAttribute('aria-selected', 'true');
     // R25: written as the user's setting, under the hierarchy's name.

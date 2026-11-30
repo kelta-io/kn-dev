@@ -61,11 +61,11 @@ test.describe('P2.42 tree render', forSlice('p2/42'), () => {
     fixture = await makeTree(page.request, data);
     view = await treeView(page.request, fixture, { persistKey: '', breadcrumbs: true });
     await page.goto(viewPath(view));
-    await page.getByTestId(`library-tree-toggle-folder/${fixture.ids.Projects}`).click();
-    await page.getByTestId(`library-tree-toggle-folder/${fixture.ids.Alpha}`).click();
+    await page.getByTestId(`view-node-library-tree-toggle-folder/${fixture.ids.Projects}`).click();
+    await page.getByTestId(`view-node-library-tree-toggle-folder/${fixture.ids.Alpha}`).click();
     await node(page, 'Beta').click();
     // R5: the selected node's path, root first.
-    const crumbs = page.getByTestId('library-tree-breadcrumbs');
+    const crumbs = page.getByTestId('view-node-library-tree-breadcrumbs');
     await expect(crumbs).toContainText('Projects');
     await expect(crumbs).toContainText('Alpha');
     await expect(crumbs).toContainText('Beta');
