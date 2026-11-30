@@ -11,9 +11,11 @@ enum Flow {
 
     /// The fixture mode also starts from a clean device state (no last workspace, no session)
     /// unless `keepSession`, so every test sees the first screen whatever ran before it.
-    static func launch(keepSession: Bool = false, offline: Bool = false) -> XCUIApplication {
+    /// `workspace` also serves the fixture workspace (p8/02 R62): signed in, the chrome shows.
+    static func launch(keepSession: Bool = false, offline: Bool = false, workspace: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["KN_UI_TEST_AUTH"] = "fixture"
+        if workspace { app.launchEnvironment["KN_UI_TEST_WORKSPACE"] = "1" }
         if keepSession { app.launchEnvironment["KN_UI_TEST_KEEP_SESSION"] = "1" }
         if offline { app.launchEnvironment["KN_UI_TEST_OFFLINE"] = "1" }
         app.launch()

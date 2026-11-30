@@ -11,7 +11,9 @@
 > (2026-11-29, awaiting Craig's review) claims the rest of `@kn/blocks`' runtime keys the core
 > models (inputs, rich text, the record family, lists, views, trees, charts, stats, the action
 > buttons, html-document), and adds the Mac commands and route windows, universal links and
-> kn-edge's association file. What it moved is under §7.
+> kn-edge's association file. PR 2b (2026-11-29, awaiting Craig's review) adds the fixture
+> workspace and R62's first smoke flows (home, a menu's list past a page, search, a record edited
+> and saved, a tree) with `TreePerformanceTests` (R43). What PR 2 and PR 2b moved is under §7.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a
@@ -324,7 +326,7 @@ Design calls taken here, not questions:
 | R37 | `LayoutTests › a 599-point column is compact on iPad and macOS`, `› 840 is expanded` (driven through the core's size-class input) | unit |
 | R38, R39, R41 | XCUITest `ChromeTests › compact shows tabs and expanded shows the sidebar`; macOS XCUITest `CommandTests › ⌘R rereads, ⌘F focuses search, ⇧⌘N opens a new record form`, `› a record opens in a new window and restores at relaunch` | XCUITest |
 | R40, R42 | XCUITest `ListTests › scrolling past a page loads the next page once`, `› pull to refresh rereads`; `TableTests › expanded width draws a Table with sortable columns` | XCUITest; unit |
-| R43 | `TreeTests` against `kn-protocol/ui/conformance/tree/*.json` through the binding; `KeltaUITests/TreePerformanceTests.swift › the root level of the 10,000-node seed paints within 300 ms` (`XCTOSSignpostMetric`, recorded in `reports/p8-02-tree-performance.md`), `› expand makes at most two requests` | unit; XCUITest (nightly on a device-class simulator) |
+| R43 | `TreeTests` against `kn-protocol/ui/conformance/tree/*.json` through the binding (PR 2: in kn-ui-core's Rust tests, §7 → What PR 2 moved); `KeltaUITests/TreePerformanceTests.swift › the root level of the 10,000-node seed paints within 300 ms` (`XCTOSSignpostMetric` over `TreeSignpost.root`, recorded in `reports/p8-02-tree-performance.md`), `› expand makes at most two requests` (the fixture's `debug-requests`); `FixtureWorkspaceTests › every smoke route renders through the core` repeats the request count through the core | unit; XCUITest (nightly on a device-class simulator) |
 | R44 | `ChartTests` against `kn-protocol/ui/conformance/chart/*.json` and `stat/delta.json`, `date-range/*.json` through the binding; `› select sends the raw key` | unit |
 | R45 | `RichTextTests` against `kn-protocol/schemas/ui/rich-text-vectors.json` (draw each document; a `javascript:` link is not a link); `› the editor saves a canonical document` | unit |
 | R46 | `HtmlDocumentTests › JavaScript is off, the store is non-persistent and a remote image is blocked` (a fixture page with a script and a remote `img`, the navigation delegate sees no load) | unit |
@@ -339,7 +341,7 @@ Design calls taken here, not questions:
 | R58 | `apple-release.yml` dry run (`workflow_dispatch` with `dry-run: true`: archive and export, no upload) in nightly | CI (nightly) |
 | R59 | `CompatibilityTests › a min-version above the app shows Update required only` | unit |
 | R60 | `AccessibilitySnapshotTests` (macOS, in process: `AccessibilitySnapshot.of`) and `KeltaUITests/SnapshotTests.swift` (every platform, through XCUITest: iOS builds SwiftUI's elements only for an assistive client) read one `AccessibilityNode` shape; the three fixture kinds above; `acceptance/ui-runtime/tests/native-fixtures.spec.ts › committed smoke fixtures equal the stack's answers` | unit; black-box |
-| R61, R62 | The `Apple` job itself (macOS UI tests after `automationmodetool enable-automationmode-without-authentication`; iPhone and iPad from the newest installed iOS runtime); the flows listed in R62 (`KeltaUITests/SmokeTests.swift`) | CI (macOS); nightly live stack |
+| R61, R62 | The `Apple` job itself (macOS UI tests after `automationmodetool enable-automationmode-without-authentication`; iPhone and iPad from the newest installed iOS runtime); the flows listed in R62 (`KeltaUITests/SmokeTests.swift`: PR 2b runs home, list past a page, search, edit and save, tree; the rest are under §7 → What PR 2b moved) on `KeltaKitTesting/FixtureWorkspace`, which `KeltaKitTests/Core/FixtureWorkspaceTests.swift` holds to kn-protocol | CI (macOS); nightly live stack |
 | R63 | `scripts/apple_hygiene.py` in Guards enforces the rules (no SwiftLint on the runner); `kn-apple/.swiftlint.yml` repeats them for editors; `scripts/test_apple_hygiene.py › a KeltaKit file importing JavaScriptCore fails`, `› WebKit outside HtmlDocumentView fails` | lint; unit, negative on purpose |
 | W1–W6 | `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; XCUITest `WatchSmokeTests` (home, approve from a notification) | unit; black-box; XCUITest |
 | C1, C3, C6 | Covered by R18, R47, R17 | — |
@@ -468,6 +470,48 @@ are merged, so PR 1b joins them:
   - **The smoke flows (R62) and the performance tests** (`TreePerformanceTests`) need a fixture
     workspace behind the fixture HTTP port (a manifest, views and records), which the fixture
     issuer does not serve. They move to a PR of their own before PR 3, with the fixture workspace.
+- **What PR 2b built** (implementer, 2026-11-29). The fixture workspace and the first smoke flows:
+  - **`KeltaKitTesting/FixtureWorkspace`** (Debug only, like `FixtureIssuer`) answers
+    `/{slug}/api/**` behind the same `URLProtocol` when the issuer's `workspace` is set: the
+    manifest (`ui-manifest.v1`: five routes, one app menu, `home`), `/api/me/settings`,
+    `/api/ui/messages`, two view renders (`view-render.v1`: a home page and a `kn.tree`), the
+    `items` definition, the field types (`kn.record-form.json`'s answer, held equal by a test) and
+    a small JSON:API store: 60 `items` in pages of 25, `filter[f][op]` (`eq`, `in`, `isnull`,
+    `icontains`), `sort`, `fields[type]`, paged `links` and `meta.page`, `_aggregate` counts, and a
+    `PATCH` that answers `428` without `If-Match` and `409 STALE_WRITE` with another. The tree
+    reads the hierarchy `work`: 100 sections of 100 topics, the 10,000-node seed of p2/42 R27.
+    `FixtureRealtime` acknowledges each `view.subscribe` with `view.subscribed`, so a view route
+    reads its render. The list, the record and the form are component routes.
+  - **A route opens as its row's target.** The fixture showed that the chrome handed the core
+    `{route, params}`, which kn-ui-core does not read (p2/46 R37 names it; `UiCore::open` reads
+    `view`, `component` and `definition` only, and no fixture covers it), so every route showed
+    not found. `WorkspaceManifest.coreTarget` now builds the target from the manifest's
+    `ui-routes` row as kn-shell's router does: a `component` row is `{component: {key, props},
+    params}` (the row's `params` as props; `$route` stays the core's), a `view` row `{view,
+    params}`, a `redirect` its target's. When the core reads `{route}`, the chrome can pass the
+    name again.
+  - **The app** serves it under `KN_UI_TEST_AUTH=fixture` with `KN_UI_TEST_WORKSPACE=1`
+    (`App/DebugFixture.swift`; the socket's transport is an `AuthEnvironment` member). Without the
+    second variable the sign-in tests keep the signed-in panel: with a manifest, the signed-in
+    screen is the chrome. A Debug-only `debug-requests` line under the chrome shows the
+    fixture's request count.
+  - **Tests.** `KeltaKitTests/Core/FixtureWorkspaceTests` holds the documents to kn-protocol and
+    drives every smoke route through `WorkspaceSession` and the real core over `WorkspaceHttp`.
+    `UITests/SmokeTests.swift` runs R62's first five flows: open the home route; open a menu's
+    record list and scroll past a page; search; open a record, edit and save it (the `PATCH` with
+    `If-Match`); open a tree and expand a node. `UITests/TreePerformanceTests.swift` measures the
+    root level's paint with `XCTOSSignpostMetric` over `TreeSignpost.root` (from the tree's loading
+    state to its first rows, so it holds the reads too) and counts an expand's requests (two at
+    most). XCTest keeps no budget for a metric, so the 300 ms bound is read off
+    `reports/p8-02-tree-performance.md`.
+- **What PR 2b moved** (implementer, 2026-11-29).
+  - **R62's other flows** (approve a pending record, a dashboard with a chart and a stat, pick and
+    upload a file, open a notification from a push payload, dark mode with the largest Dynamic
+    Type, the Mac shortcuts) and the nightly live stack: approvals and files wait for their keys
+    (`core.approvals.*`, `kn.file-input`, §7 → What PR 2 moved), push is PR 3, and the rest join
+    the fixture with them.
+  - **R47's offline part** (`OfflineTests`' stale list and offline save): kn-ui-core keeps no last
+    answer in memory yet. `SignInTests`' `OfflineTests` covers the offline start (p8/03 R38).
 
 ## 8. Docs to update
 
