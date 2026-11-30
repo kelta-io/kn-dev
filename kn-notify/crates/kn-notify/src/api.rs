@@ -3,7 +3,7 @@
 //! the `smtp-login` credential test and the health check, under [`module_calls::BASE_PATH`]. No
 //! route accepts `KN_INTERNAL_TOKEN`.
 use crate::{
-    admission, core_client, credential_test, email_log, locale, metrics, module_calls, ports,
+    admission, core_client, credential_test, email_log, locale, metrics, module_calls, ports, push,
     retention,
     settings::{NotifySettings, Values},
     store, template, tls, tools,
@@ -163,6 +163,16 @@ impl Api {
         slug: &str,
         permission: &str,
     ) -> Result<Caller, ApiError> {
+        self.caller_with(parts, slug, Some(permission)).await
+    }
+    /// The verified caller: an `ACTIVE` user of the URL's `ACTIVE` tenant, holding `permission`
+    /// when one is named (a push device is the caller's own: no permission, kn-dev spec p8/02).
+    pub(crate) async fn caller_with(
+        &self,
+        parts: &Parts,
+        slug: &str,
+        permission: Option<&str>,
+    ) -> Result<Caller, ApiError> {
         let assertion = self
             .verifier
             .verify(&parts.headers, &parts.method, &parts.uri)
@@ -197,10 +207,12 @@ impl Api {
             .map_err(|_| unavailable())?
             .ok_or_else(forbidden)?;
         if principal.status != "ACTIVE"
-            || !principal
-                .system_permissions
-                .iter()
-                .any(|held| held == permission)
+            || permission.is_some_and(|permission| {
+                !principal
+                    .system_permissions
+                    .iter()
+                    .any(|held| held == permission)
+            })
         {
             return Err(forbidden());
         }
@@ -359,11 +371,11 @@ pub(crate) struct Prepared {
     /// The variant is `transactional: false` (kn-dev spec p5/13 C2).
     pub bulk: bool,
 }
-struct Caller {
-    tenant_id: TenantId,
-    tenant: core_client::Tenant,
-    user: Uuid,
-    values: Values,
+pub(crate) struct Caller {
+    pub(crate) tenant_id: TenantId,
+    pub(crate) tenant: core_client::Tenant,
+    pub(crate) user: Uuid,
+    pub(crate) values: Values,
 }
 pub(crate) fn unavailable() -> ApiError {
     ApiError::new(
@@ -372,7 +384,7 @@ pub(crate) fn unavailable() -> ApiError {
         "Notification dependency unavailable",
     )
 }
-fn forbidden() -> ApiError {
+pub(crate) fn forbidden() -> ApiError {
     ApiError::new(
         StatusCode::FORBIDDEN,
         "FORBIDDEN",
@@ -401,7 +413,7 @@ fn not_found() -> ApiError {
         "Email message not found",
     )
 }
-fn context(parts: &Parts, slug: &str) -> Context {
+pub(crate) fn context(parts: &Parts, slug: &str) -> Context {
     Context {
         request_id: parts
             .extensions
@@ -461,7 +473,7 @@ pub async fn payload_too_large(
     .error(ApiError::payload_too_large(large.max_bytes))
 }
 
-fn error(context: &Context, error: ApiError) -> Response {
+pub(crate) fn error(context: &Context, error: ApiError) -> Response {
     let mut response = context.error(error);
     if response.status() == StatusCode::SERVICE_UNAVAILABLE {
         response
@@ -470,7 +482,7 @@ fn error(context: &Context, error: ApiError) -> Response {
     }
     response
 }
-async fn bytes(body: axum::body::Body, max: u64) -> Result<Bytes, ApiError> {
+pub(crate) async fn bytes(body: axum::body::Body, max: u64) -> Result<Bytes, ApiError> {
     to_bytes(body, usize::try_from(max).unwrap_or(usize::MAX))
         .await
         .map_err(|_| ApiError::payload_too_large(max))
@@ -482,6 +494,12 @@ pub fn public(state: Arc<Api>) -> Routes {
         .get_api("/{slug}/api/notify/email-messages", &LIST, list)
         .post_api("/{slug}/api/notify/email-messages", &NONE, send)
         .get_api("/{slug}/api/notify/email-messages/{id}", &GET, get)
+        // Push (kn-dev spec p8/02 R52; kn-protocol `openapi/notify/push.yaml`).
+        .get_api(push::api::DEVICES, &NONE, push::api::list_devices)
+        .post_api(push::api::DEVICES, &NONE, push::api::register_device)
+        .delete_api(push::api::DEVICE, &NONE, push::api::delete_device)
+        .post_api(push::api::MESSAGES, &NONE, push::api::send)
+        .get_api(push::api::MESSAGE, &NONE, push::api::get_message)
         .get_api("/{slug}/api/notify", &NONE, missing)
         .post_api("/{slug}/api/notify", &NONE, missing)
         .patch_api("/{slug}/api/notify", &NONE, missing)

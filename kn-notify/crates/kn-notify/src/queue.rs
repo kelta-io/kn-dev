@@ -15,12 +15,17 @@ use std::time::Duration;
 pub const NAME: &str = "KN_NOTIFY";
 /// One durable pull consumer shared by delivery processes.
 pub const CONSUMER: &str = "kn-notify-delivery";
+/// The push consumer (kn-dev spec p8/02 R52), on `kn.notify.push.queued.*` only.
+pub const PUSH_CONSUMER: &str = "kn-notify-push";
 /// Tenant-check declaration only. Generic stream provisioning imposes a nonzero retention
 /// age and Limits retention; this module intentionally uses its own WorkQueue configuration.
 pub const DECL: StreamDecl = StreamDecl {
     name: NAME,
     subjects: &["kn.notify.>"],
-    tenancy: &[("kn.notify.email.queued.*", Tenancy::Tenant)],
+    tenancy: &[
+        ("kn.notify.email.queued.*", Tenancy::Tenant),
+        ("kn.notify.push.queued.*", Tenancy::Tenant),
+    ],
     max_age: Duration::ZERO,
     duplicate_window: MIN_DUPLICATE_WINDOW,
 };
@@ -111,6 +116,21 @@ pub async fn consumer(
     js: &jetstream::Context,
     lease: Duration,
 ) -> Result<jetstream::consumer::Consumer<pull::Config>, Error> {
+    durable(js, lease, CONSUMER, "kn.notify.email.queued.*").await
+}
+/// The push consumer: the same explicit-ack, unlimited-delivery shape as mail's.
+pub async fn push_consumer(
+    js: &jetstream::Context,
+    lease: Duration,
+) -> Result<jetstream::consumer::Consumer<pull::Config>, Error> {
+    durable(js, lease, PUSH_CONSUMER, "kn.notify.push.queued.*").await
+}
+async fn durable(
+    js: &jetstream::Context,
+    lease: Duration,
+    name: &str,
+    filter: &str,
+) -> Result<jetstream::consumer::Consumer<pull::Config>, Error> {
     if lease.is_zero() {
         return Err(Error::Bounds);
     }
@@ -120,10 +140,10 @@ pub async fn consumer(
         .map_err(|_| Error::Configuration)?;
     stream
         .create_consumer(pull::Config {
-            durable_name: Some(CONSUMER.to_owned()),
+            durable_name: Some(name.to_owned()),
             ack_policy: AckPolicy::Explicit,
             ack_wait: lease.saturating_add(Duration::from_secs(30)),
-            filter_subject: "kn.notify.email.queued.*".to_owned(),
+            filter_subject: filter.to_owned(),
             max_deliver: -1,
             ..Default::default()
         })
@@ -137,6 +157,24 @@ pub fn decode(
     tenant_header: Option<&str>,
     payload: &[u8],
 ) -> Option<(TenantId, Queued)> {
+    decode_as(subject, tenant_header, payload, "kn.notify.email.queued")
+        .filter(|(_, queued): &(TenantId, Queued)| !queued.message_id.is_nil())
+}
+/// A push work message (kn-dev spec p8/02 R52), checked like mail's.
+pub fn decode_push(
+    subject: &str,
+    tenant_header: Option<&str>,
+    payload: &[u8],
+) -> Option<(TenantId, crate::push::store::Queued)> {
+    decode_as(subject, tenant_header, payload, crate::push::store::QUEUED)
+        .filter(|(_, queued): &(TenantId, crate::push::store::Queued)| !queued.push_id.is_nil())
+}
+fn decode_as<T: serde::de::DeserializeOwned>(
+    subject: &str,
+    tenant_header: Option<&str>,
+    payload: &[u8],
+    event_type: &str,
+) -> Option<(TenantId, T)> {
     if payload.len() > 4096 {
         return None;
     }
@@ -145,7 +183,7 @@ pub fn decode(
     else {
         return None;
     };
-    let suffix = subject.strip_prefix("kn.notify.email.queued.")?;
+    let suffix = subject.strip_prefix(event_type)?.strip_prefix('.')?;
     if TenantId::parse(suffix).ok() != Some(tenant) {
         return None;
     }
@@ -163,11 +201,8 @@ pub fn decode(
     if object.len() != FIELDS.len() || !FIELDS.iter().all(|field| object.contains_key(*field)) {
         return None;
     }
-    let event: PlatformEvent<Queued> = serde_json::from_slice(payload).ok()?;
-    if event.event_type != "kn.notify.email.queued"
-        || event.event_id.is_nil()
-        || event.payload.message_id.is_nil()
-    {
+    let event: PlatformEvent<T> = serde_json::from_slice(payload).ok()?;
+    if event.event_type != event_type || event.event_id.is_nil() {
         return None;
     }
     Some((tenant, event.payload))

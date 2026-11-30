@@ -76,7 +76,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   `template::tests::{tenant_app_url_from_ui_base_url_else_public, app_url_empty_when_unset,
   app_url_is_reserved}`.
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3), so the crate is 2.11.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push), so the crate is 2.12.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
   verification, sign-in link and portal invite) with it; without a brand they render as before.
@@ -405,6 +405,56 @@ and `statuses`; `ports::VERSION` is 3 and v1 and v2 calls are served as before.
   its leading `[A-Z0-9_]` code (`RELAY_REJECTED`, `ATTEMPTS_EXHAUSTED`), never the static text.
 - Tests: `ports::tests::{statuses_answer_only_the_calling_modules_messages,
   statuses_of_another_tenant_are_absent, v1_and_v2_calls_unchanged, statuses_input_rules}`.
+
+## Push to native Apple apps (spec p8/02 R52, R53, security path)
+
+[Spec p8/02](../specs/p8/02-renderer-apple.md) §2.I; kn-protocol `openapi/notify/push.yaml`,
+`schemas/notify/push-device.v1`, `push-message.v1`. `src/push/` is the channel; all of
+kn-notify is a security path.
+
+- **Devices** (`push::api`, `push::store`; migration `0009_push.sql`, `notify.push_device`):
+  `GET`/`POST /{slug}/api/notify/push-devices`, `DELETE …/{id}`, a signed-in `ACTIVE` user's own
+  devices only. A registration is `platform` `apple`, `token` (lower-case hex, 64–200),
+  `environment` `production`|`sandbox`, `appId` (`<TEAMID>.<bundle id>`) and `locale`. An app id
+  outside the platform setting `native.apple.app-ids` (kn-edge's definition, read through the
+  `native.` prefix) is `422 PUSH_APP_UNKNOWN`. A token is unique per tenant and app id:
+  registering it again answers `200` and moves the row to the caller (`ON CONFLICT … DO UPDATE`).
+  At most `push::MAX_DEVICES_PER_USER` (20) others per user, else `409 PUSH_DEVICE_LIMIT`,
+  counted under an advisory lock on the user. The token is a `Secret` and never answered.
+  Another user's device is `404`.
+- **Sends** (`POST /{slug}/api/notify/push-messages`, `SEND_PUSH`, not setup-grade; `GET …/{id}`):
+  `notify.push.enabled` (tenant, default true) off is `409 PUSH_DISABLED` before anything is read;
+  the recipient is an `ACTIVE` user (`400` at `/data/relationships/recipient`); core's stored
+  template renders with an empty recipient, in the request's `locale`, else the recipient's newest
+  device's, else the tenant's. The title is the rendered subject, the body the text part (else the
+  subject). The message (`notify.push_message`) and its ID-only work (`kn.notify.push.queued`,
+  subject `kn.notify.push.queued.<tenant>`) commit in one transaction through the outbox.
+- **Delivery** (`push::worker`, background task `notify push delivery`): the durable
+  `kn-notify-push` on `KN_NOTIFY` (`queue::push_consumer`) claims under mail's lease, fence and
+  backoff (`notify.delivery.*`). Per device: the environment's base URL (platform guard settings
+  `notify.push.apns.production-url`, `.sandbox-url`, https only), the app's key from core's
+  `notify.apns` capability (`core_client::Client::apns_key`, body `{appId}`, cached for the
+  attempt only), one HTTP/2 `POST /3/device/{token}` (`push::apns`: reqwest with ALPN `h2` only,
+  roots webpki plus `KN_TLS_EXTRA_CA_FILE`, deadline `notify.push.apns.timeout-ms`). The provider
+  token (ES256, `{alg, kid}`, `{iss, iat}`) is cached per app id for 30 minutes and re-signed once
+  after a `403 InvalidProviderToken`/`ExpiredProviderToken`. `410`, `400 BadDeviceToken` and
+  `DeviceTokenNotForTopic` delete the device; `429`, `5xx`, a timeout or a transport failure is
+  retried; anything else fails that device. A message is `SENT` when one device took it or the
+  recipient has none (`delivered` counts), retried when the vault or a device failed for now, else
+  `FAILED` with `lastError` `CREDENTIAL_UNAVAILABLE`, `APNS_REJECTED`, `APNS_TEMPORARY`,
+  `WORKSPACE_NOT_CONFIGURED` or `ATTEMPTS_EXHAUSTED`. The title and body are cleared at a terminal
+  status.
+- **The payload** (`push::payload`) is `aps.alert {title, body}`, `thread-id` the template key,
+  `mutable-content: 1`, `sound` and `kn: {workspace (tenant.appUrl), notificationId, route,
+  params}`: never a variable or record data.
+- **The credential** is kn-notify's platform type `apns` (`credential_types::APNS`: properties
+  `appId` (the binding), `teamId`, `keyId`; secret `authKey`, the `.p8` PEM), one per app id.
+  `push::apns::Key` has no `Debug`.
+- **Tests**: `push::tests`, `push::payload::tests::carries_no_record_data_and_the_route`,
+  `push::apns::tests::{sends_with_token_auth_and_timeout, prunes_on_410_unregistered,
+  the_key_is_a_secret_never_logged}` (an in-process HTTP/2 TLS stand-in), `push::api::tests`,
+  `push::worker::tests`, DB tests `push::store::tests` and
+  `api::tests::tenant_setting_off_sends_nothing`; black-box `acceptance/api/tests/push-devices.spec.ts`.
 
 ## Initial settings lifecycle
 

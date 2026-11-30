@@ -117,6 +117,17 @@ CREDENTIAL_BINDING_MISMATCH`. The answer is `notify.smtp`'s shape, `no-store`; a
 `system`), closed with the tenant's other windows. Since p5/12 C11 a tenant's `smtp-login` test is
 a tenant-scope native call to kn-notify, which tests against that tenant's relay port and TLS.
 
+`notify.apns` (kn-dev spec p8/02 R52, `vault::apns`) answers the APNs token-signing key of one
+native Apple app: `POST /internal/vault/capabilities/notify.apns/reads` (internal token; kn-notify
+only), body exactly `{"appId": "<TEAMID>.<bundle id>"}`. The request names the app, never a
+credential. In one `PlatformTx` core refuses an app id outside the platform setting
+`native.apple.app-ids`, finds the active platform credentials of kn-notify's type `apns` whose
+binding property `appId` is that app id, refuses unless there is exactly one, and opens its
+secret (the `.p8` key). Every refusal is `422 CREDENTIAL_UNAVAILABLE`. The answer is
+`notify.smtp`'s shape (`properties` `teamId`, `keyId`, `appId`; `secret.authKey`), `no-store`;
+a read sets `lastUsedAt`, counts `kn_vault_reads_total{capability="notify.apns"}` and is audited
+`platform-credential.read` through the read window.
+
 `identity.oidc-client` (kn-dev spec p5/06 C3) answers the client secret of a tenant's OpenID
 Provider: `POST /internal/vault/capabilities/identity.oidc-client/reads` (internal token;
 kn-identity only), body exactly `{"tenantId": "<uuid>", "provider": "<name>"}` (an object, no

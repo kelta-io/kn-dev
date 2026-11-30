@@ -26,7 +26,7 @@ env: { KN_PHASE: "4" }                 # KN_SLICES must be unset (R8): the schem
 suites:                                # in run order
   # 3600 s: its cases take about 2050 s and the suite about 2400 s, and gate run 43640217369 cut
   # it off at 584 of 592 at the old 2400 s.
-  - { id: kn-api,      dir: acceptance/api,      cases: 617, timeout: 3600 }
+  - { id: kn-api,      dir: acceptance/api,      cases: 621, timeout: 3600 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 88,  timeout: 1200 }
   - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 181, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
