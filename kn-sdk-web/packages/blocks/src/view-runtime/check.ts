@@ -907,6 +907,11 @@ export function stateEntryType(entry: unknown): string | null {
   const type = schema?.type;
   const types: readonly unknown[] = Array.isArray(type) ? type : [type];
   const concrete = types.filter((name) => name !== 'null');
+  if (concrete.length === 1 && concrete[0] === 'array') {
+    // `string-array` (kn-dev spec p2/44 R4): an array of strings with `maxItems`.
+    const items = schema?.items;
+    return isRecord(items) && items.type === 'string' && Number.isInteger(schema?.maxItems) ? 'string-array' : 'array';
+  }
   return concrete.length === 1 && typeof concrete[0] === 'string' ? concrete[0] : null;
 }
 
@@ -986,10 +991,13 @@ export function catalogProblems(
   }
   const problems: ViewProblem[] = [];
   const initialized = new Set<string>();
+  // The `kn.record-form` nodes seen so far (pre-order): a value input's `field` sits in one.
+  const forms: string[] = [];
   for (const { node, pointer } of walkNodes(definition.nodes)) {
     if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
       continue;
     }
+    if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);
     const contract = contractOf(node.type);
     if (contract === undefined) {
       problems.push({ code: 'VIEW_COMPONENT_UNKNOWN', pointer: `${pointer}/type` });
@@ -1002,9 +1010,37 @@ export function catalogProblems(
         ...sourceRefProblems(node, contract, isRecord(definition.sources) ? definition.sources : {}, pointer),
       );
       problems.push(...componentRuleProblems(node, contract, initialized, pointer));
+      const inForm = forms.some((form) => pointer.startsWith(form));
+      problems.push(...valueInputProblems(node, contract.key, inForm, pointer));
     }
   }
   return problems;
+}
+
+/** The value inputs of kn-dev spec p2/45 R5 and R29. */
+const VALUE_INPUTS = new Set(['kn.toggle-input', 'kn.slider-input', 'kn.tag-input', 'kn.scan-input']);
+
+/**
+ * Kn-dev spec p2/45 R5, R7, R29, as Core's `value_input_rules` reports them: a value input
+ * writes exactly one of `state` and `field`; a `field` sits inside a `kn.record-form`; a slider
+ * over state has integer `min`, `max` and `step`. Each is `VIEW_PROP_INVALID` at the prop. The
+ * field's type is the server's (`serverOnly` in the corpus) and the core's model's.
+ */
+export function valueInputProblems(
+  node: Readonly<Record<string, unknown>>,
+  key: string,
+  inForm: boolean,
+  pointer: string,
+): ViewProblem[] {
+  if (!VALUE_INPUTS.has(key)) return [];
+  const props = isRecord(node.props) ? node.props : {};
+  const named = (name: string) => typeof props[name] === 'string' && props[name] !== '';
+  const at = (name: string) => ({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/${name}` });
+  if (named('state') && named('field')) return [at('field')];
+  if (!named('state') && !named('field')) return [at('state')];
+  if (named('field')) return inForm ? [] : [at('field')];
+  if (key !== 'kn.slider-input') return [];
+  return ['min', 'max', 'step'].filter((name) => name in props && !Number.isInteger(props[name])).map(at);
 }
 
 /** The props of a `date-range` initializer that name the entries it writes (kn-dev spec p2/43 R31). */

@@ -469,9 +469,12 @@
         },
         "x-kn-state": {
           "enum": [
-            "string"
+            "string",
+            "boolean",
+            "integer",
+            "string-array"
           ],
-          "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, `string`, with or without `null` (`VIEW_STATE_ASSIGNMENT`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself."
+          "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`); `string-array` is an `array` of `string` items with `maxItems`. A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself."
         },
         "x-kn-source": {
           "const": true,

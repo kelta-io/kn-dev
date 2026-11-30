@@ -2475,6 +2475,90 @@ export type RenderModelRecordSection = {
 export type RenderModelRelatedList = unknown;
 
 /**
+ * kn.scan-input render model v1
+ *
+ * The `model` of a `kn.scan-input` node (kn-dev spec p2/45 R29–R31). `scanner` says the host offers the `Scanner` port (context `capabilities`), so the scan button shows; `manual` the text field. Events: `submit {text}` (the manual field's Enter) and `scanStart` (the button: the effect `scanner.scan {formats, prompt}`). A text is trimmed and checked against `pattern`: a mismatch sets `error` (`kn.scan-input.mismatch`) and writes nothing; else it is written in one commit, `announce` says `kn.scan-input.scanned`, and the node's `scan` event runs.
+ *
+ * Source: `schemas/ui/render-models/kn.scan-input.v1.schema.json`.
+ */
+export type RenderModelScanInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: string | null;
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+  scanner: boolean;
+  manual: boolean;
+  scanLabel: string;
+  scanning: boolean;
+  /** `kn.scan-input.unavailable` with `manual: false` and no scanner. */
+  unavailableText: string | null;
+  announce: string | null;
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
+
+/**
+ * kn.slider-input render model v1
+ *
+ * The `model` of a `kn.slider-input` node (kn-dev spec p2/45 R5, R7, R8). `value` is the draft while keys or a drag move it, else the written value (null when there is none); `now` is what `aria-valuenow` shows (`value`, else `min`), `position` its place in the range (0–1). Events: `key {key, rtl}` moves the draft at once and writes it after a 300 ms pause; `drag {value}` moves the draft and `release` writes it once; `change {value}` (the number field) writes at once. Every value is `sliderValue(raw, min, max, step)`, exact in decimal (kn-protocol `ui/conformance/slider/value.json`).
+ *
+ * Source: `schemas/ui/render-models/kn.slider-input.v1.schema.json`.
+ */
+export type RenderModelSliderInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: number | null;
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+  now: number;
+  min: number;
+  max: number;
+  step: number;
+  position: number;
+  /** `aria-valuetext`: `now` through the `format` prop (p2/43 R33); null without one. */
+  valueText: string | null;
+  showInput: boolean;
+  marks: {
+    value: number;
+    label: string;
+    position: number;
+  }[];
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
+
+/**
  * kn.stat render model v1
  *
  * The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages.
@@ -2508,6 +2592,66 @@ export type RenderModelStat = {
 };
 
 /**
+ * kn.tag-input render model v1
+ *
+ * The `model` of a `kn.tag-input` node (kn-dev spec p2/45 R9–R11). `chips` are the chosen values in the order chosen; `options` what the source offers now (`options`, the field's active picklist options, a `collection` search's ten rows, or none for `free`), filtered by `query` for a local source. Events: `search {text}`, `add {value}`, `remove {value}` and `toggle {value}` (the compact sheet's checklist); a duplicate, a value no option holds (but `free` text of 1–100 characters) and an add at `maxItems` change nothing. `announce` is the polite live region's last text.
+ *
+ * Source: `schemas/ui/render-models/kn.tag-input.v1.schema.json`.
+ */
+export type RenderModelTagInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: string[];
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+  source: "options" | "picklist" | "collection" | "free";
+  chips: {
+    value: string;
+    /** The option's label; the raw value when no option holds it (R10). */
+    label: string;
+    /** False when the label is the raw value: an inactive option, an unreadable record. */
+    known: boolean;
+    /** The remove button's name (`kn.tag-input.remove`). */
+    removeLabel: string;
+  }[];
+  options: {
+    value: string;
+    label: string;
+    selected: boolean;
+    /** At `maxItems`, an option not chosen cannot be added. */
+    disabled: boolean;
+  }[];
+  query: string;
+  /** A `collection` source's search. */
+  search: "idle" | "loading" | "ready" | "error";
+  maxItems: number;
+  full: boolean;
+  /** `kn.tag-input.max` at `maxItems`, else null. */
+  maxText: string | null;
+  placeholder: string;
+  announce: string | null;
+  sheetTitle: string;
+  doneLabel: string;
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
+
+/**
  * kn.text-input render model v1
  *
  * The `model` of a `kn.text-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the text the input shows; `null` while the entry has none. `maxLength` caps what the input takes. The renderer shows it and sends `change {value}`; it never keeps a value of its own.
@@ -2519,6 +2663,38 @@ export type RenderModelTextInput = {
   /** At most this many characters: the smaller of the `maxLength` prop and the state entry schema's `maxLength`; absent when neither sets one. */
   maxLength?: number;
 };
+
+/**
+ * kn.toggle-input render model v1
+ *
+ * The `model` of a `kn.toggle-input` node (kn-dev spec p2/45 R5, R6): the switch's value from its view state entry (`state`) or its form's field (`field`); null shows as off. The renderer draws a WAI-ARIA switch and sends `change {value}`; the core writes the entry in one commit, or the field through its form, so field security, client rules, `required` and the save's errors apply.
+ *
+ * Source: `schemas/ui/render-models/kn.toggle-input.v1.schema.json`.
+ */
+export type RenderModelToggleInput = ({
+  status: "ready";
+  /** `state`: the view state entry `state` names; `field`: the enclosing form's field `field` names. */
+  mode: "state" | "field";
+  label: string;
+  value: boolean;
+  required: boolean;
+  /** The form's error for the field (a client check or the save's); null in state mode. */
+  error: string | null;
+  help: string | null;
+  /** The `disabled` prop, or the form saving. */
+  disabled: boolean;
+} | {
+  status: "loading" | "hidden";
+} | {
+  status: "readOnly";
+  mode: "field";
+  label: string;
+  value: RenderModelRecordListDisplay;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
 
 /**
  * kn.tree render model v1
@@ -4094,13 +4270,16 @@ export type CoreEffectFiles = {
 };
 
 /**
- * `scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`.
+ * `scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`. `scanner.scan {formats, prompt}` (R1) is answered `{value: {format, text}}`; `{value: null}` (or a `failure`) is a cancel, which writes nothing.
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/device`.
  */
 export type CoreEffectDevice = {
   kind: "scanner.scan" | "location.locate" | "ink.render";
   id: CoreEffectEffectId;
+  formats?: ("qr" | "ean-13" | "ean-8" | "upc-a" | "upc-e" | "code-128" | "code-39" | "itf" | "data-matrix" | "pdf417")[];
+  /** The scan's text for the camera dialog: `kn.scan-input.scan` for the node's label. */
+  prompt?: string;
   [key: string]: unknown;
 };
 
@@ -6411,8 +6590,8 @@ export type ComponentDescriptorProp = {
   "x-kn-writes"?: "collection" | "configType";
   /** A view or route may bind the value instead of giving it literally (spec p1/11's `{"$route": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only. */
   "x-kn-bindable"?: true;
-  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, `string`, with or without `null` (`VIEW_STATE_ASSIGNMENT`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
-  "x-kn-state"?: "string";
+  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`); `string-array` is an `array` of `string` items with `maxItems`. A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
+  "x-kn-state"?: "string" | "boolean" | "integer" | "string-array";
   /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
   "x-kn-source"?: true;
 };
