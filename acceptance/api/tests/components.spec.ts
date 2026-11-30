@@ -98,6 +98,8 @@ const PROP_KEYWORDS = new Set([
   'x-kn-writes',
   // Spec p6/06 C17: the prop names the view state entry a view input writes.
   'x-kn-state',
+  // Spec p4/16 G2: the prop names one of the view's declared sources.
+  'x-kn-source',
 ]);
 
 /**

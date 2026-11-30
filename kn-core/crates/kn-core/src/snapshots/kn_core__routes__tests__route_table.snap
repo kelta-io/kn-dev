@@ -153,6 +153,7 @@ POST /{slug}/api/config-git-pushes
 POST /{slug}/api/oidc-provider-discoveries
 POST /internal/tenants/{tenantId}/federated-users
 POST /{slug}/api/bulk-jobs
+GET /{slug}/api/bulk-jobs
 GET /{slug}/api/bulk-jobs/{id}/results
 POST /{slug}/api/documents
 GET /{slug}/api/documents

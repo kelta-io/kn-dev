@@ -359,7 +359,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
         LEDGER,
         {
           stripeEventId: "evt_forged",
-          type: "invoice.paid",
+          eventType: "invoice.paid",
           outcome: "applied",
         },
       ],
@@ -678,7 +678,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     await deliver(request, admin, install.webhookSecret, event);
     const row = await ledgerOf(request, admin, event.id);
     expect(row?.attributes).toMatchObject({
-      type: "invoice.paid",
+      eventType: "invoice.paid",
       outcome: "ignored",
       reason: "unhandled",
     });

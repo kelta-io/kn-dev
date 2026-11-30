@@ -323,8 +323,10 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'GENERATE_DOCUMENTS',
     'DELETE_DOCUMENTS',
   ],
-  'Standard User': ['API_ACCESS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
-  'Read Only': ['VIEW_ALL_DATA'],
+  // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to
+  // Standard User and Read Only, whatever KN_PHASE says.
+  'Standard User': ['API_ACCESS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
+  'Read Only': ['GENERATE_DOCUMENTS', 'VIEW_ALL_DATA'],
   'Marketing User': ['API_ACCESS', 'MANAGE_LISTVIEWS'],
   // Spec p3/11 C17 (b): from that slice MANAGE_APPROVALS is admin-grade, and kn-core's package
   // no longer grants it to Contract Manager. A Phase 2 stack still seeds it here.
