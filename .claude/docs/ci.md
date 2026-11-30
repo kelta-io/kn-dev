@@ -71,7 +71,10 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**`, the portability rule's paths, and the two
   `compiled.json` catalogs the app bundles (kn-sdk-web's blocks and kn-shell's views).
   The Release build must also embed the Mac Notification Service Extension
-  (`KeltaNotificationServiceMac.appex`) and name no `KN_UI_TEST_*` switch.
+  (`KeltaNotificationServiceMac.appex`) and name no `KN_UI_TEST_*` switch. A failed UI-test step
+  uploads its result bundles (failures, screen recordings, the UI hierarchy) for 7 days:
+  `apple-ui-macos-xcresult`, `apple-ui-ios-xcresult` (the iPhone, the iPad and KeltaKitTests) and
+  `apple-ui-watch-xcresult`.
 - **`apple-release.yml`** (spec p8/02 R58): dispatched on `main` with `version` (`YYYY.M.n`, the
   platform version, as `CFBundleShortVersionString`) and `dry-run`; the build number is the run
   number. In the `apple-release` environment it imports the signing `.p12` into a temporary

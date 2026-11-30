@@ -136,6 +136,8 @@ import Testing
         #expect(await Self.until { rows().count == 25 }, "the first page never drew: \(list.store.tree().text.prefix(2500)) \(rig.workspace.requests)")
         #expect(rows().first == "item-001")
         let node = try #require(list.store.node("$root")?.children().first)
+        // The workspace's catalog has no `blocks.list.*`: the core reads the bundled copy (R36).
+        #expect(list.store.node(node)?.model?["search"]?["placeholder"]?.string == "Search")
         try list.dispatch(node: node, name: "page", payload: ["number": 2])
         #expect(await Self.until { rows().first == "item-026" }, "page 2 never drew")
         try list.dispatch(node: node, name: "search", payload: ["text": "Item 05"])

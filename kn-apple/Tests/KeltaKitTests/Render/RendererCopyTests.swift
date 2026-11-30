@@ -18,6 +18,19 @@ import Testing
         #expect(copy.plural("blocks.list.groupCount", count: "2", locale: english) == "2 rows")
     }
 
+    @Test func theBundledCatalogJoinsAPluralsForms() {
+        let catalog = RendererCopy.catalog(["a.one": "{count} row", "a.other": "{count} rows", "b.one": "Step one", "c": "C"])
+        #expect(catalog["a"] == .object(["one": .string("{count} row"), "other": .string("{count} rows")]))
+        // No `other`: an ordinary key that ends like a category.
+        #expect(catalog["b.one"] == .string("Step one"))
+        #expect(catalog["c"] == .string("C"))
+    }
+
+    @Test func theCoreGetsTheBundledCopy() {
+        #expect(RendererCopy.bundled["blocks.list.searchPlaceholder"] == .string("Search"))
+        #expect(RendererCopy.bundled["blocks.htmlDocument.remoteImages"]?["other"]?.string == "{count} remote images are blocked.")
+    }
+
     @Test func formatPutsInItsArguments() {
         #expect(RendererCopy().format("blocks.tree.more", [:]) == "Show more")
         #expect(RendererCopy(server: ["x": .string("{a} and {b}")]).format("x", ["a": "1", "b": "2"]) == "1 and 2")

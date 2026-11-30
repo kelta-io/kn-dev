@@ -955,7 +955,8 @@ jobs:
             udid="$(pick "$family")"
             if [ -z "$udid" ]; then echo "::error::no $family simulator on this image"; exit 1; fi
             xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination "id=$udid" \
-              -derivedDataPath "$RUNNER_TEMP/dd" KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
+              -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ui-ios-$family.xcresult" \
+              KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
           done
           # The package's own tests on iOS: the project shadows the package's scheme, so open the
           # package alone through the workspace Xcode generates for it (gitignored).
@@ -963,7 +964,16 @@ jobs:
           printf '<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version = "1.0">\n<FileRef location = "self:"></FileRef>\n</Workspace>\n' \
             > .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
           xcodebuild -workspace .swiftpm/xcode/package.xcworkspace -scheme KeltaKit-Package \
-            -destination "id=$(pick iPhone)" -derivedDataPath "$RUNNER_TEMP/dd-package" test -quiet
+            -destination "id=$(pick iPhone)" -derivedDataPath "$RUNNER_TEMP/dd-package" \
+            -resultBundlePath "$RUNNER_TEMP/ui-ios-package.xcresult" test -quiet
+      - name: Upload the iOS test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apple-ui-ios-xcresult
+          path: ${{ runner.temp }}/ui-ios-*.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Watch UI tests on a watch simulator (W4)
         timeout-minutes: 20
         run: |
