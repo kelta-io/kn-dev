@@ -92,6 +92,7 @@ public final class FixtureIssuer: @unchecked Sendable {
     private var issued: [String] = []
     private var refreshRequests = 0
     private var offline = false
+    private var servedWorkspace: FixtureWorkspace?
 
     nonisolated(unsafe) private static var active: [String: FixtureIssuer] = [:]
     private static let registry = NSLock()
@@ -147,6 +148,11 @@ public final class FixtureIssuer: @unchecked Sendable {
     public func changeDiscovery(_ members: [String: Any]) { lock.withLock { discoveryChange = members } }
     /// Every call fails as a lost connection.
     public func setOffline(_ value: Bool) { lock.withLock { offline = value } }
+    /// The workspace this origin also serves (`/{slug}/api/**`), or none: sign-in alone.
+    public var workspace: FixtureWorkspace? {
+        get { lock.withLock { servedWorkspace } }
+        set { lock.withLock { servedWorkspace = newValue } }
+    }
     /// Revokes every family: the next refresh is `invalid_grant`.
     public func revokeAll() { lock.withLock { for key in families.keys { families[key]?.revoked = true } } }
 
@@ -197,6 +203,7 @@ public final class FixtureIssuer: @unchecked Sendable {
         let body: Data
         let delay: TimeInterval
         let hang: Bool
+        var headers: [String: String] = ["Content-Type": "application/json"]
     }
 
     func handle(_ request: URLRequest, body: Data?) -> Reply {
@@ -244,6 +251,12 @@ public final class FixtureIssuer: @unchecked Sendable {
             let (status, object) = token(form, proof: request.value(forHTTPHeaderField: "DPoP"))
             return reply(status, object)
         default:
+            // The app's fixture mode serves its workspace from the same origin (p8/02 R62).
+            if let workspace, let answer = workspace.answer(
+                method: method, url: url, headers: request.allHTTPHeaderFields ?? [:], body: body
+            ) {
+                return Reply(status: answer.status, body: answer.body, delay: pause, hang: false, headers: answer.headers)
+            }
             return reply(404, ["error": "not_found"])
         }
     }
@@ -384,9 +397,10 @@ public final class FixtureIssuerProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let send: @Sendable () -> Void = { [self] in
-            let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: [
-                "Content-Type": "application/json", "Cache-Control": "no-store",
-            ])!
+            let response = HTTPURLResponse(
+                url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
+                headerFields: reply.headers.merging(["Cache-Control": "no-store"]) { _, fixed in fixed }
+            )!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: reply.body)
             client?.urlProtocolDidFinishLoading(self)

@@ -178,6 +178,9 @@ struct SignedInScreen: View {
                 // Density changes list rows only on touch (R30).
                 .environment(\.defaultMinListRowHeight, session.density.rowHeight)
                 .environment(\.openRouteWindow, routeWindow)
+                #if DEBUG
+                .safeAreaInset(edge: .bottom, spacing: 0) { DebugWorkspaceRequests() }
+                #endif
             } else {
                 NavigationStack { panel.toolbar { ToolbarItem(placement: .automatic) { userMenu } } }
             }
@@ -349,7 +352,8 @@ struct RouteWindowScreen: View {
             if let session, let runtime = session.runtime {
                 CoreScreen(
                     runtime: runtime,
-                    target: ChromeRoute(route: route.route, params: route.params, title: "").target,
+                    target: session.manifest?.coreTarget(route: route.route, params: route.params)
+                        ?? ChromeRoute(route: route.route, params: route.params, title: "").target,
                     copy: RendererCopy(server: session.messages)
                 )
             } else if signedOut {

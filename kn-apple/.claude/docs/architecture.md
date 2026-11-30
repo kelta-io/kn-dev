@@ -31,7 +31,8 @@ its node and draws it. It never reads view metadata.
 |---|---|
 | p8/02 PR 1b (built) | `KeltaCore` and the `KnUiCore.xcframework` binary target, `scripts/build-core.sh` (R4); `CoreHost`, `CoreRuntime` and `TreeStore` (R9–R12); `AppleLocale` (R11); the first claim set's views and fixtures (R14, R16, R18); the render fixtures through the binding (R60); the chrome from the manifest's menus (R38); realtime (R48); the manifest read (R49); `shell.density` and `shell.api-tokens` (R17) |
 | p8/02 PR 2 (built) | `kn.stat`, records, inputs, lists and views, trees, charts, rich text, the action buttons and html-document (R40–R46; `Render/*Views.swift`, `Views/HtmlDocumentView.swift`), the Mac commands (R39, `ChromeCommands`), route windows (R41, `RouteWindow`), universal links (R50, `CoreRuntime.match`, `WorkspaceSession.open(link:)`), kn-edge's association file (R51) |
-| p8/02 PR 2b | the fixture workspace, the smoke flows (R62) and the performance tests; R47's core cache, `OfflineTests`; the shell route pages, `kn.documents`, `kn.file-input` and `core.approvals.*` once the core models them |
+| p8/02 PR 2b (built) | `KeltaKitTesting/FixtureWorkspace` and `FixtureRealtime` (the fixture workspace, Debug only), `WorkspaceManifest.coreTarget` (a route row as the core's `open` target), R62's first five smoke flows (`UITests/SmokeTests.swift`), `TreePerformanceTests` (R43, `TreeSignpost`) |
+| later | R62's other flows, R47's core cache and `OfflineTests`; the shell route pages, `kn.documents`, `kn.file-input` and `core.approvals.*` once the core models them |
 | p8/03 PR 2 (built) | `Auth/`: `WorkspaceAuth` (the `AuthPort`: keychain record, DPoP-bound single-flight refresh, sign-out with revocation), `SignIn` through `WebAuthenticationSession`, `KeltaKitTesting` (`FixtureIssuer`, the doubles), `shell.sign-out` and `shell.switch-workspace` (R17, R57) |
 | p8/03 PR 3 | the watch hand-over through the device grant, with p8/02 PR 4 |
 | p8/02 PR 3 | push: kn-notify's APNs channel, the device registry, registration and the Notification Service Extension per platform (R52–R54), `apple-release.yml` (R58), `native.apple.min-version` (R59) |
@@ -74,4 +75,15 @@ release workflow (PR 3) passes the `apple-release` environment's values.
   revocation that cannot be sent waits as a `revoke-pending` item until the next launch.
 - `URLSessionIssuerTransport` talks to the issuer only, on an ephemeral session with a 10 s
   deadline. `KeltaKitTesting.FixtureIssuer` stands in for it in tests and in the app's
-  `KN_UI_TEST_AUTH=fixture` mode (Debug only, R41).
+  `KN_UI_TEST_AUTH=fixture` mode (Debug only, R41). With `KN_UI_TEST_WORKSPACE=1` the same
+  origin also serves `FixtureWorkspace` (p8/02 R62): the manifest, two views, a paged JSON:API
+  store with a 10,000-node hierarchy, and `FixtureRealtime` acknowledging view watches.
+
+## Opening a route
+
+The chrome holds routes by name (`ChromeRoute`: a menu link, the home route, a core `navigate`).
+`WorkspaceManifest.coreTarget` turns one into the core's `open` target from the manifest's
+`ui-routes` row, as kn-shell's router does: a `component` row is `{component: {key, props},
+params}` (the row's `params` as props; their `$route` bindings resolve in the core), a `view`
+row `{view, params}`, a `redirect` its target's. p2/46 R37 also names a `{route, params}`
+target, which kn-ui-core does not read yet; when it does, the chrome can hand it the name.

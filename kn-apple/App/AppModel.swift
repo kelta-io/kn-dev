@@ -21,6 +21,8 @@ struct AuthEnvironment {
     var configureHttp: @Sendable (URLSessionConfiguration) -> Void = { _ in }
     /// A fixed network state instead of `NWPathMonitor` (the fixture's offline start).
     var forcedOnline: Bool?
+    /// The realtime socket's transport; the fixture's acknowledges view watches (p8/02 R62).
+    var realtime: any RealtimeTransport = URLSessionRealtime()
 }
 
 @MainActor
@@ -290,6 +292,7 @@ final class AppModel {
             workspace: workspace,
             http: http,
             auth: signedIn,
+            transport: auth.realtime,
             toasts: toasts,
             openURL: openURL,
             onSignedOut: { [weak self] in Task { await self?.signOut() } }

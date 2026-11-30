@@ -131,7 +131,7 @@ public struct WorkspaceChrome<UserMenu: View>: View {
     }
 
     private func screen(_ route: ChromeRoute, _ runtime: CoreRuntime) -> some View {
-        CoreScreen(runtime: runtime, target: route.target, copy: copy)
+        CoreScreen(runtime: runtime, target: session.manifest?.coreTarget(route: route.route, params: route.params) ?? route.target, copy: copy)
             .id("\(route.id)#\(refreshes)")
             .navigationTitle(route.title)
     }

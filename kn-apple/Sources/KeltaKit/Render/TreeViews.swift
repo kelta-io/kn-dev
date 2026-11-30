@@ -3,7 +3,19 @@
 // editor) and `kn.interval-tree` (a span waterfall). The core loads levels, keeps the expansion,
 // the window and the moves; these views draw its rows and send `toggle`, `activate`, `scroll`,
 // `move`, `search`, `preset` and the editor's `setLabel`, `moveUp`, `indent`, `save`, ….
+// `TreeSignpost` marks R43's budget: from the tree's loading state to its first rows on screen.
+import os
 import SwiftUI
+
+/// The signposts `TreePerformanceTests` measures (R43, p2/42 R27): the interval `root` runs
+/// from the tree's loading state to its first rows on screen, so it holds the root level's reads
+/// and its paint. It carries no data, only the interval.
+public enum TreeSignpost {
+    public static let subsystem = "kn.renderer"
+    public static let category = "tree"
+    public static let root: StaticString = "root"
+    static let signposter = OSSignposter(subsystem: subsystem, category: category)
+}
 
 // MARK: kn.tree
 
@@ -12,6 +24,7 @@ struct TreeNode: View {
     let session: RenderSession
     @State private var searchText = ""
     @State private var moving: String?
+    @State private var painting: OSSignpostIntervalState?
 
     var body: some View {
         let model = node.model ?? .null
@@ -27,6 +40,9 @@ struct TreeNode: View {
                     .accessibilityIdentifier("\(testId)-missing")
             default:
                 ModelLoading(text: session.copy.text("blocks.tree.loading"), session: session).accessibilityIdentifier("\(testId)-loading")
+                    .onAppear {
+                        if painting == nil { painting = TreeSignpost.signposter.beginInterval(TreeSignpost.root) }
+                    }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,6 +121,10 @@ struct TreeNode: View {
             .frame(height: min(CGFloat(count) * rowHeight, CGFloat(node.props["height"]?.number ?? 480)))
             .onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y) } action: { _, top in
                 send("scroll", ["top": .number(Double(top))])
+            }
+            .onAppear {
+                if let painting { TreeSignpost.signposter.endInterval(TreeSignpost.root, painting) }
+                painting = nil
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(model["label"]?.string ?? "")
