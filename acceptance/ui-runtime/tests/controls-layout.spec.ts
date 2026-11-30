@@ -27,7 +27,7 @@ const readOnly = { canRead: true, canCreate: false, canEdit: false, canDelete: f
 const statuses = { values: ['open', 'doing', 'done'].map(value => ({ value, label: `Status ${value}`, active: true })) };
 
 const node = (id: string, type: string, props: Json, slots: Json = {}, events: Json = {}): Json => ({
-  kind: 'component', id, type, componentVersion: type === 'kn.tabs' ? '2.0.0' : type === 'kn.card' ? '1.1.0' : '1.0.0',
+  kind: 'component', id, type, componentVersion: type === 'kn.tabs' ? '2.0.0' : type === 'kn.card' ? '2.0.0' : '1.0.0',
   props, slots, events,
 });
 const text = (id: string, value: string): Json => node(id, 'kn.section', { title: value });

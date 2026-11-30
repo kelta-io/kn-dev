@@ -8,7 +8,7 @@ export const cardDescriptor: ComponentDescriptor = {
   description: 'A titled surface for a block of content. With a route, its title is its one link.',
   category: 'layout',
   icon: 'square',
-  version: '1.1.0',
+  version: '2.0.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],

@@ -97,7 +97,7 @@ New rules (this slice).
 
 | # | Rule |
 |---|---|
-| R19 | `kn.card` 1.1.0 (the existing code-only descriptor gains `placements: ["view"]` and optional props, a minor change) props: `title` (text, `$message` or binding), `description` (same), `headingLevel` (2–6, default 3), `route` and `params` (optional: the title becomes a link to that route, as `kn.action-button` names one), `emphasis`: `outline` (default) or `filled`. Slots: `children`, `actions` (buttons in the header), `footer`. |
+| R19 | `kn.card` 2.0.0 (the existing code-only descriptor gains `placements: ["view"]`, its props and the root test id `kn-card`; K8 counts the new root test id as breaking, and no stored view names the code-only 1.0.0, so the major costs no migration) props: `title` (text, `$message` or binding), `description` (same), `headingLevel` (2–6, default 3), `route` and `params` (optional: the title becomes a link to that route, as `kn.action-button` names one), `emphasis`: `outline` (default) or `filled`. Slots: `children`, `actions` (buttons in the header), `footer`. |
 | R20 | A card with `route` has exactly one link, its title; the rest of the card is not clickable, so nested buttons stay their own targets. The link navigates by `{route, params}` through `BlocksNavigation` (ops/ui-portability R22). A card is `section` labelled by its title when it has one, else a plain group. Size classes: at compact the header's actions wrap under the title. Test ids: `kn-card`, `kn-card-title`, `kn-card-actions`. Renderers: **apple** a `GroupBox`-styled container; **android** Material 3 `OutlinedCard` / `Card`. |
 
 ### E. `kn.alert`
@@ -247,7 +247,7 @@ each describe `forSlice('p2/44')`.
 - `kn-protocol/schemas/ui/view-corpus.v1.json` and `component-contract-vectors.json`: the cases of §6.
 - The settings catalog: `ui.layout.dismissed` (R23).
 - The catalog: `kn.tabs` 2.0.0, `kn.tab`, `kn.accordion`, `kn.accordion-item`, `kn.alert`,
-  `kn.stage-path`, `kn.timeline`, `kn.progress` 1.0.0, `kn.card` 1.1.0, each `surface: runtime`,
+  `kn.stage-path`, `kn.timeline`, `kn.progress` 1.0.0, `kn.card` 2.0.0, each `surface: runtime`,
   `renderers: ["web"]`, `placements: ["view"]`; `kn.tab-list` 1.0.0 (code-only), in
   `kn-sdk-web/packages/{ui,blocks}/src/descriptors/`, `view-runtime/compiled.json`,
   `kn-shell/catalog/components.json`, `kn-shell/catalog/renderer-web.json` and kn-core's vendored
@@ -296,8 +296,14 @@ Design calls made while building, each recorded here so the next reader need not
   English ships; the other locales follow the catalog's translation pass like every other
   `blocks.*` key.
 - **Renamed primitives.** `@kn/ui`'s `Tabs` is `TabList` (`kn.tab-list`, code-only, C1), and its
-  `Card` is `Surface` (`kn.surface`, code-only): the placed `kn.card` 1.1.0 is `@kn/blocks`' `Card`,
+  `Card` is `Surface` (`kn.surface`, code-only): the placed `kn.card` 2.0.0 is `@kn/blocks`' `Card`,
   whose props (title, route, tone) are not a `div`'s.
+- **`kn.card` is 2.0.0, not 1.1.0.** K8 now takes a key's released baseline from whichever
+  package's catalog released it (`kn-sdk-web/scripts/catalog-versions.ts`: keys are one namespace),
+  so `kn.tabs` and `kn.card`, which move from `@kn/ui` to `@kn/blocks`, are compared with their
+  `@kn/ui` releases. A root test id where 1.0.0 had none is a breaking change there, so the card
+  takes the major, as the tabs do (C1); the released 1.0.0 had no placement, so no stored view
+  names it.
 - **The `info` tone** uses the theme's `primary` colours: the theme has no `info` token, and a new
   token is a theme contract change of its own (p2/23).
 - **The stage field's type** (R26) is checked when the stages are read, not at admission: the

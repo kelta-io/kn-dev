@@ -7601,7 +7601,7 @@
   notes: |
     Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: the page builder's `card` widget (`widgets/builtins/layout.tsx`); Kelta Next's `kn.card` was code-only.
-    built: slice p2/44: `kn.card` 1.1.0 moved to `@kn/blocks` (`@kn/ui`'s primitive is `kn.surface`, code-only): a section named by its title, one link (the title) when it has a route.
+    built: slice p2/44: `kn.card` 2.0.0 moved to `@kn/blocks` (`@kn/ui`'s primitive is `kn.surface`, code-only): a section named by its title, one link (the title) when it has a route.
 
 
 - id: shell.alert

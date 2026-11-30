@@ -279,10 +279,12 @@ export function catalogAt(tag: string, path: string, directory = root): Componen
 export function checkAgainstLatestTag(directory = root): { readonly tag: string | null; readonly problems: string[] } {
   const tag = latestTag(directory);
   const problems: string[] = [];
+  // Keys are one namespace across the packages: a key that moves from one package's catalog to
+  // another's (kn-dev spec p2/44 C1: `kn.tabs` and `kn.card` into `@kn/blocks`) keeps its release.
+  const released = tag === null ? [] : CATALOGS.flatMap((catalog) => catalogAt(tag, catalog.path, directory));
+  const releasedKeys = new Set(released.map((entry) => entry.key));
   for (const catalog of CATALOGS) {
     const current = JSON.parse(readFileSync(join(directory, catalog.path), 'utf8')) as ComponentDescriptor[];
-    const released = tag === null ? [] : catalogAt(tag, catalog.path, directory);
-    const releasedKeys = new Set(released.map((entry) => entry.key));
     problems.push(
       ...versionProblems(
         released,

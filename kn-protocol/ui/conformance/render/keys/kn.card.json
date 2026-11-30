@@ -120,7 +120,7 @@
         }
       ],
       "surface": "runtime",
-      "version": "1.1.0"
+      "version": "2.0.0"
     }
   ],
   "context": {
@@ -300,7 +300,7 @@
                         },
                         "status": "ready",
                         "testId": "view-node-ready",
-                        "version": "1.1.0"
+                        "version": "2.0.0"
                       },
                       {
                         "a11y": {
@@ -320,7 +320,7 @@
                         "slots": {},
                         "status": "error",
                         "testId": "view-node-invalid",
-                        "version": "1.1.0"
+                        "version": "2.0.0"
                       },
                       {
                         "a11y": {
@@ -337,7 +337,7 @@
                         "slots": {},
                         "status": "unsupported",
                         "testId": "view-node-unsupported",
-                        "version": "2.0.0"
+                        "version": "3.0.0"
                       }
                     ]
                   },
@@ -396,7 +396,7 @@
                       "type": "kn.button"
                     },
                     {
-                      "componentVersion": "1.1.0",
+                      "componentVersion": "2.0.0",
                       "events": {},
                       "id": "ready",
                       "kind": "component",
@@ -415,7 +415,7 @@
                       "type": "kn.card"
                     },
                     {
-                      "componentVersion": "1.1.0",
+                      "componentVersion": "2.0.0",
                       "events": {},
                       "id": "pending",
                       "kind": "component",
@@ -442,7 +442,7 @@
                       }
                     },
                     {
-                      "componentVersion": "1.1.0",
+                      "componentVersion": "2.0.0",
                       "events": {},
                       "id": "invalid",
                       "kind": "component",
@@ -462,7 +462,7 @@
                       "type": "kn.card"
                     },
                     {
-                      "componentVersion": "2.0.0",
+                      "componentVersion": "3.0.0",
                       "events": {},
                       "id": "unsupported",
                       "kind": "component",
@@ -627,7 +627,7 @@
                   "slots": {},
                   "status": "pending",
                   "testId": "view-node-pending",
-                  "version": "1.1.0"
+                  "version": "2.0.0"
                 },
                 "op": "insert",
                 "parent": "$root",
