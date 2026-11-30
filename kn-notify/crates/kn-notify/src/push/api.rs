@@ -179,7 +179,11 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
     // The device's spelling is stored as sent (`push-device.v1`: `en-US` stays `en-US`);
     // `locale::normalize` is for comparison only, when a push picks its template variant.
     if !is_device_locale(&locale) {
-        return Err(invalid("locale", "format", "The locale must be a BCP 47 tag"));
+        return Err(invalid(
+            "locale",
+            "format",
+            "The locale must be a BCP 47 tag",
+        ));
     }
     Ok(Registration {
         platform,
