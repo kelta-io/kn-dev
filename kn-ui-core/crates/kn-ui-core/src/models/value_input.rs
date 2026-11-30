@@ -50,7 +50,12 @@ pub(crate) enum Target<'a> {
 }
 
 pub(crate) fn target(props: &Map<String, Value>) -> Target<'_> {
-    let named = |name: &str| props.get(name).and_then(Value::as_str).filter(|v| !v.is_empty());
+    let named = |name: &str| {
+        props
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+    };
     match (named("state"), named("field")) {
         (Some(state), None) => Target::State(state),
         (None, Some(field)) => Target::Field(field),
@@ -63,7 +68,10 @@ pub(crate) fn target(props: &Map<String, Value>) -> Target<'_> {
 fn accepts(key: &str, field_type: &str) -> bool {
     match key {
         TOGGLE => field_type == "BOOLEAN",
-        SLIDER => matches!(field_type, "INTEGER" | "LONG" | "DOUBLE" | "PERCENT" | "CURRENCY"),
+        SLIDER => matches!(
+            field_type,
+            "INTEGER" | "LONG" | "DOUBLE" | "PERCENT" | "CURRENCY"
+        ),
         TAGS => matches!(field_type, "MULTI_PICKLIST" | "ARRAY"),
         SCAN => field_type == "STRING",
         _ => false,
@@ -71,10 +79,7 @@ fn accepts(key: &str, field_type: &str) -> bool {
 }
 
 fn text_prop(props: &Map<String, Value>, name: &str) -> Option<String> {
-    props
-        .get(name)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    props.get(name).and_then(Value::as_str).map(str::to_owned)
 }
 
 fn invalid(env: &Env<'_>, prop: &str) -> Value {
@@ -122,8 +127,9 @@ fn from_control(key: &str, renderer: &str, control: &Value) -> Value {
                 control.clone()
             };
             match text.as_str().map(str::trim) {
-                Some(text) if !text.is_empty() => Decimal::parse(text)
-                    .map_or(Value::Null, |value| number(&value)),
+                Some(text) if !text.is_empty() => {
+                    Decimal::parse(text).map_or(Value::Null, |value| number(&value))
+                }
                 _ => Value::Null,
             }
         }
@@ -189,7 +195,10 @@ fn base(
     match target(props) {
         Target::Invalid(prop) => invalid(env, prop),
         Target::State(entry) => {
-            let value = controller.state_value(entry).cloned().unwrap_or(Value::Null);
+            let value = controller
+                .state_value(entry)
+                .cloned()
+                .unwrap_or(Value::Null);
             let value = match key {
                 TOGGLE => Value::Bool(value == Value::Bool(true)),
                 TAGS if !value.is_array() => Value::Array(Vec::new()),
@@ -198,12 +207,24 @@ fn base(
             object([
                 ("status", Value::from("ready")),
                 ("mode", Value::from("state")),
-                ("label", Value::from(text_prop(props, "label").unwrap_or_default())),
+                (
+                    "label",
+                    Value::from(text_prop(props, "label").unwrap_or_default()),
+                ),
                 ("value", value),
-                ("required", Value::Bool(props.get("required") == Some(&Value::Bool(true)))),
+                (
+                    "required",
+                    Value::Bool(props.get("required") == Some(&Value::Bool(true))),
+                ),
                 ("error", Value::Null),
-                ("help", props.get("description").cloned().unwrap_or(Value::Null)),
-                ("disabled", Value::Bool(props.get("disabled") == Some(&Value::Bool(true)))),
+                (
+                    "help",
+                    props.get("description").cloned().unwrap_or(Value::Null),
+                ),
+                (
+                    "disabled",
+                    Value::Bool(props.get("disabled") == Some(&Value::Bool(true))),
+                ),
             ])
         }
         Target::Field(name) => {
@@ -308,7 +329,13 @@ pub(crate) fn commit(
 }
 
 /// Whether the node may take an edit now.
-fn editable(controller: &Controller, node: &str, key: &str, props: &Map<String, Value>, env: &Env<'_>) -> bool {
+fn editable(
+    controller: &Controller,
+    node: &str,
+    key: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> bool {
     let model = base(controller, node, key, props, env);
     model["status"] == "ready" && model["disabled"] != Value::Bool(true)
 }
@@ -476,7 +503,10 @@ fn slider_model(
                 (value >= range.min && value <= range.max).then(|| {
                     object([
                         ("value", number(&value)),
-                        ("label", mark.get("label").cloned().unwrap_or(Value::from(""))),
+                        (
+                            "label",
+                            mark.get("label").cloned().unwrap_or(Value::from("")),
+                        ),
                         ("position", position(&range, &value)),
                     ])
                 })
@@ -493,7 +523,11 @@ fn commit_draft(
     props: &Map<String, Value>,
 ) {
     controller.block_cancel(io, node, COMMIT_STEP);
-    let Some(draft) = controller.local(node, "draft").filter(|d| !d.is_null()).cloned() else {
+    let Some(draft) = controller
+        .local(node, "draft")
+        .filter(|d| !d.is_null())
+        .cloned()
+    else {
         return;
     };
     commit(controller, io, env, node, SLIDER, props, draft);
@@ -514,12 +548,16 @@ fn slider_event(
     };
     let shown = {
         let model = base(controller, node, SLIDER, props, env);
-        Decimal::from_json(&slider_now(controller, node, &model)).unwrap_or_else(|| range.min.clone())
+        Decimal::from_json(&slider_now(controller, node, &model))
+            .unwrap_or_else(|| range.min.clone())
     };
     match name {
         // A key moves the draft at once; the entry is written after the pause (R8).
         "key" => {
-            let key = payload.get("key").and_then(Value::as_str).unwrap_or_default();
+            let key = payload
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let rtl = payload.get("rtl") == Some(&Value::Bool(true));
             if let Some(next) = range.key(&shown, key, rtl) {
                 controller.set_local(io, node, "draft", number(&next));
@@ -568,7 +606,11 @@ fn scan_model(
     let manual = props.get("manual") != Some(&Value::Bool(false));
     model["scanner"] = Value::Bool(scanner);
     model["manual"] = Value::Bool(manual);
-    model["scanLabel"] = Value::from(message(env, "kn.scan-input.scan", &[("label", Value::from(label))]));
+    model["scanLabel"] = Value::from(message(
+        env,
+        "kn.scan-input.scan",
+        &[("label", Value::from(label))],
+    ));
     model["scanning"] = Value::Bool(controller.local(node, "scanning") == Some(&Value::Bool(true)));
     model["unavailableText"] = if !scanner && !manual {
         Value::from(message(env, "kn.scan-input.unavailable", &[]))
@@ -578,7 +620,10 @@ fn scan_model(
     if let Some(error) = controller.local(node, "error").filter(|e| e.is_string()) {
         model["error"] = error.clone();
     }
-    model["announce"] = controller.local(node, "announce").cloned().unwrap_or(Value::Null);
+    model["announce"] = controller
+        .local(node, "announce")
+        .cloned()
+        .unwrap_or(Value::Null);
 }
 
 /// A scanned or entered text: trimmed, checked against `pattern`, written in one commit, then
@@ -615,7 +660,11 @@ fn scanned(
         io,
         node,
         "announce",
-        Value::from(message(env, "kn.scan-input.scanned", &[("text", Value::from(text))])),
+        Value::from(message(
+            env,
+            "kn.scan-input.scanned",
+            &[("text", Value::from(text))],
+        )),
     );
     let wired = controller
         .node(node)
@@ -642,7 +691,11 @@ fn scan_event(
             if props.get("manual") == Some(&Value::Bool(false)) {
                 return true;
             }
-            let text = payload.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let text = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
             scanned(controller, io, env, node, props, &text);
         }
         // The scan button: the host's `Scanner` (R1), only where it is offered.
@@ -652,15 +705,24 @@ fn scan_event(
             }
             let formats: Vec<Value> = match props.get("formats").and_then(Value::as_array) {
                 Some(formats) if !formats.is_empty() => formats.clone(),
-                _ => DEFAULT_FORMATS.iter().map(|format| Value::from(*format)).collect(),
+                _ => DEFAULT_FORMATS
+                    .iter()
+                    .map(|format| Value::from(*format))
+                    .collect(),
             };
             let label = text_prop(props, "label").unwrap_or_default();
             let prompt = message(env, "kn.scan-input.scan", &[("label", Value::from(label))]);
             let fields = object([
                 ("formats", Value::Array(formats)),
                 ("prompt", Value::from(prompt)),
-                ("cancelLabel", Value::from(message(env, "kn.scan-input.cancel", &[]))),
-                ("viewfinderText", Value::from(message(env, "kn.scan-input.viewfinder", &[]))),
+                (
+                    "cancelLabel",
+                    Value::from(message(env, "kn.scan-input.cancel", &[])),
+                ),
+                (
+                    "viewfinderText",
+                    Value::from(message(env, "kn.scan-input.viewfinder", &[])),
+                ),
             ]);
             if controller.block_device(io, node, SCAN_STEP, "scanner.scan", fields) {
                 controller.set_local(io, node, "scanning", Value::Bool(true));

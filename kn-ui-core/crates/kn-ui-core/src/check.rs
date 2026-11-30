@@ -375,8 +375,9 @@ fn state_entry_type(entry: &Value) -> Option<&str> {
         [one] if *one == "array" => {
             let schema = &entry["schema"];
             let items = schema.get("items").and_then(|items| items.get("type"));
-            (items == Some(&Value::from("string")) && schema.get("maxItems").is_some_and(Value::is_u64))
-                .then_some("string-array")
+            (items == Some(&Value::from("string"))
+                && schema.get("maxItems").is_some_and(Value::is_u64))
+            .then_some("string-array")
         }
         [one] => one.as_str(),
         _ => None,

@@ -326,14 +326,29 @@ impl Io {
     }
 
     /// A device port's effect (`scanner.scan`, …): `kind`, its id, and `fields`' members.
-    pub(crate) fn device(&mut self, session: u64, kind: &str, fields: Value, pending: PendingKind) -> u64 {
+    pub(crate) fn device(
+        &mut self,
+        session: u64,
+        kind: &str,
+        fields: Value,
+        pending: PendingKind,
+    ) -> u64 {
         let id = self.next_effect();
-        let mut effect = object([("kind", Value::from(kind)), ("id", Value::from(effect_id(id)))]);
+        let mut effect = object([
+            ("kind", Value::from(kind)),
+            ("id", Value::from(effect_id(id))),
+        ]);
         if let (Value::Object(fields), Some(map)) = (fields, effect.as_object_mut()) {
             map.extend(fields);
         }
         self.effects.push(effect);
-        self.pending.insert(id, Pending { session, kind: pending });
+        self.pending.insert(
+            id,
+            Pending {
+                session,
+                kind: pending,
+            },
+        );
         id
     }
 

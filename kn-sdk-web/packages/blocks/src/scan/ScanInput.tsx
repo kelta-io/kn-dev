@@ -14,13 +14,20 @@ type Ready = Extract<RenderModelScanInput, { status: 'ready' }>;
  * commit and runs the node's `scan` event, and announces the result in the polite live region.
  * At compact the scan button comes first, full width; wider, the manual field comes first.
  */
-export function ScanInputNode({ model, dispatch }: ViewComponentProps<RenderModelScanInput>): ReactNode {
+export function ScanInputNode(node: ViewComponentProps<RenderModelScanInput>): ReactNode {
+  const pending = notReady(node.model, 'kn-scan-input');
+  if (pending !== undefined || node.model?.status !== 'ready') return pending ?? null;
+  return <ScanInputReady {...node} model={node.model} />;
+}
+
+function ScanInputReady({
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelScanInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const size = useSizeClass(root);
-  const pending = notReady(model, 'kn-scan-input');
-  if (pending !== undefined || model?.status !== 'ready') return pending ?? null;
-  const ready: Ready = model;
+  const ready = model;
   const compact = size === 'compact';
   const describedBy = [ready.help ? `${id}-help` : null, ready.error ? `${id}-error` : null].filter(Boolean).join(' ');
 

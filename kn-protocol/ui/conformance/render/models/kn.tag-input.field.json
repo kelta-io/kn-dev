@@ -1,0 +1,1346 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "form"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-form",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "fieldControls": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "filter": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "type": "object"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "sections"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.3.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "columns": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "combobox"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.tag-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "displayFields": {
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array"
+          },
+          "field": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "free": {
+            "default": false,
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "maxItems": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "maxLength": 200,
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "value": {
+                  "maxLength": 200,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "placeholder": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string-array"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "switch"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.toggle-input",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "field": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "offLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "onLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "boolean"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.toggle-input and kn.tag-input as fields of a kn.record-form (kn-dev spec p2/45 R5, R6, R9): each is loading until the form has read, then shows the field with its own label and `description` as help; a BOOLEAN null shows off; a MULTI_PICKLIST offers its active options in order and shows an inactive chosen value raw. A change is the form's change (its value, its dirty state), not a state write. A field of a type the input does not take, or outside a form, is `invalid`.",
+  "manifest": {
+    "messages": {
+      "blocks.check.required": "{field} is required.",
+      "blocks.conflict.description": "Someone saved this record after you opened it.",
+      "blocks.conflict.keep": "Keep editing",
+      "blocks.conflict.reload": "Reload",
+      "blocks.conflict.title": "Changed elsewhere",
+      "blocks.form.cancel": "Cancel",
+      "blocks.form.editTitle": "Edit {name}",
+      "blocks.form.loading": "Loading form",
+      "blocks.form.newTitle": "New {collection}",
+      "blocks.form.save": "Save",
+      "blocks.form.saved": "Saved.",
+      "blocks.form.summary": "Fix these to save:",
+      "blocks.record.unknownField": "This field does not exist.",
+      "blocks.reference.search": "Search {collection}",
+      "kn.tag-input.added": "Added {label}",
+      "kn.tag-input.done": "Done",
+      "kn.tag-input.max": "At most {count} values can be chosen.",
+      "kn.tag-input.placeholder": "Add a value",
+      "kn.tag-input.remove": "Remove {label}",
+      "kn.tag-input.removed": "Removed {label}",
+      "kn.value-input.invalid": "This input cannot be shown: it needs one state entry or one form field of a type it takes."
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "form",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "form",
+                        "key": "kn.record-form",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "Loading form",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "items",
+                          "id": "r1",
+                          "routes": {
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {
+                          "sections": [
+                            {
+                              "a11y": {
+                                "label": "Main",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "main",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "collapsed": false,
+                                "columns": 2,
+                                "shows": true,
+                                "title": "Main",
+                                "toggleLabel": "blocks.section.collapse"
+                              },
+                              "props": {
+                                "title": "Main"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "label": "Urgent",
+                                      "role": "switch",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-urgent",
+                                    "key": "kn.toggle-input",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "description": "Pages the on-call.",
+                                      "field": "urgent",
+                                      "label": "Urgent"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-urgent",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "label": "Tags",
+                                      "role": "combobox",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-tags",
+                                    "key": "kn.tag-input",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "tags",
+                                      "label": "Tags"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-tags",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "label": "Wrong type",
+                                      "role": "switch",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-wrong",
+                                    "key": "kn.toggle-input",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "name",
+                                      "label": "Wrong type"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-wrong",
+                                    "version": "1.0.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-main",
+                              "version": "1.1.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-form",
+                        "version": "1.3.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Outside",
+                          "role": "switch",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "outside",
+                        "key": "kn.toggle-input",
+                        "kind": "component",
+                        "model": {
+                          "errorText": "This input cannot be shown: it needs one state entry or one form field of a type it takes.",
+                          "prop": "field",
+                          "status": "invalid"
+                        },
+                        "props": {
+                          "field": "urgent",
+                          "label": "Outside"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-outside",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "bfa16c326440ddb15d87fcd23c71525a019e2a8638d1ffdcb76be4e40a785edb",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "bfa16c326440ddb15d87fcd23c71525a019e2a8638d1ffdcb76be4e40a785edb",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.3.0",
+                      "events": {},
+                      "id": "form",
+                      "kind": "component",
+                      "props": {
+                        "collection": "items",
+                        "id": "r1",
+                        "routes": {
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {
+                        "sections": [
+                          {
+                            "componentVersion": "1.1.0",
+                            "events": {},
+                            "id": "main",
+                            "kind": "component",
+                            "props": {
+                              "title": "Main"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-urgent",
+                                  "kind": "component",
+                                  "props": {
+                                    "description": "Pages the on-call.",
+                                    "field": "urgent",
+                                    "label": "Urgent"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.toggle-input"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-tags",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "tags",
+                                    "label": "Tags"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.tag-input"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-wrong",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name",
+                                    "label": "Wrong type"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.toggle-input"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-form"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "outside",
+                      "kind": "component",
+                      "props": {
+                        "field": "urgent",
+                        "label": "Outside"
+                      },
+                      "slots": {},
+                      "type": "kn.toggle-input"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "BOOLEAN",
+                  "renderer": "checkbox",
+                  "storageType": "boolean"
+                },
+                "id": "BOOLEAN",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "MULTI_PICKLIST",
+                  "renderer": "multi_picklist",
+                  "storageType": "string"
+                },
+                "id": "MULTI_PICKLIST",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "STRING",
+                  "renderer": "text",
+                  "storageType": "string"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the field types answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "maxLength": 40,
+                    "name": "name",
+                    "required": true,
+                    "type": "STRING"
+                  },
+                  {
+                    "name": "urgent",
+                    "type": "BOOLEAN"
+                  },
+                  {
+                    "name": "tags",
+                    "picklist": {
+                      "values": [
+                        {
+                          "label": "Alpha",
+                          "value": "a"
+                        },
+                        {
+                          "label": "Beta",
+                          "value": "b"
+                        },
+                        {
+                          "active": false,
+                          "label": "Gone",
+                          "value": "gone"
+                        }
+                      ]
+                    },
+                    "type": "MULTI_PICKLIST"
+                  }
+                ],
+                "formulaTimeZone": "UTC",
+                "name": "items",
+                "readOnly": false
+              },
+              "id": "items",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/cancel",
+                "value": null
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saveLabel",
+                "value": "Save"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Edit Alpha"
+              },
+              {
+                "id": "f-urgent",
+                "op": "add",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "f-urgent",
+                "op": "add",
+                "path": "/model/error",
+                "value": null
+              },
+              {
+                "id": "f-urgent",
+                "op": "add",
+                "path": "/model/help",
+                "value": "Pages the on-call."
+              },
+              {
+                "id": "f-urgent",
+                "op": "add",
+                "path": "/model/label",
+                "value": "Urgent"
+              },
+              {
+                "id": "f-urgent",
+                "op": "add",
+                "path": "/model/mode",
+                "value": "field"
+              },
+              {
+                "id": "f-urgent",
+                "op": "add",
+                "path": "/model/required",
+                "value": false
+              },
+              {
+                "id": "f-urgent",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-urgent",
+                "op": "add",
+                "path": "/model/value",
+                "value": false
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/announce",
+                "value": null
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/chips",
+                "value": [
+                  {
+                    "known": true,
+                    "label": "Alpha",
+                    "removeLabel": "Remove Alpha",
+                    "value": "a"
+                  },
+                  {
+                    "known": false,
+                    "label": "gone",
+                    "removeLabel": "Remove gone",
+                    "value": "gone"
+                  }
+                ]
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/disabled",
+                "value": false
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/doneLabel",
+                "value": "Done"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/error",
+                "value": null
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/full",
+                "value": false
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/label",
+                "value": "Tags"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/maxItems",
+                "value": 100
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/maxText",
+                "value": null
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/mode",
+                "value": "field"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/options",
+                "value": [
+                  {
+                    "disabled": false,
+                    "label": "Alpha",
+                    "selected": true,
+                    "value": "a"
+                  },
+                  {
+                    "disabled": false,
+                    "label": "Beta",
+                    "selected": false,
+                    "value": "b"
+                  }
+                ]
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/placeholder",
+                "value": "Add a value"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/query",
+                "value": ""
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/required",
+                "value": false
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/search",
+                "value": "idle"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/sheetTitle",
+                "value": "Tags"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/source",
+                "value": "picklist"
+              },
+              {
+                "id": "f-tags",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/value",
+                "value": [
+                  "a",
+                  "gone"
+                ]
+              },
+              {
+                "id": "f-wrong",
+                "op": "add",
+                "path": "/model/errorText",
+                "value": "This input cannot be shown: it needs one state entry or one form field of a type it takes."
+              },
+              {
+                "id": "f-wrong",
+                "op": "add",
+                "path": "/model/prop",
+                "value": "field"
+              },
+              {
+                "id": "f-wrong",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "invalid"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "name": "Alpha",
+                "tags": [
+                  "a",
+                  "gone"
+                ],
+                "urgent": null
+              },
+              "id": "r1",
+              "type": "items"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the record answers: the inputs show its values"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "f-urgent",
+                "op": "replace",
+                "path": "/model/value",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "f-urgent",
+        "payload": {
+          "value": true
+        },
+        "session": "s1"
+      },
+      "note": "the toggle changes the field"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "f-tags",
+                "op": "replace",
+                "path": "/model/announce",
+                "value": "Added Beta"
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/chips/-",
+                "value": {
+                  "known": true,
+                  "label": "Beta",
+                  "removeLabel": "Remove Beta",
+                  "value": "b"
+                }
+              },
+              {
+                "id": "f-tags",
+                "op": "replace",
+                "path": "/model/options/1/selected",
+                "value": true
+              },
+              {
+                "id": "f-tags",
+                "op": "add",
+                "path": "/model/value/-",
+                "value": "b"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "f-tags",
+        "payload": {
+          "value": "b"
+        },
+        "session": "s1"
+      },
+      "note": "add Beta"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "f-tags",
+                "op": "replace",
+                "path": "/model/announce",
+                "value": "Removed gone"
+              },
+              {
+                "id": "f-tags",
+                "op": "replace",
+                "path": "/model/chips",
+                "value": [
+                  {
+                    "known": true,
+                    "label": "Alpha",
+                    "removeLabel": "Remove Alpha",
+                    "value": "a"
+                  },
+                  {
+                    "known": true,
+                    "label": "Beta",
+                    "removeLabel": "Remove Beta",
+                    "value": "b"
+                  }
+                ]
+              },
+              {
+                "id": "f-tags",
+                "op": "replace",
+                "path": "/model/value",
+                "value": [
+                  "a",
+                  "b"
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "remove",
+        "node": "f-tags",
+        "payload": {
+          "value": "gone"
+        },
+        "session": "s1"
+      },
+      "note": "remove the inactive value"
+    }
+  ]
+}

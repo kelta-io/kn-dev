@@ -58,7 +58,9 @@ pub(crate) fn block_model(
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
-        key if value_input::KEYS.contains(&key) => value_input::model(controller, node, key, props, env),
+        key if value_input::KEYS.contains(&key) => {
+            value_input::model(controller, node, key, props, env)
+        }
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
@@ -191,7 +193,9 @@ pub(crate) fn fired(
     match key {
         "kn.tree" => tree_block::fired(controller, io, env, node, step),
         "kn.record-list" => record_list::fired(controller, io, env, node, step),
-        key if value_input::KEYS.contains(&key) => value_input::fired(controller, io, env, node, key, step),
+        key if value_input::KEYS.contains(&key) => {
+            value_input::fired(controller, io, env, node, key, step)
+        }
         _ => {}
     }
 }

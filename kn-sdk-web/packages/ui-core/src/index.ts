@@ -13,8 +13,12 @@ export {
   FileTable,
   type Host,
   pathAllowed,
+  type ScanRequest,
+  type ScanResult,
+  scannerAvailable,
   sendUpload,
   uploadAllowed,
+  webScan,
 } from './host/index.ts';
 export { type CoreLocale, type FormatSpec, formatSpec, intlLocale, pluralOf } from './locale.ts';
 export { CoreRuntime, type CoreRuntimeOptions, type OpenOptions, type OpenTarget } from './runtime.ts';

@@ -1,6 +1,7 @@
 # 2.45 — Input and composite controls: toggle, slider, tags, signature, image, map, scan, wizard, split view, dashboard
 
-> **Status:** ⚪ Draft (2026-11-27); §5 waits for Craig.
+> **Status:** ⚪ Draft (2026-11-27); §5 answered 2026-11-30. Building: the value inputs and the web
+> `Scanner` (R1 web, R5–R11, R29–R31) are built, §9.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-files (read only), acceptance ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W4) ·
 > **Implementer session:** —
@@ -77,7 +78,7 @@ no logic module names a browser API.
 |---|---|
 | R5 | **Where the value goes.** Each input has exactly one of: <ul><li>`state`: a view state entry (`x-kn-state`, p2/44 R4): `boolean` for the toggle, `integer` for the slider, `string-array` for tags;</li><li>`field`: a field of the enclosing `kn.record-form`'s collection, of a type the input accepts (toggle: `BOOLEAN`; slider: `INTEGER`, `LONG`, `DOUBLE`, `PERCENT`, `CURRENCY`; tags: `MULTI_PICKLIST`, `ARRAY` of strings). Inside a form it is a field control: field security, client rules, `required` and the save's errors apply as for `kn.record-control` (p2/34).</li></ul> Both or neither, a `field` outside a form, or a wrong type is `VIEW_PROP_INVALID` at the prop (the field case once the collection resolves). Common props: `label` (text or `$message`, required), `description`, `disabled` (binding). |
 | R6 | **`kn.toggle-input`** 1.0.0: `onLabel` and `offLabel` (optional text shown beside the switch). With a nullable entry or field, null shows as off and the first change writes `true`. **Accessibility:** WAI-ARIA switch: a `button` with `role="switch"` and `aria-checked`, Space and Enter toggle, named by `label`. Size classes: the same everywhere; at compact the label sits on the leading side, the switch trailing. Test ids: `kn-toggle-input` (with `data-checked`). Renderers: **apple** `Toggle`; **android** Material 3 `Switch` in a `ListItem`. |
-| R7 | **`kn.slider-input`** 1.0.0: `min`, `max` (required numbers), `step` (default 1), `marks` (optional, up to 11 `{value, label}`), `format` (p2/43 R33), `showInput` (default `true`: a number field beside the slider). With `state`, `min`, `max` and `step` must be integers (state has no `number`, p2/29). **The model** is a pure function, `sliderValue(raw, min, max, step) → value`, exact in decimal (p2/43 `decimal.ts`): clamped to the range and snapped to the nearest step from `min`, half up. |
+| R7 | **`kn.slider-input`** 1.0.0: `min`, `max` (required numbers), `step` (default 1), `marks` (optional, up to 11 `{value, label}`), `format` (p2/43 R33), `showInput` (default `true`: a number field beside the slider). With `state`, `min`, `max` and `step` must be integers (state has no `number`, p2/29). **The model** is a pure function, `sliderValue(raw, min, max, step) → value`, exact in decimal (p2/43 `decimal.ts`): clamped to the range and snapped to the nearest step from `min`, half up. Built in the UI core (p2/46: every model is the core's): kn-ui-core `models/slider.rs` over its exact decimals, the keys' draft and the 300 ms pause in `models/value_input.rs`. |
 | R8 | Slider **accessibility:** WAI-ARIA slider: `role="slider"`, `aria-valuemin`, `aria-valuemax`, `aria-valuenow`, `aria-valuetext` from `format`, named by `label`. Right and Up add a step, Left and Down remove one (mirrored in RTL), Page Up and Page Down move a tenth of the range, Home and End go to the ends. A drag writes the state once, on release, not on every move; the keyboard writes on each key after a 300 ms pause. Size classes: at compact `showInput` moves under the slider and the touch target is at least 44 points. Test ids: `kn-slider-input`, `kn-slider-input-thumb`, `kn-slider-input-number`. Renderers: **apple** `Slider` with `step`; **android** Material 3 `Slider` with `steps`. |
 | R9 | **`kn.tag-input`** 1.0.0: options come from exactly one of <ul><li>`options` (1–200 `{value, label}`);</li><li>the field's picklist (with `field` on a `MULTI_PICKLIST`, active options in order);</li><li>`collection` with `displayFields` (record ids, searched as `kn.record-input` searches, p6/06 C17);</li><li>`free: true` (any text, 1–100 characters after trimming, only with `state` or an `ARRAY` field).</li></ul> `maxItems` (default the entry's or field's limit, at most 100), `placeholder`. Values keep the order chosen; a duplicate is not added. |
 | R10 | Tag **accessibility:** a WAI-ARIA combobox with a listbox popup marked `aria-multiselectable="true"`; chosen options show `aria-selected`. The chosen values are a list of chips before the input, each with a remove button named "Remove <label>" (`kn.tag-input.remove`). Backspace in an empty input focuses the last chip; Delete or Backspace on a chip removes it; reaching `maxItems` says so in text (`kn.tag-input.max`). Removal and addition are announced in a polite live region. A value the options no longer hold (an inactive option, an unreadable record) shows its raw value and stays until removed. |
@@ -228,7 +229,7 @@ Design calls taken here, not questions:
 | R5 | `view-corpus.v1.json` cases `input-state-and-field`, `input-field-outside-form`, `toggle-field-wrong-type`, `slider-state-non-integer` | kn-core + kn-sdk-web unit |
 | R5, R6 | `acceptance/ui-runtime/tests/controls-input.spec.ts › a toggle writes a boolean entry and a list bound to it narrows` | Kelta Next suite |
 | R5, R6 | `controls-input.spec.ts › a toggle in a record form saves its field` | Kelta Next suite |
-| R7 | `blocks/src/slider/model.test.ts` against `conformance/slider/*.json` (clamp, snap, decimals) | kn-sdk-web unit |
+| R7 | kn-ui-core `models::slider::tests::slider_value_vectors` against `conformance/slider/value.json` (clamp, snap, decimals); render fixture `kn.slider-input.json` (keys, the pause, a drag, the number field) | kn-ui-core unit |
 | R8 | `controls-input.spec.ts › slider keys move by step and page and write the entry` | Kelta Next suite |
 | R9, R10 | `controls-input.spec.ts › tag input over a multi-picklist field adds chips, removes with Backspace and saves` | Kelta Next suite |
 | R10, R11 | `blocks/src/tags/TagInput.test.tsx › maxItems says so; an inactive value shows raw; compact opens a sheet` | kn-sdk-web unit |
@@ -313,3 +314,34 @@ signature flow calls kn-files' routes as an ordinary client. The `Files` port's 
 - `.claude/docs/stacks.md`: the signature cases need the Phase 6 overlays.
 
 **Phase index**: `specs/p2/README.md` slice table, row 45.
+
+## 9. What the build changed: the value inputs (R1 web, R5–R11, R29–R31)
+
+- **Models in the core.** Each input's model, its writes and its checks are kn-ui-core's
+  (`models/value_input.rs`, `slider.rs`, `tag_input.rs`); the web renderers only draw the model and
+  send events. R7's `sliderValue` is a Rust test over `conformance/slider/value.json`, not
+  `blocks/src/slider/model.test.ts`. Render fixtures: `conformance/render/models/kn.{toggle,slider,tag,scan}-input*.json`.
+- **A wrong `state`/`field` is a model status.** Both, neither, a field outside a `kn.record-form`
+  or of a type the input does not take: the server refuses the view (`VIEW_PROP_INVALID` at the
+  prop, view corpus); if one arrives anyway the core's model is `{status: "invalid", prop,
+  errorText}` with `kn.value-input.invalid`, not a node error. In core-views the type check is by
+  formula type (`Catalog::field_type`, coarse: corpus case `toggle-field-wrong-type` is
+  server-only); the core checks the exact field type.
+- **Field mode** reuses `kn.record-control`'s form plumbing: the four keys are field controls of the
+  form like it (its label, `description` as help, required, read-only and hidden). A change is the
+  form's change, not a state write.
+- **`string-array`** joins `x-kn-state` (an array of strings with `maxItems`); the tags' limit is the
+  least of the prop, the entry's `maxItems` and 100.
+- **Event names.** The renderers send `change`, `key {key, rtl}`, `drag {value}`, `release`
+  (slider), `search`, `toggle`, `add`, `remove` (tags), `submit {text}` and `scanStart` (scan), so
+  none collides with the definition's `scan` event.
+- **The toggle has no fixed copy:** `onLabel`/`offLabel` are the author's.
+- **Tags over a picklist** take its active options in order; a dependent picklist's controlling
+  field is not followed.
+- **`pattern`** is checked with the field validation's matcher (Rust `regex`); a pattern only the
+  server's fuller dialect compiles is treated as matching.
+- **The `scanner.scan` effect** carries the dialog's copy from the core (`cancelLabel`,
+  `viewfinderText` besides `formats` and `prompt`) and is answered `{value: {format, text}}` or
+  `{value: null}`. The web's `Scanner` is `@kn/ui-core`'s `host/scanner.ts` (`webScan`,
+  `scannerAvailable`); the shell offers `scanner` only where `BarcodeDetector` and
+  `getUserMedia` exist.

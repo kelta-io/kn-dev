@@ -5,17 +5,27 @@ import { useSizeClass } from '../layout/useSizeClass.tsx';
 import { notReady } from '../value-input/shared.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
+type Ready = Extract<RenderModelToggleInput, { status: 'ready' }>;
+
 /**
  * `kn.toggle-input` (kn-dev spec p2/45 R5, R6): a WAI-ARIA switch over the core's model. Space and
  * Enter toggle (Radix Switch); each change is `change {value}`, which the core writes to the state
  * entry or, inside a record form, to the field. At compact the label leads and the switch trails.
  */
-export function ToggleInputNode({ props, model, dispatch }: ViewComponentProps<RenderModelToggleInput>): ReactNode {
+export function ToggleInputNode(node: ViewComponentProps<RenderModelToggleInput>): ReactNode {
+  const pending = notReady(node.model, 'kn-toggle-input');
+  if (pending !== undefined || node.model?.status !== 'ready') return pending ?? null;
+  return <ToggleInputReady {...node} model={node.model} />;
+}
+
+function ToggleInputReady({
+  props,
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelToggleInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const size = useSizeClass(root);
-  const pending = notReady(model, 'kn-toggle-input');
-  if (pending !== undefined || model?.status !== 'ready') return pending ?? null;
   const on = model.value;
   const stateText = (on ? props.onLabel : props.offLabel) as string | undefined;
   const describedBy = [model.help ? `${id}-help` : null, model.error ? `${id}-error` : null].filter(Boolean).join(' ');

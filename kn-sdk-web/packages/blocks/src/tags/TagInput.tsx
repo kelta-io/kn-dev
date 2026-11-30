@@ -15,7 +15,16 @@ type Ready = Extract<RenderModelTagInput, { status: 'ready' }>;
  * Every edit is an event (`search`, `toggle`, `add`, `remove`); the core decides what is offered
  * and what is written, and announces it in the polite live region.
  */
-export function TagInputNode({ model, dispatch }: ViewComponentProps<RenderModelTagInput>): ReactNode {
+export function TagInputNode(node: ViewComponentProps<RenderModelTagInput>): ReactNode {
+  const pending = notReady(node.model, 'kn-tag-input');
+  if (pending !== undefined || node.model?.status !== 'ready') return pending ?? null;
+  return <TagInputReady {...node} model={node.model} />;
+}
+
+function TagInputReady({
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelTagInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -23,9 +32,7 @@ export function TagInputNode({ model, dispatch }: ViewComponentProps<RenderModel
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const size = useSizeClass(root);
-  const pending = notReady(model, 'kn-tag-input');
-  if (pending !== undefined || model?.status !== 'ready') return pending ?? null;
-  const ready: Ready = model;
+  const ready = model;
   const compact = size === 'compact';
   const listbox = `${id}-listbox`;
   const optionId = (index: number) => `${id}-option-${index}`;

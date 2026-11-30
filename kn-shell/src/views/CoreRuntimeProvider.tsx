@@ -8,7 +8,16 @@ import { CoreRuntimeContext } from '@kn/blocks/view-runtime';
 import blocksCompiled from '@kn/blocks/view-runtime/compiled.json' with { type: 'json' };
 import { useApi } from '@kn/sdk/react';
 import { Button, Dialog, type ToastTone, toast } from '@kn/ui';
-import { type AnswerResult, CoreRuntime, type FilesSaveEffect, type Host, intlLocale, loadUiCore } from '@kn/ui-core';
+import {
+  type AnswerResult,
+  CoreRuntime,
+  type FilesSaveEffect,
+  type Host,
+  intlLocale,
+  loadUiCore,
+  scannerAvailable,
+  webScan,
+} from '@kn/ui-core';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { bridgeCoreRealtime } from '../realtime/coreBridge.ts';
 import { useRealtimeRegistry, useViewWatch } from '../realtime/provider.tsx';
@@ -175,6 +184,8 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
           setAsked({ prompt: prompt as Prompt, answer: resolve });
         }),
       realtimeSend: (frame) => realtime.send(frame),
+      // The camera dialog, where the browser can read codes (kn-dev spec p2/45 R1).
+      scan: webScan,
       // The client's own `401` handling already ends the session.
       signedOut: () => {},
       pickFiles: (accept, multiple, signal) => {
@@ -231,7 +242,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             locale,
             weekStart: weekStart(settings['calendar.week-start']),
             renderer: 'web',
-            capabilities: [],
+            capabilities: scannerAvailable() ? ['scanner'] : [],
             slug: workspace.slug,
             safeMode,
           },

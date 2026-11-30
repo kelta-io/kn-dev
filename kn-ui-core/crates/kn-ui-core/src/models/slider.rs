@@ -97,7 +97,12 @@ pub(crate) fn number(value: &Decimal) -> Value {
 #[cfg(test)]
 /// `sliderValue(raw, min, max, step)` over JSON values; `None` when the range or `raw` is not
 /// numeric.
-pub(crate) fn slider_value(raw: &Value, min: &Value, max: &Value, step: Option<&Value>) -> Option<Value> {
+pub(crate) fn slider_value(
+    raw: &Value,
+    min: &Value,
+    max: &Value,
+    step: Option<&Value>,
+) -> Option<Value> {
     let range = Range::of(min, max, step)?;
     Some(number(&range.value(&Decimal::from_json(raw)?)))
 }
@@ -114,7 +119,12 @@ mod tests {
     fn slider_value_vectors() {
         for case in vectors("slider/value.json") {
             let got = slider_value(&case["raw"], &case["min"], &case["max"], case.get("step"));
-            assert_eq!(got.unwrap_or(Value::Null), case["expected"], "{}", case["name"]);
+            assert_eq!(
+                got.unwrap_or(Value::Null),
+                case["expected"],
+                "{}",
+                case["name"]
+            );
         }
     }
 
@@ -135,6 +145,9 @@ mod tests {
         assert!(range.key(&Decimal::zero(), "Tab", false).is_none());
         let fine = Range::of(&json!(0), &json!(1), Some(&json!(0.25))).unwrap();
         // A tenth (0.1) is less than a step: Page moves one step.
-        assert_eq!(number(&fine.key(&Decimal::zero(), "PageUp", false).unwrap()), json!(0.25));
+        assert_eq!(
+            number(&fine.key(&Decimal::zero(), "PageUp", false).unwrap()),
+            json!(0.25)
+        );
     }
 }

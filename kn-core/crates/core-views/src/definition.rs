@@ -997,7 +997,12 @@ const VALUE_INPUTS: [&str; 4] = ["kn.toggle-input", "kn.slider-input", "kn.tag-i
 /// takes; a slider over state has integer `min`, `max` and `step`. Each is `VIEW_PROP_INVALID` at
 /// the prop. The client's `componentRuleProblems` reports the same, but the field's type.
 fn value_input_rules(key: &str, props: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
-    let named = |name: &str| props.get(name).and_then(Value::as_str).filter(|value| !value.is_empty());
+    let named = |name: &str| {
+        props
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
     match (named("state"), named("field")) {
         (Some(_), Some(_)) => walk.report.error(
             "VIEW_PROP_INVALID",

@@ -6,6 +6,9 @@
  * `mailto` or `tel`. Credentials are the host's (R43): no effect carries one.
  */
 import type { AnswerResult, CoreEffect, HttpEffect } from '../types.ts';
+import type { ScanRequest, ScanResult } from './scanner.ts';
+
+export { type ScanRequest, type ScanResult, scannerAvailable, webScan } from './scanner.ts';
 
 /** What a web host provides. Every member is the host's own implementation. */
 export interface Host {
@@ -47,6 +50,12 @@ export interface Host {
    * for the record as read. The web's detail opens its actions in the block, so the web omits it.
    */
   recordAction?(session: string, node: string, key: string, record: Readonly<Record<string, unknown>>): void;
+  /**
+   * The `Scanner` port (kn-dev spec p2/45 R1): reads one code, `null` on a cancel. Offer
+   * `scanner` in the context's capabilities only with it (the web's: `webScan`, where
+   * `scannerAvailable()`).
+   */
+  scan?(request: ScanRequest, signal: AbortSignal): Promise<ScanResult | null>;
 }
 
 /** A `files.save` effect (p4/16 G9). */
@@ -218,8 +227,8 @@ export interface Pending {
 /**
  * Carries out one effect that is not the driver's own (`timer` and `cancel` are). Answers a
  * `Pending` for an effect that answers, `null` otherwise; an effect it does not know is dropped
- * (`files.capture`, `files.share` and the device ports are never offered on the web, so the core
- * never asks for them).
+ * (`files.capture`, `files.share` and the device ports other than `scanner` are never offered on
+ * the web, so the core never asks for them).
  */
 export function execute(
   host: Host,
@@ -276,6 +285,26 @@ export function execute(
       const run = effect as { session: string; node: string; key: string; record: Readonly<Record<string, unknown>> };
       host.recordAction?.(run.session, run.node, run.key, run.record);
       return null;
+    }
+    case 'scanner.scan': {
+      const scan = effect as unknown as ScanRequest & { readonly id: string };
+      const cancelled = (): AnswerResult => ({ value: null }) as AnswerResult;
+      const answer =
+        host.scan === undefined
+          ? Promise.resolve(cancelled())
+          : host
+              .scan(
+                {
+                  formats: scan.formats ?? [],
+                  prompt: scan.prompt ?? '',
+                  cancelLabel: scan.cancelLabel ?? '',
+                  viewfinderText: scan.viewfinderText ?? '',
+                },
+                signal,
+              )
+              .then((value): AnswerResult => ({ value }) as AnswerResult)
+              .catch(cancelled);
+      return { id: scan.id, answer };
     }
     case 'confirm': {
       const confirm = effect as { readonly id: string; readonly prompt: unknown };

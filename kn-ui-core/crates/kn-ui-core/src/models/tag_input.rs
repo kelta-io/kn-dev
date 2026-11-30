@@ -44,7 +44,10 @@ impl Source {
 }
 
 fn collection(props: &Map<String, Value>) -> Option<&str> {
-    props.get("collection").and_then(Value::as_str).filter(|name| !name.is_empty())
+    props
+        .get("collection")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
 }
 
 fn source(controller: &Controller, node: &str, props: &Map<String, Value>) -> Source {
@@ -98,13 +101,25 @@ fn chosen(value: &Value) -> Vec<String> {
 }
 
 /// Every option the source holds now, `(value, label)`, in order.
-fn all_options(controller: &Controller, node: &str, props: &Map<String, Value>) -> Vec<(String, String)> {
+fn all_options(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+) -> Vec<(String, String)> {
     let pair = |option: &Value| {
         let value = str_of(option, "value")?;
-        Some((value.to_owned(), str_of(option, "label").unwrap_or(value).to_owned()))
+        Some((
+            value.to_owned(),
+            str_of(option, "label").unwrap_or(value).to_owned(),
+        ))
     };
     match source(controller, node, props) {
-        Source::Options => props["options"].as_array().into_iter().flatten().filter_map(pair).collect(),
+        Source::Options => props["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(pair)
+            .collect(),
         Source::Picklist => {
             let Target::Field(name) = target(props) else {
                 return Vec::new();
@@ -133,8 +148,16 @@ fn all_options(controller: &Controller, node: &str, props: &Map<String, Value>) 
 }
 
 /// The label a chosen value shows: its option's, a record's learned label, else the raw value.
-fn label_of(controller: &Controller, node: &str, props: &Map<String, Value>, value: &str) -> (String, bool) {
-    if let Some((_, label)) = all_options(controller, node, props).into_iter().find(|(v, _)| v == value) {
+fn label_of(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    value: &str,
+) -> (String, bool) {
+    if let Some((_, label)) = all_options(controller, node, props)
+        .into_iter()
+        .find(|(v, _)| v == value)
+    {
         return (label, true);
     }
     if let Some(label) = controller
@@ -160,7 +183,11 @@ fn max_items(controller: &Controller, props: &Map<String, Value>) -> u64 {
             .and_then(Value::as_u64),
         _ => None,
     };
-    own.into_iter().chain(entry).chain([MAX_ITEMS]).min().unwrap_or(MAX_ITEMS)
+    own.into_iter()
+        .chain(entry)
+        .chain([MAX_ITEMS])
+        .min()
+        .unwrap_or(MAX_ITEMS)
 }
 
 pub(crate) fn model(
@@ -191,7 +218,11 @@ pub(crate) fn model(
                     ("known", Value::Bool(known)),
                     (
                         "removeLabel",
-                        Value::from(message(env, "kn.tag-input.remove", &[("label", Value::from(label))])),
+                        Value::from(message(
+                            env,
+                            "kn.tag-input.remove",
+                            &[("label", Value::from(label))],
+                        )),
                     ),
                 ])
             })
@@ -200,7 +231,11 @@ pub(crate) fn model(
     let needle = query.trim().to_lowercase();
     let options: Vec<Value> = all_options(controller, node, props)
         .into_iter()
-        .filter(|(_, label)| source == Source::Collection || needle.is_empty() || label.to_lowercase().contains(&needle))
+        .filter(|(_, label)| {
+            source == Source::Collection
+                || needle.is_empty()
+                || label.to_lowercase().contains(&needle)
+        })
         .map(|(value, label)| {
             let selected = values.contains(&value);
             object([
@@ -221,7 +256,11 @@ pub(crate) fn model(
     model["maxItems"] = Value::from(limit);
     model["full"] = Value::Bool(full);
     model["maxText"] = if full {
-        Value::from(message(env, "kn.tag-input.max", &[("count", Value::from(limit))]))
+        Value::from(message(
+            env,
+            "kn.tag-input.max",
+            &[("count", Value::from(limit))],
+        ))
     } else {
         Value::Null
     };
@@ -229,13 +268,22 @@ pub(crate) fn model(
         .get("placeholder")
         .cloned()
         .unwrap_or_else(|| Value::from(message(env, "kn.tag-input.placeholder", &[])));
-    model["announce"] = controller.local(node, "announce").cloned().unwrap_or(Value::Null);
+    model["announce"] = controller
+        .local(node, "announce")
+        .cloned()
+        .unwrap_or(Value::Null);
     model["sheetTitle"] = model["label"].clone();
     model["doneLabel"] = Value::from(message(env, "kn.tag-input.done", &[]));
 }
 
 /// The labels of the records chosen when the node shows (R10: an unreadable one stays raw).
-pub(crate) fn start(controller: &mut Controller, io: &mut Io, node: &str, props: &Map<String, Value>, value: &Value) {
+pub(crate) fn start(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    props: &Map<String, Value>,
+    value: &Value,
+) {
     let (Some(collection), ids) = (collection(props), chosen(value)) else {
         return;
     };
@@ -247,7 +295,12 @@ pub(crate) fn start(controller: &mut Controller, io: &mut Io, node: &str, props:
         ("filter[id][in]".to_owned(), ids.join(",")),
         ("page[size]".to_owned(), ids.len().to_string()),
     ];
-    let _ = controller.block_http(io, node, "labels", Request::get(path, query, REQUEST_TIMEOUT_MS));
+    let _ = controller.block_http(
+        io,
+        node,
+        "labels",
+        Request::get(path, query, REQUEST_TIMEOUT_MS),
+    );
 }
 
 fn learn(controller: &mut Controller, io: &mut Io, node: &str, records: &[(String, String)]) {
@@ -262,7 +315,13 @@ fn learn(controller: &mut Controller, io: &mut Io, node: &str, records: &[(Strin
     controller.set_local(io, node, "labels", Value::Object(labels));
 }
 
-pub(crate) fn answered(controller: &mut Controller, io: &mut Io, node: &str, step: &str, reply: &Reply) {
+pub(crate) fn answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
     let fields = display_fields(&props);
     let records: Option<Vec<(String, String)>> = reply.ok_body().map(|document| {
@@ -294,13 +353,21 @@ pub(crate) fn answered(controller: &mut Controller, io: &mut Io, node: &str, ste
                             Value::Array(
                                 records
                                     .into_iter()
-                                    .map(|(value, label)| object([("value", Value::from(value)), ("label", Value::from(label))]))
+                                    .map(|(value, label)| {
+                                        object([
+                                            ("value", Value::from(value)),
+                                            ("label", Value::from(label)),
+                                        ])
+                                    })
                                     .collect(),
                             ),
                         ),
                     ])
                 }
-                None => object([("status", Value::from("error")), ("options", Value::Array(Vec::new()))]),
+                None => object([
+                    ("status", Value::from("error")),
+                    ("options", Value::Array(Vec::new())),
+                ]),
             };
             controller.set_local(io, node, "search", search);
         }
@@ -308,7 +375,13 @@ pub(crate) fn answered(controller: &mut Controller, io: &mut Io, node: &str, ste
     }
 }
 
-fn search(controller: &mut Controller, io: &mut Io, node: &str, props: &Map<String, Value>, text: &str) {
+fn search(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    props: &Map<String, Value>,
+    text: &str,
+) {
     controller.set_local(io, node, "query", Value::from(text));
     let Some(collection) = collection(props) else {
         return;
@@ -320,15 +393,26 @@ fn search(controller: &mut Controller, io: &mut Io, node: &str, props: &Map<Stri
     }
     query.push(("page[size]".to_owned(), OPTIONS.to_string()));
     let path = format!("/api/{}", encode_component(collection));
-    let mut kept = controller.local(node, "search").cloned().unwrap_or_else(|| object([]));
+    let mut kept = controller
+        .local(node, "search")
+        .cloned()
+        .unwrap_or_else(|| object([]));
     kept["status"] = Value::from("loading");
     controller.set_local(io, node, "search", kept);
-    if !controller.block_http(io, node, "search", Request::get(path, query, REQUEST_TIMEOUT_MS)) {
+    if !controller.block_http(
+        io,
+        node,
+        "search",
+        Request::get(path, query, REQUEST_TIMEOUT_MS),
+    ) {
         controller.set_local(
             io,
             node,
             "search",
-            object([("status", Value::from("error")), ("options", Value::Array(Vec::new()))]),
+            object([
+                ("status", Value::from("error")),
+                ("options", Value::Array(Vec::new())),
+            ]),
         );
     }
 }
@@ -350,10 +434,17 @@ pub(crate) fn event(
             chosen(&model["value"])
         }
     };
-    let value = payload.get("value").and_then(Value::as_str).unwrap_or_default();
+    let value = payload
+        .get("value")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let adding = match name {
         "search" => {
-            let text = payload.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let text = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
             search(controller, io, node, props, &text);
             return true;
         }
@@ -371,7 +462,10 @@ pub(crate) fn event(
                 return true;
             }
             trimmed.to_owned()
-        } else if all_options(controller, node, props).iter().any(|(v, _)| v == value) {
+        } else if all_options(controller, node, props)
+            .iter()
+            .any(|(v, _)| v == value)
+        {
             value.to_owned()
         } else {
             return true;

@@ -16,15 +16,22 @@ type Ready = Extract<RenderModelSliderInput, { status: 'ready' }>;
  * 300 ms pause. A drag sends `drag {value}` with the pointer's raw value and `release` once; the
  * number field sends `change {value}` on Enter or blur. The core snaps every value to the step.
  */
-export function SliderInputNode({ model, dispatch }: ViewComponentProps<RenderModelSliderInput>): ReactNode {
+export function SliderInputNode(node: ViewComponentProps<RenderModelSliderInput>): ReactNode {
+  const pending = notReady(node.model, 'kn-slider-input');
+  if (pending !== undefined || node.model?.status !== 'ready') return pending ?? null;
+  return <SliderInputReady {...node} model={node.model} />;
+}
+
+function SliderInputReady({
+  model,
+  dispatch,
+}: ViewComponentProps<RenderModelSliderInput> & { readonly model: Ready }): ReactNode {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const size = useSizeClass(root);
-  const pending = notReady(model, 'kn-slider-input');
-  if (pending !== undefined || model?.status !== 'ready') return pending ?? null;
-  const ready: Ready = model;
+  const ready = model;
   const compact = size === 'compact';
   const percent = `${ready.position * 100}%`;
 
