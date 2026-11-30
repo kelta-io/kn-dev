@@ -190,12 +190,7 @@ export function SignatureInputNode({
                 {model.name ?? ''}
               </span>
             ) : (
-              <svg
-                aria-hidden
-                viewBox="0 0 1 1"
-                preserveAspectRatio="none"
-                className="absolute inset-0 h-full w-full"
-              >
+              <svg aria-hidden viewBox="0 0 1 1" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
                 {[...strokes, ...(drawing === null ? [] : [drawing])].map((stroke, index) =>
                   stroke.length === 1 ? (
                     <circle

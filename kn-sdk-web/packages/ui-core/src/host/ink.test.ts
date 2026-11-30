@@ -90,10 +90,14 @@ describe('the Ink port', () => {
 
   it('draws typed text centred, shrunk to fit the width', () => {
     const context = recorder();
-    drawInk(context, { width: 300, height: 100, scale: 2, background: '#ffffff', text: 'x'.repeat(100) }, {
-      width: 600,
-      height: 200,
-    });
+    drawInk(
+      context,
+      { width: 300, height: 100, scale: 2, background: '#ffffff', text: 'x'.repeat(100) },
+      {
+        width: 600,
+        height: 200,
+      },
+    );
     expect(context.calls).toContainEqual(['fillText', 'x'.repeat(100), 300, 100]);
     expect(context.textAlign).toBe('center');
     expect(context.font).toMatch(/system-ui/);
