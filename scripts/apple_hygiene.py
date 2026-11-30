@@ -92,7 +92,7 @@ def deployment_problems(base: Path) -> List[str]:
     if package.exists():
         text = package.read_text()
         for platform, version in re.findall(r'\.(iOS|macOS|watchOS|visionOS|tvOS)\("([0-9.]+)"\)', text):
-            if platform in ('iOS', 'macOS') and version != MINIMUM_OS:
+            if platform in ('iOS', 'macOS', 'watchOS') and version != MINIMUM_OS:
                 problems.append(f'R3: Package.swift sets {platform} {version}; the minimum is {MINIMUM_OS}')
         if '.iOS("' not in text or '.macOS("' not in text:
             problems.append('R3: Package.swift names no iOS or macOS minimum')
@@ -100,7 +100,7 @@ def deployment_problems(base: Path) -> List[str]:
         if not (path.suffix == '.xcconfig' or path.name == 'project.pbxproj'):
             continue
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            match = re.match(r'^\s*"?(IPHONEOS|MACOSX)_DEPLOYMENT_TARGET(\[[^\]]*\])?"?\s*=\s*"?([0-9.]+)', line)
+            match = re.match(r'^\s*"?(IPHONEOS|MACOSX|WATCHOS)_DEPLOYMENT_TARGET(\[[^\]]*\])?"?\s*=\s*"?([0-9.]+)', line)
             if match and match.group(3) != MINIMUM_OS:
                 problems.append(f'R3: {path.relative_to(base)}:{number} sets {match.group(1)}_DEPLOYMENT_TARGET {match.group(3)}; the minimum is {MINIMUM_OS}')
     return problems

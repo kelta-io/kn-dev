@@ -1,6 +1,6 @@
 # P8.03 — Native sign-in: the native public client, DPoP-bound refresh, device sessions and the watch hand-over
 
-> **Status:** 🟡 PR 1 (server and web: kn-identity, kn-protocol, kn-shell, the acceptance suites) built 2026-11-28; PR 2 (the Apple app: KeltaKit `Auth/`, `KeltaKitTesting`, the menu actions, the hygiene rules, the XCUITest flows) built 2026-11-28; PR 3 (the watch) waits on p8/02 PR 4. §5 answered by Craig (2026-11-28), each as recommended. Security slice (rule 10): every PR waits for
+> **Status:** 🟡 PR 1 (server and web: kn-identity, kn-protocol, kn-shell, the acceptance suites) built 2026-11-28; PR 2 (the Apple app: KeltaKit `Auth/`, `KeltaKitTesting`, the menu actions, the hygiene rules, the XCUITest flows) built 2026-11-28; PR 3 (the watch, §2.H) built 2026-11-29 with p8/02 PR 4, awaiting Craig's review; what it moved is under §9. §5 answered by Craig (2026-11-28), each as recommended. Security slice (rule 10): every PR waits for
 > Craig, and the spec gets the reviewer bot.
 > **Repos:** kn-dev (`kn-identity/`, `kn-protocol/`, `kn-apple/`, `kn-shell/`, `acceptance/`,
 > `scripts/`) · **Extractor session:** the session that adds this file · **Implementer session:**
@@ -287,7 +287,7 @@ the web (C7); a Secure Enclave key per workspace (R30); no shared keychain group
 | R40 | `WorkspaceAuthTests › every issuer call has a 10 s deadline` | unit |
 | R41 | `apple_hygiene.py › KN_UI_TEST_AUTH outside #if DEBUG fails`; the whole of `KeltaKitTests` and `KeltaUITests` run on these doubles | unit; CI |
 | R42–R44 | `WorkspaceAuthTests › two workspaces keep separate records and keys`, `› signing out of one leaves the other`, `› two windows share one refresh`, `› a moved issuer wipes before sending a token` | unit |
-| R45–R47 | `WatchAuthTests › the watch makes its own key and never receives a refresh token over Watch Connectivity` (a fake session that records every message), `› approval needs device owner authentication`, `› the sheet has no code field`; XCUITest `WatchSmokeTests › sign in through the phone` (paired simulators); `device-grant.spec.ts` covers the server | unit; XCUITest; black-box |
+| R45–R47 | `WatchAuthTests.noTokenCrossesTheLinkAndTheWatchKeyIsItsOwn` (`RecordingWatchLink` records every dictionary; none holds a token or code the fixture issuer minted), `.approveNeedsTheDeviceOwnerAndDenyDoesNot`, `.pendingPollsUntilApprovedAndRedeemsOnce`, `.slowDownAddsFiveSecondsToTheInterval`, `.aDeniedCodeStopsWithTheDeniedKey`, `.anUndecidedCodeStopsAtItsExpiry`, `.theWatchRefusesAListedIssuerItDidNotDiscover`, `.theLinkCarriesOneVersionedKeyAndRejectsOthers`; `WatchApprovalSheetTests.theSheetShowsTheCodeAndHasNoCodeField`; XCUITest `WatchSmokeTests.testSignInThroughThePhoneShowsTheHome`, `.testSignOutReturnsToTheList` (the fixture mode's paired link and auto-approval stand in for a paired phone simulator); `device-grant.spec.ts` covers the server | unit; XCUITest; black-box |
 | R48–R50 | `kn-shell/src/account/deviceSessions.test.tsx › lists, signs out a row, signs out everywhere else`, `› current row signs the shell out`, `› approve form prefilled from ?code`; `acceptance/ui/tests/end-user/device-sessions.spec.ts › sign out a CLI session from the account page` | kn-shell unit; black-box |
 | C1–C9 | Covered by R3, R6–R9, R11, R16–R18, R21–R23, R35 | — |
 
@@ -411,4 +411,28 @@ does not wait for the core: `WorkspaceAuth` is tested against `FixtureIssuer` al
    and admin action (R48–R50, with its `security-paths.yaml` entry).
 2. **The Apple app**: §2.D–G (KeltaKit `Auth/`, `KeltaKitTesting`, `shell.sign-out`,
    `shell.switch-workspace`, the hygiene rules, the XCUITest flows).
-3. **The watch**: §2.H, with p8/02 PR 4.
+3. **The watch**: §2.H, with p8/02 PR 4 (built 2026-11-29).
+
+**What PR 3 built** (implementer, 2026-11-29). KeltaKit `Auth/DeviceSignIn.swift` (R45: the
+watch's own key, `device_authorization` with `dpop_jkt`, the poll honouring `interval`,
+`slow_down`, `access_denied`, `expired_token` and the code's `expires_in`),
+`Auth/WatchHandOver.swift` (the one versioned Watch Connectivity message of a closed shape, the
+workspace list in the application context and the approval request by `sendMessage` with
+`transferUserInfo` as the fallback; `DeviceApprovals`, R46's `POST I/device-approvals` behind
+`LAContext`), `Auth/WatchSignIn.swift` (the watch's run and the phone's `PhoneWatchBridge`), and
+the phone's approval sheet `Views/WatchApprovalSheet.swift`. The watch refuses a listed issuer
+its own discovery did not find (R43). `FixtureIssuer` serves the device grant and
+`device-approvals`.
+
+**What PR 3 moved** (implementer, 2026-11-29).
+- **R46's sign-in-first.** When the phone is not signed in to the workspace a watch asks about, the
+  sheet opens that workspace's sign-in (§2.D) and says so; the watch asks again once the phone is
+  signed in. Running the approval inside the same sheet after sign-in would need the sheet to
+  outlive the browser session and the workspace switch, for a case the phone's list already
+  avoids (the watch lists only workspaces the phone is signed in to).
+- **Paired simulators.** `WatchSmokeTests` runs the watch alone in its fixture mode: a recorded
+  link stands in for the phone, and the fixture issuer approves the code. A paired iPhone and
+  watch simulator run needs Watch Connectivity between simulators, which CI's image cannot pair
+  reliably; the hand-over's two ends are covered by `WatchAuthTests` instead. CI creates a new
+  watch simulator for the run: on a paired one the pairing uninstalls the side-loaded watch app
+  mid-run, because its phone has no companion installed.

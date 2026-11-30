@@ -35,11 +35,12 @@
     },
     "renderers": [
       "web",
-      "apple"
+      "apple",
+      "watch"
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -1908,7 +1909,8 @@
     },
     "renderers": [
       "web",
-      "apple"
+      "apple",
+      "watch"
     ],
     "slots": [
       {
@@ -1917,7 +1919,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -2024,11 +2026,12 @@
     },
     "renderers": [
       "web",
-      "apple"
+      "apple",
+      "watch"
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {

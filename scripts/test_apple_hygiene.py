@@ -84,6 +84,14 @@ class Hygiene(unittest.TestCase):
         self.write('Config/Base.xcconfig', 'MACOSX_DEPLOYMENT_TARGET = 15.0\n')
         self.assertEqual(ah.check(self.base), ['R3: Config/Base.xcconfig:1 sets MACOSX_DEPLOYMENT_TARGET 15.0; the minimum is 26.0'])
 
+    def test_a_lower_watch_minimum_fails(self):
+        # Spec p8/02 W4: the watch is watchOS 26.
+        self.write('Package.swift', 'platforms: [.iOS("26.0"), .macOS("26.0"), .watchOS("11.0")]\n')
+        self.assertEqual(ah.check(self.base), ['R3: Package.swift sets watchOS 11.0; the minimum is 26.0'])
+        self.write('Package.swift', 'platforms: [.iOS("26.0"), .macOS("26.0")]\n')
+        self.write('Config/Watch.xcconfig', 'WATCHOS_DEPLOYMENT_TARGET = 10.0\n')
+        self.assertEqual(ah.check(self.base), ['R3: Config/Watch.xcconfig:1 sets WATCHOS_DEPLOYMENT_TARGET 10.0; the minimum is 26.0'])
+
     # R63: the source guard.
 
     def test_a_keltakit_file_importing_javascriptcore_fails(self):

@@ -71,6 +71,21 @@ public struct AppMenu: Sendable, Equatable, Identifiable {
     public var id: String { name }
 }
 
+/// One watch view of the manifest (spec p8/02 W3): a `ui-views` row of `formFactor: watch`.
+public struct WatchViewEntry: Sendable, Equatable, Identifiable {
+    public var name: String
+    public var title: String
+    public var id: String { name }
+
+    /// The core's route target for the view (`ui-route-target.v1`, kind `view`).
+    public var target: JSONValue { ["kind": "view", "ref": .string(name)] }
+
+    public init(name: String, title: String) {
+        self.name = name
+        self.title = title
+    }
+}
+
 /// What the app holds of one workspace's reads, in memory only (R49).
 public struct WorkspaceManifest: Sendable, Equatable {
     /// The document for the core's `manifest` input (the read, with `settings`).
@@ -84,6 +99,8 @@ public struct WorkspaceManifest: Sendable, Equatable {
     public var settings: [String: JSONValue]
     /// Each route's path by its name (`ui-routes` of `included`).
     public var routePaths: [String: String]
+    /// The caller's watch views (`watchViews`, spec p8/02 W3): the watch's home lists them.
+    public var watchViews: [WatchViewEntry]
 
     /// Reads a `GET /api/ui/manifest` document; `settings` are the caller's effective client
     /// settings (`GET /api/me/settings`, by key).
@@ -122,6 +139,10 @@ public struct WorkspaceManifest: Sendable, Equatable {
             }
         }
         routePaths = paths
+        watchViews = (attributes["watchViews"]?.array ?? []).compactMap { item in
+            guard let name = item["name"]?.string else { return nil }
+            return WatchViewEntry(name: name, title: item["title"]?.string ?? name)
+        }
         appMenus = menus.filter { $0.region == "app" }
         userMenus = menus.filter { $0.region == "user" || $0.region == nil }
     }

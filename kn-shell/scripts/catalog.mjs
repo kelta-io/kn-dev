@@ -38,7 +38,7 @@ const RESERVED = new Set(['links', 'relationships']);
 const PLACEMENTS = new Set(['route', 'record-action', 'view', 'slot']);
 /** component.v1 `surface` and `renderers` (kn-dev spec ops/ui-portability R1, R2). */
 const SURFACES = new Set(['runtime', 'authoring']);
-const RENDERERS = new Set(['web', 'apple', 'android', 'desktop']);
+const RENDERERS = new Set(['web', 'apple', 'android', 'desktop', 'watch']);
 const DESCRIPTOR_KEYS = new Set([
   'a11y',
   'authorPermission',
@@ -280,7 +280,7 @@ export function surfaceProblems(entry) {
     renderers.some((renderer) => !RENDERERS.has(renderer)) ||
     !renderers.includes('web')
   ) {
-    problems.push('renderers is not a unique list of web, apple, android, desktop that holds web');
+    problems.push('renderers is not a unique list of web, apple, android, desktop, watch that holds web');
   } else if (surface === 'authoring' && (renderers.length !== 1 || renderers[0] !== 'web')) {
     problems.push('an authoring entry is drawn by web only');
   }

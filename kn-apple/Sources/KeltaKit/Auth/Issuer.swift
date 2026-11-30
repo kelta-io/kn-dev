@@ -32,11 +32,19 @@ public final class URLSessionIssuerTransport: IssuerTransport {
     /// R40: every issuer call has a 10 s deadline.
     public static let deadline: TimeInterval = 10
     private let session: URLSession
+    private let loader: any HttpLoader
     private let userAgent: String
     private let limit: TimeInterval
 
-    /// - Parameter deadline: at most `deadline` (10 s); a test passes a shorter one.
-    public init(app: AppIdentity, deadline: TimeInterval = URLSessionIssuerTransport.deadline, configure: (URLSessionConfiguration) -> Void = { _ in }) {
+    /// - Parameters:
+    ///   - deadline: at most `deadline` (10 s); a test passes a shorter one.
+    ///   - loader: a test's loader in place of the session (the watch's fixture mode).
+    public init(
+        app: AppIdentity,
+        deadline: TimeInterval = URLSessionIssuerTransport.deadline,
+        configure: (URLSessionConfiguration) -> Void = { _ in },
+        loader: (any HttpLoader)? = nil
+    ) {
         limit = min(deadline, Self.deadline)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -46,7 +54,9 @@ public final class URLSessionIssuerTransport: IssuerTransport {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = Self.deadline
         configure(configuration)
-        session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration)
+        self.session = session
+        self.loader = loader ?? SessionLoader(session: session)
         userAgent = app.userAgent
     }
 
@@ -60,12 +70,12 @@ public final class URLSessionIssuerTransport: IssuerTransport {
         request.timeoutInterval = min(request.timeoutInterval, limit)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         let deadline = request.timeoutInterval
-        let session = self.session
+        let loader = self.loader
         let sent = request
         let result: Result<IssuerAnswer, IssuerTransportError> = await withTaskGroup(of: Result<IssuerAnswer, IssuerTransportError>?.self) { group in
             group.addTask {
                 do {
-                    let (data, response) = try await session.data(for: sent)
+                    let (data, response) = try await loader.load(sent)
                     guard let http = response as? HTTPURLResponse else { return .failure(.network) }
                     return .success(IssuerAnswer(status: http.statusCode, body: data))
                 } catch let error as URLError where error.code == .timedOut {

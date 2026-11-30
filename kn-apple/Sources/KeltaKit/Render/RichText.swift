@@ -5,6 +5,8 @@
 // over `AttributedString`: the blocks ride as `PresentationIntent`, the marks as inline intents,
 // and an edit maps the runs back to a document mechanically. The core puts it in canonical form,
 // imports a paste's HTML and checks it (p2/46 R49); nothing here decides what the document means.
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import SwiftUI
 
 enum RichText {
@@ -327,3 +329,4 @@ struct RichTextEditor: View {
         text = RichText.editable(parsed)
     }
 }
+#endif

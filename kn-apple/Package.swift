@@ -1,5 +1,5 @@
 // swift-tools-version: 6.2
-// KeltaKit: the apple renderer's Swift package (kn-dev spec p8/02 R1, R3).
+// KeltaKit: the apple renderer's Swift package (kn-dev spec p8/02 R1, R3; the watch, W4).
 //
 // `KeltaCore` is the uniffi Swift bindings over the binary target `KnUiCore` (R4): both are
 // written by `scripts/build-core.sh` from this checkout and never committed, so build them first.
@@ -10,7 +10,7 @@ import PackageDescription
 let package = Package(
     name: "KeltaKit",
     defaultLocalization: "en",
-    platforms: [.iOS("26.0"), .macOS("26.0")],
+    platforms: [.iOS("26.0"), .macOS("26.0"), .watchOS("26.0")],
     products: [
         .library(name: "KeltaKit", targets: ["KeltaKit"]),
         .library(name: "KeltaCore", targets: ["KeltaCore"]),

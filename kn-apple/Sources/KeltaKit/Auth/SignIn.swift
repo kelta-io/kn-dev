@@ -27,6 +27,8 @@ public enum SignInError: Error, Equatable, Sendable {
     case invalidIDToken
     /// The record could not be written; the new grant was revoked.
     case storeFailed
+    /// The watch's device code passed `expires_in` before a decision (p8/03 R45, R40).
+    case expired
 
     public var messageKey: String? {
         switch self {
@@ -37,6 +39,7 @@ public enum SignInError: Error, Equatable, Sendable {
         case .noSecureHardware: "shell.native.signIn.noSecureHardware"
         case .denied: "shell.native.signIn.denied"
         case .failed, .invalidIDToken, .storeFailed: "shell.native.signIn.failed"
+        case .expired: "shell.native.watch.codeExpired"
         }
     }
 }

@@ -63,7 +63,10 @@ paths:
       description: |
         Runs the validator a save runs and writes nothing. An unusable definition answers `201`
         with `valid: false` and its diagnostics; a request over `ui.views.max-bytes` is `413
-        VIEW_TOO_LARGE`. Needs `CUSTOMIZE_APPLICATION`. Admits no query parameter.
+        VIEW_TOO_LARGE`. Needs `CUSTOMIZE_APPLICATION`. Admits no query parameter. A
+        `formFactor` of `watch` checks every node key against the `watch` renderer instead of the
+        required renderers (kn-dev spec p8/02 W3); a value other than `standard` or `watch` is
+        `400 INVALID_REQUEST`.
       requestBody:
         required: true
         content:

@@ -15,6 +15,8 @@ enum ComponentViews {
         CGFloat((gap ?? 3) * 4)
     }
 
+    // The watch has its own table (`WatchViews`, spec p8/02 W2): most of these views are not on watchOS.
+    #if !os(watchOS)
     static let table: [String: NodeViewEntry] = [
         "kn.page": entry { node, _ in
             VStack(alignment: .leading, spacing: 16) { Slot(node: node) }
@@ -144,6 +146,7 @@ enum ComponentViews {
                 .accessibilityAddTraits(.isHeader)
         },
     ]
+    #endif
 
     /// The children a node's view draws, in slot order: every slot of a layout key; for a
     /// record key only what its model shows (the shown tab, an open section, a ready form).
@@ -244,7 +247,7 @@ struct PropertyList: View {
                 let name = pair["name"]?.string ?? ""
                 let value = pair["value"]?.string ?? ""
                 // One element per pair: the value, labelled by its name.
-                let valueText = Text(value).textSelection(.enabled)
+                let valueText = Text(value).selectableText()
                     .accessibilityLabel(name)
                     .accessibilityValue(value)
                     .accessibilityIdentifier("\(node.testId)-pair-\(index)")
@@ -261,6 +264,17 @@ struct PropertyList: View {
                 }
             }
         }
+    }
+}
+
+extension Text {
+    /// Selectable where the platform selects text (not watchOS).
+    func selectableText() -> some View {
+        #if os(watchOS)
+        self
+        #else
+        textSelection(.enabled)
+        #endif
     }
 }
 

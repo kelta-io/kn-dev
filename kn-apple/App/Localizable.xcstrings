@@ -265,6 +265,105 @@
         }
       }
     },
+    "shell.native.watch.approvalPrompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve only if your watch shows this code."
+          }
+        }
+      }
+    },
+    "shell.native.watch.approvalReason": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve the sign-in on your Apple Watch"
+          }
+        }
+      }
+    },
+    "shell.native.watch.approvalTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in on Apple Watch"
+          }
+        }
+      }
+    },
+    "shell.native.watch.approve": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve"
+          }
+        }
+      }
+    },
+    "shell.native.watch.codeExpired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code expired or was already used."
+          }
+        }
+      }
+    },
+    "shell.native.watch.deny": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deny"
+          }
+        }
+      }
+    },
+    "shell.native.watch.ownerRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approving needs your passcode or Face ID."
+          }
+        }
+      }
+    },
+    "shell.native.watch.phoneSignedOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to this workspace on your iPhone first, then try again on the watch."
+          }
+        }
+      }
+    },
+    "shell.native.watch.rateLimited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many tries. Wait a few minutes."
+          }
+        }
+      }
+    },
     "shell.native.window.signedOut": {
       "extractionState": "manual",
       "localizations": {

@@ -766,7 +766,16 @@ async fn manifest(
     };
     let registry = state.pipeline.registry();
     let collections = |name: &str| registry.get(name);
-    let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components), Some(slots), Some(themes)) = (
+    let (
+        Some(routes),
+        Some(categories),
+        Some(menus),
+        Some(definitions),
+        Some(components),
+        Some(slots),
+        Some(themes),
+        Some(views),
+    ) = (
         collections(UI_ROUTES),
         collections(UI_SETUP_CATEGORIES),
         collections(UI_MENUS),
@@ -774,7 +783,9 @@ async fn manifest(
         collections(COMPONENTS),
         collections(ui_manifest::UI_SLOT_ASSIGNMENTS),
         collections(ui_manifest::UI_THEMES),
-    ) else {
+        collections(crate::views::UI_VIEWS),
+    )
+    else {
         return Err(ApiError::internal(&"a collection of the manifest is missing"));
     };
     // Spec p2/23: the theme the caller's profile or tenant names; its row is read below, in the
@@ -807,6 +818,14 @@ async fn manifest(
             None => None,
         };
         let setup_views = crate::views::setup_views(&mut tx).await?;
+        // Kn-dev spec p8/02 W3: the watch views, for the watch's home.
+        let watch_rows = store::find_by(
+            &mut Tx::Tenant(&mut tx),
+            views,
+            "formFactor",
+            &Value::String(core_views::portability::FORM_FACTOR_WATCH.to_owned()),
+        )
+        .await?;
         let row_reads = row_reads_start.elapsed();
         // Spec p2/41: the caller's catalog, for `messagesVersion` and the label overlay.
         let messages = crate::ui_messages::read(&mut tx, &caller, registry)
@@ -831,6 +850,7 @@ async fn manifest(
             slot_rows,
             theme_row,
             setup_views,
+            watch_rows,
             messages,
             inputs,
             module_routes,
@@ -848,6 +868,7 @@ async fn manifest(
         slot_rows,
         theme_row,
         setup_views,
+        watch_rows,
         messages,
         inputs,
         module_routes,
@@ -880,8 +901,22 @@ async fn manifest(
     // Batch the candidate route and slot targets. A Setup route counts only after view admission.
     let possible_setup = ui_manifest::opens_setup(&route_rows, held);
     let slot_rows = ui_manifest::applicable(slot_rows, profile, possible_setup);
-    let [route_rows, slot_rows] =
-        crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, [route_rows, slot_rows]).await?;
+    // Kn-dev spec p8/02 W3: a watch view is listed only when the render would admit it.
+    let watch_targets: Vec<Record> = ui_manifest::watch_view_candidates(watch_rows)
+        .into_iter()
+        .map(|mut row| {
+            let name = row.get("name").cloned().unwrap_or(Value::Null);
+            row.insert("target".to_owned(), json!({"kind": "view", "ref": name}));
+            row
+        })
+        .collect();
+    let [route_rows, slot_rows, watch_targets] = crate::views::filter_manifest_targets(
+        state.views.as_deref(),
+        &caller,
+        &slug,
+        [route_rows, slot_rows, watch_targets],
+    )
+    .await?;
     let slot_rows = if possible_setup && !ui_manifest::opens_setup(&route_rows, held) {
         ui_manifest::applicable(slot_rows, profile, false)
     } else {
@@ -962,6 +997,11 @@ async fn manifest(
         Value::Array(ui_manifest::module_routes(&module_routes, |name| {
             caller.principal.has(name)
         })),
+    );
+    // Kn-dev spec p8/02 W3: the watch views the caller may open, for the watch's home.
+    extra.insert(
+        "watchViews".into(),
+        Value::Array(ui_manifest::watch_views(&watch_targets)),
     );
     // Spec p2/37 R13: the tenant's `config.managed-by-git` mode, for the shell's banner.
     extra.insert("managedByGit".into(), Value::String(managed_by_git));

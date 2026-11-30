@@ -3,6 +3,8 @@
 // control keeps no value of its own, so the core's answer (a patch) is what it shows next. The
 // field control is shared by `kn.record-form`, `kn.record-control` and `kn.record-field`'s inline
 // edit: one switch on the core's `renderer`, as `@kn/blocks`' `CoreFieldControl`.
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import SwiftUI
 
 /// Sends one event of the node that owns a control.
@@ -503,3 +505,4 @@ struct LocalDateControl: View {
         }
     }
 }
+#endif

@@ -3,6 +3,8 @@
 // editor) and `kn.interval-tree` (a span waterfall). The core loads levels, keeps the expansion,
 // the window and the moves; these views draw its rows and send `toggle`, `activate`, `scroll`,
 // `move`, `search`, `preset` and the editor's `setLabel`, `moveUp`, `indent`, `save`, ….
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import SwiftUI
 
 // MARK: kn.tree
@@ -463,3 +465,4 @@ struct IntervalTreeNode: View {
         .accessibilityLabel(node.props["title"]?.string ?? "")
     }
 }
+#endif

@@ -840,3 +840,43 @@ fn the_home_follows_the_caller_type() {
         json!(PORTAL_HOME)
     );
 }
+
+/// Kn-dev spec p8/02 W3: the watch's home lists published, active watch views of area `app`, by
+/// name, with their display name as the title.
+#[test]
+fn watch_views_are_published_active_app_watch_rows_by_name() {
+    let view = |name: &str, extra: Value| {
+        let mut base = row(json!({
+            "name": name,
+            "displayName": format!("{name} title"),
+            "area": "app",
+            "formFactor": "watch",
+            "published": true,
+            "active": true,
+        }));
+        base.extend(row(extra));
+        base
+    };
+    let rows = vec![
+        view("t.zeta", json!({})),
+        view("t.alpha", json!({})),
+        view("t.standard", json!({"formFactor": "standard"})),
+        view("t.default", json!({"formFactor": null})),
+        view("t.draft", json!({"published": false})),
+        view("t.hidden", json!({"active": false})),
+        view("t.setup", json!({"area": "setup"})),
+        view("t.portal", json!({"area": "portal"})),
+        view("t.untitled", json!({"displayName": ""})),
+    ];
+    let candidates = watch_view_candidates(rows);
+    let names: Vec<&str> = candidates.iter().map(|row| text(row, "name")).collect();
+    assert_eq!(names, ["t.alpha", "t.untitled", "t.zeta"]);
+    assert_eq!(
+        watch_views(&candidates),
+        vec![
+            json!({"name": "t.alpha", "title": "t.alpha title"}),
+            json!({"name": "t.untitled", "title": "t.untitled"}),
+            json!({"name": "t.zeta", "title": "t.zeta title"}),
+        ]
+    );
+}

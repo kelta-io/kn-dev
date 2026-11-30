@@ -3,6 +3,8 @@
 // `kn.record-form` with `kn.record-control`. The core reads the record, decides which fields show
 // and which are editable, writes every text and runs the save; these views draw its model and send
 // its events (`editField`, `fieldChange`, `commitField`, `submit`, `delete`, `action {key}`, …).
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import SwiftUI
 
 // MARK: Shared pieces
@@ -720,3 +722,4 @@ struct RecordFormNode: View {
         }
     }
 }
+#endif

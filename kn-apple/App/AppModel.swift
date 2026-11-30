@@ -21,6 +21,10 @@ struct AuthEnvironment {
     var configureHttp: @Sendable (URLSessionConfiguration) -> Void = { _ in }
     /// A fixed network state instead of `NWPathMonitor` (the fixture's offline start).
     var forcedOnline: Bool?
+    /// The paired watch's link (p8/03 R45); `nil` without Watch Connectivity.
+    var watchLink: (any WatchLink)?
+    /// Device owner authentication before a watch's approval (R46).
+    var owner: any OwnerAuthentication = AlwaysRefusingOwner()
 }
 
 @MainActor
@@ -65,6 +69,10 @@ final class AppModel {
     @ObservationIgnored private var contexts: [WorkspaceURL: SignInContext] = [:]
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var hasPath = true
+    /// The paired watch's side of its sign-in (p8/03 R45, R46): `AppModel+Watch.swift`.
+    let watch: PhoneWatchBridge
+    /// The workspaces signed in on this phone, as the watch lists them.
+    @ObservationIgnored var signedInContexts: [WorkspaceURL: SignInContext] = [:]
 
     init(device: DeviceState, app: AppIdentity, auth: AuthEnvironment) {
         self.device = device
@@ -72,17 +80,23 @@ final class AppModel {
         self.auth = auth
         self.themeMode = device.themeMode
         sessions = AuthSessions(store: auth.store, transport: auth.transport)
+        watch = PhoneWatchBridge(link: auth.watchLink)
         // R33: before any keychain item is read.
         AuthSessions.firstLaunch(store: auth.store, device: device)
     }
 
     var lastWorkspace: String { device.lastWorkspace?.description ?? "" }
 
+    /// The issuer transport and the owner check, for the watch's approval (`AppModel+Watch.swift`).
+    var authTransport: any IssuerTransport { auth.transport }
+    var authOwner: any OwnerAuthentication { auth.owner }
+
     // MARK: Start (R38)
 
     /// The first screen: the last workspace when it has a record, even with no network.
     func start() async {
         watchNetwork()
+        watch.start()
         await sessions.sendPendingRevocations()
         guard let workspace = device.lastWorkspace else { return }
         let stored = (try? auth.store.record(for: workspace.description)) ?? nil
@@ -152,6 +166,7 @@ final class AppModel {
             switch await session.restore() {
             case .signedIn:
                 phase = .signedIn(workspace)
+                watchSignedIn(context)
             case .issuerMoved:
                 problem = .signIn("shell.native.signIn.issuerMoved")
                 phase = .signIn(workspace)
@@ -175,6 +190,7 @@ final class AppModel {
             switch await session.restore() {
             case .signedIn:
                 await session.setOnline(hasPath)
+                watchSignedIn(context)
             case .issuerMoved:
                 problem = .signIn("shell.native.signIn.issuerMoved")
                 phase = .signIn(workspace)
@@ -208,7 +224,7 @@ final class AppModel {
         }
     }
 
-    private func session(for context: SignInContext) async -> WorkspaceAuth {
+    func session(for context: SignInContext) async -> WorkspaceAuth {
         let environment = auth
         let online = hasPath
         let workspace = context.workspace
@@ -229,6 +245,7 @@ final class AppModel {
 
     /// A session ended (R33, R37, R43): every window of the workspace shows sign-in.
     private func ended(_ workspace: WorkspaceURL, _ end: SessionEnd) {
+        watchSignedOut(workspace)
         switch phase {
         case let .signedIn(current) where current == workspace:
             phase = .signIn(workspace)
@@ -250,6 +267,7 @@ final class AppModel {
             let signedIn = try await SignIn(context: context, transport: auth.transport, keys: auth.keys).run(with: browser, switchUser: switchUser)
             try await session(for: context).adopt(signedIn)
             phase = .signedIn(workspace)
+            watchSignedIn(context)
         } catch {
             if let key = error.messageKey { problem = .signIn(key) }
             phase = .signIn(workspace)
@@ -271,6 +289,7 @@ final class AppModel {
             }
             auth.store.deleteRecord(for: workspace.description)
         }
+        watchSignedOut(workspace)
         problem = nil
         phase = .signIn(workspace)
     }

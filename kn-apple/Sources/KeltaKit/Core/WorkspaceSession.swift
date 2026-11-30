@@ -61,6 +61,10 @@ public final class WorkspaceSession: CoreEffects {
     @ObservationIgnored private var readAt: Date?
     @ObservationIgnored private var reading: Task<Void, Never>?
 
+    /// The renderer id the core projects for (`apple`, or `watch` on the wrist, spec p8/02 W1):
+    /// a key whose descriptor lacks it draws the unsupported placeholder (R13).
+    @ObservationIgnored private let renderer: String
+
     /// The foreground re-read's age (R49).
     public static let staleAfter: TimeInterval = 5 * 60
     static let maxSettingsPages = 20
@@ -74,9 +78,11 @@ public final class WorkspaceSession: CoreEffects {
         catalog: @escaping () throws -> String = CoreCatalog.bundled,
         transport: any RealtimeTransport = URLSessionRealtime(),
         toasts: ToastCenter,
+        renderer: String = "apple",
         openURL: @escaping @MainActor (URL) -> Void,
         onSignedOut: @escaping @MainActor () -> Void
     ) {
+        self.renderer = renderer
         self.workspace = workspace
         self.http = http
         self.auth = auth
@@ -217,7 +223,7 @@ public final class WorkspaceSession: CoreEffects {
             "timeZone": .string(clock.deviceTimeZone()),
             "locale": .string((locale?.locale ?? .autoupdatingCurrent).identifier(.bcp47)),
             "weekStart": .number(weekStart),
-            "renderer": "apple",
+            "renderer": .string(renderer),
             "capabilities": [],
             "slug": .string(workspace.slug),
             "safeMode": false,

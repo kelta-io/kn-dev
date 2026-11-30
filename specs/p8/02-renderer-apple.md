@@ -11,7 +11,10 @@
 > (2026-11-29, awaiting Craig's review) claims the rest of `@kn/blocks`' runtime keys the core
 > models (inputs, rich text, the record family, lists, views, trees, charts, stats, the action
 > buttons, html-document), and adds the Mac commands and route windows, universal links and
-> kn-edge's association file. What it moved is under §7.
+> kn-edge's association file. PR 4 (2026-11-29, awaiting Craig's review, with p8/03 PR 3) builds
+> the watch companion (W1–W5): the renderer id `watch`, watch views and `watchViews`, the
+> `KeltaWatch` target with its registry and `renderer-watch.json`, and its sign-in through the
+> device grant. What each PR moved is under §7.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
 > catalog, `kn-edge/`, `kn-notify/`, `scripts/`, `.github/workflows/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens PR 1a
@@ -341,7 +344,7 @@ Design calls taken here, not questions:
 | R60 | `AccessibilitySnapshotTests` (macOS, in process: `AccessibilitySnapshot.of`) and `KeltaUITests/SnapshotTests.swift` (every platform, through XCUITest: iOS builds SwiftUI's elements only for an assistive client) read one `AccessibilityNode` shape; the three fixture kinds above; `acceptance/ui-runtime/tests/native-fixtures.spec.ts › committed smoke fixtures equal the stack's answers` | unit; black-box |
 | R61, R62 | The `Apple` job itself (macOS UI tests after `automationmodetool enable-automationmode-without-authentication`; iPhone and iPad from the newest installed iOS runtime); the flows listed in R62 (`KeltaUITests/SmokeTests.swift`) | CI (macOS); nightly live stack |
 | R63 | `scripts/apple_hygiene.py` in Guards enforces the rules (no SwiftLint on the runner); `kn-apple/.swiftlint.yml` repeats them for editors; `scripts/test_apple_hygiene.py › a KeltaKit file importing JavaScriptCore fails`, `› WebKit outside HtmlDocumentView fails` | lint; unit, negative on purpose |
-| W1–W6 | `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; XCUITest `WatchSmokeTests` (home, approve from a notification) | unit; black-box; XCUITest |
+| W1–W6 | `scripts/test_ui_portability.py › watch in required-renderers is refused`, `› a watch claim needs renderer-watch.json`; `acceptance/ui-runtime/tests/portability.spec.ts › a watch view naming a key without watch answers 422 VIEW_RENDERER_MISSING`; core-views `portability::tests::a_watch_view_checks_against_watch`; `ManifestTests.rendererWatchJsonEqualsTheWatchRegistry`, `ManifestReadTests.watchViewsAreReadAsViewTargets`; XCUITest `WatchSmokeTests` (sign in through the phone to the home, sign out). Approving from a notification moves with W6 (§7 → What PR 4 moved) | unit; black-box; XCUITest |
 | C1, C3, C6 | Covered by R18, R47, R17 | — |
 
 Every test runs on Kelta Next only.
@@ -468,6 +471,36 @@ are merged, so PR 1b joins them:
   - **The smoke flows (R62) and the performance tests** (`TreePerformanceTests`) need a fixture
     workspace behind the fixture HTTP port (a manifest, views and records), which the fixture
     issuer does not serve. They move to a PR of their own before PR 3, with the fixture workspace.
+- **What PR 4 built** (implementer, 2026-11-29; with p8/03 PR 3).
+  - **W1, W3 (kn-core and the contracts).** `watch` joins `component.v1`'s and
+    `renderer-manifest.v1`'s renderer enum; `ui.portability.required-renderers`' schema never
+    admits it, and `scripts/ui_portability.py` fails if it ever does. `ui-views` gains
+    `formFactor` (`standard`, `watch`); a watch view is checked against `["watch"]` alone, and the
+    UI manifest lists the caller's readable watch views as `watchViews`.
+  - **W2, W5 (the registry).** `WatchRegistry` claims `kn.stack`, `kn.stat` and
+    `kn.action-button` (view; `kn.action-button` in slots too), each descriptor a minor version
+    (K8). `swift run kn-apple-manifest --renderer watch` writes `catalog/renderer-watch.json`, and
+    the portability check holds claims to it like `apple`'s. The watch draws no `ui-menus`, so
+    R14 (c) does not apply to it: its menu actions are `shell.sign-out` and
+    `shell.switch-workspace`, on its home.
+  - **W4 (the target).** `KeltaWatch`, a watchOS 26 app in `Kelta.xcodeproj`, embedded in the iOS
+    app, links KeltaKit and the core; on watchOS the phone-only views are compiled out and every
+    core session passes `renderer: "watch"`, so a key the watch does not claim draws as
+    unsupported. Its home lists the manifest's `watchViews`, each a core view session. The
+    `aarch64` watch targets are tier 2 in the pinned toolchain; only `arm64_32-apple-watchos` is
+    tier 3 and builds with `-Zbuild-std` on the nightly `kn-apple/rust-watch-nightly` pins.
+    Sign-in is p8/03 §2.H (its PR 3). watchOS ignores a `URLSession`'s `protocolClasses`, so the
+    Debug fixture mode passes the ports an `HttpLoader` (`FixtureLoader`) instead.
+- **What PR 4 moved** (implementer, 2026-11-29).
+  - **W2's other keys wait for their models.** `kn.alert` is p2/44's (still a draft),
+    `kn.record-summary` has no core model, and `core.approvals.approve` and `.reject` are not in
+    the core (PR 2 moved them). Each claims `watch` when its model and Swift view exist (R8, R16).
+  - **W4's approvals and notifications lists** wait for the core's approvals model and a core
+    model over `notify.in-app-notifications`. The home lists the watch views only.
+  - **W6** (the mirrored push and its approve and reject actions) needs PR 3's push and the
+    approvals record actions in the core; it lands after both, with the notification part of
+    `WatchSmokeTests`.
+  - **The watch has no logic fixtures of its own**: they run in the core, as PR 2 moved them.
 
 ## 8. Docs to update
 

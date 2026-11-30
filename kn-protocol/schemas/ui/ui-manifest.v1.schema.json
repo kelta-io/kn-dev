@@ -97,6 +97,26 @@
         }
       }
     },
+    "watchViewEntry": {
+      "type": "object",
+      "required": ["name", "title"],
+      "additionalProperties": false,
+      "description": "One watch view of the manifest's `watchViews` (kn-dev spec p8/02 W3).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+          "description": "The `ui-views` name; the watch renders it with `GET /{slug}/api/ui-views/{name}/render`."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The view's `displayName` (its name when that is empty)."
+        }
+      }
+    },
     "links": {
       "type": "object",
       "required": ["self"],
@@ -148,6 +168,14 @@
               "description": "(kn-dev spec p4/12 C34) The module routes this caller may call: each `required` route of the tenant's `active` installs whose `permission` the caller holds, ordered by `module`, then `key`. No `public` route and no route of a disabled, pending or failed install. Computed from the routes core serves (kn-dev spec p4/06 C8) and the caller's permissions, cached with the manifest. `kn.module-route-button` finds its route here and hides itself when it is absent. Core always sends the member; a reader takes a document without it as `[]`.",
               "items": {
                 "$ref": "#/$defs/moduleRouteEntry"
+              }
+            },
+            "watchViews": {
+              "type": "array",
+              "maxItems": 512,
+              "description": "(kn-dev spec p8/02 W3) The watch views this caller may open, for the Apple Watch companion's home: each published, active `ui-views` row of area `app` and `formFactor` `watch` that the render would admit for the caller (`requiredPermission`, the caller's type), ordered by `name`. Core always sends the member; a reader takes a document without it (safe mode) as `[]`.",
+              "items": {
+                "$ref": "#/$defs/watchViewEntry"
               }
             },
             "safeModeAvailable": {

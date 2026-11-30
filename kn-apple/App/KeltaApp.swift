@@ -34,18 +34,25 @@ struct KeltaApp: App {
         #else
         let background: any BackgroundTasks = NoBackgroundTasks()
         #endif
-        return AuthEnvironment(
+        var environment = AuthEnvironment(
             store: KeychainSessionStore(bundleId: bundleId),
             transport: URLSessionIssuerTransport(app: app),
             keys: .system,
             appScheme: scheme,
             background: background
         )
+        // The paired watch's sign-in hand-over (p8/03 R45, R46): iPhone only.
+        #if os(iOS)
+        environment.watchLink = SessionWatchLink.make()
+        environment.owner = DeviceOwnerAuthentication()
+        #endif
+        return environment
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(WatchApprovalModifier())
                 .environment(model)
                 .environment(toasts)
                 .environment(\.keltaTheme, model.theme)
