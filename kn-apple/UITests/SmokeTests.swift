@@ -62,11 +62,19 @@ enum Smoke {
             #if os(iOS)
             app.swipeUp()
             #else
-            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -400)
+            detail(app).scroll(byDeltaX: 0, deltaY: -400)
             #endif
         }
         XCTAssertTrue(element.isHittable, "\(element) never came into view")
     }
+
+    #if os(macOS)
+    /// A point in the detail column: the sidebar is a scroll view too, so a scroll goes where
+    /// the pointer is, right of the sidebar.
+    static func detail(_ app: XCUIApplication) -> XCUICoordinate {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6))
+    }
+    #endif
 
     /// Scrolls back up until `element` is drawn.
     static func scrollBack(_ app: XCUIApplication, _ element: XCUIElement) {
@@ -74,7 +82,7 @@ enum Smoke {
             #if os(iOS)
             app.swipeDown()
             #else
-            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 400)
+            detail(app).scroll(byDeltaX: 0, deltaY: 400)
             #endif
         }
     }
