@@ -22,6 +22,7 @@
         "position",
         "valueText",
         "showInput",
+        "numberLabel",
         "marks"
       ],
       "additionalProperties": false,
@@ -91,6 +92,10 @@
         },
         "showInput": {
           "type": "boolean"
+        },
+        "numberLabel": {
+          "type": "string",
+          "description": "The number field's accessible name (`kn.slider-input.number`)."
         },
         "marks": {
           "type": "array",

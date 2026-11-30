@@ -139,6 +139,8 @@ export {
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
+export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
+export { SliderInputNode as SliderInput } from './slider/SliderInput.tsx';
 export { StatNode as Stat } from './stat/Stat.tsx';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
@@ -151,6 +153,8 @@ export {
   useHierarchy,
 } from './Tree.tsx';
 export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
+export { TagInputNode as TagInput } from './tags/TagInput.tsx';
+export { ToggleInputNode as ToggleInput } from './toggle/ToggleInput.tsx';
 export type { TreeLevel } from './tree/levels.ts';
 export { UploadPickContext } from './upload-button/pick.ts';
 export { UploadButtonNode as UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';

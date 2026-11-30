@@ -35,10 +35,14 @@ import { recordPageProviderDescriptor } from './record-page-provider.ts';
 import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { routeLinkDescriptor } from './route-link.ts';
+import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
+import { sliderInputDescriptor } from './slider-input.ts';
 import { statDescriptor } from './stat.ts';
+import { tagInputDescriptor } from './tag-input.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
+import { toggleInputDescriptor } from './toggle-input.ts';
 import { treeDescriptor } from './tree.ts';
 import { treeSelectDescriptor } from './tree-select.ts';
 import { uploadButtonDescriptor } from './upload-button.ts';
@@ -76,10 +80,14 @@ export {
   recordSectionDescriptor,
   relatedListDescriptor,
   routeLinkDescriptor,
+  scanInputDescriptor,
   searchBoxDescriptor,
+  sliderInputDescriptor,
   statDescriptor,
+  tagInputDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
+  toggleInputDescriptor,
   treeDescriptor,
   treeSelectDescriptor,
   uploadButtonDescriptor,
@@ -126,4 +134,9 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   chartDescriptor,
   statDescriptor,
   dateRangeInputDescriptor,
+  // Kn-dev spec p2/45 §B, §F: the value inputs.
+  toggleInputDescriptor,
+  sliderInputDescriptor,
+  tagInputDescriptor,
+  scanInputDescriptor,
 ];

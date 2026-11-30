@@ -2540,6 +2540,8 @@ export type RenderModelSliderInput = ({
   /** `aria-valuetext`: `now` through the `format` prop (p2/43 R33); null without one. */
   valueText: string | null;
   showInput: boolean;
+  /** The number field's accessible name (`kn.slider-input.number`). */
+  numberLabel: string;
   marks: {
     value: number;
     label: string;
@@ -4280,6 +4282,10 @@ export type CoreEffectDevice = {
   formats?: ("qr" | "ean-13" | "ean-8" | "upc-a" | "upc-e" | "code-128" | "code-39" | "itf" | "data-matrix" | "pdf417")[];
   /** The scan's text for the camera dialog: `kn.scan-input.scan` for the node's label. */
   prompt?: string;
+  /** The camera dialog's Cancel button (`kn.scan-input.cancel`). */
+  cancelLabel?: string;
+  /** The viewfinder's text alternative (`kn.scan-input.viewfinder`). */
+  viewfinderText?: string;
   [key: string]: unknown;
 };
 

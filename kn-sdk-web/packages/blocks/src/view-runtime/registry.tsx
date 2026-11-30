@@ -43,8 +43,12 @@ import { RecordInputNode } from '../RecordInput.tsx';
 import { RecordListNode } from '../RecordList.tsx';
 import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
+import { ScanInputNode } from '../scan/ScanInput.tsx';
+import { SliderInputNode } from '../slider/SliderInput.tsx';
 import { StatNode } from '../stat/Stat.tsx';
 import { TextInputNode } from '../TextInput.tsx';
+import { TagInputNode } from '../tags/TagInput.tsx';
+import { ToggleInputNode } from '../toggle/ToggleInput.tsx';
 
 import { UploadButtonNode } from '../upload-button/UploadButton.tsx';
 import type { ViewComponentContract } from './check.ts';
@@ -207,6 +211,11 @@ const IMPLEMENTATIONS: Readonly<
   'kn.chart': { Component: ChartNode as never },
   'kn.stat': { Component: StatNode as never },
   'kn.date-range-input': { Component: DateRangeInputNode as never },
+  // The value inputs (kn-dev spec p2/45 §B, §F): a state entry or a form field, the core's model.
+  'kn.toggle-input': { Component: ToggleInputNode as never },
+  'kn.slider-input': { Component: SliderInputNode as never },
+  'kn.tag-input': { Component: TagInputNode as never },
+  'kn.scan-input': { Component: ScanInputNode as never },
   'kn.tree': {
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-tree-loading`} />}>

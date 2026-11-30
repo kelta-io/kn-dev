@@ -199,7 +199,9 @@
           "uniqueItems": true,
           "items": { "enum": ["qr", "ean-13", "ean-8", "upc-a", "upc-e", "code-128", "code-39", "itf", "data-matrix", "pdf417"] }
         },
-        "prompt": { "type": "string", "description": "The scan's text for the camera dialog: `kn.scan-input.scan` for the node's label." }
+        "prompt": { "type": "string", "description": "The scan's text for the camera dialog: `kn.scan-input.scan` for the node's label." },
+        "cancelLabel": { "type": "string", "description": "The camera dialog's Cancel button (`kn.scan-input.cancel`)." },
+        "viewfinderText": { "type": "string", "description": "The viewfinder's text alternative (`kn.scan-input.viewfinder`)." }
       }
     },
     "realtimeSend": {

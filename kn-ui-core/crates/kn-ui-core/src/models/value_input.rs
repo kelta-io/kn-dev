@@ -463,6 +463,8 @@ fn slider_model(
         _ => Value::Null,
     };
     model["showInput"] = Value::Bool(props.get("showInput") != Some(&Value::Bool(false)));
+    let label = model["label"].clone();
+    model["numberLabel"] = Value::from(message(env, "kn.slider-input.number", &[("label", label)]));
     model["marks"] = Value::Array(
         props
             .get("marks")
@@ -657,6 +659,8 @@ fn scan_event(
             let fields = object([
                 ("formats", Value::Array(formats)),
                 ("prompt", Value::from(prompt)),
+                ("cancelLabel", Value::from(message(env, "kn.scan-input.cancel", &[]))),
+                ("viewfinderText", Value::from(message(env, "kn.scan-input.viewfinder", &[]))),
             ]);
             if controller.block_device(io, node, SCAN_STEP, "scanner.scan", fields) {
                 controller.set_local(io, node, "scanning", Value::Bool(true));
