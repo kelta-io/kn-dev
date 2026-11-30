@@ -311,13 +311,17 @@ export const CORE_GRANTABLE = [
  */
 export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   // Spec p4/01 C18: from that slice core's package grants MANAGE_MODULES to System Administrator.
-  // Core's package also grants it MANAGE_SANDBOXES (spec p6/03) and MANAGE_EGRESS (spec p6/10):
-  // seeded whatever KN_PHASE says, since every stack runs this commit's core.
+  // Core's package also grants it MANAGE_SANDBOXES (spec p6/03), BULK_RECORD_JOBS (spec p6/09),
+  // MANAGE_EGRESS (spec p6/10), GENERATE_DOCUMENTS and DELETE_DOCUMENTS (spec p6/12): seeded
+  // whatever KN_PHASE says, since every stack runs this commit's core.
   'System Administrator': [
     ...CORE_GRANTABLE,
     ...(sliceBuilt('p4/01') ? ['MANAGE_MODULES'] : []),
     'MANAGE_SANDBOXES',
+    'BULK_RECORD_JOBS',
     'MANAGE_EGRESS',
+    'GENERATE_DOCUMENTS',
+    'DELETE_DOCUMENTS',
   ],
   'Standard User': ['API_ACCESS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
   'Read Only': ['VIEW_ALL_DATA'],

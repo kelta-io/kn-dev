@@ -103,14 +103,11 @@ test.describe('discovery and keys', () => {
     // C9
     const grants = with09b ? ['authorization_code', 'refresh_token'] : ['authorization_code'];
     const withApps = withConnectedApps ? [...grants, 'client_credentials'] : grants;
-    // Kn-dev spec p8/03 R14: the device grant, its endpoint and DPoP's one algorithm from Phase 8.
-    expect(document.grant_types_supported).toEqual(
-      KN_PHASE >= 8 ? [...withApps, 'urn:ietf:params:oauth:grant-type:device_code'] : withApps,
-    );
-    if (KN_PHASE >= 8) {
-      expect(document.device_authorization_endpoint).toBe(`${env.issuer}/oauth2/device_authorization`);
-      expect(document.dpop_signing_alg_values_supported).toEqual(['ES256']);
-    }
+    // Kn-dev spec p8/03 R14: the device grant, its endpoint and DPoP's one algorithm. Every
+    // build since p8/03 serves them, whatever phase's gate runs it.
+    expect(document.grant_types_supported).toEqual([...withApps, 'urn:ietf:params:oauth:grant-type:device_code']);
+    expect(document.device_authorization_endpoint).toBe(`${env.issuer}/oauth2/device_authorization`);
+    expect(document.dpop_signing_alg_values_supported).toEqual(['ES256']);
     expect(document.response_types_supported).toEqual(['code']);
     expect(document.response_modes_supported).toEqual(['query']);
     expect(document.code_challenge_methods_supported).toEqual(['S256']);
@@ -123,7 +120,6 @@ test.describe('discovery and keys', () => {
     for (const absent of [
       ...(with09b ? [] : ['revocation_endpoint', 'end_session_endpoint']),
       'introspection_endpoint',
-      'device_authorization_endpoint',
       'registration_endpoint',
     ]) {
       expect(document, absent).not.toHaveProperty(absent);

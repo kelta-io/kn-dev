@@ -1325,7 +1325,7 @@ impl Pipeline {
     ) -> Result<(), WriteError> {
         for (name, value) in body.iter_mut() {
             if let Some(field) = collection.field(name) {
-                *value = field.storage().coerce(&field.config(), value.take());
+                *value = field.coerce(value.take());
             }
         }
         for (_, hook) in &self.hooks.of(collection.name()).normalizers {

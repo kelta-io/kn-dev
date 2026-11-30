@@ -78,11 +78,9 @@ test('discovery advertises exactly the 09b additions', async ({ request }) => {
   const { document } = await getDiscovery(request);
   // X9: refresh and revocation, with the public-client method; nothing that is not served
   // Spec p5/08 C11 adds client_credentials from Phase 5.
-  // Kn-dev spec p8/03 R14 adds the device grant from Phase 8.
+  // Kn-dev spec p8/03 R14 adds the device grant, which every build since p8/03 serves.
   const grants = KN_PHASE >= 5 ? ['authorization_code', 'refresh_token', 'client_credentials'] : ['authorization_code', 'refresh_token'];
-  expect(document.grant_types_supported).toEqual(
-    KN_PHASE >= 8 ? [...grants, 'urn:ietf:params:oauth:grant-type:device_code'] : grants,
-  );
+  expect(document.grant_types_supported).toEqual([...grants, 'urn:ietf:params:oauth:grant-type:device_code']);
   expect(document.revocation_endpoint_auth_methods_supported).toEqual(['client_secret_basic', 'client_secret_post', 'none']);
   // R1: the paths under the issuer; the SPA reads end_session_endpoint from discovery
   expect(document.revocation_endpoint).toBe(`${env.issuer}/oauth2/revoke`);

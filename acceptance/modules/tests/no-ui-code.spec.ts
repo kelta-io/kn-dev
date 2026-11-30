@@ -130,7 +130,10 @@ test.describe('P4.16 no module UI code', forSlice('p4/16'), () => {
   // ---------------------------------------------------------------------------------------------
 
   test('GET /ui/modules/{any}/{any}/ui-manifest.json is 404', async ({ request }) => {
-    const result = await call(request, admin, 'GET', `/ui/modules/${moduleId('p416')}/${'a'.repeat(64)}/ui-manifest.json`);
+    // The retired bundle route was tenantless, at the origin's root; a path under the tenant's base
+    // is a shell page and answers the SPA.
+    const origin = { ...admin, base: new URL(admin.base).origin };
+    const result = await call(request, origin, 'GET', `/ui/modules/${moduleId('p416')}/${'a'.repeat(64)}/ui-manifest.json`);
     expect(result.status, show(result)).toBe(404);
   });
 

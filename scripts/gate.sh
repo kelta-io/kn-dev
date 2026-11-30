@@ -46,6 +46,12 @@
 #                           image's local id. Such a run is evidence, never a gate pass.
 #   KN_GATE_GROUPS          a grouped list's groups to run, comma-separated (spec p6/11 C4); their
 #                           needs run too; empty runs every group. Refused below phase 6.
+#   KN_GATE_SUITES          off CI only: the gate list's suite ids to run, comma-separated (others
+#                           are left out of the plan, so the verdict fails the run). For working
+#                           through a list one suite at a time; evidence, never a gate pass.
+#   KN_GATE_KEEP=1          off CI only: leave the stack and the runner container up after the run
+#                           (its secrets stay on the runner's tmpfs), to rerun a case by hand;
+#                           the next run of the same project removes them first.
 #   KN_GATE_RUNNER_IMAGE    use this runner image instead of building one
 #   KN_GATE_LOCAL_RUN_ID    off CI: the run id meta.json records (local-<time> of the run's
 #                           start); `pair` sets one for both its runs, so `merge` sees one job
@@ -61,6 +67,8 @@ OUT="${KN_GATE_OUT:-$ROOT/out}"
 SOCKET="${KN_GATE_DOCKER_SOCKET:-/var/run/docker.sock}"
 PREFIX="${KN_GATE_PROJECT_PREFIX:-kn-gate}"
 LOCAL="${KN_GATE_LOCAL_IMAGES:-0}"
+SUITES="${KN_GATE_SUITES:-}"
+KEEP="${KN_GATE_KEEP:-0}"
 # The suites and the gate tooling of this checkout.
 ACC="$ROOT/acceptance"
 GATE_DIR="$ACC/gate"
@@ -358,6 +366,10 @@ check_digests() {
 
 teardown() {
   local seconds rc=0
+  if [[ "$KEEP" == 1 ]]; then
+    say "KN_GATE_KEEP=1: the stack ($PROJECT) and the runner ($RUNNER) stay up"
+    return 0
+  fi
   seconds="$(limit teardown)"
   say "teardown"
   timeout -k 30 "$seconds" docker rm -f "$RUNNER" >/dev/null 2>&1 || rc=1
@@ -371,6 +383,9 @@ cmd_run() {
   [[ "$topology" == all-in-one || "$topology" == split ]] || usage
   [[ "$run" =~ ^[1-9][0-9]*$ ]] || usage
   [[ "$LOCAL" != 1 || -z "${GITHUB_ACTIONS:-}" ]] || die "KN_GATE_LOCAL_IMAGES is for runs off CI" 2
+  [[ -z "$SUITES" || -z "${GITHUB_ACTIONS:-}" ]] || die "KN_GATE_SUITES is for runs off CI" 2
+  [[ "$KEEP" != 1 || -z "${GITHUB_ACTIONS:-}" ]] || die "KN_GATE_KEEP is for runs off CI" 2
+  [[ -z "$SUITES" || "$SUITES" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || die "KN_GATE_SUITES must be comma-separated suite ids" 2
   acceptance
   phase_matches
   export_images
@@ -457,6 +472,8 @@ cmd_run() {
   if ((PHASE >= 2)); then
     node_sdk="$("$PY" -c 'import sys, yaml; print(int(any(s.get("id") == "kn-sdk-node" and s.get("dir") == "acceptance/sdk-node" and "probes" in s for s in yaml.safe_load(open(sys.argv[1])).get("suites", []))))' "$LIST")" || return 1
   fi
+  # KN_GATE_SUITES without the probe: nothing reads the bundle.
+  if [[ -n "$SUITES" && ",$SUITES," != *,kn-sdk-node,* ]]; then node_sdk=0; fi
   if ((node_sdk)); then
     timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/node_sdk_bundle.py" --distribution "$DIST" --output "$stage/sdk-node" || return 1
     cp "$stage/sdk-node/receipt.json" "$dir/node-sdk-preparation.json"
@@ -657,6 +674,12 @@ run_suites() {
   local topology="$1" stage="$2" plan count i
   plan="$stage/plan.json"
   in_runner "$(limit verdict)" -- node "$RUN_CLI" plan --list "$RUN_LIST" --topology "$topology" --groups "$GATE_GROUPS" > "$plan"
+  if [[ -n "$SUITES" ]]; then
+    jq --arg s "$SUITES" '($s | split(",")) as $keep | [.[] | select(.id as $id | $keep | index($id))]' \
+      "$plan" > "$plan.selected" && mv "$plan.selected" "$plan"
+    say "KN_GATE_SUITES: $(jq -r 'map(.id) | join(", ")' "$plan") of the list"
+    [[ "$(jq 'length' "$plan")" != 0 ]] || say "KN_GATE_SUITES names no suite of this topology's plan"
+  fi
   count="$(jq 'length' "$plan")"
 
   # The listings first (R4), each through env.sh, so the list sees what the run sees.

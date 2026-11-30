@@ -7,7 +7,7 @@
  * (reports/p2-42-tree-performance.md).
  */
 import { api, expect, isRecord, requireSlices, test } from '../../support/ui';
-import { forSlice, sliceBuilt } from '../../support/slices';
+import { forSlice } from '../../support/slices';
 import { dropView, recordReads, treeOf, type TreeView, viewPath } from '../../support/tree';
 
 const COUNT = 10_000;
@@ -15,7 +15,6 @@ const PAGE = 200;
 
 test.describe('P2.42 tree scale', forSlice('p2/42'), () => {
   requireSlices();
-  test.skip(!sliceBuilt('p6/09'), 'seeds through a bulk job: runs when p6/09 lands');
   let view: TreeView | null = null;
   let hierarchyId: string | null = null;
   test.afterEach(async ({ page }) => {
@@ -25,7 +24,8 @@ test.describe('P2.42 tree scale', forSlice('p2/42'), () => {
     hierarchyId = null;
   });
 
-  test('10k nodes: one level per request, bounded DOM rows', async ({ page, data }) => {
+  // It seeds through a bulk job, so it also waits for p6/09: a later-phase case at an earlier gate.
+  test('10k nodes: one level per request, bounded DOM rows', forSlice('p6/09'), async ({ page, data }) => {
     test.setTimeout(600_000);
     const folders = await data.defineCollection(
       { displayField: 'name', fields: [{ name: 'name', type: 'STRING', required: true }] },
