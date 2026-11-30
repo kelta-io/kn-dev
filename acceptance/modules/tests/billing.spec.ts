@@ -739,19 +739,29 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       },
     );
     expect(paused.status, show(paused)).toBe(200);
+    let unconfiguredEvent = "";
     try {
-      // The webhook secret cache (spec C9 (2)) holds a secret for at most 60 s.
+      // The webhook secret cache (spec C9 (2)) holds a secret for at most 60 s, so an attempt
+      // before it expires is verified and recorded: each attempt is its own event, and the one
+      // answered 401 must have recorded nothing.
+      let last = event;
       const unconfigured = await until(
-        () =>
-          postWebhook(
+        () => {
+          last = stripeEvent("customer.subscription.updated", {
+            id: "sub_acc_nocred",
+            object: "subscription",
+          });
+          return postWebhook(
             request,
             admin,
-            event.body,
-            stripeSignature(event.body, install.webhookSecret),
-          ),
+            last.body,
+            stripeSignature(last.body, install.webhookSecret),
+          );
+        },
         (answer) => answer.status === 401,
         90_000,
       );
+      unconfiguredEvent = last.id;
       for (const answer of [forged, unconfigured]) {
         expect(answer.status).toBe(401);
         expect(answer.body.length).toBe(0);
@@ -776,6 +786,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       );
     }
     expect(await ledgerOf(request, admin, event.id)).toBeNull();
+    expect(await ledgerOf(request, admin, unconfiguredEvent)).toBeNull();
   });
 
   test("a disabled install's webhook answers 404 and records nothing", async ({

@@ -323,19 +323,25 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'GENERATE_DOCUMENTS',
     'DELETE_DOCUMENTS',
   ],
-  // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to
-  // Standard User and Read Only, whatever KN_PHASE says.
+  // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to every
+  // internal built-in profile but Minimum Access, whatever KN_PHASE says.
   'Standard User': ['API_ACCESS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
   'Read Only': ['GENERATE_DOCUMENTS', 'VIEW_ALL_DATA'],
-  'Marketing User': ['API_ACCESS', 'MANAGE_LISTVIEWS'],
+  'Marketing User': ['API_ACCESS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS'],
   // Spec p3/11 C17 (b): from that slice MANAGE_APPROVALS is admin-grade, and kn-core's package
   // no longer grants it to Contract Manager. A Phase 2 stack still seeds it here.
-  'Contract Manager': ['API_ACCESS', ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']), 'MANAGE_LISTVIEWS'],
+  'Contract Manager': [
+    'API_ACCESS',
+    'GENERATE_DOCUMENTS',
+    ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']),
+    'MANAGE_LISTVIEWS',
+  ],
   // Spec p3/06 C17 (b): from that slice MANAGE_WORKFLOWS is admin-grade, held by the System
   // Administrator only. A Phase 2 stack (the Phase 2 gate, spec p2/39) still seeds it here.
   'Solution Manager': [
     'API_ACCESS',
     'CUSTOMIZE_APPLICATION',
+    'GENERATE_DOCUMENTS',
     'MANAGE_LISTVIEWS',
     ...(sliceBuilt('p3/06') ? [] : ['MANAGE_WORKFLOWS']),
     'VIEW_SETUP',
