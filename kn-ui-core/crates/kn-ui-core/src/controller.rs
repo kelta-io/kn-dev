@@ -40,6 +40,9 @@ pub(crate) struct Env<'a> {
     pub(crate) time_zone: &'a str,
     pub(crate) week_start: i64,
     pub(crate) slug: &'a str,
+    /// The host context (`core-input.v1` `hostContext`): its `capabilities` say which device
+    /// ports the host offers (kn-dev spec p2/45 R1–R3).
+    pub(crate) context: &'a Value,
     /// The host's `format` and `plural` (R11).
     pub(crate) locale: &'a dyn Locale,
     /// The core's memo of formatted cell texts (R58).
@@ -47,6 +50,14 @@ pub(crate) struct Env<'a> {
 }
 
 impl Env<'_> {
+    /// Whether the host offers the device port `capability` (`location`, `scanner`, `ink`, …).
+    pub(crate) fn capable(&self, capability: &str) -> bool {
+        self.context
+            .get("capabilities")
+            .and_then(Value::as_array)
+            .is_some_and(|offered| offered.iter().any(|one| one == capability))
+    }
+
     /// A client setting of the manifest (R36), such as `edge.connect-origins`.
     pub(crate) fn setting(&self, name: &str) -> Option<&Value> {
         self.manifest
@@ -1660,6 +1671,57 @@ impl Controller {
             .unwrap_or_default()
             .to_owned();
         crate::models::blocks::picked(self, io, env, node, &key, step, files);
+    }
+
+    /// A block's device port effect (kn-dev spec p2/45 R1–R3); one of the same step still open is
+    /// withdrawn first. The caller checks the host offers the capability.
+    pub(crate) fn block_device(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        kind: &str,
+        members: Map<String, Value>,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let pending = PendingKind::Device {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        let id = io.device(self.session, kind, members, pending);
+        calls.insert(step.to_owned(), id);
+        true
+    }
+
+    /// A block's device answer (`{value}`): dropped when the block left or asked again since.
+    pub(crate) fn block_device_answered(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        step: &str,
+        value: &Value,
+    ) {
+        if self
+            .blocks
+            .get_mut(node)
+            .and_then(|calls| calls.remove(step))
+            .is_none()
+        {
+            return;
+        }
+        let key = self
+            .node(node)
+            .and_then(|definition| str_of(definition, "type"))
+            .unwrap_or_default()
+            .to_owned();
+        crate::models::blocks::device_answered(self, io, env, node, &key, step, value);
     }
 
     /// A block's answer: dropped when the block left or the step was asked again since.

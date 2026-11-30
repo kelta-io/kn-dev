@@ -1,0 +1,175 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "latitude": 0,
+        "longitude": 0,
+        "zoom": 1
+      },
+      "height": 600,
+      "kind": "fit",
+      "name": "no points: the world",
+      "points": [],
+      "width": 800
+    },
+    {
+      "expected": {
+        "latitude": 52.1,
+        "longitude": 5.1,
+        "zoom": 14
+      },
+      "height": 600,
+      "kind": "fit",
+      "name": "one point takes ui.map.zoom",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.1,
+          "longitude": 5.1
+        }
+      ],
+      "width": 800
+    },
+    {
+      "expected": {
+        "latitude": 52.1,
+        "longitude": 5.1,
+        "zoom": 12
+      },
+      "height": 600,
+      "kind": "fit",
+      "maxZoom": 12,
+      "name": "one point under a lower max zoom",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.1,
+          "longitude": 5.1
+        }
+      ],
+      "width": 800
+    },
+    {
+      "expected": {
+        "latitude": 48.8,
+        "longitude": 2.3,
+        "zoom": 10
+      },
+      "height": 600,
+      "kind": "fit",
+      "name": "points in one place take the single zoom",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 48.8,
+          "longitude": 2.3
+        },
+        {
+          "key": "p1",
+          "latitude": 48.8,
+          "longitude": 2.3
+        }
+      ],
+      "singleZoom": 10,
+      "width": 800
+    },
+    {
+      "expected": {
+        "latitude": 50.478789,
+        "longitude": 3.7,
+        "zoom": 6
+      },
+      "height": 400,
+      "kind": "fit",
+      "name": "two sites",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.1,
+          "longitude": 5.1
+        },
+        {
+          "key": "p1",
+          "latitude": 48.8,
+          "longitude": 2.3
+        }
+      ],
+      "width": 800
+    },
+    {
+      "expected": {
+        "latitude": 12.015025,
+        "longitude": -104.45,
+        "zoom": 2
+      },
+      "height": 512,
+      "kind": "fit",
+      "name": "a wide spread fits the wider side",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": -33.9,
+          "longitude": 151.2
+        },
+        {
+          "key": "p1",
+          "latitude": 51.5,
+          "longitude": -0.1
+        },
+        {
+          "key": "p2",
+          "latitude": 40.7,
+          "longitude": -74.0
+        }
+      ],
+      "width": 1024
+    },
+    {
+      "expected": {
+        "latitude": 50.478789,
+        "longitude": 3.7,
+        "zoom": 4
+      },
+      "height": 600,
+      "kind": "fit",
+      "name": "a narrow area",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.1,
+          "longitude": 5.1
+        },
+        {
+          "key": "p1",
+          "latitude": 48.8,
+          "longitude": 2.3
+        }
+      ],
+      "width": 120
+    },
+    {
+      "expected": {
+        "latitude": 77.716482,
+        "longitude": 5,
+        "zoom": 2
+      },
+      "height": 600,
+      "kind": "fit",
+      "name": "near the pole the latitude clamps",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 89.9,
+          "longitude": 0.0
+        },
+        {
+          "key": "p1",
+          "latitude": 60.0,
+          "longitude": 10.0
+        }
+      ],
+      "width": 800
+    }
+  ],
+  "description": "fitBounds(points, size) → {latitude, longitude, zoom} (kn-dev spec p2/45 R25): Web Mercator; the largest whole zoom at which every point fits inside the area less 32 px per side, clamped to 1..maxZoom; one point, or many in one place, takes singleZoom (ui.map.zoom, default 14); none shows the world at zoom 1. Latitude and longitude rounded to 6 decimals."
+}

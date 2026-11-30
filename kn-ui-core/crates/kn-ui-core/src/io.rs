@@ -146,6 +146,13 @@ pub(crate) enum PendingKind {
         node: String,
         step: String,
     },
+    /// A device port's effect of a block (`location.locate`, kn-dev spec p2/45 R2): answered
+    /// `{value}`, which the block reads by node and step.
+    Device {
+        controller: u64,
+        node: String,
+        step: String,
+    },
     Confirm {
         controller: u64,
         run: u64,
@@ -319,6 +326,35 @@ impl Io {
         id
     }
 
+    /// A device port's effect (kn-dev spec p2/45 R1–R3): `kind` with its own members, offered only
+    /// when the host context lists its capability (the caller checks). The host enforces its
+    /// `timeoutMs` and answers `{value}`.
+    pub(crate) fn device(
+        &mut self,
+        session: u64,
+        kind: &str,
+        members: Map<String, Value>,
+        pending: PendingKind,
+    ) -> u64 {
+        let id = self.next_effect();
+        let mut effect = object([
+            ("kind", Value::from(kind)),
+            ("id", Value::from(effect_id(id))),
+        ]);
+        if let Some(map) = effect.as_object_mut() {
+            map.extend(members);
+        }
+        self.effects.push(effect);
+        self.pending.insert(
+            id,
+            Pending {
+                session,
+                kind: pending,
+            },
+        );
+        id
+    }
+
     /// Withdraws a pending effect: a `cancel` for a request or a confirm, nothing for a timer.
     pub(crate) fn cancel(&mut self, id: u64) {
         let Some(pending) = self.pending.remove(&id) else {
@@ -330,7 +366,10 @@ impl Io {
                 self.confirm_open = false;
                 self.push_cancel(id);
             }
-            PendingKind::Http(_) | PendingKind::Upload(_) | PendingKind::Pick { .. } => {
+            PendingKind::Http(_)
+            | PendingKind::Upload(_)
+            | PendingKind::Pick { .. }
+            | PendingKind::Device { .. } => {
                 self.push_cancel(id);
             }
         }

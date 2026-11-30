@@ -1,0 +1,1016 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "clusters": [],
+        "markers": [
+          {
+            "key": "p0",
+            "left": 400,
+            "top": 300
+          },
+          {
+            "key": "p1",
+            "left": 458.25,
+            "top": 252.68
+          },
+          {
+            "key": "p2",
+            "left": 341.75,
+            "top": 347.3
+          }
+        ]
+      },
+      "kind": "layout",
+      "name": "a few points stay markers",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.0,
+          "longitude": 5.0
+        },
+        {
+          "key": "p1",
+          "latitude": 52.01,
+          "longitude": 5.02
+        },
+        {
+          "key": "p2",
+          "latitude": 51.99,
+          "longitude": 4.98
+        }
+      ],
+      "view": {
+        "height": 600,
+        "latitude": 52.0,
+        "longitude": 5.0,
+        "width": 800,
+        "zoom": 12
+      }
+    },
+    {
+      "expected": {
+        "clusters": [
+          {
+            "count": 8,
+            "id": "12:5:5",
+            "keys": [
+              "p0",
+              "p1",
+              "p2",
+              "p3",
+              "p9",
+              "p10",
+              "p11",
+              "p12"
+            ],
+            "left": 356.31,
+            "top": 337.85
+          },
+          {
+            "count": 6,
+            "id": "12:6:5",
+            "keys": [
+              "p4",
+              "p5",
+              "p6",
+              "p13",
+              "p14",
+              "p15"
+            ],
+            "left": 417.48,
+            "top": 337.85
+          },
+          {
+            "count": 4,
+            "id": "12:7:5",
+            "keys": [
+              "p7",
+              "p8",
+              "p16",
+              "p17"
+            ],
+            "left": 461.17,
+            "top": 337.85
+          },
+          {
+            "count": 12,
+            "id": "12:5:4",
+            "keys": [
+              "p18",
+              "p19",
+              "p20",
+              "p21",
+              "p27",
+              "p28",
+              "p29",
+              "p30",
+              "p36",
+              "p37",
+              "p38",
+              "p39"
+            ],
+            "left": 356.31,
+            "top": 290.54
+          },
+          {
+            "count": 9,
+            "id": "12:6:4",
+            "keys": [
+              "p22",
+              "p23",
+              "p24",
+              "p31",
+              "p32",
+              "p33",
+              "p40",
+              "p41",
+              "p42"
+            ],
+            "left": 417.48,
+            "top": 290.54
+          },
+          {
+            "count": 6,
+            "id": "12:7:4",
+            "keys": [
+              "p25",
+              "p26",
+              "p34",
+              "p35",
+              "p43",
+              "p44"
+            ],
+            "left": 461.17,
+            "top": 290.54
+          },
+          {
+            "count": 4,
+            "id": "12:5:3",
+            "keys": [
+              "p45",
+              "p46",
+              "p47",
+              "p48"
+            ],
+            "left": 356.31,
+            "top": 252.67
+          },
+          {
+            "count": 3,
+            "id": "12:6:3",
+            "keys": [
+              "p49",
+              "p50",
+              "p51"
+            ],
+            "left": 417.48,
+            "top": 252.67
+          },
+          {
+            "count": 2,
+            "id": "12:7:3",
+            "keys": [
+              "p52",
+              "p53"
+            ],
+            "left": 461.17,
+            "top": 252.67
+          }
+        ],
+        "markers": []
+      },
+      "kind": "layout",
+      "name": "54 points in view cluster by grid",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.0,
+          "longitude": 5.0
+        },
+        {
+          "key": "p1",
+          "latitude": 52.0,
+          "longitude": 5.006
+        },
+        {
+          "key": "p2",
+          "latitude": 52.0,
+          "longitude": 5.012
+        },
+        {
+          "key": "p3",
+          "latitude": 52.0,
+          "longitude": 5.018
+        },
+        {
+          "key": "p4",
+          "latitude": 52.0,
+          "longitude": 5.024
+        },
+        {
+          "key": "p5",
+          "latitude": 52.0,
+          "longitude": 5.03
+        },
+        {
+          "key": "p6",
+          "latitude": 52.0,
+          "longitude": 5.036
+        },
+        {
+          "key": "p7",
+          "latitude": 52.0,
+          "longitude": 5.042
+        },
+        {
+          "key": "p8",
+          "latitude": 52.0,
+          "longitude": 5.048
+        },
+        {
+          "key": "p9",
+          "latitude": 52.004,
+          "longitude": 5.0
+        },
+        {
+          "key": "p10",
+          "latitude": 52.004,
+          "longitude": 5.006
+        },
+        {
+          "key": "p11",
+          "latitude": 52.004,
+          "longitude": 5.012
+        },
+        {
+          "key": "p12",
+          "latitude": 52.004,
+          "longitude": 5.018
+        },
+        {
+          "key": "p13",
+          "latitude": 52.004,
+          "longitude": 5.024
+        },
+        {
+          "key": "p14",
+          "latitude": 52.004,
+          "longitude": 5.03
+        },
+        {
+          "key": "p15",
+          "latitude": 52.004,
+          "longitude": 5.036
+        },
+        {
+          "key": "p16",
+          "latitude": 52.004,
+          "longitude": 5.042
+        },
+        {
+          "key": "p17",
+          "latitude": 52.004,
+          "longitude": 5.048
+        },
+        {
+          "key": "p18",
+          "latitude": 52.008,
+          "longitude": 5.0
+        },
+        {
+          "key": "p19",
+          "latitude": 52.008,
+          "longitude": 5.006
+        },
+        {
+          "key": "p20",
+          "latitude": 52.008,
+          "longitude": 5.012
+        },
+        {
+          "key": "p21",
+          "latitude": 52.008,
+          "longitude": 5.018
+        },
+        {
+          "key": "p22",
+          "latitude": 52.008,
+          "longitude": 5.024
+        },
+        {
+          "key": "p23",
+          "latitude": 52.008,
+          "longitude": 5.03
+        },
+        {
+          "key": "p24",
+          "latitude": 52.008,
+          "longitude": 5.036
+        },
+        {
+          "key": "p25",
+          "latitude": 52.008,
+          "longitude": 5.042
+        },
+        {
+          "key": "p26",
+          "latitude": 52.008,
+          "longitude": 5.048
+        },
+        {
+          "key": "p27",
+          "latitude": 52.012,
+          "longitude": 5.0
+        },
+        {
+          "key": "p28",
+          "latitude": 52.012,
+          "longitude": 5.006
+        },
+        {
+          "key": "p29",
+          "latitude": 52.012,
+          "longitude": 5.012
+        },
+        {
+          "key": "p30",
+          "latitude": 52.012,
+          "longitude": 5.018
+        },
+        {
+          "key": "p31",
+          "latitude": 52.012,
+          "longitude": 5.024
+        },
+        {
+          "key": "p32",
+          "latitude": 52.012,
+          "longitude": 5.03
+        },
+        {
+          "key": "p33",
+          "latitude": 52.012,
+          "longitude": 5.036
+        },
+        {
+          "key": "p34",
+          "latitude": 52.012,
+          "longitude": 5.042
+        },
+        {
+          "key": "p35",
+          "latitude": 52.012,
+          "longitude": 5.048
+        },
+        {
+          "key": "p36",
+          "latitude": 52.016,
+          "longitude": 5.0
+        },
+        {
+          "key": "p37",
+          "latitude": 52.016,
+          "longitude": 5.006
+        },
+        {
+          "key": "p38",
+          "latitude": 52.016,
+          "longitude": 5.012
+        },
+        {
+          "key": "p39",
+          "latitude": 52.016,
+          "longitude": 5.018
+        },
+        {
+          "key": "p40",
+          "latitude": 52.016,
+          "longitude": 5.024
+        },
+        {
+          "key": "p41",
+          "latitude": 52.016,
+          "longitude": 5.03
+        },
+        {
+          "key": "p42",
+          "latitude": 52.016,
+          "longitude": 5.036
+        },
+        {
+          "key": "p43",
+          "latitude": 52.016,
+          "longitude": 5.042
+        },
+        {
+          "key": "p44",
+          "latitude": 52.016,
+          "longitude": 5.048
+        },
+        {
+          "key": "p45",
+          "latitude": 52.02,
+          "longitude": 5.0
+        },
+        {
+          "key": "p46",
+          "latitude": 52.02,
+          "longitude": 5.006
+        },
+        {
+          "key": "p47",
+          "latitude": 52.02,
+          "longitude": 5.012
+        },
+        {
+          "key": "p48",
+          "latitude": 52.02,
+          "longitude": 5.018
+        },
+        {
+          "key": "p49",
+          "latitude": 52.02,
+          "longitude": 5.024
+        },
+        {
+          "key": "p50",
+          "latitude": 52.02,
+          "longitude": 5.03
+        },
+        {
+          "key": "p51",
+          "latitude": 52.02,
+          "longitude": 5.036
+        },
+        {
+          "key": "p52",
+          "latitude": 52.02,
+          "longitude": 5.042
+        },
+        {
+          "key": "p53",
+          "latitude": 52.02,
+          "longitude": 5.048
+        }
+      ],
+      "view": {
+        "height": 600,
+        "latitude": 52.01,
+        "longitude": 5.024,
+        "width": 800,
+        "zoom": 12
+      }
+    },
+    {
+      "expected": {
+        "clusters": [],
+        "markers": [
+          {
+            "key": "p10",
+            "left": -4.86,
+            "top": 131.78
+          },
+          {
+            "key": "p11",
+            "left": 30.09,
+            "top": 131.78
+          },
+          {
+            "key": "p12",
+            "left": 65.05,
+            "top": 131.78
+          },
+          {
+            "key": "p13",
+            "left": 100,
+            "top": 131.78
+          },
+          {
+            "key": "p14",
+            "left": 134.95,
+            "top": 131.78
+          },
+          {
+            "key": "p15",
+            "left": 169.91,
+            "top": 131.78
+          },
+          {
+            "key": "p16",
+            "left": 204.86,
+            "top": 131.78
+          },
+          {
+            "key": "p19",
+            "left": -4.86,
+            "top": 93.93
+          },
+          {
+            "key": "p20",
+            "left": 30.09,
+            "top": 93.93
+          },
+          {
+            "key": "p21",
+            "left": 65.05,
+            "top": 93.93
+          },
+          {
+            "key": "p22",
+            "left": 100,
+            "top": 93.93
+          },
+          {
+            "key": "p23",
+            "left": 134.95,
+            "top": 93.93
+          },
+          {
+            "key": "p24",
+            "left": 169.91,
+            "top": 93.93
+          },
+          {
+            "key": "p25",
+            "left": 204.86,
+            "top": 93.93
+          },
+          {
+            "key": "p28",
+            "left": -4.86,
+            "top": 56.07
+          },
+          {
+            "key": "p29",
+            "left": 30.09,
+            "top": 56.07
+          },
+          {
+            "key": "p30",
+            "left": 65.05,
+            "top": 56.07
+          },
+          {
+            "key": "p31",
+            "left": 100,
+            "top": 56.07
+          },
+          {
+            "key": "p32",
+            "left": 134.95,
+            "top": 56.07
+          },
+          {
+            "key": "p33",
+            "left": 169.91,
+            "top": 56.07
+          },
+          {
+            "key": "p34",
+            "left": 204.86,
+            "top": 56.07
+          },
+          {
+            "key": "p37",
+            "left": -4.86,
+            "top": 18.21
+          },
+          {
+            "key": "p38",
+            "left": 30.09,
+            "top": 18.21
+          },
+          {
+            "key": "p39",
+            "left": 65.05,
+            "top": 18.21
+          },
+          {
+            "key": "p40",
+            "left": 100,
+            "top": 18.21
+          },
+          {
+            "key": "p41",
+            "left": 134.95,
+            "top": 18.21
+          },
+          {
+            "key": "p42",
+            "left": 169.91,
+            "top": 18.21
+          },
+          {
+            "key": "p43",
+            "left": 204.86,
+            "top": 18.21
+          }
+        ]
+      },
+      "kind": "layout",
+      "name": "the same points closer in stay markers",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.0,
+          "longitude": 5.0
+        },
+        {
+          "key": "p1",
+          "latitude": 52.0,
+          "longitude": 5.006
+        },
+        {
+          "key": "p2",
+          "latitude": 52.0,
+          "longitude": 5.012
+        },
+        {
+          "key": "p3",
+          "latitude": 52.0,
+          "longitude": 5.018
+        },
+        {
+          "key": "p4",
+          "latitude": 52.0,
+          "longitude": 5.024
+        },
+        {
+          "key": "p5",
+          "latitude": 52.0,
+          "longitude": 5.03
+        },
+        {
+          "key": "p6",
+          "latitude": 52.0,
+          "longitude": 5.036
+        },
+        {
+          "key": "p7",
+          "latitude": 52.0,
+          "longitude": 5.042
+        },
+        {
+          "key": "p8",
+          "latitude": 52.0,
+          "longitude": 5.048
+        },
+        {
+          "key": "p9",
+          "latitude": 52.004,
+          "longitude": 5.0
+        },
+        {
+          "key": "p10",
+          "latitude": 52.004,
+          "longitude": 5.006
+        },
+        {
+          "key": "p11",
+          "latitude": 52.004,
+          "longitude": 5.012
+        },
+        {
+          "key": "p12",
+          "latitude": 52.004,
+          "longitude": 5.018
+        },
+        {
+          "key": "p13",
+          "latitude": 52.004,
+          "longitude": 5.024
+        },
+        {
+          "key": "p14",
+          "latitude": 52.004,
+          "longitude": 5.03
+        },
+        {
+          "key": "p15",
+          "latitude": 52.004,
+          "longitude": 5.036
+        },
+        {
+          "key": "p16",
+          "latitude": 52.004,
+          "longitude": 5.042
+        },
+        {
+          "key": "p17",
+          "latitude": 52.004,
+          "longitude": 5.048
+        },
+        {
+          "key": "p18",
+          "latitude": 52.008,
+          "longitude": 5.0
+        },
+        {
+          "key": "p19",
+          "latitude": 52.008,
+          "longitude": 5.006
+        },
+        {
+          "key": "p20",
+          "latitude": 52.008,
+          "longitude": 5.012
+        },
+        {
+          "key": "p21",
+          "latitude": 52.008,
+          "longitude": 5.018
+        },
+        {
+          "key": "p22",
+          "latitude": 52.008,
+          "longitude": 5.024
+        },
+        {
+          "key": "p23",
+          "latitude": 52.008,
+          "longitude": 5.03
+        },
+        {
+          "key": "p24",
+          "latitude": 52.008,
+          "longitude": 5.036
+        },
+        {
+          "key": "p25",
+          "latitude": 52.008,
+          "longitude": 5.042
+        },
+        {
+          "key": "p26",
+          "latitude": 52.008,
+          "longitude": 5.048
+        },
+        {
+          "key": "p27",
+          "latitude": 52.012,
+          "longitude": 5.0
+        },
+        {
+          "key": "p28",
+          "latitude": 52.012,
+          "longitude": 5.006
+        },
+        {
+          "key": "p29",
+          "latitude": 52.012,
+          "longitude": 5.012
+        },
+        {
+          "key": "p30",
+          "latitude": 52.012,
+          "longitude": 5.018
+        },
+        {
+          "key": "p31",
+          "latitude": 52.012,
+          "longitude": 5.024
+        },
+        {
+          "key": "p32",
+          "latitude": 52.012,
+          "longitude": 5.03
+        },
+        {
+          "key": "p33",
+          "latitude": 52.012,
+          "longitude": 5.036
+        },
+        {
+          "key": "p34",
+          "latitude": 52.012,
+          "longitude": 5.042
+        },
+        {
+          "key": "p35",
+          "latitude": 52.012,
+          "longitude": 5.048
+        },
+        {
+          "key": "p36",
+          "latitude": 52.016,
+          "longitude": 5.0
+        },
+        {
+          "key": "p37",
+          "latitude": 52.016,
+          "longitude": 5.006
+        },
+        {
+          "key": "p38",
+          "latitude": 52.016,
+          "longitude": 5.012
+        },
+        {
+          "key": "p39",
+          "latitude": 52.016,
+          "longitude": 5.018
+        },
+        {
+          "key": "p40",
+          "latitude": 52.016,
+          "longitude": 5.024
+        },
+        {
+          "key": "p41",
+          "latitude": 52.016,
+          "longitude": 5.03
+        },
+        {
+          "key": "p42",
+          "latitude": 52.016,
+          "longitude": 5.036
+        },
+        {
+          "key": "p43",
+          "latitude": 52.016,
+          "longitude": 5.042
+        },
+        {
+          "key": "p44",
+          "latitude": 52.016,
+          "longitude": 5.048
+        },
+        {
+          "key": "p45",
+          "latitude": 52.02,
+          "longitude": 5.0
+        },
+        {
+          "key": "p46",
+          "latitude": 52.02,
+          "longitude": 5.006
+        },
+        {
+          "key": "p47",
+          "latitude": 52.02,
+          "longitude": 5.012
+        },
+        {
+          "key": "p48",
+          "latitude": 52.02,
+          "longitude": 5.018
+        },
+        {
+          "key": "p49",
+          "latitude": 52.02,
+          "longitude": 5.024
+        },
+        {
+          "key": "p50",
+          "latitude": 52.02,
+          "longitude": 5.03
+        },
+        {
+          "key": "p51",
+          "latitude": 52.02,
+          "longitude": 5.036
+        },
+        {
+          "key": "p52",
+          "latitude": 52.02,
+          "longitude": 5.042
+        },
+        {
+          "key": "p53",
+          "latitude": 52.02,
+          "longitude": 5.048
+        }
+      ],
+      "view": {
+        "height": 150,
+        "latitude": 52.01,
+        "longitude": 5.024,
+        "width": 200,
+        "zoom": 13
+      }
+    },
+    {
+      "expected": {
+        "clusters": [],
+        "markers": [
+          {
+            "key": "p1",
+            "left": 200,
+            "top": 150
+          }
+        ]
+      },
+      "kind": "layout",
+      "name": "points out of view are left out",
+      "points": [
+        {
+          "key": "p0",
+          "latitude": 52.0,
+          "longitude": 5.0
+        },
+        {
+          "key": "p1",
+          "latitude": 40.0,
+          "longitude": -3.7
+        }
+      ],
+      "view": {
+        "height": 300,
+        "latitude": 40.0,
+        "longitude": -3.7,
+        "width": 400,
+        "zoom": 14
+      }
+    },
+    {
+      "dx": 64,
+      "dy": -64,
+      "expected": {
+        "latitude": 52.013526,
+        "longitude": 5.021973,
+        "zoom": 12
+      },
+      "kind": "pan",
+      "name": "pan moves the centre by pixels",
+      "view": {
+        "height": 600,
+        "latitude": 52.0,
+        "longitude": 5.0,
+        "width": 800,
+        "zoom": 12
+      }
+    },
+    {
+      "by": 1,
+      "expected": {
+        "latitude": 52,
+        "longitude": 5,
+        "zoom": 13
+      },
+      "kind": "zoom",
+      "name": "zoom in at the centre",
+      "view": {
+        "height": 600,
+        "latitude": 52.0,
+        "longitude": 5.0,
+        "width": 800,
+        "zoom": 12
+      }
+    },
+    {
+      "by": 1,
+      "expected": {
+        "latitude": 52.01585,
+        "longitude": 5.034332,
+        "zoom": 13
+      },
+      "kind": "zoom",
+      "name": "zoom in at a point keeps it in place",
+      "view": {
+        "height": 600,
+        "latitude": 52.0,
+        "longitude": 5.0,
+        "width": 800,
+        "zoom": 12
+      },
+      "x": 600,
+      "y": 150
+    },
+    {
+      "by": 1,
+      "expected": {
+        "latitude": 52,
+        "longitude": 5,
+        "zoom": 19
+      },
+      "kind": "zoom",
+      "name": "zoom stops at the max zoom",
+      "view": {
+        "height": 600,
+        "latitude": 52.0,
+        "longitude": 5.0,
+        "width": 800,
+        "zoom": 19
+      }
+    },
+    {
+      "by": -1,
+      "expected": {
+        "latitude": 52,
+        "longitude": 5,
+        "zoom": 1
+      },
+      "kind": "zoom",
+      "name": "zoom out stops at zoom 1",
+      "view": {
+        "height": 600,
+        "latitude": 52.0,
+        "longitude": 5.0,
+        "width": 800,
+        "zoom": 1
+      }
+    }
+  ],
+  "description": "layout(view, points) → {markers, clusters} (kn-dev spec p2/45 R25): the points within 16 px of the area; at most 50 of them stay markers; above 50 they group by a 64 px grid of the area, a cell of one point keeping its marker and a cell of more becoming a cluster (id `<zoom>:<column>:<row>`, its count, its mean position, its points in order). Positions in the area's pixels, 2 decimals."
+}

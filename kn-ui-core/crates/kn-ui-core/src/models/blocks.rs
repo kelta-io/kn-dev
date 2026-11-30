@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
-    record_list, record_page, row_actions, tree_block, upload_button,
+    favorites, image, map, menu_tree, module_route_button, record_detail, record_form,
+    record_input, record_list, record_page, row_actions, tree_block, upload_button,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -32,6 +32,9 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.data-table"
             | "kn.module-route-button"
             | "kn.chart"
+            // kn-dev spec p2/45: an attachment's links, the map's view and its location.
+            | image::KEY
+            | map::KEY
     )
 }
 
@@ -58,6 +61,8 @@ pub(crate) fn block_model(
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        image::KEY => image::model(controller, node, props, env),
+        map::KEY => map::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => Value::Null,
     }
@@ -76,6 +81,7 @@ pub(crate) fn restarts(key: &str) -> bool {
             | "kn.related-list"
             | "kn.record-form"
             | "kn.record-input"
+            | image::KEY
     )
 }
 
@@ -128,7 +134,23 @@ pub(crate) fn answered(
         "kn.module-route-button" => {
             module_route_button::answered(controller, io, env, node, step, reply);
         }
+        image::KEY => image::answered(controller, io, env, node, step, reply),
         _ => {}
+    }
+}
+
+/// A block's device port answer (`{value}`, kn-dev spec p2/45 R1–R3).
+pub(crate) fn device_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    key: &str,
+    step: &str,
+    value: &Value,
+) {
+    if key == map::KEY {
+        map::device_answered(controller, io, env, node, step, value);
     }
 }
 
@@ -184,6 +206,7 @@ pub(crate) fn fired(
     match key {
         "kn.tree" => tree_block::fired(controller, io, env, node, step),
         "kn.record-list" => record_list::fired(controller, io, env, node, step),
+        image::KEY => image::fired(controller, io, node, step),
         _ => {}
     }
 }
@@ -239,6 +262,8 @@ pub(crate) fn event(
         "kn.module-route-button" => {
             module_route_button::event(controller, io, env, node, props, name)
         }
+        image::KEY => image::event(controller, io, env, node, props, name),
+        map::KEY => map::event(controller, io, env, node, props, name, payload),
         "kn.chart" if name == "toggleSeries" => {
             let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
             {

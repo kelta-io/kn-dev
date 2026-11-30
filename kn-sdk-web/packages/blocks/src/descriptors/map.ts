@@ -1,0 +1,126 @@
+import type { ComponentDescriptor } from '@kn/sdk';
+import { RESULT_PATH, STATE_NAME } from './format-prop.ts';
+
+/** `kn.map`: points on raster tiles from the workspace's provider, always as a list too (kn-dev spec p2/45 R23–R28). */
+export const mapDescriptor: ComponentDescriptor = {
+  key: 'kn.map',
+  displayName: 'Map',
+  description:
+    "Points from a source's rows, or a record's geolocation field, always listed and drawn over raster tiles when the workspace names a tile provider (ui.map.tile-url). Choosing a point or list entry writes its key to a state entry; a key written elsewhere centres the map.",
+  category: 'data',
+  icon: 'map',
+  version: '1.0.0',
+  placements: ['view'],
+  surface: 'runtime',
+  renderers: ['web'],
+  codeExport: { module: '@kn/blocks', name: 'Map' },
+  propsSchema: {
+    type: 'object',
+    required: [],
+    additionalProperties: false,
+    properties: {
+      source: {
+        type: 'string',
+        title: 'Source',
+        description: 'A source of the view. Exactly one of source or field.',
+        pattern: STATE_NAME,
+        maxLength: 64,
+        'x-kn-source': true,
+        'x-kn-order': 0,
+      },
+      rows: {
+        ...RESULT_PATH,
+        title: 'Rows',
+        description: "With source: the path, from the source's result, to the array of rows.",
+        'x-kn-order': 1,
+      },
+      location: {
+        ...RESULT_PATH,
+        title: 'Location',
+        description: "With source: the path, within a row, to its geolocation {latitude, longitude}.",
+        'x-kn-order': 2,
+      },
+      label: {
+        ...RESULT_PATH,
+        title: 'Label',
+        description: "The path, within a row (or the record, with field), to the point's label.",
+        'x-kn-order': 3,
+      },
+      key: {
+        ...RESULT_PATH,
+        title: 'Key',
+        description: "The path, within a row, to the point's key.",
+        default: ['id'],
+        'x-kn-order': 4,
+      },
+      field: {
+        type: 'string',
+        title: 'Field',
+        description: 'A GEOLOCATION field of the record in context: one point. Exactly one of source or field.',
+        pattern: '^[a-z][a-zA-Z0-9_]*$',
+        maxLength: 64,
+        'x-kn-order': 5,
+      },
+      selectState: {
+        type: 'string',
+        title: 'Selection entry',
+        description: "A string state entry: choosing a point writes its key; a key written there centres the map.",
+        pattern: STATE_NAME,
+        maxLength: 64,
+        'x-kn-state': 'string',
+        'x-kn-order': 6,
+      },
+      maxPoints: {
+        type: 'integer',
+        title: 'Most points',
+        description: 'Rows past this are left out, and a caption says how many.',
+        minimum: 1,
+        maximum: 2000,
+        default: 500,
+        'x-kn-order': 7,
+      },
+      height: { type: 'string', title: 'Height', enum: ['sm', 'md', 'lg'], default: 'md', 'x-kn-order': 8 },
+      locate: {
+        type: 'boolean',
+        title: 'Show my location',
+        description: "Offers a button that centres the map on the device's location, where the host can.",
+        default: false,
+        'x-kn-order': 9,
+      },
+      title: {
+        type: 'string',
+        title: 'Accessible name',
+        description: 'The map and its list are named by it.',
+        maxLength: 200,
+        'x-kn-bindable': true,
+        'x-kn-order': 10,
+      },
+    },
+  },
+  events: [{ name: 'select', description: 'A point or list entry was chosen.', payloadSchema: null }],
+  slots: [],
+  testIds: {
+    root: 'kn-map',
+    parts: [
+      { id: 'kn-map-area', description: 'The map area: tiles and markers, one tab stop.' },
+      { id: 'kn-map-attribution', description: "The tile provider's attribution text." },
+      { id: 'kn-map-caption', description: 'How many rows were left out, or have no location.' },
+      { id: 'kn-map-cluster', description: 'A cluster of points, with its count; `data-count`.' },
+      { id: 'kn-map-list', description: 'The points as a list of buttons, always present.' },
+      { id: 'kn-map-locate', description: 'The "Show my location" button.' },
+      { id: 'kn-map-marker', description: 'A point on the map; `data-key`.' },
+      { id: 'kn-map-open', description: 'A point\'s "Open in maps" link, with no tile provider.' },
+    ],
+  },
+  a11y: {
+    pattern: 'region',
+    keyboard: [
+      { keys: 'Tab', action: 'The map area is one tab stop; the list follows.' },
+      { keys: 'Arrow keys', action: 'Pan the map.' },
+      { keys: '+, -', action: 'Zoom in and out.' },
+      { keys: 'Enter, Space', action: 'In the list: chooses the point.' },
+    ],
+    notes:
+      'The map is a supplement: every point is in the list, named by its label. The area is role="application" with aria-roledescription "map"; markers are not tab stops. The attribution is visible text.',
+  },
+};

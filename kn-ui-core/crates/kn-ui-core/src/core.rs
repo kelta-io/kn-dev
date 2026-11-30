@@ -211,6 +211,7 @@ impl Shared<'_> {
             time_zone: self.time_zone,
             week_start: self.week_start,
             slug: str_of(self.context, "slug").unwrap_or_default(),
+            context: self.context,
             locale: self.locale,
             cells: self.cells,
         }
@@ -768,6 +769,28 @@ impl UiCore {
                     let messages = controller.messages.clone();
                     let env = shared.env_for(messages.as_deref());
                     controller.block_picked(&mut self.io, &env, &node, &step, &files);
+                }
+            }
+            PendingKind::Device {
+                controller,
+                node,
+                step,
+            } => {
+                let value = result.get("value").cloned().unwrap_or(Value::Null);
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                    cells: &self.cells,
+                };
+                if let Some(controller) = controller_of(&mut self.sessions, controller) {
+                    let messages = controller.messages.clone();
+                    let env = shared.env_for(messages.as_deref());
+                    controller.block_device_answered(&mut self.io, &env, &node, &step, &value);
                 }
             }
             PendingKind::Confirm {

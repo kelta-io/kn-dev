@@ -189,10 +189,12 @@
     "device": {
       "type": "object",
       "required": ["kind", "id"],
-      "description": "`scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`.",
+      "description": "`scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when the host context's `capabilities` offer it; answered `{value}`. `location.locate` (R2) carries `accuracy` (`coarse` or `fine`) and `timeoutMs` (10000): the host asks the platform's permission at the call, gives up after `timeoutMs`, and answers `{value: {latitude, longitude, accuracyMeters}}` or `{value: {refused: \"denied\" | \"unavailable\" | \"timeout\"}}`.",
       "properties": {
         "kind": { "enum": ["scanner.scan", "location.locate", "ink.render"] },
-        "id": { "$ref": "#/$defs/effectId" }
+        "id": { "$ref": "#/$defs/effectId" },
+        "accuracy": { "enum": ["coarse", "fine"] },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
       }
     },
     "realtimeSend": {

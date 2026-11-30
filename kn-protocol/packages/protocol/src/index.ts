@@ -1835,6 +1835,25 @@ export type RenderModelHtmlDocument = {
 };
 
 /**
+ * kn.image render model v1
+ *
+ * The `model` of a `kn.image` node (kn-dev spec p2/45 R20–R22): where the image comes from and where it stands. The core decides what may load: a `url` only when it is `https` with no user info and at most 2048 characters, so an `http:` URL is never a `src`; an `attachment` through kn-files' `attachment` (GET) and `download-links` (POST) routes the manifest lists, when it is `STORED` and of an image type. A renderer sends `show` when the image is near the view (and again after `expired`, or when a load fails on an expired link); it draws `src` and reports nothing else: a load error is its own fallback.
+ *
+ * Source: `schemas/ui/render-models/kn.image.v1.schema.json`.
+ */
+export type RenderModelImage = {
+  source: "url" | "attachment";
+  /** `idle`: an attachment not asked for yet (the renderer's `show` asks). `loading`: its read or link is in flight. `ready`: `src` may load. `fallback`: nothing loads (an unsafe URL, a missing or non-image attachment, a failed read); the renderer shows its icon and the alt text at the image's size. */
+  status: "idle" | "loading" | "ready" | "fallback";
+  /** The `https` URL to load: the `url`, or the attachment's download link. */
+  src: string | null;
+  /** The download link's `expiresAt` passed: the next `show` asks for a fresh one. */
+  expired: boolean;
+  /** The alt text; empty when `decorative`. */
+  alt: string;
+};
+
+/**
  * kn.interval-tree render model v1
  *
  * The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`.
@@ -1860,6 +1879,73 @@ export type RenderModelIntervalTree = {
     text: string;
   }[];
   selectable?: boolean;
+};
+
+/**
+ * kn.map render model v1
+ *
+ * The `model` of a `kn.map` node (kn-dev spec p2/45 R23–R28): the points as a list (always), the captions, and, when the workspace names a tile provider (`ui.map.tile-url` and `ui.map.attribution`), the drawn map placed in the area's CSS pixels. The core never measures: the renderer reports the area's size with `viewport {width, height, scale}` and moves it with `pan {dx, dy}` and `zoom {by, x?, y?}`; the core keeps the view as the node's local state. Other events: `select {key}` (writes `selectState`, centres), `cluster {id}` (zooms into it), `locate` (the `location.locate` effect, only when `locate` is set and the host offers `location`), `openMaps {key}` (an `openExternal` of the web maps link, with no tile provider) and `tilesFailed` (every tile of the view failed: the list shows alone with `kn.map.unavailable`).
+ *
+ * Source: `schemas/ui/render-models/kn.map.v1.schema.json`.
+ */
+export type RenderModelMap = {
+  /** The source's (or the record's) read. */
+  data: "ready" | "pending" | "error";
+  /** The points with a valid location, at most `maxPoints`, in row order. */
+  points: ({
+    key: string;
+    label: string;
+    latitude: number;
+    longitude: number;
+    /** `blocks.value.geolocation` of the point. */
+    coordinates: string;
+    selected: boolean;
+    /** With no tile provider: the web's maps link (`openMaps` opens it); null when the map is drawn. */
+    mapsUrl: string | null;
+  })[];
+  /** The chosen key, when it is one of the points. */
+  selected: string | null;
+  /** Captions: `kn.map.truncated` (rows past `maxPoints`), `kn.map.missing` (rows without a valid location), `kn.map.unavailable` (the tiles failed). */
+  notes: string[];
+  map: (null | {
+    attribution: string;
+    view: (null | {
+      latitude: number;
+      longitude: number;
+      zoom: number;
+      width: number;
+      height: number;
+    });
+    canZoomIn: boolean;
+    canZoomOut: boolean;
+    tiles: {
+      key: string;
+      /** The tile's `https` URL from `ui.map.tile-url`. */
+      src: string;
+      left: number;
+      top: number;
+    }[];
+    markers: {
+      key: string;
+      label: string;
+      left: number;
+      top: number;
+      selected: boolean;
+    }[];
+    clusters: {
+      id: string;
+      count: number;
+      left: number;
+      top: number;
+    }[];
+    /** The device's position, after `locate`. */
+    located: (null | RenderModelMapPosition);
+  });
+  locate: (null | {
+    status: "idle" | "busy" | "located" | "denied" | "timeout" | "unavailable";
+    /** `kn.map.locate-<status>` for a refusal; nothing else changes. */
+    message: string | null;
+  });
 };
 
 /**
@@ -4094,13 +4180,15 @@ export type CoreEffectFiles = {
 };
 
 /**
- * `scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when offered; answered `{value}`.
+ * `scanner.scan`, `location.locate`, `ink.render` (p2/45), each only when the host context's `capabilities` offer it; answered `{value}`. `location.locate` (R2) carries `accuracy` (`coarse` or `fine`) and `timeoutMs` (10000): the host asks the platform's permission at the call, gives up after `timeoutMs`, and answers `{value: {latitude, longitude, accuracyMeters}}` or `{value: {refused: "denied" | "unavailable" | "timeout"}}`.
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/device`.
  */
 export type CoreEffectDevice = {
   kind: "scanner.scan" | "location.locate" | "ink.render";
   id: CoreEffectEffectId;
+  accuracy?: "coarse" | "fine";
+  timeoutMs?: number;
   [key: string]: unknown;
 };
 
@@ -7477,6 +7565,13 @@ export type SearchReindexRequest = {
     };
   };
   jsonapi?: Record<string, unknown>;
+};
+
+/** Source: `schemas/ui/render-models/kn.map.v1.schema.json#/$defs/position`. */
+export type RenderModelMapPosition = {
+  left: number;
+  top: number;
+  [key: string]: unknown;
 };
 
 /** Source: `schemas/ui/render-models/kn.menu-tree.v1.schema.json#/$defs/choice`. */
