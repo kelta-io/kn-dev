@@ -10,6 +10,7 @@ import { useApi } from '@kn/sdk/react';
 import { Button, Dialog, type ToastTone, toast } from '@kn/ui';
 import { type AnswerResult, CoreRuntime, type FilesSaveEffect, type Host, intlLocale, loadUiCore } from '@kn/ui-core';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import type { PrincipalPermissions } from '../boot/loads.ts';
 import { bridgeCoreRealtime } from '../realtime/coreBridge.ts';
 import { useRealtimeRegistry, useViewWatch } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
@@ -120,17 +121,24 @@ function ConfirmPrompt({
 
 /**
  * The manifest the core installs: the document as read, with the caller's effective `client`
- * settings as its `settings` member (the core reads `ui.manifest.recheck-seconds` there). The
- * server's manifest carries no settings; the shell reads them from `/api/me/settings`.
+ * settings as its `settings` member (the core reads `ui.manifest.recheck-seconds` there) and the
+ * caller's `principal-permissions` as `principal.permissions` (what a block may offer: an edit, a
+ * stage move, a record route). The server's manifest carries neither; the shell reads them from
+ * `/api/me/settings` and `/api/me?include=permissions`.
  */
-function coreManifest(document: unknown, settings: Readonly<Record<string, unknown>>): unknown {
-  if (typeof document !== 'object' || document === null) return { settings };
+export function coreManifest(
+  document: unknown,
+  settings: Readonly<Record<string, unknown>>,
+  permissions: PrincipalPermissions,
+): unknown {
+  const principal = { permissions };
+  if (typeof document !== 'object' || document === null) return { settings, principal };
   const data = (document as { data?: unknown }).data;
   if (typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'ui-manifests') {
     const attributes = (data as { attributes?: Record<string, unknown> }).attributes ?? {};
-    return { ...document, data: { ...data, attributes: { ...attributes, settings } } };
+    return { ...document, data: { ...data, attributes: { ...attributes, settings, principal } } };
   }
-  return { ...document, settings };
+  return { ...document, settings, principal };
 }
 
 export function CoreRuntimeProvider({ children }: { readonly children: ReactNode }): ReactNode {
@@ -216,7 +224,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       applyTheme: () => {},
       inert: (session, action) => made?.inert(session, action),
     };
-    const { settings, principal, workspace, manifestDocument, safeMode } = latest.current.shell;
+    const { settings, principal, permissions, workspace, manifestDocument, safeMode } = latest.current.shell;
     const locale = typeof navigator === 'undefined' ? 'en' : navigator.language;
     // The setup bundle's contracts are their own chunk, read beside the WASM: a setup view is
     // admitted against them, and its code still loads only on a setup row (`pages/viewBlocks.ts`).
@@ -224,7 +232,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       .then((setup) =>
         loadUiCore(
           [...(blocksCompiled as unknown[]), ...(shellCompiled as unknown[]), ...(setup.default as unknown[])],
-          coreManifest(manifestDocument, settings),
+          coreManifest(manifestDocument, settings, permissions),
           {
             now: new Date().toISOString(),
             timeZone: principal.timeZone ?? deviceZone(),
@@ -277,10 +285,11 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
   // A changed manifest, or a changed client setting, reaches every open session (R36).
   const manifest = shell.manifestDocument;
   const clientSettings = shell.settings;
+  const permissions = shell.permissions;
   useEffect(() => {
     if (runtime !== null && manifest !== undefined)
-      runtime.send({ kind: 'manifest', document: coreManifest(manifest, clientSettings) } as never);
-  }, [runtime, manifest, clientSettings]);
+      runtime.send({ kind: 'manifest', document: coreManifest(manifest, clientSettings, permissions) } as never);
+  }, [runtime, manifest, clientSettings, permissions]);
 
   const copy = (key: string): string => shell.messageText(key, {}) ?? key;
   return (

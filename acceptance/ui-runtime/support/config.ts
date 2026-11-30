@@ -135,9 +135,13 @@ export async function createCollection(request: APIRequestContext, fields: reado
     : await grantOwnedRecordAccess(call, settle, sliceBuilt('p2/14'), collection, memberAccess, member);
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
-    const { type, ...rest } = field;
+    const { type, referenceCollectionId, ...rest } = field;
+    // A reference's target is a relationship, never an attribute (spec p2/40).
+    const target = referenceCollectionId === undefined
+      ? {}
+      : { referenceCollectionId: { data: { type: 'collections', id: String(referenceCollectionId) } } };
     fieldIds[String(field.name)] = await createRow(request, '/api/fields', 'fields', { displayName: field.name, fieldType: type, ...rest },
-      { collectionId: { data: { type: 'collections', id: collection.id } } });
+      { collectionId: { data: { type: 'collections', id: collection.id } }, ...target });
     await waitForOwnedDefinition(definition, collection, fieldIds);
   }
   return { ...collection, fields: fieldIds, ...(recordAccessGrant === undefined ? {} : { recordAccessGrant }), ...(memberAccessGrant === undefined ? {} : { memberAccessGrant }) };
@@ -148,8 +152,9 @@ export async function dropCollection(request: APIRequestContext, collection: Own
   if (collection.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(call, settle, collection.recordAccessGrant);
   await dropRow(request, `/api/collections/${collection.id}?confirmDestructive=true`);
 }
-export function createRecord(request: APIRequestContext, collection: string, attributes: Json): Promise<string> {
-  return createRow(request, `/api/${collection}`, collection, attributes);
+/** A record; a lookup's value is a relationship (`{field: {data: {type, id}}}`), never an attribute. */
+export function createRecord(request: APIRequestContext, collection: string, attributes: Json, relationships?: Json): Promise<string> {
+  return createRow(request, `/api/${collection}`, collection, attributes, relationships);
 }
 
 /** Every same-origin request path the page makes, for a "never loads" assertion. */

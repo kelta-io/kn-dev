@@ -23,7 +23,14 @@ export interface Descriptor {
   readonly placements: readonly string[];
   readonly bundle?: 'setup' | null;
   readonly propsSchema: Readonly<Record<string, unknown>>;
-  readonly slots: readonly { readonly name: string; readonly multiple: boolean; readonly description: string }[];
+  readonly slots: readonly {
+    readonly name: string;
+    readonly multiple: boolean;
+    readonly description: string;
+    /** The keys the slot takes (kn-dev spec p2/44 R3); absent takes any key. */
+    readonly accepts?: readonly string[];
+    readonly 'x-kn-design'?: 'expand-all';
+  }[];
   readonly events: readonly { readonly name: string; readonly description: string }[];
 }
 

@@ -5,7 +5,7 @@ import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import type { CollectionQuery, JsonApiListDocument } from '@kn/sdk';
 import { recordsQuery, useApi } from '@kn/sdk/react';
 import { usePermissions } from '@kn/shell-api';
-import { Card, Section, Skeleton, useT } from '@kn/ui';
+import { Section, Skeleton, Surface, useT } from '@kn/ui';
 import { useQueries } from '@tanstack/react-query';
 import { type ReactNode, useMemo } from 'react';
 
@@ -80,7 +80,10 @@ export function SetupStats({ props }: ViewComponentProps): ReactNode {
           }
           const data = result?.data as JsonApiListDocument | undefined;
           return (
-            <Card key={`${stat.collection}:${stat.label}`} className="flex flex-row items-center justify-between gap-3">
+            <Surface
+              key={`${stat.collection}:${stat.label}`}
+              className="flex flex-row items-center justify-between gap-3"
+            >
               <span className="font-medium text-muted-fg text-xs tracking-wide">{t(stat.label)}</span>
               {data === undefined ? (
                 <span aria-busy="true">
@@ -91,7 +94,7 @@ export function SetupStats({ props }: ViewComponentProps): ReactNode {
                   {t('shell.setup.count', { count: data.meta.page.total })}
                 </span>
               )}
-            </Card>
+            </Surface>
           );
         })}
       </div>

@@ -252,9 +252,12 @@ expression: to_canonical_pretty(schema)
               "description": "The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself."
             },
             "x-kn-state": {
-              "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, `string`, with or without `null` (`VIEW_STATE_ASSIGNMENT`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself.",
+              "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself.",
               "enum": [
-                "string"
+                "boolean",
+                "integer",
+                "string",
+                "string-array"
               ]
             },
             "x-kn-widget": {
@@ -325,6 +328,18 @@ expression: to_canonical_pretty(schema)
         "slot": {
           "additionalProperties": false,
           "properties": {
+            "accepts": {
+              "description": "The component keys a node in this slot may have (kn-dev spec p2/44 R3): a view node of another `type` there is `VIEW_SLOT_INVALID` at its pointer, and the builder's palette offers only these keys for the slot. Absent: any `view` key.",
+              "items": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
             "description": {
               "maxLength": 500,
               "minLength": 1,
@@ -339,6 +354,12 @@ expression: to_canonical_pretty(schema)
               "maxLength": 100,
               "pattern": "^[a-z][a-zA-Z0-9]*$",
               "type": "string"
+            },
+            "x-kn-design": {
+              "description": "How the builder's canvas draws the slot (kn-dev spec p2/44 R8): `expand-all` shows every child of a block that mounts one at a time (a tab panel, an accordion item), each under its title, so each is a drop zone. An annotation: it never changes what validates.",
+              "enum": [
+                "expand-all"
+              ]
             }
           },
           "required": [

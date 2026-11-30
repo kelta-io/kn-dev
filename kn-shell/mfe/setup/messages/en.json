@@ -150,6 +150,7 @@
   "core.builder.saveRefused": "The view was not saved. Your draft is kept.",
   "core.builder.setupBlock": "Setup",
   "core.builder.slotFull": "That slot holds one component",
+  "core.builder.slotRefuses": "{name} cannot go in that slot",
   "core.builder.sort": "Sort",
   "core.builder.source": "Source",
   "core.builder.sourceKind": "Kind",

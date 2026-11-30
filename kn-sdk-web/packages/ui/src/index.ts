@@ -19,8 +19,6 @@ export {
   type AvatarProps,
   Badge,
   type BadgeProps,
-  Card,
-  type CardProps,
   EmptyState,
   type EmptyStateProps,
   initialsOf,
@@ -28,6 +26,8 @@ export {
   type LiveRegionProps,
   Skeleton,
   type SkeletonProps,
+  Surface,
+  type SurfaceProps,
 } from './display.tsx';
 export { ErrorMessage, type ErrorMessageProps } from './ErrorMessage.tsx';
 export {
@@ -88,9 +88,9 @@ export {
   MenuSeparator,
   Popover,
   type PopoverProps,
-  Tabs,
+  TabList,
+  type TabListProps,
   TabsPanel,
-  type TabsProps,
   Tooltip,
   type TooltipProps,
 } from './overlays.tsx';

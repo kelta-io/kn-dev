@@ -181,6 +181,7 @@
     {"key":"core.builder.saveRefused","locale":"en","area":"setup","text":"The view was not saved. Your draft is kept."},
     {"key":"core.builder.setupBlock","locale":"en","area":"setup","text":"Setup"},
     {"key":"core.builder.slotFull","locale":"en","area":"setup","text":"That slot holds one component"},
+    {"key":"core.builder.slotRefuses","locale":"en","area":"setup","text":"{name} cannot go in that slot"},
     {"key":"core.builder.sort","locale":"en","area":"setup","text":"Sort"},
     {"key":"core.builder.source","locale":"en","area":"setup","text":"Source"},
     {"key":"core.builder.sourceKind","locale":"en","area":"setup","text":"Kind"},

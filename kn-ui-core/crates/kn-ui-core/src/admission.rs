@@ -91,6 +91,12 @@ fn descriptor(key: &str, entry: &Value) -> Option<Descriptor> {
                         .get("conditional")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
+                    accepts: slot.get("accepts").and_then(Value::as_array).map(|keys| {
+                        keys.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    }),
                 })
             })
             .collect(),

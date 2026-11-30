@@ -2,7 +2,7 @@ import type { Story, StoryDefault } from '@ladle/react';
 import { useState } from 'react';
 import { Button } from './Button.tsx';
 import { Icon } from './Icon.tsx';
-import { Menu, MenuLabel, MenuRadioGroup, MenuSeparator, Popover, Tabs, TabsPanel, Tooltip } from './overlays.tsx';
+import { Menu, MenuLabel, MenuRadioGroup, MenuSeparator, Popover, TabList, TabsPanel, Tooltip } from './overlays.tsx';
 
 /** Keyboard and ARIA notes: each component's descriptor `a11y` (Ladle's descriptor panel, spec p2/09 K6). */
 export default {
@@ -14,7 +14,7 @@ export default {
       'kn.menu-radio-group',
       'kn.menu-separator',
       'kn.popover',
-      'kn.tabs',
+      'kn.tab-list',
       'kn.tabs-panel',
       'kn.tooltip',
     ],
@@ -60,11 +60,11 @@ export const MenuClosed: Story = () => {
   );
 };
 
-export const TabList: Story = () => {
+export const Tabs: Story = () => {
   const [tab, setTab] = useState('all');
   return (
     <div className="p-4">
-      <Tabs
+      <TabList
         value={tab}
         onValueChange={setTab}
         label="Groups"
@@ -75,7 +75,7 @@ export const TabList: Story = () => {
       >
         <TabsPanel value="all">Every entry</TabsPanel>
         <TabsPanel value="core">Core entries</TabsPanel>
-      </Tabs>
+      </TabList>
     </div>
   );
 };

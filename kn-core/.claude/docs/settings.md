@@ -275,3 +275,10 @@ boolean. kn-core serves it in `GET /api/me/settings` and stores each user's valu
 `/api/me/setting-values` like `ui.list.mode-choices`; `settings.value-max-bytes` bounds it, and
 `@kn/blocks`' `UserPrefs` keeps the newest 500 entries. kn-core reads nothing from it: it is the
 user's section collapse state, read and written only by the UI.
+
+## The `ui.layout.dismissed` user setting (kn-dev spec p2/44 R23)
+
+Seeded beside `ui.layout.collapsed`, with the same scope, exposure and storage: an object from
+`<view>/<node>` to the dismissal's time (a string of at most 40 characters), default `{}`. The
+shared core writes it when a `kn.alert` is dismissed and keeps the newest entries; a dismissed
+alert stays dismissed until the author changes its node id. kn-core reads nothing from it.

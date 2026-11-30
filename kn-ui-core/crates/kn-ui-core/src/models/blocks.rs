@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    favorites, menu_tree, module_route_button, record_detail, record_form, record_input,
-    record_list, record_page, row_actions, tree_block, upload_button,
+    favorites, layout, menu_tree, module_route_button, record_detail, record_form, record_input,
+    record_list, record_page, row_actions, stage_path, timeline, tree_block, upload_button,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -32,6 +32,14 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.data-table"
             | "kn.module-route-button"
             | "kn.chart"
+            | "kn.tabs"
+            | "kn.tab"
+            | "kn.accordion"
+            | "kn.accordion-item"
+            | "kn.alert"
+            | "kn.card"
+            | "kn.stage-path"
+            | "kn.timeline"
     )
 }
 
@@ -58,8 +66,10 @@ pub(crate) fn block_model(
         "kn.record-control" => record_form::control(controller, node, props, env),
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
+        "kn.stage-path" => stage_path::model(controller, node, props, env),
+        "kn.timeline" => timeline::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
-        _ => Value::Null,
+        _ => layout::model(controller, node, key, props, env).unwrap_or(Value::Null),
     }
 }
 
@@ -76,6 +86,7 @@ pub(crate) fn restarts(key: &str) -> bool {
             | "kn.related-list"
             | "kn.record-form"
             | "kn.record-input"
+            | "kn.stage-path"
     )
 }
 
@@ -97,6 +108,7 @@ pub(crate) fn start(
         "kn.related-list" => record_page::related_start(controller, io, env, node, props),
         "kn.record-form" => record_form::start(controller, io, env, node, props),
         "kn.record-input" => record_input::start(controller, io, node, props),
+        "kn.stage-path" => stage_path::start(controller, io, env, node, props),
         _ => {}
     }
 }
@@ -128,7 +140,8 @@ pub(crate) fn answered(
         "kn.module-route-button" => {
             module_route_button::answered(controller, io, env, node, step, reply);
         }
-        _ => {}
+        "kn.stage-path" => stage_path::answered(controller, io, env, node, step, reply),
+        _ => layout::answered(controller, io, env, node, key, step, reply),
     }
 }
 
@@ -149,6 +162,7 @@ pub(crate) fn resume(
         }
         "kn.related-list" => record_page::related_resume(controller, io, env, node),
         "kn.record-form" => record_form::resume(controller, io, env, node, &props),
+        "kn.stage-path" => stage_path::resume(controller, io, env, node, &props),
         _ => {}
     }
 }
@@ -272,6 +286,8 @@ pub(crate) fn event(
             let rows = crate::models::data_table::rows_of(result).to_vec();
             row_actions::event(controller, io, env, node, props, &rows, name, payload)
         }
-        _ => false,
+        "kn.stage-path" => stage_path::event(controller, io, env, node, props, name, payload),
+        "kn.timeline" => timeline::event(controller, io, node, props, name, payload),
+        _ => layout::event(controller, io, env, node, key, props, name, payload),
     }
 }

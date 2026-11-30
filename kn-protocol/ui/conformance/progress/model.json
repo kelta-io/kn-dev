@@ -1,0 +1,120 @@
+{
+  "description": "progressModel(value, min, max, thresholds) → {state, fraction, tone} (kn-dev spec p2/44 R38), exact in decimal: fraction = (value − min) / (max − min) to 12 digits half-even, clamped to 0–1 and written as a decimal string; state indeterminate for a null value, invalid when max ≤ min or a value is not a number; the tone is the highest threshold with from ≤ fraction, else neutral.",
+  "cases": [
+    {
+      "name": "a threshold tone",
+      "value": 92,
+      "min": 0,
+      "max": 100,
+      "thresholds": [
+        {
+          "from": 0.75,
+          "tone": "warning"
+        },
+        {
+          "from": 0.9,
+          "tone": "danger"
+        }
+      ],
+      "expect": {
+        "state": "determinate",
+        "fraction": "0.92",
+        "tone": "danger"
+      }
+    },
+    {
+      "name": "below every threshold",
+      "value": 10,
+      "min": 0,
+      "max": 100,
+      "thresholds": [
+        {
+          "from": 0.75,
+          "tone": "warning"
+        }
+      ],
+      "expect": {
+        "state": "determinate",
+        "fraction": "0.1",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "exact in decimal",
+      "value": 0.3,
+      "min": 0.1,
+      "max": 1.1,
+      "expect": {
+        "state": "determinate",
+        "fraction": "0.2",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "clamped above",
+      "value": 150,
+      "min": 0,
+      "max": 100,
+      "expect": {
+        "state": "determinate",
+        "fraction": "1",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "clamped below",
+      "value": -5,
+      "min": 0,
+      "max": 100,
+      "expect": {
+        "state": "determinate",
+        "fraction": "0",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "a decimal string value",
+      "value": "7.2",
+      "min": 0,
+      "max": "10",
+      "expect": {
+        "state": "determinate",
+        "fraction": "0.72",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "null is indeterminate",
+      "value": null,
+      "min": 0,
+      "max": 100,
+      "expect": {
+        "state": "indeterminate",
+        "fraction": null,
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "max at min is invalid",
+      "value": 5,
+      "min": 10,
+      "max": 10,
+      "expect": {
+        "state": "invalid",
+        "fraction": null,
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "not a number is invalid",
+      "value": "lots",
+      "min": 0,
+      "max": 100,
+      "expect": {
+        "state": "invalid",
+        "fraction": null,
+        "tone": "neutral"
+      }
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "description": "selectedTab(visible, state, defaultTab) → key or null (kn-dev spec p2/44 R11): the state value when it names a visible tab, else defaultTab when visible, else the first visible tab.",
+  "cases": [
+    {
+      "name": "state names a visible tab",
+      "visible": [
+        "a",
+        "b",
+        "c"
+      ],
+      "state": "b",
+      "defaultTab": "c",
+      "expect": "b"
+    },
+    {
+      "name": "unknown state value falls to the default",
+      "visible": [
+        "a",
+        "b",
+        "c"
+      ],
+      "state": "zzz",
+      "defaultTab": "c",
+      "expect": "c"
+    },
+    {
+      "name": "the selected tab became hidden",
+      "visible": [
+        "a",
+        "c"
+      ],
+      "state": "b",
+      "defaultTab": null,
+      "expect": "a"
+    },
+    {
+      "name": "a hidden default falls to the first",
+      "visible": [
+        "b",
+        "c"
+      ],
+      "state": null,
+      "defaultTab": "a",
+      "expect": "b"
+    },
+    {
+      "name": "no state: the default",
+      "visible": [
+        "a",
+        "b"
+      ],
+      "state": null,
+      "defaultTab": "b",
+      "expect": "b"
+    },
+    {
+      "name": "no visible tab",
+      "visible": [],
+      "state": "a",
+      "defaultTab": "a",
+      "expect": null
+    }
+  ]
+}

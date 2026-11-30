@@ -391,9 +391,24 @@ pub(crate) fn state_refs_broken(node: &Value, entry: &Value, state: &Map<String,
         };
         match state.get(target).filter(|entry| entry.is_object()) {
             None => true,
-            Some(declared) => state_entry_type(declared) != writes.as_str(),
+            Some(declared) => !state_fits(declared, writes.as_str()),
         }
     })
+}
+
+/// Whether a state entry holds what an `x-kn-state` prop writes: its one concrete type, or for
+/// `string-array` (kn-dev spec p2/44 R4) an `array` of strings.
+fn state_fits(declared: &Value, writes: Option<&str>) -> bool {
+    if writes != Some("string-array") {
+        return state_entry_type(declared) == writes;
+    }
+    state_entry_type(declared) == Some("array")
+        && declared
+            .get("schema")
+            .and_then(|schema| schema.get("items"))
+            .is_some_and(|items| {
+                state_entry_type(&serde_json::json!({ "schema": items })) == Some("string")
+            })
 }
 
 /// The props of `node` marked `x-kn-source`: `(names a declared source, the name)`.

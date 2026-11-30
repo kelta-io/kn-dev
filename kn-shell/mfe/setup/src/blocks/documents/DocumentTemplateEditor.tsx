@@ -22,7 +22,7 @@ import {
   Page,
   PageHeader,
   Skeleton,
-  Tabs,
+  TabList,
   TabsPanel,
   Textarea,
   useT,
@@ -351,7 +351,7 @@ function Editor({
           </p>
         )}
         <ProblemsAt path={[]} exact />
-        <Tabs
+        <TabList
           value={tab}
           onValueChange={setTab}
           label={t('setup.documents.tabs')}
@@ -415,7 +415,7 @@ function Editor({
               onReverted={() => void reload()}
             />
           </TabsPanel>
-        </Tabs>
+        </TabList>
       </Page>
     </EditorContext.Provider>
   );
