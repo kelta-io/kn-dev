@@ -19,9 +19,9 @@ import { formulaEditorDescriptor } from './formula-editor.ts';
 import { htmlDocumentDescriptor } from './html-document.ts';
 import { imageDescriptor } from './image.ts';
 import { intervalTreeDescriptor } from './interval-tree.ts';
-import { mapDescriptor } from './map.ts';
 import { jsonSchemaFormDescriptor } from './json-schema-form.ts';
 import { listModePickerDescriptor } from './list-mode-picker.ts';
+import { mapDescriptor } from './map.ts';
 import { menuTreeDescriptor } from './menu-tree.ts';
 import { moduleRouteButtonDescriptor } from './module-route-button.ts';
 import { propertyListDescriptor } from './property-list.ts';
@@ -62,9 +62,9 @@ export {
   htmlDocumentDescriptor,
   imageDescriptor,
   intervalTreeDescriptor,
-  mapDescriptor,
   jsonSchemaFormDescriptor,
   listModePickerDescriptor,
+  mapDescriptor,
   menuTreeDescriptor,
   moduleRouteButtonDescriptor,
   propertyListDescriptor,

@@ -30,6 +30,7 @@ import { DataTableNode } from '../data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../date-range/DateRangeInput.tsx';
 import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
 import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
+import { ImageNode } from '../image/Image.tsx';
 import { IntervalTreeNode } from '../interval-tree/IntervalTree.tsx';
 import { MenuTreeNode } from '../MenuTree.tsx';
 import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
@@ -53,6 +54,8 @@ import type { ValueSchema } from './values.ts';
 
 // `kn.tree` loads with the first view that places it: it stays out of the first page's graph.
 const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).TreeNode }));
+// `kn.map` too (kn-dev spec p2/45 R45).
+const LazyMap = lazy(async () => ({ default: (await import('../map/Map.tsx')).MapNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -211,6 +214,15 @@ const IMPLEMENTATIONS: Readonly<
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-tree-loading`} />}>
         <LazyTree {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  // Images and maps (kn-dev spec p2/45 R20–R28): the core decides what loads and places the map.
+  'kn.image': { Component: ImageNode as never },
+  'kn.map': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-72 w-full" data-testid="kn-map-loading" />}>
+        <LazyMap {...(node as ViewComponentProps<never>)} />
       </Suspense>
     ),
   },

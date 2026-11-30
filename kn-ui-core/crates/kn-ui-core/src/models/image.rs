@@ -29,6 +29,9 @@ pub(crate) const IMAGE_TYPES: [&str; 5] = [
 const MODULE: &str = "kn-files";
 /// The shortest wait before a link is marked expired.
 const MIN_EXPIRY_MS: i64 = 1_000;
+/// The longest wait: a link that lives longer is marked expired after a day (a host timer holds
+/// at most 2^31 − 1 ms, and kn-files' links live minutes).
+const MAX_EXPIRY_MS: i64 = 86_400_000;
 
 /// A kn-files attachment id: a UUID's text.
 fn attachment_id(value: Option<&Value>) -> Option<&str> {
@@ -216,7 +219,7 @@ pub(crate) fn answered(
                 .and_then(|attributes| attributes.get("expiresAt"))
                 .and_then(instant_of);
             if let (Some(now), Some(expires)) = (now, expires) {
-                let wait = (expires.as_millisecond() - now.as_millisecond()).max(MIN_EXPIRY_MS);
+                let wait = (expires.as_millisecond() - now.as_millisecond()).clamp(MIN_EXPIRY_MS, MAX_EXPIRY_MS);
                 controller.block_timer(io, node, "expiry", u64::try_from(wait).unwrap_or(0));
             }
         }

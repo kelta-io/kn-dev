@@ -37,7 +37,7 @@ export const mapDescriptor: ComponentDescriptor = {
       location: {
         ...RESULT_PATH,
         title: 'Location',
-        description: "With source: the path, within a row, to its geolocation {latitude, longitude}.",
+        description: 'With source: the path, within a row, to its geolocation {latitude, longitude}.',
         'x-kn-order': 2,
       },
       label: {
@@ -64,7 +64,7 @@ export const mapDescriptor: ComponentDescriptor = {
       selectState: {
         type: 'string',
         title: 'Selection entry',
-        description: "A string state entry: choosing a point writes its key; a key written there centres the map.",
+        description: 'A string state entry: choosing a point writes its key; a key written there centres the map.',
         pattern: STATE_NAME,
         maxLength: 64,
         'x-kn-state': 'string',
@@ -106,7 +106,9 @@ export const mapDescriptor: ComponentDescriptor = {
       { id: 'kn-map-attribution', description: "The tile provider's attribution text." },
       { id: 'kn-map-caption', description: 'How many rows were left out, or have no location.' },
       { id: 'kn-map-cluster', description: 'A cluster of points, with its count; `data-count`.' },
+      { id: 'kn-map-error', description: 'The source failed, with Retry.' },
       { id: 'kn-map-list', description: 'The points as a list of buttons, always present.' },
+      { id: 'kn-map-loading', description: 'The placeholder while the source reads.' },
       { id: 'kn-map-locate', description: 'The "Show my location" button.' },
       { id: 'kn-map-marker', description: 'A point on the map; `data-key`.' },
       { id: 'kn-map-open', description: 'A point\'s "Open in maps" link, with no tile provider.' },

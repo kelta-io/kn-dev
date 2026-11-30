@@ -72,6 +72,7 @@ export { type FormatContext, formatValue, MISSING, type ValueFormat } from './fo
 export { FormulaEditor, type FormulaEditorProps } from './formula/FormulaEditor.tsx';
 export { htmlText } from './html.ts';
 export { HtmlDocument, type HtmlDocumentProps } from './html-document/HtmlDocument.tsx';
+export { ImageNode as Image } from './image/Image.tsx';
 export { IntervalTreeNode as IntervalTree, type IntervalTreeProps } from './interval-tree/IntervalTree.tsx';
 export {
   type FormField,
@@ -94,6 +95,7 @@ export {
   type ViewKind,
 } from './list/views.ts';
 export { MenuTreeNode as MenuTree } from './MenuTree.tsx';
+export { MapNode as Map } from './map/Map.tsx';
 export { blocksMessages } from './messages.ts';
 export { ModuleRouteButton, type ModuleRouteButtonProps } from './module-route-button/ModuleRouteButton.tsx';
 export type { ModuleRouteRef } from './module-route-button/redirect.ts';
