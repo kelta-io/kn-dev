@@ -15,6 +15,7 @@ import {
   checkAgainstLatestTag,
   contractChanges,
   k8Verdict,
+  shellReleased,
   versionProblems,
 } from './catalog-versions.ts';
 
@@ -203,6 +204,13 @@ describe('component versions', () => {
     expect(checkAgainstLatestTag(repoAddingButton('mirror: kn-dev@0123abc')).problems).toEqual([]);
     const [problem] = checkAgainstLatestTag(repoAddingButton('feat: add the button')).problems;
     expect(problem).toContain('a new descriptor starts at 1.0.0, not 1.1.0');
+  });
+
+  it("a key moved from the shell's released catalog keeps its version as the baseline", () => {
+    expect(shellReleased(null).size).toBe(0);
+    expect(shellReleased('sdk-web/v0.12.0').get('kn.wizard')?.version).toBe('1.0.0');
+    // In the mirror (no kn-shell beside the package) there is nothing to move from.
+    expect(shellReleased('v0.1.0', repoAddingButton('feat: add the button')).size).toBe(0);
   });
 
   it('the committed catalogs agree with the latest release', { timeout: 120_000 }, () => {

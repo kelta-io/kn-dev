@@ -274,11 +274,33 @@ export function catalogAt(tag: string, path: string, directory = root): Componen
   return value as ComponentDescriptor[];
 }
 
-/** Released entries retain K8's release baseline. Unreleased entries must begin1.0.0 and
- * obey the SAME comparator at every public first-parent transition and in the working tree. */
+/**
+ * The shell's released component catalog at `tag` (kn-shell `catalog/components.json`, beside
+ * kn-sdk-web in kn-dev), by key; empty in the mirror, which has no kn-shell. A key that moves
+ * into a package from it keeps its released version as its baseline (kn-dev spec p2/45 C5: the
+ * setup bundle's `kn.wizard` 1.0.0 becomes `@kn/blocks`' runtime `kn.wizard` 2.0.0).
+ */
+export function shellReleased(tag: string | null, directory = root): Map<string, ComponentDescriptor> {
+  if (tag === null) return new Map();
+  let records: unknown;
+  try {
+    records = (
+      JSON.parse(git(['show', `${tag}:./../kn-shell/catalog/components.json`], directory)) as { records?: unknown }
+    ).records;
+  } catch {
+    return new Map();
+  }
+  if (!Array.isArray(records)) return new Map();
+  return new Map((records as ComponentDescriptor[]).map((entry) => [entry.key, entry]));
+}
+
+/** Released entries retain K8's release baseline. Unreleased entries must begin1.0.0 (or, moved
+ * from the shell's released catalog, follow its entry) and obey the SAME comparator at every
+ * public first-parent transition and in the working tree. */
 export function checkAgainstLatestTag(directory = root): { readonly tag: string | null; readonly problems: string[] } {
   const tag = latestTag(directory);
   const problems: string[] = [];
+  const moved = shellReleased(tag, directory);
   for (const catalog of CATALOGS) {
     const current = JSON.parse(readFileSync(join(directory, catalog.path), 'utf8')) as ComponentDescriptor[];
     const released = tag === null ? [] : catalogAt(tag, catalog.path, directory);
@@ -302,6 +324,10 @@ export function checkAgainstLatestTag(directory = root): { readonly tag: string 
       .split('\n')
       .filter(Boolean);
     const previous = new Map<string, ComponentDescriptor>();
+    for (const key of unreleased) {
+      const shell = moved.get(key);
+      if (shell !== undefined) previous.set(key, shell);
+    }
     for (const commit of commits) {
       // A mirror commit (`mirror: kn-dev@<sha>`, scripts/monorepo/export.sh) squashes kn-dev's
       // history since the release: kn-dev's own run walked each of those commits, so here it is
