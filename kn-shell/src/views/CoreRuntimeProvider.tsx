@@ -231,7 +231,8 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             locale,
             weekStart: weekStart(settings['calendar.week-start']),
             renderer: 'web',
-            capabilities: [],
+            // The web host draws `ink.render` on a detached canvas (`@kn/ui-core` `host/ink.ts`).
+            capabilities: ['ink'],
             slug: workspace.slug,
             safeMode,
           },
