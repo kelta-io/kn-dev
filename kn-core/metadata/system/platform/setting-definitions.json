@@ -1619,6 +1619,26 @@
       "userEditable": true
     },
     {
+      "key": "ui.layout.split",
+      "label": "Split view widths",
+      "description": "The width a user gave each split view's primary pane (kn-dev spec p2/45 R39): a view and node, as <view>/<node>, to the primary's share of the width, 0.2 to 0.6. It wins over the split view's own ratio on every device the user signs in on. Its size is bounded by settings.value-max-bytes; the UI keeps the newest 500.",
+      "category": "ui",
+      "schema": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 0.6
+        }
+      },
+      "default": {},
+      "allowedScopes": [
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
       "key": "ui.tree.state",
       "label": "Tree state",
       "description": "Where a user left each tree (kn-dev spec p2/42 R25): a tree's key (its ui-hierarchies name and view) to the expanded node keys, the selected node key and the scroll offset. The tree writes it; the oldest trees go first past 200. Its size is bounded by settings.value-max-bytes.",
