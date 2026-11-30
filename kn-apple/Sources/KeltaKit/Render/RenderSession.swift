@@ -39,6 +39,35 @@ public struct RendererCopy: Sendable {
     }
 }
 
+extension RendererCopy {
+    /// The bundled English as the core's message catalog (R36), as kn-shell hands the core
+    /// `@kn/blocks`' messages: the workspace's catalog is laid over it, so a key the workspace
+    /// does not define still reaches the screen as text, never as its key.
+    public static let bundled: [String: JSONValue] = {
+        guard let url = Bundle.module.url(forResource: "Renderer", withExtension: "strings"),
+              let table = NSDictionary(contentsOf: url) as? [String: String] else { return [:] }
+        return catalog(table)
+    }()
+
+    /// `Renderer.strings` in the catalog's shape: a plural's `<key>.<category>` entries (those
+    /// with an `other`) become one `{category: text}` object, the web's plural message.
+    static func catalog(_ table: [String: String]) -> [String: JSONValue] {
+        let categories: Set<Substring> = ["zero", "one", "two", "few", "many", "other"]
+        var out: [String: JSONValue] = [:]
+        var plurals: [String: [String: JSONValue]] = [:]
+        for (key, text) in table {
+            if let dot = key.lastIndex(of: "."), case let category = key[key.index(after: dot)...],
+               categories.contains(category), table["\(key[..<dot]).other"] != nil {
+                plurals[String(key[..<dot]), default: [:]][String(category)] = .string(text)
+            } else {
+                out[key] = .string(text)
+            }
+        }
+        for (key, forms) in plurals { out[key] = .object(forms) }
+        return out
+    }
+}
+
 /// One open view, as its node views see it.
 @MainActor
 public struct RenderSession {

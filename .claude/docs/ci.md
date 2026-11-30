@@ -5,7 +5,9 @@ trust the code and fix this file in the same PR.
 
 Every kelta-io job, Java and Rust alike, runs on one of three shared homelab ARC sizes named in
 `runs-on`: `kelta-small`, `kelta-medium`, `kelta-large` (homelab-argo `arc/README.md` → kelta-io
-sizes). Every job and run step has a `timeout-minutes`.
+sizes). The one exception is Apple's: Xcode needs macOS, so the `Apple` job runs on kn-dev's own
+Mac (`kelta-macos`, below) and `apple-release.yml` on GitHub's hosted `xcode-27` image. Every job
+and run step has a `timeout-minutes`.
 
 ## The monorepo's CI (`ci.yml`)
 
@@ -55,8 +57,20 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   budget: 3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue), and a byte comparison with the committed
   `kn-sdk-web/packages/ui-core/wasm/` (`manifest.json` but its `sourceCommit`). The artifact
   `ui-core-wasm-<sha>` holds the files to commit. A kn-ui-core change also runs `Apple`.
-- **Apple** (spec p8/02 R61): on GitHub's hosted `xcode-27` runner (the Xcode 27 image; `macos-26`
-  has Xcode 26 only), in `kn-apple/`. It selects
+- **Apple** (spec p8/02 R61): on kn-dev's self-hosted Mac, label `kelta-macos` (a repo runner, not
+  an org one, so only kn-dev sends it jobs), in `kn-apple/`. The Mac holds:
+  - Xcode at `/Applications/Xcode_<.xcode-version>.app` (license accepted, first launch run) and
+    its iOS and watchOS simulator runtimes;
+  - `rustup` (the script adds the pinned toolchain, the Apple targets and the watch nightly);
+  - a sudoers rule `/etc/sudoers.d/github-runner` that allows only `/usr/bin/xcode-select` and
+    `/usr/bin/automationmodetool` without a password;
+  - the runner (`~/actions-runner`) as a LaunchAgent in a logged-in session, sleep off: UI tests
+    need the window server. With FileVault on there is no automatic login, so after a reboot
+    someone logs in (or reboots with `sudo fdesetup authrestart`).
+
+  Cargo's `target/` is a link to `~/.cache/kn-dev-apple-target`, so the Apple slices build
+  incrementally across runs. A new Xcode is installed there by hand, under the name the pin
+  expects, before `.xcode-version` moves. It selects
   the Xcode in `.xcode-version`, builds `KnUiCore.xcframework` and its Swift bindings
   (`scripts/build-core.sh`, every slice: iOS, macOS and the watch's, its tier-3 `arm64_32` slice on
   the nightly `kn-apple/rust-watch-nightly` pins, spec p8/02 W4), runs `swift test`, checks the
@@ -71,7 +85,10 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**`, the portability rule's paths, and the two
   `compiled.json` catalogs the app bundles (kn-sdk-web's blocks and kn-shell's views).
   The Release build must also embed the Mac Notification Service Extension
-  (`KeltaNotificationServiceMac.appex`) and name no `KN_UI_TEST_*` switch.
+  (`KeltaNotificationServiceMac.appex`) and name no `KN_UI_TEST_*` switch. A failed UI-test step
+  uploads its result bundles (failures, screen recordings, the UI hierarchy) for 7 days:
+  `apple-ui-macos-xcresult`, `apple-ui-ios-xcresult` (the iPhone, the iPad and KeltaKitTests) and
+  `apple-ui-watch-xcresult`.
 - **`apple-release.yml`** (spec p8/02 R58): dispatched on `main` with `version` (`YYYY.M.n`, the
   platform version, as `CFBundleShortVersionString`) and `dry-run`; the build number is the run
   number. In the `apple-release` environment it imports the signing `.p12` into a temporary

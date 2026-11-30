@@ -113,10 +113,10 @@ public final class WorkspaceSession: CoreEffects {
             effects: self
         )
         try runtime.start()
-        if let messages, let texts = WorkspaceManifest.messages(messages) {
-            self.messages = texts.object ?? [:]
-            try? runtime.send(["kind": "messages", "messages": texts])
-        }
+        // The bundled copy, the workspace's catalog over it (R36), as kn-shell sends the core.
+        self.messages = messages.flatMap(WorkspaceManifest.messages)?.object ?? [:]
+        let catalog = RendererCopy.bundled.merging(self.messages) { _, workspace in workspace }
+        try? runtime.send(["kind": "messages", "messages": .object(catalog)])
         self.runtime = runtime
         if let link = pendingLink {
             pendingLink = nil
