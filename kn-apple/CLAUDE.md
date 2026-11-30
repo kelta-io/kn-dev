@@ -82,7 +82,7 @@ the render tree, with its render fixture (R16).
 | `UITests/` | XCUITest: `LaunchTests`, `SnapshotTests`, `SignInTests` (sign-in, switching, the secret scan and the offline start through `KN_UI_TEST_AUTH=fixture`), `SmokeTests` (R62 on the fixture workspace, `Flow.launch(workspace: true)`: home, a menu's list past a page, search, a record edited and saved, a tree), `PushTests` (the explanation after sign-in, not at launch; a simulated push opens its route), `TreePerformanceTests` (R43: `XCTOSSignpostMetric` over `TreeSignpost.root`, an expand's request count), and `XCUISnapshot.swift`, the XCUITest reader of `AccessibilityNode` (iOS builds a SwiftUI view's elements only for an assistive client or UI automation, so the in-process reader is macOS only). |
 | `Config/` | `Base`, `Debug`, `Release` xcconfigs with `$(KN_*)` variables only (R55): `KN_BUNDLE_ID`, `KN_DEVELOPMENT_TEAM`, `KN_APP_NAME`, and for push and links `KN_APS_ENVIRONMENT` (`development`; Release `production`), `KN_ASSOCIATED_HOST`, `KN_APP_STORE_ID`, `KN_ENTITLEMENTS_IOS` / `KN_ENTITLEMENTS_MACOS` (the entitlements file per SDK). A signed local build sets them in the untracked `Config/Local.xcconfig` (`Local.xcconfig.example`). `Kelta.entitlements`: the Mac sandbox (Debug); `Kelta-iOS.entitlements` and `Kelta-macOS-signed.entitlements` (Release, signed): `aps-environment` and Associated Domains `applinks:` / `webcredentials:$(KN_ASSOCIATED_HOST)`, which `apple_hygiene.py` holds to the variables. `Kelta-Info.plist` merges into the generated Info.plist (`KNAppIdentifier`, `KNPushEnvironment`, `KNAppStoreId`); `NotificationService-Info.plist` and `.entitlements` are the extension's. |
 | `rust-watch-nightly` | The nightly that builds the tier-3 `arm64_32-apple-watchos` slice with `-Zbuild-std` (W4); every other slice is the workspace's pinned toolchain. |
-| `.xcode-version` | The pinned Xcode (R5), for CI: the `Apple` job runs on GitHub's `xcode-27` image, selects `/Applications/Xcode_<version>.app` and fails when the image lacks it (no fallback). Bump it with the image: the image's README lists its Xcodes. A local build uses whatever Xcode is selected; nothing checks the pin locally, and an Xcode older than 27 may fail to build. |
+| `.xcode-version` | The pinned Xcode (R5), for CI: the `Apple` job runs on kn-dev's own Mac (`kelta-macos`), selects `/Applications/Xcode_<version>.app` and fails when the Mac lacks it (no fallback). Install the new Xcode there under that name before bumping the pin; `apple-release.yml` still runs on GitHub's `xcode-27` image, so a pin it lacks fails the release. A local build uses whatever Xcode is selected; nothing checks the pin locally, and an Xcode older than 27 may fail to build. |
 | `.swiftlint.yml` | R63's rules for editors; CI enforces them with `scripts/apple_hygiene.py`. |
 
 ## Commands
@@ -124,8 +124,8 @@ From the kn-dev root: `python3 scripts/apple_hygiene.py` and `python3 scripts/ui
 
 ## CI
 
-The `Apple` job ([`.claude/docs/ci.md`](../.claude/docs/ci.md)) runs on GitHub's hosted `xcode-27`
-runner (Xcode 27; `macos-26` has Xcode 26 only). It builds the framework (`scripts/build-core.sh`, the watch's slices too) before `swift test`, builds and UI-tests the watch, and runs when `kn-apple/**`, kn-ui-core, the bundled `compiled.json` catalogs, `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` or the catalog's
+The `Apple` job ([`.claude/docs/ci.md`](../.claude/docs/ci.md)) runs on kn-dev's self-hosted Mac
+(`kelta-macos`; what it holds is in `ci.md` → Apple). It builds the framework (`scripts/build-core.sh`, the watch's slices too) before `swift test`, builds and UI-tests the watch, and runs when `kn-apple/**`, kn-ui-core, the bundled `compiled.json` catalogs, `kn-protocol/ui/**`, `kn-protocol/schemas/ui/**` or the catalog's
 descriptors change. Guards run `scripts/apple_hygiene.py` on every PR.
 
 Releases (R58): `.github/workflows/apple-release.yml`, dispatched on `main` with `version`
