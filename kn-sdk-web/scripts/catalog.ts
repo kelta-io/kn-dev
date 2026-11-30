@@ -119,7 +119,12 @@ export function compiledViewJson(catalogs: readonly CatalogPackage[] = CATALOGS)
       // Only a component with one (kn-dev spec p2/43 R31), so other entries stay as they were.
       ...(descriptor.stateInit == null ? {} : { stateInit: descriptor.stateInit }),
       props: compiledSchema(descriptor.propsSchema),
-      slots: descriptor.slots.map((slot) => ({ name: slot.name, multiple: slot.multiple })),
+      slots: descriptor.slots.map((slot) => ({
+        name: slot.name,
+        multiple: slot.multiple,
+        ...(slot.accepts === undefined ? {} : { accepts: slot.accepts }),
+        ...(slot['x-kn-design'] === undefined ? {} : { 'x-kn-design': slot['x-kn-design'] }),
+      })),
       events: descriptor.events.map((event) => event.name),
       // The shared core builds each node's accessibility from it (kn-dev spec p2/46 R28).
       a11y: { pattern: descriptor.a11y?.pattern ?? 'none' },

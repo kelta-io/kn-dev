@@ -770,6 +770,7 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
     record_actions(descriptor, members.get("props"), &child(at, "props"), walk);
     check_props(descriptor, members.get("props"), &child(at, "props"), walk);
     component_rules(descriptor, members.get("props"), &child(at, "props"), walk);
+    control_rules(descriptor, members, at, walk);
     check_slots(descriptor, members.get("slots"), &child(at, "slots"), depth, walk);
     check_events(descriptor, members.get("events"), &child(at, "events"), walk);
 }
@@ -968,6 +969,78 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
     }
 }
 
+/// What the layout and display controls' props schemas cannot say (kn-dev spec p2/44; the
+/// client's `controlRuleProblems` reports the same codes at the same pointers):
+/// - a `kn.tab` or `kn.accordion-item` key is unique among its siblings (R10, R15);
+/// - a `kn.alert` has a `title` or a `description` (R21);
+/// - a `kn.timeline` sets exactly one of `activity: true` and `source` (R32);
+/// - a `kn.progress`'s `thresholds` ascend (R37).
+fn control_rules(descriptor: &Descriptor, members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    const INVALID_PROP: &str = "VIEW_PROP_INVALID";
+    let props = members.get("props").and_then(Value::as_object);
+    let props_at = child(at, "props");
+    match descriptor.key.as_str() {
+        "kn.tabs" | "kn.accordion" => {
+            let slot = if descriptor.key == "kn.tabs" { "tabs" } else { "items" };
+            let mut seen = BTreeSet::new();
+            let children = members
+                .get("slots")
+                .and_then(|slots| slots.get(slot))
+                .and_then(Value::as_array);
+            for (index, node) in children.into_iter().flatten().enumerate() {
+                let Some(key) = node.pointer("/props/key").and_then(Value::as_str) else {
+                    continue;
+                };
+                if !seen.insert(key.to_owned()) {
+                    walk.report.error(
+                        INVALID_PROP,
+                        format!("{at}/slots/{slot}/{index}/props/key"),
+                        "Another sibling has this key",
+                    );
+                }
+            }
+        }
+        "kn.alert" => {
+            let has = |name: &str| props.is_some_and(|props| props.contains_key(name));
+            if !has("title") && !has("description") {
+                walk.report
+                    .error(INVALID_PROP, props_at, "An alert has a title or a description");
+            }
+        }
+        "kn.timeline" => {
+            let activity = props.and_then(|props| props.get("activity")) == Some(&Value::Bool(true));
+            let source = props.is_some_and(|props| props.contains_key("source"));
+            if activity == source {
+                walk.report.error(
+                    INVALID_PROP,
+                    props_at,
+                    "A timeline reads its record's activity or a source, exactly one",
+                );
+            } else if source && !props.is_some_and(|props| props.contains_key("rows")) {
+                walk.report
+                    .error("VIEW_PROP_REQUIRED", child(&props_at, "rows"), "A source timeline names its rows");
+            }
+        }
+        "kn.progress" => {
+            let froms: Vec<f64> = props
+                .and_then(|props| props.get("thresholds"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|threshold| threshold.get("from").and_then(Value::as_f64))
+                .collect();
+            if froms.windows(2).any(|pair| pair[0] >= pair[1]) {
+                walk.report.error(
+                    INVALID_PROP,
+                    child(&props_at, "thresholds"),
+                    "Thresholds ascend by from",
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Kn-dev spec p6/06 C17: a prop marked `x-kn-state` names a declared state entry whose one
 /// concrete type (`null` aside) is the type the component writes. The client's
 /// `stateRefProblems` reports the same codes at the same pointer.
@@ -982,7 +1055,23 @@ fn check_state_ref(writes: &str, entry: &str, at: &str, walk: &mut Walk<'_>) {
         _ => Vec::new(),
     };
     let concrete: Vec<&str> = types.into_iter().filter(|name| *name != "null").collect();
-    if concrete != [writes] {
+    // Kn-dev spec p2/44 R4: `string-array` is an array of strings.
+    let fits = if writes == "string-array" {
+        concrete == ["array"]
+            && schema
+                .get("items")
+                .and_then(|items| items.get("type"))
+                .is_some_and(|items| match items {
+                    Value::String(one) => one == "string",
+                    Value::Array(many) => {
+                        many.iter().filter_map(Value::as_str).filter(|name| *name != "null").eq(["string"])
+                    }
+                    _ => false,
+                })
+    } else {
+        concrete == [writes]
+    };
+    if !fits {
         walk.report.error(
             "VIEW_STATE_ASSIGNMENT",
             at,
@@ -1013,7 +1102,18 @@ fn check_slots(descriptor: &Descriptor, slots: Option<&Value>, at: &str, depth: 
                 .error("VIEW_SLOT_INVALID", &*slot_at, "This slot holds one node");
         }
         for (index, node) in nodes.iter().enumerate() {
-            check_node(node, &format!("{slot_at}/{index}"), depth + 1, walk);
+            let node_at = format!("{slot_at}/{index}");
+            // Kn-dev spec p2/44 R3: a slot's `accepts` names the keys its nodes may have.
+            if let Some(accepts) = &slot.accepts {
+                let key = node.get("type").and_then(Value::as_str);
+                if node.get("kind").and_then(Value::as_str) != Some("component")
+                    || !key.is_some_and(|key| accepts.iter().any(|each| each == key))
+                {
+                    walk.report
+                        .error("VIEW_SLOT_INVALID", &*node_at, "This slot does not accept this node");
+                }
+            }
+            check_node(node, &node_at, depth + 1, walk);
         }
     }
 }
