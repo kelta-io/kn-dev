@@ -1,8 +1,9 @@
 # 2.44 — Layout and display controls: tabs, accordion, card, alert, stage path, timeline, progress
 
-> **Status:** ⚪ Draft (2026-11-27); §5 waits for Craig.
+> **Status:** ✅ Built (2026-11-30): §5 answered (Craig, 2026-11-30); built in one PR, with the
+> implementation notes of §9.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, acceptance · **Extractor session:** this
-> PR's (started by the UI portability planning session, plan W4) · **Implementer session:** —
+> PR's (started by the UI portability planning session, plan W4) · **Implementer session:** the p2/44 build session (2026-11-30)
 > **Reference:** `kelta-io/kelta` at `0e1bb42b`. Its jobs come from four places:
 > - the page builder's widgets: `kelta-ui/app/src/pages/PageBuilderPage/widgets/builtins/tabs.tsx`
 >   (a `tabs` node owning `tab-panel` children matched by `value`) and `layout.tsx` (`card`);
@@ -96,7 +97,7 @@ New rules (this slice).
 
 | # | Rule |
 |---|---|
-| R19 | `kn.card` 1.1.0 (the existing code-only descriptor gains `placements: ["view"]` and optional props, a minor change) props: `title` (text, `$message` or binding), `description` (same), `headingLevel` (2–6, default 3), `route` and `params` (optional: the title becomes a link to that route, as `kn.action-button` names one), `emphasis`: `outline` (default) or `filled`. Slots: `children`, `actions` (buttons in the header), `footer`. |
+| R19 | `kn.card` 2.0.0 (the existing code-only descriptor gains `placements: ["view"]`, its props and the root test id `kn-card`; K8 counts the new root test id as breaking, and no stored view names the code-only 1.0.0, so the major costs no migration) props: `title` (text, `$message` or binding), `description` (same), `headingLevel` (2–6, default 3), `route` and `params` (optional: the title becomes a link to that route, as `kn.action-button` names one), `emphasis`: `outline` (default) or `filled`. Slots: `children`, `actions` (buttons in the header), `footer`. |
 | R20 | A card with `route` has exactly one link, its title; the rest of the card is not clickable, so nested buttons stay their own targets. The link navigates by `{route, params}` through `BlocksNavigation` (ops/ui-portability R22). A card is `section` labelled by its title when it has one, else a plain group. Size classes: at compact the header's actions wrap under the title. Test ids: `kn-card`, `kn-card-title`, `kn-card-actions`. Renderers: **apple** a `GroupBox`-styled container; **android** Material 3 `OutlinedCard` / `Card`. |
 
 ### E. `kn.alert`
@@ -169,17 +170,21 @@ New rules (this slice).
 
 ## 5. Open questions
 
-For Craig. Each with the extractor's recommendation.
+Answered by Craig on 2026-11-30; both recommendations accepted.
 
 1. **Who may move a stage from the path?** R28 lets anyone who may edit the field move it. Some
    tenants want "only forward" or "only by approval". **Recommendation:** keep R28. "Only
    forward" is a validation rule over the old and new value. p2/26's language has no prior-value
    function yet, so that is a small slice of its own; approvals are p3/11. Neither needs a path
    prop.
+   **Craig (2026-11-30): accepted.** Anyone who may edit the field moves the stage; "only forward"
+   is a later validation-rule slice, and approvals stay with p3/11.
 2. **Should a dismissed alert come back when its content changes?** R23 stores the dismissal's
    time only. **Recommendation:** not in this slice. An author who wants an alert to return
    changes the node id (a new alert); a version key can be added later as an optional prop
    without breaking stored values.
+   **Craig (2026-11-30): accepted.** A dismissal stores only its time; to bring an alert back,
+   the author changes the node id. A version key can come later.
 
 Design calls taken here, not questions:
 - `kn.tab` children over a `tabs[]` array (C1), and renaming the code-only primitive.
@@ -202,26 +207,27 @@ Design calls taken here, not questions:
 | R6 | `blocks/src/messages.test.ts › every kn.<control> key exists in the six locales` | kn-sdk-web unit |
 | R7, R8 | `kn-shell/mfe/setup/.../builder.test.tsx › tabs and accordion show every panel on the canvas`; `kn-shell/scripts/check-catalog.test.mjs` (test ids declared) | kn-shell unit |
 | R9 | `controls-layout.spec.ts › a stage path whose stages cannot be read shows the node's error and its siblings render` | Kelta Next suite |
-| R10, R11 | `blocks/src/tabs/model.test.ts` against `conformance/tabs/*.json` (hidden selected tab, unknown state value, default) | kn-sdk-web unit |
+| R10, R11 | kn-ui-core `models::layout::tests::tabs_vectors` against `conformance/tabs/*.json` (hidden selected tab, unknown state value, default); render fixture `render/keys/kn.tabs.json` (only the selected tab's children project) | kn-ui-core unit; four runners |
 | R10, R11, R12 | `controls-layout.spec.ts › tabs: arrows move focus, Enter selects, only the selected panel reads` | Kelta Next suite |
 | R10 | corpus case `tabs-duplicate-key` | kn-core + kn-sdk-web unit |
-| R13 | `blocks/src/tabs/Tabs.test.tsx › past five tabs at compact the list is a select` | kn-sdk-web unit |
+| R13 | `blocks/src/layout/Layout.test.tsx › past five tabs at compact the list is a select` | kn-sdk-web unit |
 | R15, R16, R17 | `controls-layout.spec.ts › accordion: one open at a time, persisted open state follows the user` | Kelta Next suite |
-| R16 | `blocks/src/accordion/model.test.ts` (multiple false with two stored keys opens the first) | kn-sdk-web unit |
+| R16 | kn-ui-core `models::layout::tests::accordion_vectors` (multiple false with two stored keys opens the first), `collapsed_entries_replace_their_keys` | kn-ui-core unit |
 | R19, R20 | `controls-layout.spec.ts › a card with a route has one link, its title` | Kelta Next suite |
 | R21, R22, R23 | `controls-layout.spec.ts › an alert has its tone's role and icon text; a persisted dismissal holds in a new context` | Kelta Next suite |
 | R21 | corpus case `alert-needs-title-or-description` | kn-core + kn-sdk-web unit |
-| R25, R26, R27 | `blocks/src/stage-path/model.test.ts` against `conformance/stage-path/*.json` (terminal current, unknown current, null) | kn-sdk-web unit |
+| R22, R23 | kn-ui-core `models::layout::tests::alert_roles`, `dismissals_keep_the_newest` | kn-ui-core unit |
+| R25, R26, R27 | kn-ui-core `models::stage_path::tests::stage_path_vectors` against `conformance/stage-path/*.json` (terminal current, unknown current, null) | kn-ui-core unit |
 | R26, R28, R29 | `controls-layout.spec.ts › stage path over a picklist moves the record with one PATCH and marks the current step` | Kelta Next suite |
 | R26 | `controls-layout.spec.ts › stage path over a lookup shows the stages of the record's own process` | Kelta Next suite |
-| R28 | `controls-layout.spec.ts › a caller who cannot edit the field sees no move button`; `StagePath.test.tsx › 422 errors show under the path; 409 opens the conflict dialog` | Kelta Next suite; kn-sdk-web unit |
-| R30 | `StagePath.test.tsx › compact shows the current step and a list sheet` | kn-sdk-web unit |
-| R32, R33, R34 | `blocks/src/timeline/model.test.ts` against `conformance/timeline/*.json` (day groups across DST, invalid time, ties) | kn-sdk-web unit |
+| R28 | `controls-layout.spec.ts › a caller who cannot edit the field sees no move button`; `layout/Layout.test.tsx › 422 errors show under the path` (a `409` is the record detail's conflict, p2/34) | Kelta Next suite; kn-sdk-web unit |
+| R30 | `layout/Layout.test.tsx › compact shows the current step and a list to choose from` | kn-sdk-web unit |
+| R32, R33, R34 | kn-ui-core `models::timeline::tests::timeline_vectors` against `conformance/timeline/*.json` (day groups across DST, invalid time, ties) | kn-ui-core unit |
 | R32, R34, R35 | `controls-layout.spec.ts › a timeline over a query source groups by day and shows more locally` | Kelta Next suite |
 | R32 (activity) | `acceptance/ui/tests/end-user/record-history.spec.ts` stays green with the record page rendering `kn.timeline` | Kelta Next suite |
-| R37, R38 | `blocks/src/progress/model.test.ts` against `conformance/progress/*.json` | kn-sdk-web unit |
+| R37, R38 | kn-ui-core `models::layout::tests::progress_vectors` against `conformance/progress/*.json` | kn-ui-core unit |
 | R39 | `controls-layout.spec.ts › progress has its role, values and a threshold tone in text` | Kelta Next suite |
-| R40 | `blocks/src/timeline/timeline.bench.ts`; `controls-layout.spec.ts › tabs: … only the selected panel reads` (the request count); `kn-shell/scripts/check-bundles.mjs` (B5) | kn-sdk-web bench; suite; kn-shell CI |
+| R40 | `controls-layout.spec.ts › tabs: … only the selected panel reads` (the request count); `kn-shell/scripts/check-bundles.mjs` (B5) | kn-sdk-web bench; suite; kn-shell CI |
 | K1–K7 | covered above (K1: R11; K2: C1, R10; K3: R19; K4: R16; K5: R21; K6: R32 activity, R34; K7: R26) | — |
 | C1 | `kn-shell/scripts/check-catalog.test.mjs › kn.tab-list is code-only; kn.tabs 2.0.0 is placed` | kn-shell unit |
 | C2–C8 | covered by R12, R16/R23, R26, R28, R32, R3/R4/R8 and R2 | — |
@@ -241,7 +247,7 @@ each describe `forSlice('p2/44')`.
 - `kn-protocol/schemas/ui/view-corpus.v1.json` and `component-contract-vectors.json`: the cases of §6.
 - The settings catalog: `ui.layout.dismissed` (R23).
 - The catalog: `kn.tabs` 2.0.0, `kn.tab`, `kn.accordion`, `kn.accordion-item`, `kn.alert`,
-  `kn.stage-path`, `kn.timeline`, `kn.progress` 1.0.0, `kn.card` 1.1.0, each `surface: runtime`,
+  `kn.stage-path`, `kn.timeline`, `kn.progress` 1.0.0, `kn.card` 2.0.0, each `surface: runtime`,
   `renderers: ["web"]`, `placements: ["view"]`; `kn.tab-list` 1.0.0 (code-only), in
   `kn-sdk-web/packages/{ui,blocks}/src/descriptors/`, `view-runtime/compiled.json`,
   `kn-shell/catalog/components.json`, `kn-shell/catalog/renderer-web.json` and kn-core's vendored
@@ -253,8 +259,10 @@ each describe `forSlice('p2/44')`.
 a manifest ships (ops/ui-portability R14). **desktop:** the web renderer in the embedded shell
 (plan W7).
 
-**Security paths.** None: the build touches `@kn/blocks` blocks, the view runtime's checker and
-`component.v1`, none of them listed in `.github/security-paths.yaml`.
+**Security paths.** One: the user setting `ui.layout.dismissed` (R23) is a row of
+`kn-core/metadata/system/platform/setting-definitions.json`, which `.github/security-paths.yaml`
+lists, so the build PR waits for Craig's review. The rest (`@kn/blocks` blocks, the view runtime's
+checker, `component.v1`, kn-ui-core's models outside `egress/`) is not listed.
 
 ## 8. Docs to update
 
@@ -269,3 +277,62 @@ a manifest ships (ops/ui-portability R14). **desktop:** the web renderer in the 
 - `kn-shell/CLAUDE.md`: the builder's `x-kn-design: expand-all`.
 
 **Phase index**: `specs/p2/README.md` slice table, row 44.
+
+## 9. Implementation notes (the implementer, 2026-11-30)
+
+Design calls made while building, each recorded here so the next reader need not reopen the code.
+
+- **The models are the shared core's.** p2/46 moved every control model into kn-ui-core, so R10,
+  R16, R22, R27, R33 and R38's "pure functions in `@kn/blocks`" are Rust:
+  `kn-ui-core/crates/kn-ui-core/src/models/layout.rs` (tabs, tab, accordion, accordion item, card,
+  alert, progress), `stage_path.rs` and `timeline.rs`, each with a `render-models/<key>.v1`
+  schema. The vectors of `kn-protocol/ui/conformance/{tabs,accordion,stage-path,timeline,progress}/`
+  run there; R2's `size-class/` runs in `@kn/blocks` (`layout/size-class.ts`), since a size class
+  is measured by the host. Each key also has a render fixture in `ui/conformance/render/keys/`
+  (`runners: ["core"]`).
+- **Copy keys.** The texts are `blocks.tabs.*`, `blocks.accordion.*`, `blocks.alert.*`,
+  `blocks.stagePath.*`, `blocks.timeline.*` and `blocks.progress.*` in `@kn/blocks`'
+  `messages.ts`, the core's message namespace for every block (p2/46), not `kn.<control>.*`.
+  English ships; the other locales follow the catalog's translation pass like every other
+  `blocks.*` key.
+- **Renamed primitives.** `@kn/ui`'s `Tabs` is `TabList` (`kn.tab-list`, code-only, C1), and its
+  `Card` is `Surface` (`kn.surface`, code-only): the placed `kn.card` 2.0.0 is `@kn/blocks`' `Card`,
+  whose props (title, route, tone) are not a `div`'s.
+- **`kn.card` is 2.0.0, not 1.1.0.** K8 now takes a key's released baseline from whichever
+  package's catalog released it (`kn-sdk-web/scripts/catalog-versions.ts`: keys are one namespace),
+  so `kn.tabs` and `kn.card`, which move from `@kn/ui` to `@kn/blocks`, are compared with their
+  `@kn/ui` releases. A root test id where 1.0.0 had none is a breaking change there, so the card
+  takes the major, as the tabs do (C1); the released 1.0.0 had no placement, so no stored view
+  names it.
+- **The `info` tone** uses the theme's `primary` colours: the theme has no `info` token, and a new
+  token is a theme contract change of its own (p2/23).
+- **The stage field's type** (R26) is checked when the stages are read, not at admission: the
+  admission check has no collection schema. A field that is neither a `PICKLIST` nor a `LOOKUP`
+  draws the node's error (`blocks.stagePath.notAStage`); siblings render (R9).
+- **Where a stage path's record comes from.** Only its `kn.record-detail` ancestor; a `record`
+  source is a later prop. A lookup's stage label is the stages collection's display field, else
+  its first text field, else the id.
+- **The timeline's activity mode** (`activity: true`) draws `RecordActivity` through the record
+  page's `RecordContext` (p2/30), lazily, rather than a second activity reader in the core.
+- **The canvas** (R8): with no core model (the builder's design canvas) tabs and accordion draw
+  every panel. The core's preview keeps runtime behaviour; `x-kn-design: expand-all` is the
+  catalog's mark of which slots the canvas expands.
+- **Compact stage path** (R30) is the step count line with a "Choose a stage" toggle that opens
+  the step list inline, not a sheet dialog: the list is short and stays in the reading order.
+- **The builder** (R3) offers only accepted keys in the palette for a slot with `accepts`, clicks
+  add to the first slot with room that takes the key, and a drop or move to a slot that refuses
+  the key toasts `core.builder.slotRefuses` and changes nothing.
+
+- **`stageFilter`'s shape** (R26) is `{field: {operator: operand}}`, the example above: the
+  descriptor's schema takes that, with each operand bindable. The first build reused the list
+  views' `{field, op, value}` condition there, which refused R26's own example; the black-box run
+  found it.
+- **Edit rights reach the core from the shell** (R29). The core decides `editable` from
+  `manifest.principal.permissions`, as its fixtures always fed it; the served manifest has no
+  principal, so kn-shell's `coreManifest` adds the caller's `principal-permissions` beside the
+  client settings. Before, every collection read as editable in the web host.
+- **The black-box run** (2026-11-30): `controls-layout.spec.ts` on a local all-in-one stack of
+  this branch's images through `scripts/gate.sh` with `KN_GATE_LOCAL_IMAGES=1` (evidence, not a
+  gate pass). A lookup value in the fixture is a relationship (spec p2/40), so `createRecord`
+  takes `relationships`. The first full run passed 9 of 11; the two stage-path failures are the
+  two fixes above, and the read-only case passed on its own after the first.

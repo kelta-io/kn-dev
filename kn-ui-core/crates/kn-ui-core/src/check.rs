@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use crate::json::{is_binding, is_safe_integer, is_user_token, members, object};
+use crate::json::{is_binding, is_safe_integer, is_user_token, members};
 use crate::values::value_problem;
 
 /// A nesting no bounded view has, refused before a recursive walk could exhaust the stack.
@@ -371,13 +371,6 @@ fn state_entry_type(entry: &Value) -> Option<&str> {
         .filter(|t| t.as_str() != Some("null"))
         .collect();
     match concrete.as_slice() {
-        // `string-array` (kn-dev spec p2/44 R4): an array whose items are strings.
-        [one] if *one == "array" => {
-            let items = entry["schema"]
-                .get("items")
-                .map(|items| object([("schema", items.clone())]));
-            (items.as_ref().and_then(state_entry_type) == Some("string")).then_some("string-array")
-        }
         [one] => one.as_str(),
         _ => None,
     }
@@ -398,9 +391,24 @@ pub(crate) fn state_refs_broken(node: &Value, entry: &Value, state: &Map<String,
         };
         match state.get(target).filter(|entry| entry.is_object()) {
             None => true,
-            Some(declared) => state_entry_type(declared) != writes.as_str(),
+            Some(declared) => !state_fits(declared, writes.as_str()),
         }
     })
+}
+
+/// Whether a state entry holds what an `x-kn-state` prop writes: its one concrete type, or for
+/// `string-array` (kn-dev spec p2/44 R4) an `array` of strings.
+fn state_fits(declared: &Value, writes: Option<&str>) -> bool {
+    if writes != Some("string-array") {
+        return state_entry_type(declared) == writes;
+    }
+    state_entry_type(declared) == Some("array")
+        && declared
+            .get("schema")
+            .and_then(|schema| schema.get("items"))
+            .is_some_and(|items| {
+                state_entry_type(&serde_json::json!({ "schema": items })) == Some("string")
+            })
 }
 
 /// The props of `node` marked `x-kn-source`: `(names a declared source, the name)`.

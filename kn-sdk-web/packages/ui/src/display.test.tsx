@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { Avatar, Badge, Card, EmptyState, initialsOf, LiveRegion, Skeleton } from './display.tsx';
+import { Avatar, Badge, EmptyState, initialsOf, LiveRegion, Skeleton, Surface } from './display.tsx';
 
 describe('display primitives', () => {
   it('shows initials behind an avatar named by the person', () => {
@@ -14,7 +14,7 @@ describe('display primitives', () => {
   it('renders a card, a badge and a decorative skeleton', () => {
     render(
       <>
-        <Card testId="card">Body</Card>
+        <Surface testId="card">Body</Surface>
         <Badge tone="success" testId="badge">
           Active
         </Badge>

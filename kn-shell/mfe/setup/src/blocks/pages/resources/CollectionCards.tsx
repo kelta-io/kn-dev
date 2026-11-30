@@ -6,7 +6,7 @@ import { RouteLink } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { isApiError } from '@kn/sdk';
 import { type CollectionSummary, useCollections, usePermissions } from '@kn/shell-api';
-import { Badge, Button, Card, EmptyState, ErrorMessage, Icon, Input, Skeleton, useT } from '@kn/ui';
+import { Badge, Button, EmptyState, ErrorMessage, Icon, Input, Skeleton, Surface, useT } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
 import { text } from '../props.ts';
 
@@ -63,7 +63,7 @@ export function CollectionCards({ props }: ViewComponentProps): ReactNode {
                 testId={`collection-card-${index}`}
                 className="block h-full rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <Card className="flex h-full flex-col gap-2 hover:bg-accent">
+                <Surface className="flex h-full flex-col gap-2 hover:bg-accent">
                   <span className="flex items-center gap-2 font-medium text-fg">
                     <Icon name="database" className="text-muted-fg" />
                     {collection.displayName}
@@ -76,7 +76,7 @@ export function CollectionCards({ props }: ViewComponentProps): ReactNode {
                     {collection.systemCollection ? <Badge>{t('core.resources.system')}</Badge> : null}
                     {collection.active ? null : <Badge tone="danger">{t('core.resources.inactive')}</Badge>}
                   </span>
-                </Card>
+                </Surface>
               </RouteLink>
             </li>
           ))}

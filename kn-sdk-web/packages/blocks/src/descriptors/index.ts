@@ -3,8 +3,12 @@
  * subpath export `@kn/blocks/descriptors`. Runtime code never imports this directory (K7).
  */
 import type { ComponentDescriptor } from '@kn/sdk';
+import { accordionDescriptor } from './accordion.ts';
+import { accordionItemDescriptor } from './accordion-item.ts';
 import { actionButtonDescriptor } from './action-button.ts';
+import { alertDescriptor } from './alert.ts';
 import { blocksProviderDescriptor } from './blocks-provider.ts';
+import { cardDescriptor } from './card.ts';
 import { chartDescriptor } from './chart.ts';
 import { choiceInputDescriptor } from './choice-input.ts';
 import { columnChooserDescriptor } from './column-chooser.ts';
@@ -26,6 +30,7 @@ import { listModePickerDescriptor } from './list-mode-picker.ts';
 import { mapDescriptor } from './map.ts';
 import { menuTreeDescriptor } from './menu-tree.ts';
 import { moduleRouteButtonDescriptor } from './module-route-button.ts';
+import { progressDescriptor } from './progress.ts';
 import { propertyListDescriptor } from './property-list.ts';
 import { recordConflictDialogDescriptor } from './record-conflict-dialog.ts';
 import { recordControlDescriptor } from './record-control.ts';
@@ -44,10 +49,14 @@ import { searchBoxDescriptor } from './search-box.ts';
 import { signatureInputDescriptor } from './signature-input.ts';
 import { sliderInputDescriptor } from './slider-input.ts';
 import { splitViewDescriptor } from './split-view.ts';
+import { stagePathDescriptor } from './stage-path.ts';
 import { statDescriptor } from './stat.ts';
+import { tabDescriptor } from './tab.ts';
+import { tabsDescriptor } from './tabs.ts';
 import { tagInputDescriptor } from './tag-input.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
+import { timelineDescriptor } from './timeline.ts';
 import { toggleInputDescriptor } from './toggle-input.ts';
 import { treeDescriptor } from './tree.ts';
 import { treeSelectDescriptor } from './tree-select.ts';
@@ -55,8 +64,12 @@ import { uploadButtonDescriptor } from './upload-button.ts';
 import { wizardDescriptor, wizardStepDescriptor } from './wizard.ts';
 
 export {
+  accordionDescriptor,
+  accordionItemDescriptor,
   actionButtonDescriptor,
+  alertDescriptor,
   blocksProviderDescriptor,
+  cardDescriptor,
   chartDescriptor,
   choiceInputDescriptor,
   columnChooserDescriptor,
@@ -78,6 +91,7 @@ export {
   mapDescriptor,
   menuTreeDescriptor,
   moduleRouteButtonDescriptor,
+  progressDescriptor,
   propertyListDescriptor,
   recordConflictDialogDescriptor,
   recordControlDescriptor,
@@ -96,10 +110,14 @@ export {
   signatureInputDescriptor,
   sliderInputDescriptor,
   splitViewDescriptor,
+  stagePathDescriptor,
   statDescriptor,
+  tabDescriptor,
+  tabsDescriptor,
   tagInputDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
+  timelineDescriptor,
   toggleInputDescriptor,
   treeDescriptor,
   treeSelectDescriptor,
@@ -164,4 +182,13 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   splitViewDescriptor,
   dashboardDescriptor,
   dashboardTileDescriptor,
+  tabsDescriptor,
+  tabDescriptor,
+  accordionDescriptor,
+  accordionItemDescriptor,
+  cardDescriptor,
+  alertDescriptor,
+  stagePathDescriptor,
+  timelineDescriptor,
+  progressDescriptor,
 ];

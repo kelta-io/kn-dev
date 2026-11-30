@@ -83,6 +83,11 @@ export {
   JsonSchemaForm,
   type JsonSchemaFormProps,
 } from './JsonSchemaForm.tsx';
+export { AccordionItemNode as AccordionItem, AccordionNode as Accordion } from './layout/Accordion.tsx';
+export { AlertNode as Alert } from './layout/Alert.tsx';
+export { CardNode as Card } from './layout/Card.tsx';
+export { type SizeClass, sizeClass } from './layout/size-class.ts';
+export { TabNode as Tab, TabsNode as Tabs } from './layout/Tabs.tsx';
 export { ColumnChooser, type ColumnChooserProps } from './list/ColumnChooser.tsx';
 export { FilterBuilder, type FilterBuilderProps } from './list/FilterBuilder.tsx';
 export { ListModePicker, type ListModePickerProps } from './list/ListModePicker.tsx';
@@ -109,6 +114,7 @@ export {
   useUserPrefs,
   withCollapsed,
 } from './prefs.ts';
+export { ProgressNode as Progress } from './progress/Progress.tsx';
 export { PropertyList, type PropertyListProps } from './property-list/PropertyList.tsx';
 export { RecordConflictDialog, type RecordConflictDialogProps } from './RecordConflictDialog.tsx';
 export { RecordControl, type RecordControlProps } from './RecordControl.tsx';
@@ -147,6 +153,7 @@ export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';
 export { SliderInputNode as SliderInput } from './slider/SliderInput.tsx';
 export { SplitViewNode as SplitView } from './split-view/SplitView.tsx';
+export { StagePathNode as StagePath } from './stage-path/StagePath.tsx';
 export { StatNode as Stat } from './stat/Stat.tsx';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
@@ -160,6 +167,7 @@ export {
 } from './Tree.tsx';
 export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
 export { TagInputNode as TagInput } from './tags/TagInput.tsx';
+export { TimelineNode as Timeline } from './timeline/Timeline.tsx';
 export { ToggleInputNode as ToggleInput } from './toggle/ToggleInput.tsx';
 export type { TreeLevel } from './tree/levels.ts';
 export { UploadPickContext } from './upload-button/pick.ts';

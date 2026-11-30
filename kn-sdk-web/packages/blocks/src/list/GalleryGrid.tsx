@@ -4,7 +4,7 @@
  * that fails to load (a CSP block), shows the title's initial. Loaded on first use only.
  */
 import { type CollectionSchema, type CollectionSchemaField, fieldValue, type JsonApiResource } from '@kn/sdk';
-import { Card, useT } from '@kn/ui';
+import { Surface, useT } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
 import { RouteLink, type RouteParams } from '../context.tsx';
 import { FieldValue } from '../FieldValue.tsx';
@@ -56,7 +56,7 @@ export function GalleryGrid({
         const image = src !== null && !failed.has(record.id) ? src : null;
         return (
           <li key={record.id} data-testid={`gallery-card-${record.id}`}>
-            <Card className="flex h-full flex-col overflow-hidden p-0">
+            <Surface className="flex h-full flex-col overflow-hidden p-0">
               {image === null ? (
                 <div
                   data-testid={`gallery-placeholder-${record.id}`}
@@ -98,7 +98,7 @@ export function GalleryGrid({
                   })}
                 </dl>
               </div>
-            </Card>
+            </Surface>
           </li>
         );
       })}

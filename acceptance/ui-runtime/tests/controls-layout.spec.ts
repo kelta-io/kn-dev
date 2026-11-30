@@ -27,7 +27,7 @@ const readOnly = { canRead: true, canCreate: false, canEdit: false, canDelete: f
 const statuses = { values: ['open', 'doing', 'done'].map(value => ({ value, label: `Status ${value}`, active: true })) };
 
 const node = (id: string, type: string, props: Json, slots: Json = {}, events: Json = {}): Json => ({
-  kind: 'component', id, type, componentVersion: type === 'kn.tabs' ? '2.0.0' : type === 'kn.card' ? '1.1.0' : '1.0.0',
+  kind: 'component', id, type, componentVersion: type === 'kn.tabs' ? '2.0.0' : type === 'kn.card' ? '2.0.0' : '1.0.0',
   props, slots, events,
 });
 const text = (id: string, value: string): Json => node(id, 'kn.section', { title: value });
@@ -73,13 +73,15 @@ test.describe('P2.44 layout and display controls', forSlice('p2/44'), () => {
         processIds.push(id);
         stageIds[id] = [];
         for (const [rank, stage] of ['Draft', 'Check', 'Close'].entries()) {
-          stageIds[id].push(await createRecord(request, stages.name, { name: `${process} ${stage}`, rank, process: id }));
+          stageIds[id].push(await createRecord(request, stages.name, { name: `${process} ${stage}`, rank }, {
+            process: { data: { type: name(processes), id } },
+          }));
         }
       }
       const now = Date.now();
       taskId = await createRecord(request, tasks.name, {
-        title: 'First task', status: 'open', stage: stageIds[processIds[0]][0], happenedAt: new Date(now - HOUR).toISOString(), used: 92,
-      });
+        title: 'First task', status: 'open', happenedAt: new Date(now - HOUR).toISOString(), used: 92,
+      }, { stage: { data: { type: name(stages), id: stageIds[processIds[0]][0] } } });
       await createRecord(request, tasks.name, { title: 'Second task', status: 'doing', happenedAt: new Date(now - 2 * HOUR).toISOString(), used: 10 });
       for (let day = 1; day <= 8; day++) {
         await createRecord(request, tasks.name, { title: `Old task ${day}`, status: 'done', happenedAt: new Date(now - day * DAY).toISOString(), used: 0 });
@@ -203,7 +205,7 @@ test.describe('P2.44 layout and display controls', forSlice('p2/44'), () => {
       title: 'Open the home page', description: 'A card that links', route: 'core.app',
     }, {
       children: [text('body', 'Card body')],
-      actions: [node('act', 'kn.button', { variant: 'outline' }, { children: [] })],
+      actions: [node('act', 'kn.button', { variant: 'secondary' }, { children: [] })],
     })]));
     await signIn(page);
     await page.goto(path(key));

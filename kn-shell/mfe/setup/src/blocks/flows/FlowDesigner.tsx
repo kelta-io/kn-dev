@@ -27,7 +27,7 @@ import {
   Page,
   PageHeader,
   Skeleton,
-  Tabs,
+  TabList,
   TabsPanel,
   useT,
 } from '@kn/ui';
@@ -657,7 +657,7 @@ function Editor({
       {allBanners.map((problem) => (
         <ErrorMessage key={`${problem.code}-${problem.message}`} title={problem.message} />
       ))}
-      <Tabs
+      <TabList
         value={tab}
         onValueChange={setTab}
         label={t('core.flows.tabs')}
@@ -742,7 +742,7 @@ function Editor({
           {dirty ? <p className="text-warning text-sm">{t('core.flows.revertReplaces')}</p> : null}
           <ConfigHistory configType={FLOWS} id={flowId} readOnly={false} onReverted={() => void reload()} />
         </TabsPanel>
-      </Tabs>
+      </TabList>
       <AlertDialog
         open={confirmDelete !== null}
         onOpenChange={(open) => {

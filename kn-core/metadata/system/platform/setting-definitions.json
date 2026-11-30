@@ -1639,6 +1639,25 @@
       "userEditable": true
     },
     {
+      "key": "ui.layout.dismissed",
+      "label": "Dismissed alerts",
+      "description": "The alerts a user dismissed for good (kn-dev spec p2/44 R23): a view and node, as <view>/<node>, to the dismissal's time. The alert stays hidden on every device the user signs in on; to show it again, the view's author changes the node's id. Its size is bounded by settings.value-max-bytes; the blocks keep the newest 500.",
+      "category": "ui",
+      "schema": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "default": {},
+      "allowedScopes": [
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
       "key": "ui.tree.state",
       "label": "Tree state",
       "description": "Where a user left each tree (kn-dev spec p2/42 R25): a tree's key (its ui-hierarchies name and view) to the expanded node keys, the selected node key and the scroll offset. The tree writes it; the oldest trees go first past 200. Its size is bounded by settings.value-max-bytes.",

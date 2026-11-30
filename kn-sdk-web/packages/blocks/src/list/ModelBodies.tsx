@@ -15,11 +15,11 @@ import { ApiError, type ApiErrorKind } from '@kn/sdk';
 import {
   Badge,
   Button,
-  Card,
   cn,
   Icon,
   Menu,
   Skeleton,
+  Surface,
   Table,
   TableCell,
   TableHead,
@@ -390,7 +390,7 @@ export function KanbanBody({
                       setDragging(card.key);
                     }}
                   >
-                    <Card className="flex flex-col gap-1 p-2">
+                    <Surface className="flex flex-col gap-1 p-2">
                       <div className="flex items-start justify-between gap-2">
                         <Destination
                           link={card.link}
@@ -421,7 +421,7 @@ export function KanbanBody({
                         ) : null}
                       </div>
                       <CardFields card={card} />
-                    </Card>
+                    </Surface>
                   </li>
                 ))}
               </ul>
@@ -454,7 +454,7 @@ export function GalleryBody({
           const image = card.image != null && !failed.has(card.key) ? card.image : null;
           return (
             <li key={card.key} data-testid={`gallery-card-${card.key}`}>
-              <Card className="flex h-full flex-col overflow-hidden p-0">
+              <Surface className="flex h-full flex-col overflow-hidden p-0">
                 {image === null ? (
                   <div
                     data-testid={`gallery-placeholder-${card.key}`}
@@ -488,7 +488,7 @@ export function GalleryBody({
                     ))}
                   </dl>
                 </div>
-              </Card>
+              </Surface>
             </li>
           );
         })}

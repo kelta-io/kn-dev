@@ -950,7 +950,9 @@
       "input": {
         "id": "e8",
         "kind": "answer",
-        "result": {}
+        "result": {
+          "fired": true
+        }
       },
       "expect": {
         "effects": [],

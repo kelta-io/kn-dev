@@ -432,6 +432,17 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         let Some(name) = str_of(slot, "name") else {
             continue;
         };
+        // Only the selected tab's panel and the open items' children mount (spec p2/44 R11, R16).
+        if name == "children" {
+            let own = str_of(node, "type").unwrap_or_default();
+            if (own == crate::models::layout::TAB
+                && !crate::models::layout::tab_mounted(controller, context.env, &id))
+                || (own == crate::models::layout::ACCORDION_ITEM
+                    && !crate::models::layout::item_open(controller, context.env, &id))
+            {
+                continue;
+            }
+        }
         if let Some(children) = node
             .get("slots")
             .and_then(|slots| slots.get(name))
@@ -670,6 +681,16 @@ fn draw_model(
             crate::models::html_document::html_document_model(controller, &id, props)
     {
         model.extend(document);
+    }
+    if key == crate::models::layout::PROGRESS
+        && let Value::Object(progress) = crate::models::layout::progress_view(
+            props,
+            context.env,
+            context.env.time_zone,
+            context.env.locale,
+        )
+    {
+        model.extend(progress);
     }
     if key == "kn.property-list"
         && let Value::Object(list) = property_list_model(props.get("value"))

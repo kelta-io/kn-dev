@@ -1232,6 +1232,178 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Open or close the item.",
+            "keys": "Enter, Space"
+          },
+          {
+            "action": "Move between item titles.",
+            "keys": "Down, Up"
+          },
+          {
+            "action": "Focus the first or last title.",
+            "keys": "Home, End"
+          }
+        ],
+        "notes": "Each title is a button in a heading, with aria-expanded; a panel is a region past none of six items.",
+        "pattern": "accordion"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Accordion"
+      },
+      "description": "Items that open and close. A closed item's content is not mounted, so it reads nothing.",
+      "displayName": "Accordion",
+      "events": [],
+      "icon": "list",
+      "key": "kn.accordion",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "A group name for assistive technology.",
+            "maxLength": 500,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "multiple": {
+            "default": false,
+            "description": "Off: opening one item closes the others.",
+            "title": "Many open",
+            "type": "boolean",
+            "x-kn-order": 1
+          },
+          "persist": {
+            "default": false,
+            "description": "Store the open items per user, on every device.",
+            "title": "Remember",
+            "type": "boolean",
+            "x-kn-order": 2
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "accepts": [
+            "kn.accordion-item"
+          ],
+          "description": "The items, each a kn.accordion-item.",
+          "multiple": true,
+          "name": "items",
+          "x-kn-design": "expand-all"
+        }
+      ],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "An item: data-key its key, data-open true or false.",
+            "id": "kn-accordion-item"
+          },
+          {
+            "description": "An item's title button.",
+            "id": "kn-accordion-trigger"
+          }
+        ],
+        "root": "kn-accordion"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "Drawn by its kn.accordion.",
+        "pattern": "accordion"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "AccordionItem"
+      },
+      "description": "One item of an accordion: a title and the content it opens.",
+      "displayName": "Accordion item",
+      "events": [],
+      "icon": "square",
+      "key": "kn.accordion-item",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultOpen": {
+            "default": false,
+            "title": "Open at first",
+            "type": "boolean",
+            "x-kn-order": 3
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "title": "Heading level",
+            "type": "integer",
+            "x-kn-order": 4
+          },
+          "key": {
+            "description": "Unique among its siblings.",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "title": "Key",
+            "type": "string",
+            "x-kn-order": 0
+          },
+          "summary": {
+            "description": "Shown beside the title, such as a count.",
+            "maxLength": 500,
+            "title": "Summary",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "description": "The item's content.",
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Follows the link.",
             "keys": "Enter"
           }
@@ -1392,6 +1564,111 @@
           }
         ],
         "root": "admin-changes"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "info and success are status, warning and danger alert; only an alert that appears later is announced. The tone has an icon with a text alternative.",
+        "pattern": "alert"
+      },
+      "category": "feedback",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Alert"
+      },
+      "description": "A message with a tone, an icon with text, and optional actions. It can be dismissed per user.",
+      "displayName": "Alert",
+      "events": [],
+      "icon": "info",
+      "key": "kn.alert",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "dismissState": {
+            "description": "A boolean state entry: a dismissal writes true there; true hides the alert.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "State entry",
+            "type": "string",
+            "x-kn-order": 4,
+            "x-kn-state": "boolean"
+          },
+          "dismissible": {
+            "default": false,
+            "title": "Dismissible",
+            "type": "boolean",
+            "x-kn-order": 3
+          },
+          "persistDismiss": {
+            "default": false,
+            "description": "Keep it dismissed for this user on every device.",
+            "title": "Remember the dismissal",
+            "type": "boolean",
+            "x-kn-order": 5
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "tone": {
+            "default": "info",
+            "enum": [
+              "info",
+              "success",
+              "warning",
+              "danger"
+            ],
+            "title": "Tone",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "accepts": [
+            "kn.action-button",
+            "kn.button",
+            "kn.module-route-button",
+            "kn.route-link"
+          ],
+          "description": "Buttons after the text.",
+          "multiple": true,
+          "name": "actions"
+        }
+      ],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The close button.",
+            "id": "kn-alert-dismiss"
+          },
+          {
+            "description": "The title.",
+            "id": "kn-alert-title"
+          }
+        ],
+        "root": "kn-alert"
       },
       "version": "1.0.0"
     },
@@ -2098,37 +2375,116 @@
     {
       "a11y": {
         "keyboard": [],
-        "notes": "A plain region of content.",
-        "pattern": "none"
+        "notes": "A section labelled by its title, else a plain group. Only the title links; nested buttons stay their own.",
+        "pattern": "region"
       },
       "category": "layout",
       "codeExport": {
-        "module": "@kn/ui",
+        "module": "@kn/blocks",
         "name": "Card"
       },
-      "description": "A bordered surface for a block of content.",
+      "description": "A titled surface for a block of content. With a route, its title is its one link.",
       "displayName": "Card",
       "events": [],
       "icon": "square",
       "key": "kn.card",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "emphasis": {
+            "default": "outline",
+            "enum": [
+              "outline",
+              "filled"
+            ],
+            "title": "Emphasis",
+            "type": "string",
+            "x-kn-order": 5
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "title": "Heading level",
+            "type": "integer",
+            "x-kn-order": 2
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "title": "Route parameters",
+            "type": "object",
+            "x-kn-order": 4
+          },
+          "route": {
+            "description": "The title links to this route.",
+            "title": "Route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
+        {
+          "description": "Buttons in the header.",
+          "multiple": true,
+          "name": "actions"
+        },
         {
           "description": "The card's content.",
           "multiple": true,
           "name": "children"
+        },
+        {
+          "description": "Below the content.",
+          "multiple": true,
+          "name": "footer"
         }
       ],
+      "surface": "runtime",
       "testIds": {
-        "parts": [],
-        "root": null
+        "parts": [
+          {
+            "description": "The header's actions.",
+            "id": "kn-card-actions"
+          },
+          {
+            "description": "The title; a link with a route.",
+            "id": "kn-card-title"
+          }
+        ],
+        "root": "kn-card"
       },
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "a11y": {
@@ -4211,11 +4567,14 @@
       "slots": [
         {
           "accepts": [
+            "kn.alert",
             "kn.card",
             "kn.chart",
             "kn.map",
+            "kn.progress",
             "kn.record-list",
-            "kn.stat"
+            "kn.stat",
+            "kn.timeline"
           ],
           "description": "The tile's one block.",
           "multiple": false,
@@ -9622,6 +9981,200 @@
     {
       "a11y": {
         "keyboard": [],
+        "notes": "progressbar or meter with aria-valuemin, max, now (absent when indeterminate) and valuetext; a warning or danger tone is also text.",
+        "pattern": "progressbar"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Progress"
+      },
+      "description": "A value in a range as a bar or a ring: a task's progress or a measurement, with threshold tones.",
+      "displayName": "Progress",
+      "events": [],
+      "icon": "gauge",
+      "key": "kn.progress",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "additionalProperties": false,
+            "properties": {
+              "currency": {
+                "description": "currency only: an ISO 4217 code.",
+                "pattern": "^[A-Z]{3}$",
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "digits": {
+                "description": "At most this many fractional digits.",
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "duration",
+                  "bytes",
+                  "currency",
+                  "datetime",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "description": "duration only: the unit of the value.",
+                "enum": [
+                  "ms",
+                  "s",
+                  "min",
+                  "h"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "Format",
+            "type": "object",
+            "x-kn-order": 6
+          },
+          "kind": {
+            "default": "bar",
+            "enum": [
+              "bar",
+              "ring"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kn-order": 4
+          },
+          "label": {
+            "maxLength": 500,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "max": {
+            "default": 100,
+            "maxLength": 100,
+            "title": "Maximum",
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "min": {
+            "default": 0,
+            "maxLength": 100,
+            "title": "Minimum",
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          },
+          "semantics": {
+            "default": "progress",
+            "description": "progress: a task's progress; meter: a measurement in a range.",
+            "enum": [
+              "progress",
+              "meter"
+            ],
+            "title": "Meaning",
+            "type": "string",
+            "x-kn-order": 5
+          },
+          "showValue": {
+            "default": true,
+            "title": "Show the value",
+            "type": "boolean",
+            "x-kn-order": 8
+          },
+          "thresholds": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "description": "A fraction of the range.",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "tone": {
+                  "enum": [
+                    "info",
+                    "success",
+                    "warning",
+                    "danger"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "tone"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Thresholds",
+            "type": "array",
+            "x-kn-order": 7
+          },
+          "value": {
+            "description": "Usually a source binding.",
+            "maxLength": 100,
+            "title": "Value",
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The value text.",
+            "id": "kn-progress-value"
+          }
+        ],
+        "root": "kn-progress"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
         "notes": "A description list: each name a `dt`, each value a `dd`.",
         "pattern": "none"
       },
@@ -13577,6 +14130,138 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Move between steps when it can edit (mirrored in RTL).",
+            "keys": "Left, Right"
+          }
+        ],
+        "notes": "A nav holding an ordered list; the current step has aria-current step, and each status is text. The move result is announced politely.",
+        "pattern": "navigation"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "StagePath"
+      },
+      "description": "Where the record in context is in an ordered set of stages: a picklist's options or a lookup's rows. With edit, it moves the record to another stage.",
+      "displayName": "Stage path",
+      "events": [
+        {
+          "description": "The record moved to another stage.",
+          "name": "change",
+          "payloadSchema": null
+        }
+      ],
+      "icon": "list-ordered",
+      "key": "kn.stage-path",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm a move",
+            "type": "boolean",
+            "x-kn-order": 5
+          },
+          "editable": {
+            "default": true,
+            "title": "Editable",
+            "type": "boolean",
+            "x-kn-order": 4
+          },
+          "field": {
+            "description": "A picklist or lookup field of the record in context.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 0
+          },
+          "guidance": {
+            "description": "A text field of the stage rows shown under the path for the selected stage.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Guidance",
+            "type": "string",
+            "x-kn-order": 6
+          },
+          "stageFilter": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "description": "The operand: a scalar, a list of strings for a list operator, or a binding.",
+                "x-kn-bindable": true
+              },
+              "type": "object"
+            },
+            "description": "A lookup's stage rows: the list grammar's fixed filters by field, then operator, such as `{process: {eq: …}}`.",
+            "title": "Stage filter",
+            "type": "object",
+            "x-kn-order": 2
+          },
+          "stageSort": {
+            "description": "A lookup's stages are sorted by this field of the stage rows.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Stage order",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "terminal": {
+            "description": "Stage values that end the path, shown after the others.",
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Terminal stages",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 3
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The stages could not be read: the error with Retry.",
+            "id": "kn-stage-path-error"
+          },
+          {
+            "description": "The selected stage's guidance.",
+            "id": "kn-stage-path-guidance"
+          },
+          {
+            "description": "The placeholder while the stages read.",
+            "id": "kn-stage-path-loading"
+          },
+          {
+            "description": "Move to the selected stage.",
+            "id": "kn-stage-path-move"
+          },
+          {
+            "description": "A step: data-key its value, data-status complete, current, upcoming or terminal.",
+            "id": "kn-stage-path-step"
+          }
+        ],
+        "root": "kn-stage-path"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "The tile's accessible name reads its label, value and delta in that order. The trend has an arrow glyph and text.",
         "pattern": "region"
@@ -13809,6 +14494,41 @@
     },
     {
       "a11y": {
+        "keyboard": [],
+        "notes": "A plain region of content.",
+        "pattern": "none"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/ui",
+        "name": "Surface"
+      },
+      "description": "A bordered surface for a block of content.",
+      "displayName": "Surface",
+      "events": [],
+      "icon": "square",
+      "key": "kn.surface",
+      "placements": [],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [
+        {
+          "description": "The surface's content.",
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [
           {
             "action": "Toggles the switch.",
@@ -13867,6 +14587,173 @@
         "type": "object"
       },
       "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "A tabpanel labelled by its tab; drawn by its kn.tabs.",
+        "pattern": "tabs"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Tab"
+      },
+      "description": "One tab of a tab set and the panel it shows.",
+      "displayName": "Tab",
+      "events": [],
+      "icon": "square",
+      "key": "kn.tab",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "badge": {
+            "description": "Shown after the label, such as a count.",
+            "maxLength": 500,
+            "title": "Badge",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "icon": {
+            "maxLength": 64,
+            "title": "Icon",
+            "type": "string",
+            "x-kn-order": 3
+          },
+          "key": {
+            "description": "Unique among its siblings.",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "title": "Key",
+            "type": "string",
+            "x-kn-order": 0
+          },
+          "label": {
+            "maxLength": 500,
+            "title": "Label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "description": "The tab's panel.",
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Move and select.",
+            "keys": "Left, Right"
+          },
+          {
+            "action": "Jump to the first or last tab.",
+            "keys": "Home, End"
+          }
+        ],
+        "notes": "A labelled tablist of tabs controlling tabpanels.",
+        "pattern": "tabs"
+      },
+      "category": "layout",
+      "codeExport": {
+        "module": "@kn/ui",
+        "name": "TabList"
+      },
+      "description": "A tab list that switches between panels.",
+      "displayName": "Tab list",
+      "events": [
+        {
+          "description": "The user selected a tab.",
+          "name": "valueChange",
+          "payloadSchema": {
+            "type": "string"
+          }
+        }
+      ],
+      "icon": "folder",
+      "key": "kn.tab-list",
+      "placements": [],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "tabs": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "testId": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "type": "object"
+            },
+            "title": "Tabs",
+            "type": "array",
+            "x-kn-order": 2
+          },
+          "value": {
+            "title": "Value",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "label",
+          "tabs",
+          "value"
+        ],
+        "type": "object"
+      },
+      "slots": [
+        {
+          "description": "The tab panels.",
+          "multiple": true,
+          "name": "children"
+        }
+      ],
       "testIds": {
         "parts": [],
         "root": null
@@ -14138,94 +15025,116 @@
       "a11y": {
         "keyboard": [
           {
-            "action": "Move and select.",
+            "action": "Move focus between tabs (mirrored in RTL).",
             "keys": "Left, Right"
           },
           {
-            "action": "Jump to the first or last tab.",
+            "action": "Focus the first or last tab.",
             "keys": "Home, End"
+          },
+          {
+            "action": "Select the focused tab.",
+            "keys": "Enter, Space"
           }
         ],
-        "notes": "A labelled tablist of tabs controlling tabpanels.",
+        "notes": "Manual activation: selecting a tab may start its panel reads. A labelled tablist; each tab controls its tabpanel.",
         "pattern": "tabs"
       },
       "category": "layout",
       "codeExport": {
-        "module": "@kn/ui",
+        "module": "@kn/blocks",
         "name": "Tabs"
       },
-      "description": "A tab list that switches between panels.",
+      "description": "Tabs over panels. Only the selected panel is mounted, so a hidden panel reads nothing.",
       "displayName": "Tabs",
       "events": [
         {
-          "description": "The user selected a tab.",
-          "name": "valueChange",
-          "payloadSchema": {
-            "type": "string"
-          }
+          "description": "Another tab was selected.",
+          "name": "change",
+          "payloadSchema": null
         }
       ],
       "icon": "folder",
       "key": "kn.tabs",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
-          "label": {
-            "title": "Label",
+          "defaultTab": {
+            "description": "A child tab's key.",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "title": "Default tab",
             "type": "string",
-            "x-kn-order": 1
-          },
-          "tabs": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "label": {
-                  "type": "string"
-                },
-                "testId": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "label",
-                "value"
-              ],
-              "type": "object"
-            },
-            "title": "Tabs",
-            "type": "array",
             "x-kn-order": 2
           },
-          "value": {
-            "title": "Value",
+          "fit": {
+            "default": "start",
+            "enum": [
+              "start",
+              "fill"
+            ],
+            "title": "Fit",
+            "type": "string",
+            "x-kn-order": 3
+          },
+          "label": {
+            "description": "The tab list's accessible name.",
+            "maxLength": 500,
+            "title": "Label",
             "type": "string",
             "x-kn-bindable": true,
             "x-kn-order": 0
+          },
+          "state": {
+            "description": "A string state entry: the selected tab's key is written there and read from it.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "State entry",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-state": "string"
           }
         },
         "required": [
-          "label",
-          "tabs",
-          "value"
+          "label"
         ],
         "type": "object"
       },
+      "renderers": [
+        "web"
+      ],
       "slots": [
         {
-          "description": "The tab panels.",
+          "accepts": [
+            "kn.tab"
+          ],
+          "description": "The tabs, each a kn.tab.",
           "multiple": true,
-          "name": "children"
+          "name": "tabs",
+          "x-kn-design": "expand-all"
         }
       ],
+      "surface": "runtime",
       "testIds": {
-        "parts": [],
-        "root": null
+        "parts": [
+          {
+            "description": "The selected panel.",
+            "id": "kn-tabs-panel"
+          },
+          {
+            "description": "At compact past five tabs: the tabs as one select.",
+            "id": "kn-tabs-select"
+          },
+          {
+            "description": "A tab: data-key its key, aria-selected.",
+            "id": "kn-tabs-tab"
+          }
+        ],
+        "root": "kn-tabs"
       },
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "a11y": {
@@ -14933,6 +15842,235 @@
           }
         ],
         "root": "theme-tokens"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "An ordered list of day groups, each a heading and a nested list. Entries are buttons only with a selection entry; new entries are not announced.",
+        "pattern": "list"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Timeline"
+      },
+      "description": "Dated entries, newest first, grouped by day: the record's activity or any source's rows.",
+      "displayName": "Timeline",
+      "events": [],
+      "icon": "clock",
+      "key": "kn.timeline",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "description": "The record in context's activity. Set this or a source, not both.",
+            "title": "Record activity",
+            "type": "boolean",
+            "x-kn-order": 0
+          },
+          "actor": {
+            "description": "In a row: who did it.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Actor",
+            "type": "array",
+            "x-kn-order": 6
+          },
+          "detail": {
+            "description": "In a row: more text.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Detail",
+            "type": "array",
+            "x-kn-order": 5
+          },
+          "groupByDay": {
+            "default": true,
+            "title": "Group by day",
+            "type": "boolean",
+            "x-kn-order": 13
+          },
+          "icon": {
+            "description": "In a row: an icon name.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Icon",
+            "type": "array",
+            "x-kn-order": 8
+          },
+          "key": {
+            "description": "In a row: the entry's key. Default: id.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Key",
+            "type": "array",
+            "x-kn-order": 9
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "title": "Shown at first",
+            "type": "integer",
+            "x-kn-order": 11
+          },
+          "order": {
+            "default": "desc",
+            "enum": [
+              "desc",
+              "asc"
+            ],
+            "title": "Order",
+            "type": "string",
+            "x-kn-order": 10
+          },
+          "rows": {
+            "description": "The path, from the source's result, to the array of rows.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array",
+            "x-kn-order": 2
+          },
+          "selectState": {
+            "description": "A string state entry: choosing an entry writes its key.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "State entry",
+            "type": "string",
+            "x-kn-order": 14,
+            "x-kn-state": "string"
+          },
+          "source": {
+            "description": "A source of the view whose rows are the entries.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Source",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-source": true
+          },
+          "step": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "title": "Show more by",
+            "type": "integer",
+            "x-kn-order": 12
+          },
+          "time": {
+            "description": "In a row: an RFC 3339 instant or a date.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Time",
+            "type": "array",
+            "x-kn-order": 3
+          },
+          "title": {
+            "description": "In a row: the entry's title.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Title",
+            "type": "array",
+            "x-kn-order": 4
+          },
+          "tone": {
+            "description": "In a row: info, success, warning, danger or neutral.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Tone",
+            "type": "array",
+            "x-kn-order": 7
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "A day group.",
+            "id": "kn-timeline-day"
+          },
+          {
+            "description": "No entries.",
+            "id": "kn-timeline-empty"
+          },
+          {
+            "description": "An entry: data-key its key.",
+            "id": "kn-timeline-entry"
+          },
+          {
+            "description": "The source failed: the error with Retry.",
+            "id": "kn-timeline-error"
+          },
+          {
+            "description": "The placeholder while the source reads.",
+            "id": "kn-timeline-loading"
+          },
+          {
+            "description": "Show more entries.",
+            "id": "kn-timeline-more"
+          }
+        ],
+        "root": "kn-timeline"
       },
       "version": "1.0.0"
     },

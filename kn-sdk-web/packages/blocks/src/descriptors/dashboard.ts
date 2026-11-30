@@ -103,7 +103,7 @@ export const dashboardTileDescriptor: ComponentDescriptor = {
       name: 'child',
       description: "The tile's one block.",
       multiple: false,
-      accepts: ['kn.card', 'kn.chart', 'kn.map', 'kn.record-list', 'kn.stat'],
+      accepts: ['kn.alert', 'kn.card', 'kn.chart', 'kn.map', 'kn.progress', 'kn.record-list', 'kn.stat', 'kn.timeline'],
     },
   ],
   testIds: {

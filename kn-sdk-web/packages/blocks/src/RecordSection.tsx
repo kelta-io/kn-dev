@@ -1,5 +1,5 @@
 import type { RenderModelRecordSection } from '@kn/protocol';
-import { Button, cn, Icon, Section, Tabs, TabsPanel, useT } from '@kn/ui';
+import { Button, cn, Icon, Section, TabList, TabsPanel, useT } from '@kn/ui';
 import { type ReactNode, useContext, useLayoutEffect, useState } from 'react';
 import { SectionTabs, sectionGrid } from './record-page.tsx';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
@@ -114,7 +114,7 @@ export function RecordSectionNode({ model, slots, dispatch }: ViewComponentProps
         </h2>
         {closed ? null : (
           <div className="min-w-0 px-4 pb-4">
-            <Tabs
+            <TabList
               wrap
               label={title}
               value={model.groupTab ?? ''}
@@ -122,7 +122,7 @@ export function RecordSectionNode({ model, slots, dispatch }: ViewComponentProps
               tabs={model.groupTabs.map((tab) => ({ value: tab.name, label: tab.label }))}
             >
               {slots.children}
-            </Tabs>
+            </TabList>
           </div>
         )}
       </section>

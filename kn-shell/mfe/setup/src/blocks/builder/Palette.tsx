@@ -6,7 +6,7 @@
 import { Badge, Button, Input, useT } from '@kn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
-import { addComponent, addField, COMPONENT_DRAG } from './edits.ts';
+import { addComponent, addField, COMPONENT_DRAG, clickPlace, slotAccepts } from './edits.ts';
 import { formable, placedFields } from './recordPage.ts';
 import type { Descriptor } from './store.ts';
 
@@ -16,11 +16,17 @@ export function Palette(): ReactNode {
   const t = useT();
   const store = useBuilderStore();
   const catalog = useBuilder((state) => state.catalog);
+  const selected = useBuilder((state) => state.selected);
+  const definition = useBuilder((state) => state.history.present);
   const [query, setQuery] = useState('');
+  // kn-dev spec p2/44 R3: a selection whose first open slot takes only some keys offers only those.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the place follows the selection and the definition.
+  const accepted = useMemo(() => slotAccepts(store, clickPlace(store)), [store, selected, definition]);
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const found = catalog
       .filter(placeable)
+      .filter((entry) => accepted === null || accepted.includes(entry.key))
       .filter((entry) => entry.displayName.toLowerCase().includes(needle))
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
     const byCategory = new Map<string, Descriptor[]>();
@@ -28,7 +34,7 @@ export function Palette(): ReactNode {
       byCategory.set(entry.category, [...(byCategory.get(entry.category) ?? []), entry]);
     }
     return [...byCategory].sort(([a], [b]) => a.localeCompare(b));
-  }, [catalog, query]);
+  }, [catalog, query, accepted]);
   return (
     <section data-testid="builder-palette" aria-label={t('core.builder.palette')} className="grid content-start gap-2">
       <Input

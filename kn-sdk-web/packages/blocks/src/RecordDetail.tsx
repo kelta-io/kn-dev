@@ -22,7 +22,7 @@ import {
   Page,
   PageHeader,
   Skeleton,
-  Tabs,
+  TabList,
   TabsPanel,
   toast,
   useT,
@@ -515,7 +515,7 @@ function RecordTabs({
   const names = [DETAILS_TAB, ...[...ownTabs, ...slotTabs].map(({ name }) => name)];
   const wanted = tab ?? localTab;
   return (
-    <Tabs
+    <TabList
       testId="record-tabs"
       label={t('blocks.detail.tabs')}
       value={names.includes(wanted) ? wanted : DETAILS_TAB}
@@ -537,7 +537,7 @@ function RecordTabs({
           {content}
         </TabsPanel>
       ))}
-    </Tabs>
+    </TabList>
   );
 }
 
@@ -927,7 +927,7 @@ export function RecordDetailNode({
     tabs.length === 0 ? (
       main
     ) : (
-      <Tabs
+      <TabList
         testId="record-tabs"
         label={model.tabsLabel ?? t('blocks.detail.tabs')}
         value={tabs.some(({ name }) => name === wanted) ? wanted : DETAILS_TAB}
@@ -956,7 +956,7 @@ export function RecordDetailNode({
             <RecordHistoryPanel collection={collection} id={record.id} />
           </TabsPanel>
         ) : null}
-      </Tabs>
+      </TabList>
     );
   const slotRail = page.rail;
   const railShown = model.rail === true || (slotRail !== undefined && slotRail !== null);

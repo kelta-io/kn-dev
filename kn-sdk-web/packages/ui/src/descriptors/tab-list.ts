@@ -1,9 +1,9 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 
-/** `kn.tabs`: A tab list that switches between panels. */
-export const tabsDescriptor: ComponentDescriptor = {
-  key: 'kn.tabs',
-  displayName: 'Tabs',
+/** `kn.tab-list`: A tab list that switches between panels. */
+export const tabListDescriptor: ComponentDescriptor = {
+  key: 'kn.tab-list',
+  displayName: 'Tab list',
   description: 'A tab list that switches between panels.',
   category: 'layout',
   icon: 'folder',
@@ -11,7 +11,7 @@ export const tabsDescriptor: ComponentDescriptor = {
   placements: [],
   codeExport: {
     module: '@kn/ui',
-    name: 'Tabs',
+    name: 'TabList',
   },
   propsSchema: {
     type: 'object',

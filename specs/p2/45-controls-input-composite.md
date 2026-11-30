@@ -327,9 +327,9 @@ models and send events. The device ports are core effects offered by the context
 `ink.render` (answered like a pick), described in `core-effect.v1` and ops/ui-portability §I, so
 no `kn-protocol/ui/ports.md` is added and `@kn/blocks` has no port types for them. p2/44's shared rules (§2.A: slot `accepts`, `x-kn-design`,
 typed `x-kn-state`) came in as p2/44's own commit; `kn.wizard`'s `steps`, `kn.dashboard`'s
-`tiles` and `kn.dashboard-tile`'s `child` declare `accepts`. The tile's child takes the keys that
-exist now (`kn.card`, `kn.chart`, `kn.map`, `kn.record-list`, `kn.stat`); p2/44's `kn.progress`,
-`kn.timeline` and `kn.alert` join the list when that slice lands.
+`tiles` and `kn.dashboard-tile`'s `child` declare `accepts`. The tile's child takes `kn.alert`,
+`kn.card`, `kn.chart`, `kn.map`, `kn.progress`, `kn.record-list`, `kn.stat` and `kn.timeline`
+(p2/44's three joined when that slice landed).
 
 ### Value inputs (R1 web, R5–R11, R29–R31)
 

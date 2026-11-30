@@ -4,12 +4,12 @@ import { cn } from './cn.ts';
 import { Icon } from './Icon.tsx';
 import { useT } from './i18n.tsx';
 
-export interface CardProps extends ComponentPropsWithRef<'div'> {
+export interface SurfaceProps extends ComponentPropsWithRef<'div'> {
   readonly testId?: string | undefined;
 }
 
 /** A bordered surface. ARIA: none; give it a heading inside when it stands for a section. */
-export function Card({ className, testId, ...rest }: CardProps): ReactNode {
+export function Surface({ className, testId, ...rest }: SurfaceProps): ReactNode {
   return (
     <div
       data-testid={testId}

@@ -1648,6 +1648,63 @@ export type ClaimLinkDocument = JsonApiDocumentResourceDocument & {
 };
 
 /**
+ * kn.accordion-item render model v1
+ *
+ * The `model` of a `kn.accordion-item` node (kn-dev spec p2/44 R15–R17). A closed item's children are not in the tree.
+ *
+ * Source: `schemas/ui/render-models/kn.accordion-item.v1.schema.json`.
+ */
+export type RenderModelAccordionItem = {
+  open: boolean;
+  headingLevel: number;
+  region: boolean;
+};
+
+/**
+ * kn.accordion render model v1
+ *
+ * The `model` of a `kn.accordion` node (kn-dev spec p2/44 R15–R17): the open item keys (`accordion/open.json`).
+ *
+ * Source: `schemas/ui/render-models/kn.accordion.v1.schema.json`.
+ */
+export type RenderModelAccordion = {
+  open: string[];
+  /** False past six items: the panels are not regions (R17). */
+  regions: boolean;
+};
+
+/**
+ * kn.alert render model v1
+ *
+ * The `model` of a `kn.alert` node (kn-dev spec p2/44 R21–R23): its tone, the role it takes, the words of its icon and close button, and whether it is dismissed (never in a preview).
+ *
+ * Source: `schemas/ui/render-models/kn.alert.v1.schema.json`.
+ */
+export type RenderModelAlert = {
+  tone: "info" | "success" | "warning" | "danger";
+  role: "status" | "alert";
+  toneLabel: string;
+  dismissible: boolean;
+  dismissLabel: string;
+  dismissed: boolean;
+};
+
+/**
+ * kn.card render model v1
+ *
+ * The `model` of a `kn.card` node (kn-dev spec p2/44 R19, R20): its title's link, when its route is in the manifest, and its heading level.
+ *
+ * Source: `schemas/ui/render-models/kn.card.v1.schema.json`.
+ */
+export type RenderModelCard = {
+  link: (null | {
+    route: string;
+    params: { [key: string]: string };
+  });
+  headingLevel: number;
+};
+
+/**
  * kn.chart render model v1
  *
  * The `model` of a `kn.chart` node (kn-dev spec p2/43 R13–R18, p2/46 R25, R33): where its source stands and, once it answered, the series model of `chart/series.json` with each display text formatted (`texts` beside `raw`, an x value's `text`), `empty` (R17) and the data of the accessible summary (R18). The ticks are the core's without pixels (`xAxis`, `yScales`: every choice a size would pick from); the geometry (pixels, paths, the cursor) is the renderer's, from its measured size; the words (`blocks.chart.*`) are its messages. The renderer sends `toggleSeries {id}` for the legend (`hidden`, at least one series stays shown).
@@ -2036,6 +2093,29 @@ export type RenderModelModuleRouteButton = ({
   error: string | null;
   confirm: RenderModelModuleRouteButtonConfirm;
 });
+
+/**
+ * kn.progress render model v1
+ *
+ * The `model` of a `kn.progress` node (kn-dev spec p2/44 R37–R39): `progressModel` (`progress/model.json`) and its texts.
+ *
+ * Source: `schemas/ui/render-models/kn.progress.v1.schema.json`.
+ */
+export type RenderModelProgress = {
+  state: "determinate" | "indeterminate" | "invalid";
+  /** 0–1, exact decimal text with at most 12 fractional digits; null unless determinate. */
+  fraction: string | null;
+  tone: "neutral" | "info" | "success" | "warning" | "danger";
+  /** The format's text, else the percent; `—` when invalid, empty when indeterminate. */
+  valueText: string;
+  /** `blocks.progress.tone.<tone>` for warning and danger. */
+  toneText: string | null;
+  invalidText: string | null;
+  min: unknown;
+  max: unknown;
+  /** The value when determinate, else null. */
+  value: unknown;
+};
 
 /**
  * kn.property-list render model v1
@@ -2748,6 +2828,45 @@ export type RenderModelSplitView = {
 };
 
 /**
+ * kn.stage-path render model v1
+ *
+ * The `model` of a `kn.stage-path` node (kn-dev spec p2/44 R25–R31): `stagePath` (`stage-path/model.json`) of the record in context, and the move.
+ *
+ * Source: `schemas/ui/render-models/kn.stage-path.v1.schema.json`.
+ */
+export type RenderModelStagePath = ({
+  status: "loading";
+} | {
+  status: "error";
+  errorText: string;
+  retryLabel: string;
+  label: string;
+} | {
+  status: "ready";
+  steps: ({
+    key: string;
+    label: string;
+    status: "complete" | "current" | "upcoming" | "terminal";
+  })[];
+  currentIndex: number | null;
+  editable: boolean;
+  busy: boolean;
+  selected: string | null;
+  moveLabel: string | null;
+  label: string;
+  stepOf: string;
+  statusTexts: {
+    complete: string;
+    current: string;
+    upcoming: string;
+    terminal: string;
+  };
+  guidance: string | null;
+  errors: string[] | null;
+  announcement: string | null;
+});
+
+/**
  * kn.stat render model v1
  *
  * The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages.
@@ -2778,6 +2897,40 @@ export type RenderModelStat = {
     trend: "up" | "down" | "flat";
     tone: "positive" | "negative" | "neutral";
   });
+};
+
+/**
+ * kn.tab render model v1
+ *
+ * The `model` of a `kn.tab` node (kn-dev spec p2/44 R11): whether its panel is the selected one, so mounted.
+ *
+ * Source: `schemas/ui/render-models/kn.tab.v1.schema.json`.
+ */
+export type RenderModelTab = {
+  selected: boolean;
+};
+
+/**
+ * kn.tabs render model v1
+ *
+ * The `model` of a `kn.tabs` node (kn-dev spec p2/44 R10–R13): its visible tabs in order and the selected key (`selectedTab`, `tabs/selection.json`). Only the selected tab's panel is in the tree.
+ *
+ * Source: `schemas/ui/render-models/kn.tabs.v1.schema.json`.
+ */
+export type RenderModelTabs = {
+  tabs: ({
+    key: string;
+    label: string | null;
+    badge: string | null;
+    icon: string | null;
+    /** The kn.tab node's id. */
+    node: string;
+    selected: boolean;
+  })[];
+  /** The selected tab's key; null with no visible tab. */
+  selected: string | null;
+  /** `blocks.tabs.section`: the compact select's label. */
+  selectLabel: string;
 };
 
 /**
@@ -2852,6 +3005,51 @@ export type RenderModelTextInput = {
   /** At most this many characters: the smaller of the `maxLength` prop and the state entry schema's `maxLength`; absent when neither sets one. */
   maxLength?: number;
 };
+
+/**
+ * kn.timeline render model v1
+ *
+ * The `model` of a `kn.timeline` node (kn-dev spec p2/44 R32–R36): `timelineEntries` (`timeline/entries.json`) worded. In activity mode the web draws the record's activity itself.
+ *
+ * Source: `schemas/ui/render-models/kn.timeline.v1.schema.json`.
+ */
+export type RenderModelTimeline = ({
+  mode: "activity";
+  label: string;
+} | {
+  mode: "source";
+  data: "pending" | "error";
+} | {
+  mode: "source";
+  data: "ready";
+  groups: ({
+    day: string;
+    label: string;
+    entries: ({
+      key: string;
+      time: string;
+      allDay: boolean;
+      title?: string | null;
+      detail?: string | null;
+      actor?: string | null;
+      icon?: string | null;
+      tone?: string | null;
+      timeText: string;
+      relative: string | null;
+      toneLabel: string;
+    })[];
+  })[];
+  more: {
+    remaining: number;
+    invalid: number;
+  };
+  label: string;
+  empty: boolean;
+  emptyText: string;
+  moreLabel: string;
+  selectable: boolean;
+  selected: unknown;
+});
 
 /**
  * kn.toggle-input render model v1

@@ -33,8 +33,13 @@ import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
 import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
 import { ImageNode } from '../image/Image.tsx';
 import { IntervalTreeNode } from '../interval-tree/IntervalTree.tsx';
+import { AccordionItemNode, AccordionNode } from '../layout/Accordion.tsx';
+import { AlertNode } from '../layout/Alert.tsx';
+import { CardNode } from '../layout/Card.tsx';
+import { TabNode, TabsNode } from '../layout/Tabs.tsx';
 import { MenuTreeNode } from '../MenuTree.tsx';
 import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
+import { ProgressNode } from '../progress/Progress.tsx';
 import { PropertyListNode } from '../property-list/PropertyList.tsx';
 import { RecordControlNode } from '../RecordControl.tsx';
 import { RecordDetailNode } from '../RecordDetail.tsx';
@@ -48,11 +53,12 @@ import { RelatedListNode } from '../RelatedList.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
 import { SplitViewNode } from '../split-view/SplitView.tsx';
+import { StagePathNode } from '../stage-path/StagePath.tsx';
 import { StatNode } from '../stat/Stat.tsx';
 import { TextInputNode } from '../TextInput.tsx';
 import { TagInputNode } from '../tags/TagInput.tsx';
+import { TimelineNode } from '../timeline/Timeline.tsx';
 import { ToggleInputNode } from '../toggle/ToggleInput.tsx';
-
 import { UploadButtonNode } from '../upload-button/UploadButton.tsx';
 import { WizardNode, WizardStepNode } from '../wizard/Wizard.tsx';
 import type { ViewComponentContract } from './check.ts';
@@ -232,6 +238,16 @@ const IMPLEMENTATIONS: Readonly<
   'kn.split-view': { Component: SplitViewNode as never },
   'kn.dashboard': { Component: DashboardNode as never },
   'kn.dashboard-tile': { Component: DashboardTileNode as never },
+  // Layout and display controls (kn-dev spec p2/44): the core decides, the block draws.
+  'kn.tabs': { Component: TabsNode as never },
+  'kn.tab': { Component: TabNode as never },
+  'kn.accordion': { Component: AccordionNode as never },
+  'kn.accordion-item': { Component: AccordionItemNode as never },
+  'kn.card': { Component: CardNode as never },
+  'kn.alert': { Component: AlertNode as never },
+  'kn.stage-path': { Component: StagePathNode as never },
+  'kn.timeline': { Component: TimelineNode as never },
+  'kn.progress': { Component: ProgressNode as never },
   'kn.tree': {
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-tree-loading`} />}>
@@ -267,7 +283,11 @@ interface CompiledEntry {
   /** The state initializer (kn-dev spec p2/43 R31); absent for most. */
   readonly stateInit?: string | undefined;
   readonly props: ValueSchema;
-  readonly slots: readonly { readonly name: string; readonly multiple: boolean }[];
+  readonly slots: readonly {
+    readonly name: string;
+    readonly multiple: boolean;
+    readonly accepts?: readonly string[] | undefined;
+  }[];
   readonly events: readonly string[];
 }
 

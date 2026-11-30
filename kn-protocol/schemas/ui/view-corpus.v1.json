@@ -433,6 +433,209 @@
       ]
     },
     {
+      "key": "kn.tabs",
+      "version": "2.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "state": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          },
+          "defaultTab": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        "required": [
+          "label"
+        ]
+      },
+      "events": [],
+      "slots": [
+        {
+          "name": "tabs",
+          "description": "The tabs.",
+          "multiple": true,
+          "accepts": [
+            "kn.tab"
+          ],
+          "x-kn-design": "expand-all"
+        }
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.tab",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ]
+      },
+      "events": [],
+      "slots": [
+        {
+          "name": "children",
+          "description": "The panel.",
+          "multiple": true
+        }
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.alert",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tone": {
+            "enum": [
+              "info",
+              "success",
+              "warning",
+              "danger"
+            ],
+            "default": "info"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000,
+            "x-kn-bindable": true
+          },
+          "dismissState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "boolean"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.timeline",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "x-kn-source": true
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.state-probe",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "flag": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "boolean"
+          },
+          "count": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "integer"
+          },
+          "keys": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string-array"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
       "key": "kn.toggle-input",
       "version": "1.0.0",
       "placements": [
@@ -767,209 +970,6 @@
           "payloadSchema": null
         }
       ],
-      "slots": [],
-      "surface": "runtime",
-      "renderers": [
-        "web"
-      ]
-    },
-    {
-      "key": "kn.tabs",
-      "version": "2.0.0",
-      "placements": [
-        "view"
-      ],
-      "propsSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "type": "string",
-            "maxLength": 200,
-            "x-kn-bindable": true
-          },
-          "state": {
-            "type": "string",
-            "pattern": "^[a-z][A-Za-z0-9]*$",
-            "maxLength": 64,
-            "x-kn-state": "string"
-          },
-          "defaultTab": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,39}$"
-          }
-        },
-        "required": [
-          "label"
-        ]
-      },
-      "events": [],
-      "slots": [
-        {
-          "name": "tabs",
-          "description": "The tabs.",
-          "multiple": true,
-          "accepts": [
-            "kn.tab"
-          ],
-          "x-kn-design": "expand-all"
-        }
-      ],
-      "surface": "runtime",
-      "renderers": [
-        "web"
-      ]
-    },
-    {
-      "key": "kn.tab",
-      "version": "1.0.0",
-      "placements": [
-        "view"
-      ],
-      "propsSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,39}$"
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 200,
-            "x-kn-bindable": true
-          }
-        },
-        "required": [
-          "key",
-          "label"
-        ]
-      },
-      "events": [],
-      "slots": [
-        {
-          "name": "children",
-          "description": "The panel.",
-          "multiple": true
-        }
-      ],
-      "surface": "runtime",
-      "renderers": [
-        "web"
-      ]
-    },
-    {
-      "key": "kn.alert",
-      "version": "1.0.0",
-      "placements": [
-        "view"
-      ],
-      "propsSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "tone": {
-            "enum": [
-              "info",
-              "success",
-              "warning",
-              "danger"
-            ],
-            "default": "info"
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200,
-            "x-kn-bindable": true
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 1000,
-            "x-kn-bindable": true
-          },
-          "dismissState": {
-            "type": "string",
-            "pattern": "^[a-z][A-Za-z0-9]*$",
-            "maxLength": 64,
-            "x-kn-state": "boolean"
-          }
-        }
-      },
-      "events": [],
-      "slots": [],
-      "surface": "runtime",
-      "renderers": [
-        "web"
-      ]
-    },
-    {
-      "key": "kn.timeline",
-      "version": "1.0.0",
-      "placements": [
-        "view"
-      ],
-      "propsSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "activity": {
-            "type": "boolean"
-          },
-          "source": {
-            "type": "string",
-            "maxLength": 64,
-            "x-kn-source": true
-          },
-          "rows": {
-            "type": "array",
-            "maxItems": 16,
-            "items": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            }
-          }
-        }
-      },
-      "events": [],
-      "slots": [],
-      "surface": "runtime",
-      "renderers": [
-        "web"
-      ]
-    },
-    {
-      "key": "kn.state-probe",
-      "version": "1.0.0",
-      "placements": [
-        "view"
-      ],
-      "propsSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "flag": {
-            "type": "string",
-            "pattern": "^[a-z][A-Za-z0-9]*$",
-            "maxLength": 64,
-            "x-kn-state": "boolean"
-          },
-          "count": {
-            "type": "string",
-            "pattern": "^[a-z][A-Za-z0-9]*$",
-            "maxLength": 64,
-            "x-kn-state": "integer"
-          },
-          "keys": {
-            "type": "string",
-            "pattern": "^[a-z][A-Za-z0-9]*$",
-            "maxLength": 64,
-            "x-kn-state": "string-array"
-          }
-        }
-      },
-      "events": [],
       "slots": [],
       "surface": "runtime",
       "renderers": [
@@ -3365,6 +3365,391 @@
       "schemaValid": true
     },
     {
+      "name": "slot-accepts-ok",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.tabs",
+            "componentVersion": "2.0.0",
+            "props": {
+              "label": "Areas"
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "a",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "summary",
+                    "label": "Summary"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "s",
+                        "type": "kn.section",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "title": "Body"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "b",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "list",
+                    "label": "List"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "slot-accepts-refused",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.tabs",
+            "componentVersion": "2.0.0",
+            "props": {
+              "label": "Areas"
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "a",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "summary",
+                    "label": "Summary"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "stray",
+                  "type": "kn.section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "Body"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SLOT_INVALID",
+          "pointer": "/nodes/0/slots/tabs/1"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "tabs-duplicate-key",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.tabs",
+            "componentVersion": "2.0.0",
+            "props": {
+              "label": "Areas"
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "a",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "summary",
+                    "label": "Summary"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "b",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "summary",
+                    "label": "Again"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/tabs/1/props/key"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "alert-needs-title-or-description",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "alert",
+            "type": "kn.alert",
+            "componentVersion": "1.0.0",
+            "props": {
+              "tone": "warning"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "timeline-needs-one-mode",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [
+              "title"
+            ],
+            "pageSize": 20
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tl",
+            "type": "kn.timeline",
+            "componentVersion": "1.0.0",
+            "props": {
+              "activity": true,
+              "source": "rows",
+              "rows": [
+                "data"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "state-boolean-ok",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "hidden": {
+            "schema": {
+              "type": "boolean"
+            },
+            "default": false
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "alert",
+            "type": "kn.alert",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Note",
+              "dismissState": "hidden"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "state-integer-mismatch",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "page": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 10
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "probe",
+            "type": "kn.state-probe",
+            "componentVersion": "1.0.0",
+            "props": {
+              "count": "page"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_STATE_ASSIGNMENT",
+          "pointer": "/nodes/0/props/count"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "state-string-array-ok",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "picked": {
+            "schema": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "default": []
+          },
+          "page": {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "default": 0
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "probe",
+            "type": "kn.state-probe",
+            "componentVersion": "1.0.0",
+            "props": {
+              "keys": "picked",
+              "count": "page"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
       "name": "input-state-and-field",
       "definition": {
         "schemaVersion": 1,
@@ -3790,391 +4175,6 @@
         }
       ],
       "onlyErrors": true,
-      "schemaValid": true
-    },
-    {
-      "name": "slot-accepts-ok",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {},
-        "sources": {},
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "tabs",
-            "type": "kn.tabs",
-            "componentVersion": "2.0.0",
-            "props": {
-              "label": "Areas"
-            },
-            "slots": {
-              "tabs": [
-                {
-                  "kind": "component",
-                  "id": "a",
-                  "type": "kn.tab",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "key": "summary",
-                    "label": "Summary"
-                  },
-                  "slots": {
-                    "children": [
-                      {
-                        "kind": "component",
-                        "id": "s",
-                        "type": "kn.section",
-                        "componentVersion": "1.0.0",
-                        "props": {
-                          "title": "Body"
-                        },
-                        "slots": {},
-                        "events": {}
-                      }
-                    ]
-                  },
-                  "events": {}
-                },
-                {
-                  "kind": "component",
-                  "id": "b",
-                  "type": "kn.tab",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "key": "list",
-                    "label": "List"
-                  },
-                  "slots": {
-                    "children": []
-                  },
-                  "events": {}
-                }
-              ]
-            },
-            "events": {}
-          }
-        ]
-      },
-      "valid": true,
-      "errors": [],
-      "schemaValid": true
-    },
-    {
-      "name": "slot-accepts-refused",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {},
-        "sources": {},
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "tabs",
-            "type": "kn.tabs",
-            "componentVersion": "2.0.0",
-            "props": {
-              "label": "Areas"
-            },
-            "slots": {
-              "tabs": [
-                {
-                  "kind": "component",
-                  "id": "a",
-                  "type": "kn.tab",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "key": "summary",
-                    "label": "Summary"
-                  },
-                  "slots": {
-                    "children": []
-                  },
-                  "events": {}
-                },
-                {
-                  "kind": "component",
-                  "id": "stray",
-                  "type": "kn.section",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "title": "Body"
-                  },
-                  "slots": {},
-                  "events": {}
-                }
-              ]
-            },
-            "events": {}
-          }
-        ]
-      },
-      "valid": false,
-      "errors": [
-        {
-          "code": "VIEW_SLOT_INVALID",
-          "pointer": "/nodes/0/slots/tabs/1"
-        }
-      ],
-      "schemaValid": true,
-      "onlyErrors": true
-    },
-    {
-      "name": "tabs-duplicate-key",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {},
-        "sources": {},
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "tabs",
-            "type": "kn.tabs",
-            "componentVersion": "2.0.0",
-            "props": {
-              "label": "Areas"
-            },
-            "slots": {
-              "tabs": [
-                {
-                  "kind": "component",
-                  "id": "a",
-                  "type": "kn.tab",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "key": "summary",
-                    "label": "Summary"
-                  },
-                  "slots": {
-                    "children": []
-                  },
-                  "events": {}
-                },
-                {
-                  "kind": "component",
-                  "id": "b",
-                  "type": "kn.tab",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "key": "summary",
-                    "label": "Again"
-                  },
-                  "slots": {
-                    "children": []
-                  },
-                  "events": {}
-                }
-              ]
-            },
-            "events": {}
-          }
-        ]
-      },
-      "valid": false,
-      "errors": [
-        {
-          "code": "VIEW_PROP_INVALID",
-          "pointer": "/nodes/0/slots/tabs/1/props/key"
-        }
-      ],
-      "schemaValid": true,
-      "onlyErrors": true
-    },
-    {
-      "name": "alert-needs-title-or-description",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {},
-        "sources": {},
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "alert",
-            "type": "kn.alert",
-            "componentVersion": "1.0.0",
-            "props": {
-              "tone": "warning"
-            },
-            "slots": {},
-            "events": {}
-          }
-        ]
-      },
-      "valid": false,
-      "errors": [
-        {
-          "code": "VIEW_PROP_INVALID",
-          "pointer": "/nodes/0/props"
-        }
-      ],
-      "schemaValid": true,
-      "onlyErrors": true
-    },
-    {
-      "name": "timeline-needs-one-mode",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {},
-        "sources": {
-          "rows": {
-            "kind": "query",
-            "collection": "tickets",
-            "select": [
-              "title"
-            ],
-            "pageSize": 20
-          }
-        },
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "tl",
-            "type": "kn.timeline",
-            "componentVersion": "1.0.0",
-            "props": {
-              "activity": true,
-              "source": "rows",
-              "rows": [
-                "data"
-              ]
-            },
-            "slots": {},
-            "events": {}
-          }
-        ]
-      },
-      "valid": false,
-      "errors": [
-        {
-          "code": "VIEW_PROP_INVALID",
-          "pointer": "/nodes/0/props"
-        }
-      ],
-      "schemaValid": true,
-      "onlyErrors": true
-    },
-    {
-      "name": "state-boolean-ok",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {
-          "hidden": {
-            "schema": {
-              "type": "boolean"
-            },
-            "default": false
-          }
-        },
-        "sources": {},
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "alert",
-            "type": "kn.alert",
-            "componentVersion": "1.0.0",
-            "props": {
-              "title": "Note",
-              "dismissState": "hidden"
-            },
-            "slots": {},
-            "events": {}
-          }
-        ]
-      },
-      "valid": true,
-      "errors": [],
-      "schemaValid": true
-    },
-    {
-      "name": "state-integer-mismatch",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {
-          "page": {
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 10
-            },
-            "default": null
-          }
-        },
-        "sources": {},
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "probe",
-            "type": "kn.state-probe",
-            "componentVersion": "1.0.0",
-            "props": {
-              "count": "page"
-            },
-            "slots": {},
-            "events": {}
-          }
-        ]
-      },
-      "valid": false,
-      "errors": [
-        {
-          "code": "VIEW_STATE_ASSIGNMENT",
-          "pointer": "/nodes/0/props/count"
-        }
-      ],
-      "schemaValid": true,
-      "onlyErrors": true
-    },
-    {
-      "name": "state-string-array-ok",
-      "definition": {
-        "schemaVersion": 1,
-        "state": {
-          "picked": {
-            "schema": {
-              "type": "array",
-              "maxItems": 10,
-              "items": {
-                "type": "string",
-                "maxLength": 40
-              }
-            },
-            "default": []
-          },
-          "page": {
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1000
-            },
-            "default": 0
-          }
-        },
-        "sources": {},
-        "actions": {},
-        "nodes": [
-          {
-            "kind": "component",
-            "id": "probe",
-            "type": "kn.state-probe",
-            "componentVersion": "1.0.0",
-            "props": {
-              "keys": "picked",
-              "count": "page"
-            },
-            "slots": {},
-            "events": {}
-          }
-        ]
-      },
-      "valid": true,
-      "errors": [],
       "schemaValid": true
     }
   ]

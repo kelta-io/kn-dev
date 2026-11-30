@@ -2079,6 +2079,11 @@ impl Controller {
     }
 
     /// A shown block's props as the tree last projected them.
+    /// Whether the session is a preview (the builder's): its effects are inert.
+    pub(crate) fn preview(&self) -> bool {
+        self.preview
+    }
+
     pub(crate) fn block_props(&self, node: &str) -> Option<&Map<String, Value>> {
         self.block_props.get(node)
     }

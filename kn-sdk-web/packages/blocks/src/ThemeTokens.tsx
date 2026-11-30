@@ -9,7 +9,6 @@ import {
   applyTokens,
   Badge,
   Button,
-  Card,
   COLOR_TOKENS,
   CONTRAST_PAIRS,
   type ColorToken,
@@ -20,6 +19,7 @@ import {
   Input,
   LIGHT,
   Section,
+  Surface,
   type TokenMap,
   useT,
 } from '@kn/ui';
@@ -228,7 +228,7 @@ function Preview({
     >
       <p className="text-fg">{t('blocks.themeTokens.sample.text')}</p>
       <p className="text-muted-fg">{t('blocks.themeTokens.sample.mutedText')}</p>
-      <Card>{t('blocks.themeTokens.sample.surface')}</Card>
+      <Surface>{t('blocks.themeTokens.sample.surface')}</Surface>
       <p className="rounded-md bg-muted p-2 text-fg">{t('blocks.themeTokens.sample.muted')}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button">{t('blocks.themeTokens.sample.primary')}</Button>

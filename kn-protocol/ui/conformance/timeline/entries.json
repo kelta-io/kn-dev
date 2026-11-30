@@ -1,0 +1,190 @@
+{
+  "description": "timelineEntries(rows, order, shown, now, timeZone) → {groups[{day, label, entries}], more{remaining, invalid}} (kn-dev spec p2/44 R33). Entries sort by time (ties by key ascending), group by the local day in the zone; label is today, yesterday or null (the host words a date); a row with a missing or unparsable time is left out and counted in more.invalid. expect.keys are the shown keys in order.",
+  "cases": [
+    {
+      "name": "newest first, today and yesterday",
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "UTC",
+      "shown": 5,
+      "rows": [
+        {
+          "key": "a",
+          "time": "2026-03-10T11:00:00Z"
+        },
+        {
+          "key": "b",
+          "time": "2026-03-09T09:00:00Z"
+        },
+        {
+          "key": "c",
+          "time": "2026-03-01T09:00:00Z"
+        }
+      ],
+      "expect": {
+        "keys": [
+          "a",
+          "b",
+          "c"
+        ],
+        "days": [
+          {
+            "day": "2026-03-10",
+            "label": "today"
+          },
+          {
+            "day": "2026-03-09",
+            "label": "yesterday"
+          },
+          {
+            "day": "2026-03-01",
+            "label": null
+          }
+        ],
+        "more": {
+          "remaining": 0,
+          "invalid": 0
+        }
+      }
+    },
+    {
+      "name": "ties by key and a limit",
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "UTC",
+      "shown": 2,
+      "rows": [
+        {
+          "key": "z",
+          "time": "2026-03-10T11:00:00Z"
+        },
+        {
+          "key": "y",
+          "time": "2026-03-10T11:00:00Z"
+        },
+        {
+          "key": "x",
+          "time": "2026-03-10T10:00:00Z"
+        }
+      ],
+      "expect": {
+        "keys": [
+          "y",
+          "z"
+        ],
+        "days": [
+          {
+            "day": "2026-03-10",
+            "label": "today"
+          }
+        ],
+        "more": {
+          "remaining": 1,
+          "invalid": 0
+        }
+      }
+    },
+    {
+      "name": "invalid times are counted, not shown",
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "UTC",
+      "shown": 5,
+      "rows": [
+        {
+          "key": "a",
+          "time": "soon"
+        },
+        {
+          "key": "b",
+          "time": null
+        },
+        {
+          "key": "c",
+          "time": "2026-03-10T10:00:00Z"
+        }
+      ],
+      "expect": {
+        "keys": [
+          "c"
+        ],
+        "days": [
+          {
+            "day": "2026-03-10",
+            "label": "today"
+          }
+        ],
+        "more": {
+          "remaining": 0,
+          "invalid": 2
+        }
+      }
+    },
+    {
+      "name": "the local day across a DST change",
+      "now": "2026-03-09T12:00:00Z",
+      "timeZone": "America/New_York",
+      "shown": 5,
+      "order": "asc",
+      "rows": [
+        {
+          "key": "a",
+          "time": "2026-03-08T04:30:00Z"
+        },
+        {
+          "key": "b",
+          "time": "2026-03-08T06:30:00Z"
+        },
+        {
+          "key": "c",
+          "time": "2026-03-09T03:30:00Z"
+        }
+      ],
+      "expect": {
+        "keys": [
+          "a",
+          "b",
+          "c"
+        ],
+        "days": [
+          {
+            "day": "2026-03-07",
+            "label": null
+          },
+          {
+            "day": "2026-03-08",
+            "label": "yesterday"
+          }
+        ],
+        "more": {
+          "remaining": 0,
+          "invalid": 0
+        }
+      }
+    },
+    {
+      "name": "a date row groups on its own day",
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "UTC",
+      "shown": 5,
+      "rows": [
+        {
+          "key": "a",
+          "time": "2026-03-10"
+        }
+      ],
+      "expect": {
+        "keys": [
+          "a"
+        ],
+        "days": [
+          {
+            "day": "2026-03-10",
+            "label": "today"
+          }
+        ],
+        "more": {
+          "remaining": 0,
+          "invalid": 0
+        }
+      }
+    }
+  ]
+}
