@@ -356,6 +356,25 @@ pub(crate) fn event(
     true
 }
 
+/// Whether a `kn.wizard` is placed anywhere under `node` (a form it is over).
+pub(crate) fn holds_wizard(node: Option<&Value>) -> bool {
+    fn walk(node: &Value, depth: usize) -> bool {
+        depth < crate::check::MAX_WALK_DEPTH
+            && node["slots"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .any(|(_, children)| {
+                    children
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|child| str_of(child, "type") == Some(KEY) || walk(child, depth + 1))
+                })
+    }
+    node.is_some_and(|node| walk(node, 0))
+}
+
 /// The fields each step's controls show, by step key in slot order.
 fn step_fields(
     controller: &Controller,

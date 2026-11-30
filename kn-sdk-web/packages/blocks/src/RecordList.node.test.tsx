@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { RecordListNode } from './RecordList.tsx';
-import { component, renderCoreView } from './testing/coreView.tsx';
+import { component, renderCoreView, text } from './testing/coreView.tsx';
 import type { FakeRequest, FakeServerOptions } from './testing/fakeServer.ts';
 import { DEAL_RECORDS, DEALS, FIELD_TYPES, PEOPLE, PEOPLE_RECORDS, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
 import { FakeBlocks, ROUTES, sampleServer } from './testing/harness.tsx';
@@ -192,6 +192,31 @@ describe('kn.record-list through the core', () => {
     await user.click(within(row).getAllByRole('cell')[1] as HTMLElement);
     await harness.settle();
     expect(harness.host.navigate).toHaveBeenCalled();
+  });
+
+  it('selectState writes the row id instead of navigating', async () => {
+    const user = userEvent.setup();
+    const harness = await renderCoreView({
+      definition: {
+        nodes: [
+          component('list', 'kn.record-list', { collection: 'tasks', routes: ROUTES, selectState: 'chosen' }),
+          text('shown', { $state: 'chosen' }),
+        ],
+        state: { chosen: { schema: { type: ['string', 'null'], maxLength: 100 }, default: null } },
+      },
+      server: tasks(),
+      manifest: MANIFEST,
+      registry: registry(),
+      wrap: links,
+    });
+    const row = await screen.findByTestId('row-0');
+    expect(row).toHaveAttribute('aria-selected', 'false');
+    await user.click(within(row).getByText('Write the release notes'));
+    await harness.settle();
+    await waitFor(() => expect(screen.getByTestId('row-0')).toHaveAttribute('aria-selected', 'true'));
+    expect(harness.host.navigate).not.toHaveBeenCalled();
+    const id = TASK_RECORDS[0]?.id;
+    expect(screen.getByTestId('view-node-shown')).toHaveTextContent(String(id));
   });
 
   it('deletes a row after the confirmation, asking again with the count on 409', async () => {

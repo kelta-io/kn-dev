@@ -13,6 +13,8 @@ describe('the view registry', () => {
         'kn.button',
         'kn.chart',
         'kn.choice-input',
+        'kn.dashboard',
+        'kn.dashboard-tile',
         'kn.data-table',
         'kn.date-range-input',
         'kn.empty-state',
@@ -35,6 +37,7 @@ describe('the view registry', () => {
         'kn.record-section',
         'kn.related-list',
         'kn.section',
+        'kn.split-view',
         'kn.stack',
         'kn.stat',
         'kn.table',
@@ -46,6 +49,8 @@ describe('the view registry', () => {
         'kn.text-input',
         'kn.tree',
         'kn.upload-button',
+        'kn.wizard',
+        'kn.wizard-step',
       ].sort(),
     );
   });

@@ -23,6 +23,8 @@ export {
   useBlocks,
   useHeldCollection,
 } from './context.tsx';
+// Kn-dev spec p2/45: the composites.
+export { DashboardNode as Dashboard, DashboardTileNode as DashboardTile } from './dashboard/Dashboard.tsx';
 export {
   type DataTableAction,
   type DataTableColumn,
@@ -139,6 +141,7 @@ export {
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
+export { SplitViewNode as SplitView } from './split-view/SplitView.tsx';
 export { StatNode as Stat } from './stat/Stat.tsx';
 export { TextInput, type TextInputProps } from './TextInput.tsx';
 export { ThemeTokens, type ThemeTokensProps } from './ThemeTokens.tsx';
@@ -158,3 +161,4 @@ export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';
 export { focusControl } from './web/focus.ts';
 export { clientHttp } from './web/host.ts';
+export { WizardNode as Wizard, WizardStepNode as WizardStep } from './wizard/Wizard.tsx';

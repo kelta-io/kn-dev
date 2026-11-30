@@ -1728,6 +1728,37 @@ export type RenderModelChoiceInput = {
 };
 
 /**
+ * kn.dashboard-tile render model v1
+ *
+ * The `model` of a `kn.dashboard-tile` node (kn-dev spec p2/45 R41, R44): its heading `title`, its own or its child's (`title`, else `label`); null when neither names it.
+ *
+ * Source: `schemas/ui/render-models/kn.dashboard-tile.v1.schema.json`.
+ */
+export type RenderModelDashboardTile = {
+  title: string | null;
+};
+
+/**
+ * kn.dashboard render model v1
+ *
+ * The `model` of a `kn.dashboard` node (kn-dev spec p2/45 R41–R44, p2/46 R48): for each size class (the renderer picks by its own width, p2/44 R2) the grid's `columns` and each shown tile's placement (`key` its node id, 1-based `column` and `row`, `span`, `rows`), from `dashboardLayout` (kn-protocol `ui/conformance/dashboard/layout.json`). The tiles' order in the slot is the reading order; the dashboard reads nothing.
+ *
+ * Source: `schemas/ui/render-models/kn.dashboard.v1.schema.json`.
+ */
+export type RenderModelDashboard = {
+  columns: {
+    compact: number;
+    medium: number;
+    expanded: number;
+  };
+  placements: {
+    compact: RenderModelDashboardPlacement[];
+    medium: RenderModelDashboardPlacement[];
+    expanded: RenderModelDashboardPlacement[];
+  };
+};
+
+/**
  * kn.data-table render model v1
  *
  * The `model` of a `kn.data-table` node (kn-dev spec p4/16 G2, p2/46 R25, R33): where its source stands and, once it answered, its rows (key, cells as raw value, text and tone, chosen), whether rows can be chosen, the row actions' labels, each row's usable actions and a waiting confirmation, and the source's paging. The renderer sends `selectRow {key}`, `loadMore`, `rowAction {key, action}`, `confirmAction` and `cancelAction`; the words (`blocks.dataTable.*`) are its messages.
@@ -2236,6 +2267,8 @@ export type RenderModelRecordList = {
     delete?: {
       label: string;
     };
+    /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. */
+    selected?: boolean;
   })[];
   actionsLabel?: string;
   pagination?: {
@@ -2377,6 +2410,8 @@ export type RenderModelRecordList = {
       delete?: {
         label: string;
       };
+      /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. */
+      selected?: boolean;
     })[];
     actionsLabel?: string;
     groupNotice?: string;
@@ -2473,6 +2508,32 @@ export type RenderModelRecordSection = {
  * Source: `schemas/ui/render-models/kn.related-list.v1.schema.json`.
  */
 export type RenderModelRelatedList = unknown;
+
+/**
+ * kn.split-view render model v1
+ *
+ * The `model` of a `kn.split-view` node (kn-dev spec p2/45 R37–R40, p2/46 R48): `selected` (the selection entry names something; with nothing chosen the `detail` slot is empty, so nothing in it reads), and each size class's layout, which the renderer picks by its own width (p2/44 R2): `compact.pane` (the one pane shown), `medium` and `expanded` (`ratio`, the primary's share, and `resizable`). `percent` is the expanded primary's whole percent (the divider's aria-valuenow, `min` 20 to `max` 60): the user's in `ui.layout.split` under `<view>/<node>`, else the `ratio` prop, else 35. `collapsed`: Enter on the divider hid the primary. Events: `back` (writes null), `divider {key}` (ArrowLeft, ArrowRight, Home, End, Enter), `resize {percent}`.
+ *
+ * Source: `schemas/ui/render-models/kn.split-view.v1.schema.json`.
+ */
+export type RenderModelSplitView = {
+  selected: boolean;
+  compact: {
+    pane: "primary" | "detail";
+  };
+  medium: {
+    ratio: number;
+    resizable: boolean;
+  };
+  expanded: {
+    ratio: number;
+    resizable: boolean;
+  };
+  percent: number;
+  min: number;
+  max: number;
+  collapsed: boolean;
+};
 
 /**
  * kn.stat render model v1
@@ -2603,6 +2664,43 @@ export type RenderModelUploadButton = {
     name: string;
     text: string | null;
   });
+};
+
+/**
+ * kn.wizard-step render model v1
+ *
+ * The `model` of a `kn.wizard-step` 2.0.0 node (kn-dev spec p2/45 R35): its place among its wizard's visible steps (`index` from 0, null when it does not show) of `count`. Only the current step is projected.
+ *
+ * Source: `schemas/ui/render-models/kn.wizard-step.v1.schema.json`.
+ */
+export type RenderModelWizardStep = {
+  index: number | null;
+  count: number;
+};
+
+/**
+ * kn.wizard render model v1
+ *
+ * The `model` of a `kn.wizard` 2.0.0 node (kn-dev spec p2/45 R32–R36, p2/46 R48): the visible steps in order (`steps`, each `{key, node, title, state}` with `state` `done`, `current` or `upcoming`), the current one (`index` from 0 of `count`, `key`, `title`), whether it is the `first` or the `last`, and the last check's outcome: `invalid` (the node ids of failed view inputs and steps; a form field's error is the form's), `message` (`incomplete` or `invalid`, null when the checks passed) and `refused` (a refused submit returned to this step). Only the current step is in the `steps` slot. The renderer sends `next`, `back` and `submit`; the node is `busy` while the submit event's actions run.
+ *
+ * Source: `schemas/ui/render-models/kn.wizard.v1.schema.json`.
+ */
+export type RenderModelWizard = {
+  steps: ({
+    key: string;
+    node: string;
+    title: string;
+    state: "done" | "current" | "upcoming";
+  })[];
+  index: number;
+  count: number;
+  key: string | null;
+  title: string | null;
+  first: boolean;
+  last: boolean;
+  invalid: string[];
+  message: "incomplete" | "invalid" | null;
+  refused: boolean;
 };
 
 /** Source: `schemas/config/config-export.v1.schema.json#/$defs/ItemReference`. */
@@ -7477,6 +7575,15 @@ export type SearchReindexRequest = {
     };
   };
   jsonapi?: Record<string, unknown>;
+};
+
+/** Source: `schemas/ui/render-models/kn.dashboard.v1.schema.json#/$defs/placement`. */
+export type RenderModelDashboardPlacement = {
+  key: string;
+  column: number;
+  row: number;
+  span: number;
+  rows: number;
 };
 
 /** Source: `schemas/ui/render-models/kn.menu-tree.v1.schema.json#/$defs/choice`. */

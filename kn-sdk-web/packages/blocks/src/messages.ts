@@ -401,4 +401,18 @@ export const blocksMessages: Messages = {
   'blocks.stat.percent': '{value} %',
   'blocks.stat.vsPrevious': 'vs previous period',
   'blocks.dateRange.presetKey': '{key}',
+  // Kn-dev spec p2/45: the wizard and the split view (the dashboard has no copy of its own).
+  'blocks.wizard.announce': '{position}: {title}',
+  'blocks.wizard.back': 'Back',
+  'blocks.wizard.incomplete': 'Complete the highlighted fields to continue',
+  'blocks.wizard.invalid': 'This step is not complete yet',
+  'blocks.wizard.next': 'Next',
+  'blocks.wizard.position': 'Step {number} of {total}',
+  'blocks.wizard.steps': 'Steps',
+  'blocks.wizard.submit': 'Submit',
+  'blocks.splitView.back': 'Back',
+  'blocks.splitView.detail': 'Details',
+  'blocks.splitView.divider': 'Resize the panes',
+  'blocks.splitView.empty': 'Nothing selected',
+  'blocks.splitView.primary': 'List',
 };

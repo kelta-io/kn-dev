@@ -164,11 +164,31 @@ export function TableBody({
     }
     return (
       // The first cell's link is the keyboard path to the record; the row click is a mouse shortcut.
-      <TableRow key={row.key} testId={`row-${at}`} className="cursor-pointer" onClick={open}>
+      <TableRow
+        key={row.key}
+        testId={`row-${at}`}
+        className="cursor-pointer"
+        onClick={open}
+        {...(row.selected === undefined ? {} : { 'aria-selected': row.selected })}
+      >
         {row.cells.map((cell, column) => {
-          const shown = (
+          const value = (
             <DisplayValue value={cell} className="inline-block max-w-80 truncate whitespace-nowrap align-middle" />
           );
+          // With `selectState` (kn-dev spec p2/45 R38) the first cell's button is the keyboard path to choose.
+          const shown =
+            column === 0 && row.selected !== undefined ? (
+              <button
+                type="button"
+                aria-pressed={row.selected}
+                className="font-medium text-primary underline-offset-4 hover:underline"
+                onClick={() => dispatch('open', { key: row.key })}
+              >
+                {value}
+              </button>
+            ) : (
+              value
+            );
           return (
             <TableCell
               key={columns[column]?.field ?? column}

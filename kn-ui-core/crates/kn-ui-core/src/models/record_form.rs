@@ -1602,7 +1602,10 @@ pub(crate) fn model(
     }
     let saving = controller.block_busy(node, SAVE_STEP);
     model["saving"] = Value::Bool(saving);
-    if schema["readOnly"] != Value::Bool(true) {
+    // A wizard over the form saves it from its last step (spec p2/45 R32): no Save of its own.
+    if schema["readOnly"] != Value::Bool(true)
+        && !crate::models::wizard::holds_wizard(controller.node(node))
+    {
         model["saveLabel"] = text("blocks.form.save");
     }
     let (route, params) = match &record {

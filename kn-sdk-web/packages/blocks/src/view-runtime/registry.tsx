@@ -26,6 +26,7 @@ import { type ComponentType, lazy, type ReactNode, Suspense } from 'react';
 import { ActionButtonNode } from '../ActionButton.tsx';
 import { ChoiceInputNode } from '../ChoiceInput.tsx';
 import { ChartNode } from '../chart/Chart.tsx';
+import { DashboardNode, DashboardTileNode } from '../dashboard/Dashboard.tsx';
 import { DataTableNode } from '../data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../date-range/DateRangeInput.tsx';
 import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
@@ -43,10 +44,12 @@ import { RecordInputNode } from '../RecordInput.tsx';
 import { RecordListNode } from '../RecordList.tsx';
 import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
+import { SplitViewNode } from '../split-view/SplitView.tsx';
 import { StatNode } from '../stat/Stat.tsx';
 import { TextInputNode } from '../TextInput.tsx';
 
 import { UploadButtonNode } from '../upload-button/UploadButton.tsx';
+import { WizardNode, WizardStepNode } from '../wizard/Wizard.tsx';
 import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
@@ -207,6 +210,12 @@ const IMPLEMENTATIONS: Readonly<
   'kn.chart': { Component: ChartNode as never },
   'kn.stat': { Component: StatNode as never },
   'kn.date-range-input': { Component: DateRangeInputNode as never },
+  // The composites (kn-dev spec p2/45 R32–R44): they place their children; the core decides what shows.
+  'kn.wizard': { Component: WizardNode as never },
+  'kn.wizard-step': { Component: WizardStepNode as never },
+  'kn.split-view': { Component: SplitViewNode as never },
+  'kn.dashboard': { Component: DashboardNode as never },
+  'kn.dashboard-tile': { Component: DashboardTileNode as never },
   'kn.tree': {
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-tree-loading`} />}>

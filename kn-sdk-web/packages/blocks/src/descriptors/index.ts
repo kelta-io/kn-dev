@@ -9,6 +9,8 @@ import { chartDescriptor } from './chart.ts';
 import { choiceInputDescriptor } from './choice-input.ts';
 import { columnChooserDescriptor } from './column-chooser.ts';
 import { confirmDialogDescriptor } from './confirm-dialog.ts';
+// Kn-dev spec p2/45: the composites.
+import { dashboardDescriptor, dashboardTileDescriptor } from './dashboard.ts';
 import { dataTableDescriptor } from './data-table.ts';
 import { dateRangeInputDescriptor } from './date-range-input.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
@@ -36,12 +38,14 @@ import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { searchBoxDescriptor } from './search-box.ts';
+import { splitViewDescriptor } from './split-view.ts';
 import { statDescriptor } from './stat.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
 import { treeDescriptor } from './tree.ts';
 import { treeSelectDescriptor } from './tree-select.ts';
 import { uploadButtonDescriptor } from './upload-button.ts';
+import { wizardDescriptor, wizardStepDescriptor } from './wizard.ts';
 
 export {
   actionButtonDescriptor,
@@ -50,6 +54,8 @@ export {
   choiceInputDescriptor,
   columnChooserDescriptor,
   confirmDialogDescriptor,
+  dashboardDescriptor,
+  dashboardTileDescriptor,
   dataTableDescriptor,
   dateRangeInputDescriptor,
   favoriteToggleDescriptor,
@@ -77,12 +83,15 @@ export {
   relatedListDescriptor,
   routeLinkDescriptor,
   searchBoxDescriptor,
+  splitViewDescriptor,
   statDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
   treeDescriptor,
   treeSelectDescriptor,
   uploadButtonDescriptor,
+  wizardDescriptor,
+  wizardStepDescriptor,
 };
 
 /** Every descriptor of the package. */
@@ -126,4 +135,10 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   chartDescriptor,
   statDescriptor,
   dateRangeInputDescriptor,
+  // Kn-dev spec p2/45: the composites.
+  wizardDescriptor,
+  wizardStepDescriptor,
+  splitViewDescriptor,
+  dashboardDescriptor,
+  dashboardTileDescriptor,
 ];
