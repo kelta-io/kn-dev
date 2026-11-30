@@ -20,7 +20,7 @@ import {
   sortParam,
 } from '@kn/sdk';
 import { recordKeys, useApi, useDeleteRecord, useFieldTypes, useRecord } from '@kn/sdk/react';
-import { Badge, Button, ErrorMessage, Icon, Section, Skeleton, Tabs, TabsPanel, useT } from '@kn/ui';
+import { Badge, Button, ErrorMessage, Icon, Section, Skeleton, TabList, TabsPanel, useT } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
 import { COLLECTIONS } from '../../../api.ts';
@@ -339,7 +339,7 @@ function RecordMode({ id, rules }: { readonly id: string; readonly rules: boolea
   return (
     <div data-testid="collection-detail-page" className="flex flex-col gap-4">
       {rules ? (
-        <Tabs
+        <TabList
           value={tab}
           onValueChange={setTab}
           label={t('core.collection.sections')}
@@ -354,7 +354,7 @@ function RecordMode({ id, rules }: { readonly id: string; readonly rules: boolea
           <TabsPanel value="rules">
             <ValidationRules collectionId={id} collectionName={name} />
           </TabsPanel>
-        </Tabs>
+        </TabList>
       ) : (
         <RecordFields collectionId={id} collectionName={name} />
       )}

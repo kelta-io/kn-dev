@@ -1,7 +1,7 @@
 // The workspace chooser (`/`; spec p1/11 → Workspaces, R16, Q2): the remembered workspaces
 // (`recent-tenant-<slug>`, a "Signed in" mark, Forget) and a slug field ("Go to workspace"). No
 // API call until the user picks a workspace; then the slug check, and only a found one loads.
-import { Button, Card, Field, Input, Page, PageHeader, useT } from '@kn/ui';
+import { Button, Field, Input, Page, PageHeader, Surface, useT } from '@kn/ui';
 import { type FormEvent, type ReactNode, useReducer, useState } from 'react';
 import type { PageNavigation } from '../auth/navigation.ts';
 import type { ApiFactory } from '../boot/ports.ts';
@@ -42,7 +42,7 @@ export function Chooser({ deps }: { readonly deps: ChooserDeps }): ReactNode {
       <Page testId="workspace-chooser" className="max-w-xl">
         <PageHeader title={t('shell.chooser.title')} description={t('shell.chooser.description')} />
         {remembered.length === 0 ? null : (
-          <Card className="flex flex-col gap-1">
+          <Surface className="flex flex-col gap-1">
             <h2 className="font-semibold text-fg">{t('shell.chooser.recent')}</h2>
             <ul className="flex flex-col gap-1">
               {remembered.map((workspace) => (
@@ -71,7 +71,7 @@ export function Chooser({ deps }: { readonly deps: ChooserDeps }): ReactNode {
                 </li>
               ))}
             </ul>
-          </Card>
+          </Surface>
         )}
         <form noValidate onSubmit={submit} className="flex flex-col gap-3">
           <Field id="chooser-slug" label={t('shell.chooser.slug')} description={t('shell.chooser.slugHint')}>

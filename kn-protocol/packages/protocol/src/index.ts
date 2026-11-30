@@ -1648,6 +1648,63 @@ export type ClaimLinkDocument = JsonApiDocumentResourceDocument & {
 };
 
 /**
+ * kn.accordion-item render model v1
+ *
+ * The `model` of a `kn.accordion-item` node (kn-dev spec p2/44 R15–R17). A closed item's children are not in the tree.
+ *
+ * Source: `schemas/ui/render-models/kn.accordion-item.v1.schema.json`.
+ */
+export type RenderModelAccordionItem = {
+  open: boolean;
+  headingLevel: number;
+  region: boolean;
+};
+
+/**
+ * kn.accordion render model v1
+ *
+ * The `model` of a `kn.accordion` node (kn-dev spec p2/44 R15–R17): the open item keys (`accordion/open.json`).
+ *
+ * Source: `schemas/ui/render-models/kn.accordion.v1.schema.json`.
+ */
+export type RenderModelAccordion = {
+  open: string[];
+  /** False past six items: the panels are not regions (R17). */
+  regions: boolean;
+};
+
+/**
+ * kn.alert render model v1
+ *
+ * The `model` of a `kn.alert` node (kn-dev spec p2/44 R21–R23): its tone, the role it takes, the words of its icon and close button, and whether it is dismissed (never in a preview).
+ *
+ * Source: `schemas/ui/render-models/kn.alert.v1.schema.json`.
+ */
+export type RenderModelAlert = {
+  tone: "info" | "success" | "warning" | "danger";
+  role: "status" | "alert";
+  toneLabel: string;
+  dismissible: boolean;
+  dismissLabel: string;
+  dismissed: boolean;
+};
+
+/**
+ * kn.card render model v1
+ *
+ * The `model` of a `kn.card` node (kn-dev spec p2/44 R19, R20): its title's link, when its route is in the manifest, and its heading level.
+ *
+ * Source: `schemas/ui/render-models/kn.card.v1.schema.json`.
+ */
+export type RenderModelCard = {
+  link: (null | {
+    route: string;
+    params: { [key: string]: string };
+  });
+  headingLevel: number;
+};
+
+/**
  * kn.chart render model v1
  *
  * The `model` of a `kn.chart` node (kn-dev spec p2/43 R13–R18, p2/46 R25, R33): where its source stands and, once it answered, the series model of `chart/series.json` with each display text formatted (`texts` beside `raw`, an x value's `text`), `empty` (R17) and the data of the accessible summary (R18). The ticks are the core's without pixels (`xAxis`, `yScales`: every choice a size would pick from); the geometry (pixels, paths, the cursor) is the renderer's, from its measured size; the words (`blocks.chart.*`) are its messages. The renderer sends `toggleSeries {id}` for the legend (`hidden`, at least one series stays shown).
@@ -1919,6 +1976,29 @@ export type RenderModelModuleRouteButton = ({
   error: string | null;
   confirm: RenderModelModuleRouteButtonConfirm;
 });
+
+/**
+ * kn.progress render model v1
+ *
+ * The `model` of a `kn.progress` node (kn-dev spec p2/44 R37–R39): `progressModel` (`progress/model.json`) and its texts.
+ *
+ * Source: `schemas/ui/render-models/kn.progress.v1.schema.json`.
+ */
+export type RenderModelProgress = {
+  state: "determinate" | "indeterminate" | "invalid";
+  /** 0–1, exact decimal text with at most 12 fractional digits; null unless determinate. */
+  fraction: string | null;
+  tone: "neutral" | "info" | "success" | "warning" | "danger";
+  /** The format's text, else the percent; `—` when invalid, empty when indeterminate. */
+  valueText: string;
+  /** `blocks.progress.tone.<tone>` for warning and danger. */
+  toneText: string | null;
+  invalidText: string | null;
+  min: unknown;
+  max: unknown;
+  /** The value when determinate, else null. */
+  value: unknown;
+};
 
 /**
  * kn.property-list render model v1
@@ -2475,6 +2555,45 @@ export type RenderModelRecordSection = {
 export type RenderModelRelatedList = unknown;
 
 /**
+ * kn.stage-path render model v1
+ *
+ * The `model` of a `kn.stage-path` node (kn-dev spec p2/44 R25–R31): `stagePath` (`stage-path/model.json`) of the record in context, and the move.
+ *
+ * Source: `schemas/ui/render-models/kn.stage-path.v1.schema.json`.
+ */
+export type RenderModelStagePath = ({
+  status: "loading";
+} | {
+  status: "error";
+  errorText: string;
+  retryLabel: string;
+  label: string;
+} | {
+  status: "ready";
+  steps: ({
+    key: string;
+    label: string;
+    status: "complete" | "current" | "upcoming" | "terminal";
+  })[];
+  currentIndex: number | null;
+  editable: boolean;
+  busy: boolean;
+  selected: string | null;
+  moveLabel: string | null;
+  label: string;
+  stepOf: string;
+  statusTexts: {
+    complete: string;
+    current: string;
+    upcoming: string;
+    terminal: string;
+  };
+  guidance: string | null;
+  errors: string[] | null;
+  announcement: string | null;
+});
+
+/**
  * kn.stat render model v1
  *
  * The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages.
@@ -2508,6 +2627,40 @@ export type RenderModelStat = {
 };
 
 /**
+ * kn.tab render model v1
+ *
+ * The `model` of a `kn.tab` node (kn-dev spec p2/44 R11): whether its panel is the selected one, so mounted.
+ *
+ * Source: `schemas/ui/render-models/kn.tab.v1.schema.json`.
+ */
+export type RenderModelTab = {
+  selected: boolean;
+};
+
+/**
+ * kn.tabs render model v1
+ *
+ * The `model` of a `kn.tabs` node (kn-dev spec p2/44 R10–R13): its visible tabs in order and the selected key (`selectedTab`, `tabs/selection.json`). Only the selected tab's panel is in the tree.
+ *
+ * Source: `schemas/ui/render-models/kn.tabs.v1.schema.json`.
+ */
+export type RenderModelTabs = {
+  tabs: ({
+    key: string;
+    label: string | null;
+    badge: string | null;
+    icon: string | null;
+    /** The kn.tab node's id. */
+    node: string;
+    selected: boolean;
+  })[];
+  /** The selected tab's key; null with no visible tab. */
+  selected: string | null;
+  /** `blocks.tabs.section`: the compact select's label. */
+  selectLabel: string;
+};
+
+/**
  * kn.text-input render model v1
  *
  * The `model` of a `kn.text-input` node (kn-dev spec p2/46 R25): the current value of the view state entry its `state` prop names, the text the input shows; `null` while the entry has none. `maxLength` caps what the input takes. The renderer shows it and sends `change {value}`; it never keeps a value of its own.
@@ -2519,6 +2672,51 @@ export type RenderModelTextInput = {
   /** At most this many characters: the smaller of the `maxLength` prop and the state entry schema's `maxLength`; absent when neither sets one. */
   maxLength?: number;
 };
+
+/**
+ * kn.timeline render model v1
+ *
+ * The `model` of a `kn.timeline` node (kn-dev spec p2/44 R32–R36): `timelineEntries` (`timeline/entries.json`) worded. In activity mode the web draws the record's activity itself.
+ *
+ * Source: `schemas/ui/render-models/kn.timeline.v1.schema.json`.
+ */
+export type RenderModelTimeline = ({
+  mode: "activity";
+  label: string;
+} | {
+  mode: "source";
+  data: "pending" | "error";
+} | {
+  mode: "source";
+  data: "ready";
+  groups: ({
+    day: string;
+    label: string;
+    entries: ({
+      key: string;
+      time: string;
+      allDay: boolean;
+      title?: string | null;
+      detail?: string | null;
+      actor?: string | null;
+      icon?: string | null;
+      tone?: string | null;
+      timeText: string;
+      relative: string | null;
+      toneLabel: string;
+    })[];
+  })[];
+  more: {
+    remaining: number;
+    invalid: number;
+  };
+  label: string;
+  empty: boolean;
+  emptyText: string;
+  moreLabel: string;
+  selectable: boolean;
+  selected: unknown;
+});
 
 /**
  * kn.tree render model v1
@@ -6411,8 +6609,8 @@ export type ComponentDescriptorProp = {
   "x-kn-writes"?: "collection" | "configType";
   /** A view or route may bind the value instead of giving it literally (spec p1/11's `{"$route": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only. */
   "x-kn-bindable"?: true;
-  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, `string`, with or without `null` (`VIEW_STATE_ASSIGNMENT`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
-  "x-kn-state"?: "string";
+  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
+  "x-kn-state"?: "boolean" | "integer" | "string" | "string-array";
   /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
   "x-kn-source"?: true;
 };
@@ -6445,6 +6643,10 @@ export type ComponentDescriptorSlot = {
   description: string;
   /** Whether the slot holds a list of components or one. */
   multiple: boolean;
+  /** The component keys a node in this slot may have (kn-dev spec p2/44 R3): a view node of another `type` there is `VIEW_SLOT_INVALID` at its pointer, and the builder's palette offers only these keys for the slot. Absent: any `view` key. */
+  accepts?: string[];
+  /** How the builder's canvas draws the slot (kn-dev spec p2/44 R8): `expand-all` shows every child of a block that mounts one at a time (a tab panel, an accordion item), each under its title, so each is a drop zone. An annotation: it never changes what validates. */
+  "x-kn-design"?: "expand-all";
 };
 
 /** Source: `schemas/ui/component.v1.schema.json#/$defs/testIds`. */

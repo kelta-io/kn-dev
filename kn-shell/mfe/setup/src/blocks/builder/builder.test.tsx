@@ -10,6 +10,7 @@ import { SETUP_MESSAGES } from '../../i18n.ts';
 import { Canvas } from './Canvas.tsx';
 import { BuilderContext } from './context.tsx';
 import type { ComponentNode } from './model.ts';
+import { Palette } from './Palette.tsx';
 import { BuilderStore, type Descriptor, VALIDATION_DEBOUNCE_MS } from './store.ts';
 import { UPGRADERS, UpgradeDialog } from './Upgrade.tsx';
 
@@ -43,7 +44,7 @@ interface Answer {
 }
 
 /** Timers run by hand, and every validation answered by hand, so tests set the order. */
-function harness(definition: ViewDefinition) {
+function harness(definition: ViewDefinition, components: readonly Descriptor[] = [SECTION]) {
   const pending: (() => void)[] = [];
   const answers: Answer[] = [];
   const attributes = {
@@ -61,7 +62,7 @@ function harness(definition: ViewDefinition) {
         throw new Error('Refused: pass the query through options.query, never in the path');
       }
       return path === '/api/components'
-        ? { data: { data: [{ id: 'c', attributes: SECTION }] }, etag: null }
+        ? { data: { data: components.map((attributes, n) => ({ id: `c${n}`, attributes })) }, etag: null }
         : options?.query?.['filter[name][eq]'] === 'accounts'
           ? { data: { data: [{ id: 'v1', attributes }] }, etag: null }
           : { data: { data: { id: 'v1', attributes } }, etag: '"1"' };
@@ -196,5 +197,93 @@ describe('the view builder', () => {
     expect(store.get().diagnostics).toEqual([]);
     expect(store.get().check).toBe('checked');
     expect(store.publishable()).toBe(true);
+  });
+
+  describe('layout controls (kn-dev spec p2/44)', () => {
+    const descriptor = (key: string, displayName: string, slots: Descriptor['slots']): Descriptor => ({
+      key,
+      displayName,
+      category: 'layout',
+      version: key === 'kn.tabs' ? '2.0.0' : '1.0.0',
+      placements: ['view'],
+      propsSchema: { type: 'object', properties: {} },
+      slots,
+      events: [],
+    });
+    const CATALOG = [
+      SECTION,
+      descriptor('kn.tabs', 'Tabs', [
+        { name: 'tabs', multiple: true, description: '', accepts: ['kn.tab'], 'x-kn-design': 'expand-all' },
+      ]),
+      descriptor('kn.tab', 'Tab', [{ name: 'children', multiple: true, description: '' }]),
+      descriptor('kn.accordion', 'Accordion', [
+        { name: 'items', multiple: true, description: '', accepts: ['kn.accordion-item'], 'x-kn-design': 'expand-all' },
+      ]),
+      descriptor('kn.accordion-item', 'Accordion item', [{ name: 'children', multiple: true, description: '' }]),
+    ];
+    const node = (
+      id: string,
+      type: string,
+      props: Record<string, unknown>,
+      slots: ComponentNode['slots'] = {},
+    ): ComponentNode => ({
+      kind: 'component',
+      id,
+      type,
+      componentVersion: type === 'kn.tabs' ? '2.0.0' : '1.0.0',
+      props,
+      slots,
+      events: {},
+    });
+
+    it('the palette offers only accepted keys in a slot with accepts', async () => {
+      // R3: with the tabs selected, a click adds to its `tabs` slot, which takes only kn.tab
+      const { store } = harness(definitionOf([node('tabs', 'kn.tabs', { label: 'Areas' }, { tabs: [] })]), CATALOG);
+      await store.load();
+      shown(store, <Palette />);
+      expect(screen.getByRole('button', { name: 'Section' })).toBeTruthy();
+      act(() => store.select('tabs'));
+      expect(screen.queryByRole('button', { name: 'Section' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Accordion item' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Tab' }));
+      const tabs = store.definition.nodes[0] as ComponentNode;
+      expect(tabs.slots.tabs?.map((child) => (child as ComponentNode).type)).toEqual(['kn.tab']);
+    });
+
+    it('tabs and accordion show every panel on the canvas', async () => {
+      // R8: on the canvas every panel is a drop zone, each under its tab or item title
+      const { store } = harness(
+        definitionOf([
+          node(
+            'tabs',
+            'kn.tabs',
+            { label: 'Areas' },
+            {
+              tabs: [
+                node('one', 'kn.tab', { key: 'one', label: 'One' }, { children: [section('inOne')] }),
+                node('two', 'kn.tab', { key: 'two', label: 'Two' }, { children: [section('inTwo')] }),
+              ],
+            },
+          ),
+          node(
+            'acc',
+            'kn.accordion',
+            {},
+            {
+              items: [
+                node('a', 'kn.accordion-item', { key: 'a', title: 'First' }, { children: [section('inA')] }),
+                node('b', 'kn.accordion-item', { key: 'b', title: 'Second' }, { children: [section('inB')] }),
+              ],
+            },
+          ),
+        ]),
+        CATALOG,
+      );
+      await store.load();
+      shown(store, <Canvas />);
+      for (const text of ['One', 'Two', 'inOne', 'inTwo', 'First', 'Second', 'inA', 'inB']) {
+        expect(screen.getAllByText(text).length, text).toBeGreaterThan(0);
+      }
+    });
   });
 });

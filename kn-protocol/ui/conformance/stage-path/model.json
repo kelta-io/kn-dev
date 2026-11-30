@@ -1,0 +1,214 @@
+{
+  "description": "stagePath(stages, current, currentLabel, terminal) → {steps[{key, label, status}], currentIndex} (kn-dev spec p2/44 R27). Terminal stages show after the others with status terminal; stages before the current one are complete; a terminal current marks every non-terminal stage complete; a current value not among the stages is an extra current step, first; null marks every stage upcoming.",
+  "cases": [
+    {
+      "name": "a middle current",
+      "stages": [
+        {
+          "key": "open",
+          "label": "Open"
+        },
+        {
+          "key": "doing",
+          "label": "Doing"
+        },
+        {
+          "key": "done",
+          "label": "Done"
+        },
+        {
+          "key": "lost",
+          "label": "Lost"
+        }
+      ],
+      "current": "doing",
+      "terminal": [
+        "done",
+        "lost"
+      ],
+      "expect": {
+        "steps": [
+          {
+            "key": "open",
+            "label": "Open",
+            "status": "complete"
+          },
+          {
+            "key": "doing",
+            "label": "Doing",
+            "status": "current"
+          },
+          {
+            "key": "done",
+            "label": "Done",
+            "status": "terminal"
+          },
+          {
+            "key": "lost",
+            "label": "Lost",
+            "status": "terminal"
+          }
+        ],
+        "currentIndex": 1
+      }
+    },
+    {
+      "name": "terminal current",
+      "stages": [
+        {
+          "key": "open",
+          "label": "Open"
+        },
+        {
+          "key": "doing",
+          "label": "Doing"
+        },
+        {
+          "key": "done",
+          "label": "Done"
+        },
+        {
+          "key": "lost",
+          "label": "Lost"
+        }
+      ],
+      "current": "lost",
+      "terminal": [
+        "done",
+        "lost"
+      ],
+      "expect": {
+        "steps": [
+          {
+            "key": "open",
+            "label": "Open",
+            "status": "complete"
+          },
+          {
+            "key": "doing",
+            "label": "Doing",
+            "status": "complete"
+          },
+          {
+            "key": "done",
+            "label": "Done",
+            "status": "terminal"
+          },
+          {
+            "key": "lost",
+            "label": "Lost",
+            "status": "current"
+          }
+        ],
+        "currentIndex": 3
+      }
+    },
+    {
+      "name": "unknown current",
+      "stages": [
+        {
+          "key": "open",
+          "label": "Open"
+        },
+        {
+          "key": "doing",
+          "label": "Doing"
+        }
+      ],
+      "current": "old",
+      "currentLabel": "Old",
+      "terminal": [],
+      "expect": {
+        "steps": [
+          {
+            "key": "old",
+            "label": "Old",
+            "status": "current"
+          },
+          {
+            "key": "open",
+            "label": "Open",
+            "status": "upcoming"
+          },
+          {
+            "key": "doing",
+            "label": "Doing",
+            "status": "upcoming"
+          }
+        ],
+        "currentIndex": 0
+      }
+    },
+    {
+      "name": "null current",
+      "stages": [
+        {
+          "key": "open",
+          "label": "Open"
+        },
+        {
+          "key": "doing",
+          "label": "Doing"
+        }
+      ],
+      "current": null,
+      "terminal": [],
+      "expect": {
+        "steps": [
+          {
+            "key": "open",
+            "label": "Open",
+            "status": "upcoming"
+          },
+          {
+            "key": "doing",
+            "label": "Doing",
+            "status": "upcoming"
+          }
+        ],
+        "currentIndex": null
+      }
+    },
+    {
+      "name": "terminal listed apart",
+      "stages": [
+        {
+          "key": "done",
+          "label": "Done"
+        },
+        {
+          "key": "open",
+          "label": "Open"
+        },
+        {
+          "key": "doing",
+          "label": "Doing"
+        }
+      ],
+      "current": "open",
+      "terminal": [
+        "done"
+      ],
+      "expect": {
+        "steps": [
+          {
+            "key": "open",
+            "label": "Open",
+            "status": "current"
+          },
+          {
+            "key": "doing",
+            "label": "Doing",
+            "status": "upcoming"
+          },
+          {
+            "key": "done",
+            "label": "Done",
+            "status": "terminal"
+          }
+        ],
+        "currentIndex": 0
+      }
+    }
+  ]
+}

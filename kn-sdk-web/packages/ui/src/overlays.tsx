@@ -121,7 +121,7 @@ export function MenuRadioGroup({ value, onValueChange, options }: MenuRadioGroup
   );
 }
 
-export interface TabsProps {
+export interface TabListProps {
   readonly wrap?: boolean;
   readonly value: string;
   readonly onValueChange: (value: string) => void;
@@ -132,10 +132,10 @@ export interface TabsProps {
 }
 
 /**
- * Tabs (Radix Tabs). Keyboard: Left and Right move between tabs and select them; Home and End
+ * TabList (Radix Tabs). Keyboard: Left and Right move between tabs and select them; Home and End
  * jump. ARIA: `tablist` (labelled), `tab` with `aria-selected`, `tabpanel`.
  */
-export function Tabs({ value, onValueChange, tabs, label, testId, children, wrap }: TabsProps): ReactNode {
+export function TabList({ value, onValueChange, tabs, label, testId, children, wrap }: TabListProps): ReactNode {
   return (
     <RadixTabs.Root value={value} onValueChange={onValueChange} data-testid={testId}>
       <RadixTabs.List

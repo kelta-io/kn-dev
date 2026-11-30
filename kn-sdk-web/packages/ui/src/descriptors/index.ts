@@ -8,7 +8,6 @@ import { avatarDescriptor } from './avatar.ts';
 import { badgeDescriptor } from './badge.ts';
 import { breadcrumbDescriptor } from './breadcrumb.ts';
 import { buttonDescriptor } from './button.ts';
-import { cardDescriptor } from './card.ts';
 import { checkboxDescriptor } from './checkbox.ts';
 import { comboboxDescriptor } from './combobox.ts';
 import { dialogDescriptor } from './dialog.ts';
@@ -35,14 +34,15 @@ import { skeletonDescriptor } from './skeleton.ts';
 import { sortHeaderDescriptor } from './sort-header.ts';
 import { stackDescriptor } from './stack.ts';
 import { stepperDescriptor } from './stepper.ts';
+import { surfaceDescriptor } from './surface.ts';
 import { switchDescriptor } from './switch.ts';
+import { tabListDescriptor } from './tab-list.ts';
 import { tableDescriptor } from './table.ts';
 import { tableBodyDescriptor } from './table-body.ts';
 import { tableCellDescriptor } from './table-cell.ts';
 import { tableHeadDescriptor } from './table-head.ts';
 import { tableHeaderCellDescriptor } from './table-header-cell.ts';
 import { tableRowDescriptor } from './table-row.ts';
-import { tabsDescriptor } from './tabs.ts';
 import { tabsPanelDescriptor } from './tabs-panel.ts';
 import { textareaDescriptor } from './textarea.ts';
 import { toasterDescriptor } from './toaster.ts';
@@ -56,7 +56,6 @@ export {
   badgeDescriptor,
   breadcrumbDescriptor,
   buttonDescriptor,
-  cardDescriptor,
   checkboxDescriptor,
   comboboxDescriptor,
   dialogDescriptor,
@@ -83,14 +82,15 @@ export {
   sortHeaderDescriptor,
   stackDescriptor,
   stepperDescriptor,
+  surfaceDescriptor,
   switchDescriptor,
+  tabListDescriptor,
   tableBodyDescriptor,
   tableCellDescriptor,
   tableDescriptor,
   tableHeadDescriptor,
   tableHeaderCellDescriptor,
   tableRowDescriptor,
-  tabsDescriptor,
   tabsPanelDescriptor,
   textareaDescriptor,
   toasterDescriptor,
@@ -106,7 +106,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   badgeDescriptor,
   breadcrumbDescriptor,
   buttonDescriptor,
-  cardDescriptor,
+  surfaceDescriptor,
   checkboxDescriptor,
   comboboxDescriptor,
   dialogDescriptor,
@@ -140,7 +140,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   tableHeadDescriptor,
   tableHeaderCellDescriptor,
   tableRowDescriptor,
-  tabsDescriptor,
+  tabListDescriptor,
   tabsPanelDescriptor,
   textareaDescriptor,
   toasterDescriptor,

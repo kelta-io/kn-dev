@@ -1017,8 +1017,11 @@ fn control_rules(descriptor: &Descriptor, members: &Map<String, Value>, at: &str
                     "A timeline reads its record's activity or a source, exactly one",
                 );
             } else if source && !props.is_some_and(|props| props.contains_key("rows")) {
-                walk.report
-                    .error("VIEW_PROP_REQUIRED", child(&props_at, "rows"), "A source timeline names its rows");
+                walk.report.error(
+                    "VIEW_PROP_REQUIRED",
+                    child(&props_at, "rows"),
+                    "A source timeline names its rows",
+                );
             }
         }
         "kn.progress" => {
@@ -1063,9 +1066,11 @@ fn check_state_ref(writes: &str, entry: &str, at: &str, walk: &mut Walk<'_>) {
                 .and_then(|items| items.get("type"))
                 .is_some_and(|items| match items {
                     Value::String(one) => one == "string",
-                    Value::Array(many) => {
-                        many.iter().filter_map(Value::as_str).filter(|name| *name != "null").eq(["string"])
-                    }
+                    Value::Array(many) => many
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|name| *name != "null")
+                        .eq(["string"]),
                     _ => false,
                 })
     } else {

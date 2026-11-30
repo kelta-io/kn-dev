@@ -46,6 +46,15 @@ describe('the view registry', () => {
         'kn.text-input',
         'kn.tree',
         'kn.upload-button',
+        'kn.accordion',
+        'kn.accordion-item',
+        'kn.alert',
+        'kn.card',
+        'kn.progress',
+        'kn.stage-path',
+        'kn.tab',
+        'kn.tabs',
+        'kn.timeline',
       ].sort(),
     );
   });

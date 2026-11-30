@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from './Button.tsx';
-import { Menu, MenuRadioGroup, Popover, Tabs, TabsPanel, Tooltip } from './overlays.tsx';
+import { Menu, MenuRadioGroup, Popover, TabList, TabsPanel, Tooltip } from './overlays.tsx';
 
 describe('Menu', () => {
   it('opens from its button and runs the chosen item', async () => {
@@ -52,7 +52,7 @@ describe('Menu', () => {
 function Example() {
   const [value, setValue] = useState('a');
   return (
-    <Tabs
+    <TabList
       value={value}
       onValueChange={setValue}
       label="Groups"
@@ -63,11 +63,11 @@ function Example() {
     >
       <TabsPanel value="a">Panel A</TabsPanel>
       <TabsPanel value="b">Panel B</TabsPanel>
-    </Tabs>
+    </TabList>
   );
 }
 
-describe('Tabs', () => {
+describe('TabList', () => {
   it('moves between tabs with the arrows', async () => {
     const user = userEvent.setup();
     render(<Example />);

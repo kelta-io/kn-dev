@@ -7291,7 +7291,7 @@
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
     built: slice p2/30 (versions or stamps, and emails; approvals and flow runs join as rows in Phase 3).
-    Spec p2/44 (draft, 2026-11-27): the record page's timeline becomes the placeable block `kn.timeline` (`activity: true`), with the same sources and rules; row `shell.timeline`.
+    Spec p2/44 (built 2026-11-30): `kn.timeline` with `activity: true` places this timeline (`RecordActivity`, the same sources and rules) in any record view; row `shell.timeline`.
 
 - id: shell.offline-sync
   name: "Offline data sync (IndexedDB replica + outbox)"
@@ -7551,7 +7551,7 @@
   name: "Tabs block kn.tabs (kn.tab children, manual activation)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A page's content under tabs, as a placed block whose kn.tab children carry their key and label; only the selected panel mounts and reads"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7561,15 +7561,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
   notes: |
-    Spec specs/p2/44-controls-layout-display.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
+    Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: the page builder's `tabs` widget with `tab-panel` children matched by `value` (`kelta-ui/…/PageBuilderPage/widgets/builtins/tabs.tsx`).
+    built: slice p2/44: `kn.tabs` 2.0.0 with `kn.tab` children (key, label, badge, icon); manual activation, roving focus, a select past five tabs at compact; only the selected tab's children project and read; `@kn/ui`'s primitive renamed `kn.tab-list` (code-only).
 
 
 - id: shell.accordion
   name: "Accordion block kn.accordion (collapsible items, open state per user)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Collapsible items under headings, the open state stored per user through UserPrefs so it follows the user across devices"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7579,15 +7580,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
   notes: |
-    Spec specs/p2/44-controls-layout-display.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
+    Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: shadcn `ui/accordion.tsx` and `RecordSection.tsx` collapse (localStorage).
+    built: slice p2/44: `kn.accordion` and `kn.accordion-item`: heading buttons with `aria-expanded`, `multiple` or one open at a time, open state per user through `ui.layout.collapsed`.
 
 
 - id: shell.card
   name: "Card block kn.card (titled surface, one title link)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A titled surface around content, placeable on views, with an optional title link by route"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7597,15 +7599,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
   notes: |
-    Spec specs/p2/44-controls-layout-display.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
+    Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: the page builder's `card` widget (`widgets/builtins/layout.tsx`); Kelta Next's `kn.card` was code-only.
+    built: slice p2/44: `kn.card` 1.1.0 moved to `@kn/blocks` (`@kn/ui`'s primitive is `kn.surface`, code-only): a section named by its title, one link (the title) when it has a route.
 
 
 - id: shell.alert
   name: "Inline alert block kn.alert (tones, roles, dismissal per user)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "An inline message with a tone whose role and icon text never rely on colour, dismissible per user"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7615,15 +7618,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
   notes: |
-    Spec specs/p2/44-controls-layout-display.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
+    Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: shadcn `ui/alert.tsx`, not placeable in the page builder.
+    built: slice p2/44: `kn.alert`: `status` or `alert` role by tone, a tone icon with text, actions slot, dismissal per user in the new user setting `ui.layout.dismissed` (time only, newest kept).
 
 
 - id: shell.stage-path
   name: "Stage path block kn.stage-path (a record's stage, moved by one PATCH)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Where a record is in an ordered set of stages — a picklist's options or a lookup to a stages collection filtered by the record (process → stage → task) — and moving it with the server's validation rules"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7633,15 +7637,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
   notes: |
-    Spec specs/p2/44-controls-layout-display.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
+    Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: no stage path; a stage is a picklist badge (`RecordHeader.tsx`) or a kanban column.
+    built: slice p2/44: `kn.stage-path` over a `PICKLIST` or a `LOOKUP` to a stages collection under its `kn.record-detail`: the path model, one `PATCH` with `If-Match` per move, optional confirm, server errors under the path, a step list at compact.
 
 
 - id: shell.timeline
   name: "Timeline block kn.timeline (record activity or any source's dated rows)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "One timeline block for a record's activity sources (p2/30) and for any source's dated rows, grouped by day in the viewer's zone"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7651,15 +7656,16 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
   notes: |
-    Spec specs/p2/44-controls-layout-display.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
+    Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: `ActivityTimeline.tsx` on the record page only (`shell.activity-timeline`).
+    built: slice p2/44: `kn.timeline`: any source's dated rows grouped by day in the user's zone with relative times and local Show more, or the record's activity (`activity: true`) through p2/30's `RecordActivity`.
 
 
 - id: shell.progress
   name: "Progress block kn.progress (progress bar, ring or meter)"
   area: shell
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "A value against a range as a progress bar, ring or meter, with thresholds stated in text"
   target: { repo: kn-sdk-web, phase: 6 }
   status: planned
@@ -7669,8 +7675,9 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-layout.spec.ts"
   notes: |
-    Spec specs/p2/44-controls-layout-display.md (draft, 2026-11-27); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
+    Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: no progress widget; quota pages draw bars by hand.
+    built: slice p2/44: `kn.progress`: `progressbar` or `meter` by prop, bar or ring, threshold tones in text.
 
 
 - id: shell.toggle-input

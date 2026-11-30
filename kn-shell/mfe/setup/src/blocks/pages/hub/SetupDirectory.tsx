@@ -13,7 +13,7 @@ import {
   useRouteTable,
 } from '@kn/shell-api';
 import { useLocalStorage } from '@kn/shell-api/setup';
-import { Button, Card, Icon, Input, Section, Tabs, TabsPanel, useT } from '@kn/ui';
+import { Button, Icon, Input, Section, Surface, TabList, TabsPanel, useT } from '@kn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import { readShortcuts, SETUP_PINNED_KEY, SETUP_RECENT_KEY, togglePinned } from '../../../shortcuts.ts';
 
@@ -124,7 +124,7 @@ export function SetupDirectory(_props: ViewComponentProps): ReactNode {
         return inGroup.length === 0 ? null : (
           <div key={name} data-testid={`setup-group-${name}`} className="grid gap-3 md:grid-cols-2">
             {inGroup.map((category) => (
-              <Card
+              <Surface
                 key={category.row.name}
                 testId={`setup-category-${category.row.name}`}
                 className="flex flex-col gap-2"
@@ -158,7 +158,7 @@ export function SetupDirectory(_props: ViewComponentProps): ReactNode {
                     );
                   })}
                 </ul>
-              </Card>
+              </Surface>
             ))}
           </div>
         );
@@ -190,7 +190,7 @@ export function SetupDirectory(_props: ViewComponentProps): ReactNode {
       {groups.length < 2 ? (
         body
       ) : (
-        <Tabs
+        <TabList
           value={group}
           onValueChange={setGroup}
           label={t('shell.setup.groups')}
@@ -200,7 +200,7 @@ export function SetupDirectory(_props: ViewComponentProps): ReactNode {
           ]}
         >
           <TabsPanel value={group}>{body}</TabsPanel>
-        </Tabs>
+        </TabList>
       )}
     </div>
   );

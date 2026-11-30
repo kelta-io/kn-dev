@@ -203,7 +203,7 @@ test.describe('P2.44 layout and display controls', forSlice('p2/44'), () => {
       title: 'Open the home page', description: 'A card that links', route: 'core.app',
     }, {
       children: [text('body', 'Card body')],
-      actions: [node('act', 'kn.button', { variant: 'outline' }, { children: [] })],
+      actions: [node('act', 'kn.button', { variant: 'secondary' }, { children: [] })],
     })]));
     await signIn(page);
     await page.goto(path(key));

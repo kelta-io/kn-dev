@@ -12,7 +12,7 @@ import {
   type JsonApiResource,
 } from '@kn/sdk';
 import { useUpdateRecord } from '@kn/sdk/react';
-import { Badge, Button, Card, Icon, Menu, useT } from '@kn/ui';
+import { Badge, Button, Icon, Menu, Surface, useT } from '@kn/ui';
 import { type DragEvent, type ReactNode, useEffect, useState } from 'react';
 import { RouteLink, type RouteParams } from '../context.tsx';
 import { FieldValue } from '../FieldValue.tsx';
@@ -177,7 +177,7 @@ export function KanbanBoard({
                         setDragging(record.id);
                       }}
                     >
-                      <Card className="flex flex-col gap-1 p-2">
+                      <Surface className="flex flex-col gap-1 p-2">
                         <div className="flex items-start justify-between gap-2">
                           <RouteLink
                             route={detailRoute}
@@ -223,7 +223,7 @@ export function KanbanBoard({
                             </div>
                           );
                         })}
-                      </Card>
+                      </Surface>
                     </li>
                   );
                 })}

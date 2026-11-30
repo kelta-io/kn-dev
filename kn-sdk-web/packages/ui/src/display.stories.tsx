@@ -1,19 +1,19 @@
 import type { Story, StoryDefault } from '@ladle/react';
 import { Button } from './Button.tsx';
-import { Avatar, Badge, Card, EmptyState, LiveRegion, Skeleton } from './display.tsx';
+import { Avatar, Badge, EmptyState, LiveRegion, Skeleton, Surface } from './display.tsx';
 
 /** Keyboard and ARIA notes: each component's descriptor `a11y` (Ladle's descriptor panel, spec p2/09 K6). */
 export default {
   title: 'ui/Display',
-  meta: { components: ['kn.avatar', 'kn.badge', 'kn.card', 'kn.empty-state', 'kn.live-region', 'kn.skeleton'] },
+  meta: { components: ['kn.avatar', 'kn.badge', 'kn.surface', 'kn.empty-state', 'kn.live-region', 'kn.skeleton'] },
 } satisfies StoryDefault;
 
 export const CardDefault: Story = () => (
   <div className="p-4">
-    <Card className="max-w-sm">
+    <Surface className="max-w-sm">
       <h2 className="m-0 font-semibold text-lg">Tasks</h2>
       <p className="m-0 text-muted-fg text-sm">12 records</p>
-    </Card>
+    </Surface>
   </div>
 );
 

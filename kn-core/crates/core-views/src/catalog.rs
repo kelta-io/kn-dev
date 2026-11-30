@@ -73,9 +73,10 @@ impl Descriptor {
                         name: slot.get("name")?.as_str()?.to_owned(),
                         multiple: slot.get("multiple")?.as_bool()?,
                         conditional: slot.get("conditional").and_then(Value::as_bool).unwrap_or(false),
-                        accepts: slot.get("accepts").and_then(Value::as_array).map(|keys| {
-                            keys.iter().filter_map(Value::as_str).map(str::to_owned).collect()
-                        }),
+                        accepts: slot
+                            .get("accepts")
+                            .and_then(Value::as_array)
+                            .map(|keys| keys.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
                     })
                 })
                 .collect(),

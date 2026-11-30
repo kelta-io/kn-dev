@@ -1,9 +1,9 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 
-/** `kn.card`: A bordered surface for a block of content. */
-export const cardDescriptor: ComponentDescriptor = {
-  key: 'kn.card',
-  displayName: 'Card',
+/** `kn.surface`: A bordered surface for a block of content. */
+export const surfaceDescriptor: ComponentDescriptor = {
+  key: 'kn.surface',
+  displayName: 'Surface',
   description: 'A bordered surface for a block of content.',
   category: 'layout',
   icon: 'square',
@@ -11,7 +11,7 @@ export const cardDescriptor: ComponentDescriptor = {
   placements: [],
   codeExport: {
     module: '@kn/ui',
-    name: 'Card',
+    name: 'Surface',
   },
   propsSchema: {
     type: 'object',
@@ -22,7 +22,7 @@ export const cardDescriptor: ComponentDescriptor = {
   slots: [
     {
       name: 'children',
-      description: "The card's content.",
+      description: "The surface's content.",
       multiple: true,
     },
   ],

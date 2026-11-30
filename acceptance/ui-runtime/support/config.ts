@@ -135,9 +135,13 @@ export async function createCollection(request: APIRequestContext, fields: reado
     : await grantOwnedRecordAccess(call, settle, sliceBuilt('p2/14'), collection, memberAccess, member);
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
-    const { type, ...rest } = field;
+    const { type, referenceCollectionId, ...rest } = field;
+    // A reference's target is a relationship, never an attribute (spec p2/40).
+    const target = referenceCollectionId === undefined
+      ? {}
+      : { referenceCollectionId: { data: { type: 'collections', id: String(referenceCollectionId) } } };
     fieldIds[String(field.name)] = await createRow(request, '/api/fields', 'fields', { displayName: field.name, fieldType: type, ...rest },
-      { collectionId: { data: { type: 'collections', id: collection.id } } });
+      { collectionId: { data: { type: 'collections', id: collection.id } }, ...target });
     await waitForOwnedDefinition(definition, collection, fieldIds);
   }
   return { ...collection, fields: fieldIds, ...(recordAccessGrant === undefined ? {} : { recordAccessGrant }), ...(memberAccessGrant === undefined ? {} : { memberAccessGrant }) };

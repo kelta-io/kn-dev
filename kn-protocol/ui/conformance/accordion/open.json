@@ -1,0 +1,101 @@
+{
+  "description": "openItems(items, kept, multiple) → open keys and toggled(open, key, multiple) (kn-dev spec p2/44 R16): the kept choice, else the stored preference (collapsed: true closes), else defaultOpen; with multiple false at most the first open one.",
+  "cases": [
+    {
+      "name": "defaults",
+      "items": [
+        {
+          "key": "one",
+          "defaultOpen": true
+        },
+        {
+          "key": "two"
+        }
+      ],
+      "multiple": false,
+      "expect": [
+        "one"
+      ],
+      "toggle": "two",
+      "afterToggle": [
+        "two"
+      ]
+    },
+    {
+      "name": "stored preference wins over the default",
+      "items": [
+        {
+          "key": "one",
+          "defaultOpen": true,
+          "collapsed": true
+        },
+        {
+          "key": "two",
+          "collapsed": false
+        }
+      ],
+      "multiple": false,
+      "expect": [
+        "two"
+      ]
+    },
+    {
+      "name": "multiple false with two stored opens the first",
+      "items": [
+        {
+          "key": "one",
+          "collapsed": false
+        },
+        {
+          "key": "two",
+          "collapsed": false
+        }
+      ],
+      "multiple": false,
+      "expect": [
+        "one"
+      ]
+    },
+    {
+      "name": "multiple keeps every open one",
+      "items": [
+        {
+          "key": "one",
+          "collapsed": false
+        },
+        {
+          "key": "two",
+          "defaultOpen": true
+        }
+      ],
+      "multiple": true,
+      "expect": [
+        "one",
+        "two"
+      ],
+      "toggle": "one",
+      "afterToggle": [
+        "two"
+      ]
+    },
+    {
+      "name": "the kept choice wins",
+      "items": [
+        {
+          "key": "one",
+          "defaultOpen": true
+        },
+        {
+          "key": "two"
+        }
+      ],
+      "kept": [],
+      "multiple": false,
+      "expect": [],
+      "toggle": "one",
+      "afterToggle": [
+        "one"
+      ]
+    }
+  ]
+}

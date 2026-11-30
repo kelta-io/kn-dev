@@ -28,14 +28,32 @@ export function slotHasRoom(store: BuilderStore, place: Place, moving?: string):
   return slot.multiple || held.length === 0;
 }
 
-/** The place a click adds to: the selection's first slot with room, else the end of the root. */
-function clickPlace(store: BuilderStore): Place {
+/** The keys a place takes (kn-dev spec p2/44 R3): its slot's `accepts`, or null for any key. */
+export function slotAccepts(store: BuilderStore, place: Place): readonly string[] | null {
+  if (place.parent === null || place.slot === null) {
+    return null;
+  }
+  const parent = locate(store.definition, place.parent)?.node;
+  if (parent?.kind !== 'component') {
+    return null;
+  }
+  return descriptorOf(store, parent.type)?.slots.find((item) => item.name === place.slot)?.accepts ?? null;
+}
+
+const takes = (store: BuilderStore, place: Place, key: string): boolean =>
+  slotAccepts(store, place)?.includes(key) ?? true;
+
+/**
+ * The place a click adds to: the selection's first slot with room (that takes `key`, when one is
+ * given), else the end of the root.
+ */
+export function clickPlace(store: BuilderStore, key?: string): Place {
   const { selected } = store.get();
   const node = selected === null ? undefined : locate(store.definition, selected)?.node;
   if (node?.kind === 'component') {
     for (const slot of descriptorOf(store, node.type)?.slots ?? []) {
       const place = { parent: node.id, slot: slot.name, index: (node.slots[slot.name] ?? []).length };
-      if (slotHasRoom(store, place)) {
+      if (slotHasRoom(store, place) && (key === undefined || takes(store, place, key))) {
         return place;
       }
     }
@@ -48,13 +66,17 @@ function place(store: BuilderStore, entry: Descriptor, where: Place, t: Translat
     toast(t('core.builder.slotFull'), 'danger');
     return;
   }
+  if (!takes(store, where, entry.key)) {
+    toast(t('core.builder.slotRefuses', { name: entry.displayName }), 'danger');
+    return;
+  }
   const node: ComponentNode = newComponent(store.definition, entry.key, entry.version);
   store.edit((definition) => insertNode(definition, where, node), t('core.builder.added', { name: entry.displayName }));
   store.select(node.id);
 }
 
 export function addComponent(store: BuilderStore, entry: Descriptor, t: Translate): void {
-  place(store, entry, clickPlace(store), t);
+  place(store, entry, clickPlace(store, entry.key), t);
 }
 
 export function dropComponent(store: BuilderStore, key: string, where: Place, t: Translate): void {
@@ -71,6 +93,11 @@ export function dropNode(store: BuilderStore, id: string, where: Place, t: Trans
   }
   if (!slotHasRoom(store, where, id)) {
     toast(t('core.builder.slotFull'), 'danger');
+    return;
+  }
+  const moving = locate(store.definition, id)?.node;
+  if (moving?.kind === 'component' && !takes(store, where, moving.type)) {
+    toast(t('core.builder.slotRefuses', { name: moving.type }), 'danger');
     return;
   }
   store.edit((definition) => moveNode(definition, id, where), t('core.builder.moved', { name: id }));
