@@ -15,6 +15,7 @@ import {
   checkAgainstLatestTag,
   contractChanges,
   k8Verdict,
+  latestTag,
   shellReleased,
   versionProblems,
 } from './catalog-versions.ts';
@@ -208,6 +209,8 @@ describe('component versions', () => {
 
   it("a key moved from the shell's released catalog keeps its version as the baseline", () => {
     expect(shellReleased(null).size).toBe(0);
+    // A CI checkout has no tags: `latestTag` fetches the release tags first.
+    expect(latestTag()).not.toBeNull();
     expect(shellReleased('sdk-web/v0.12.0').get('kn.wizard')?.version).toBe('1.0.0');
     // In the mirror (no kn-shell beside the package) there is nothing to move from.
     expect(shellReleased('v0.1.0', repoAddingButton('feat: add the button')).size).toBe(0);

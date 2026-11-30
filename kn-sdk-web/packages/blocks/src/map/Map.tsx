@@ -343,7 +343,7 @@ function PointList({
             type="button"
             aria-pressed={point.selected}
             onClick={() => dispatch('select', { key: point.key })}
-            className={`rounded-sm px-1 text-left hover:underline ${point.selected ? 'font-semibold text-primary' : ''}`}
+            className={`inline-flex min-h-6 items-center rounded-sm px-1 text-left hover:underline ${point.selected ? 'font-semibold text-primary' : ''}`}
           >
             {point.label}
           </button>
@@ -354,7 +354,7 @@ function PointList({
               href={point.mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-primary text-xs underline"
+              className="inline-flex min-h-6 items-center text-primary text-xs underline"
               onClick={(event) => {
                 event.preventDefault();
                 dispatch('openMaps', { key: point.key });

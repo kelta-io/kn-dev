@@ -68,7 +68,7 @@ describe('kn.tag-input through the core (kn-dev spec p2/45 R9–R11)', () => {
     expect(screen.queryByText('At most 3 values can be chosen.')).toBeNull();
 
     // Compact: choosing opens a dialog with a checklist.
-    await user.click(screen.getByRole('button', { name: 'Labels' }));
+    await user.click(screen.getByRole('button', { name: /^Labels\b/ }));
     const sheet = await screen.findByTestId('kn-tag-input-sheet');
     expect(within(sheet).getByRole('checkbox', { name: 'Bug' })).toBeChecked();
     await user.click(within(sheet).getByRole('checkbox', { name: 'Idea' }));

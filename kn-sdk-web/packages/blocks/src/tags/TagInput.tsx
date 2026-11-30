@@ -169,9 +169,10 @@ function TagInputReady({
         <>
           {chipList}
           <Button
+            id={`${id}-open`}
             variant="secondary"
             aria-haspopup="dialog"
-            aria-labelledby={`${id}-label`}
+            aria-labelledby={`${id}-label ${id}-open`}
             disabled={ready.disabled}
             onClick={show}
           >
