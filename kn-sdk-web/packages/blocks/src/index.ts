@@ -146,6 +146,7 @@ export {
   type RecordSlotAction,
   type RecordSlotTab,
   useRecordForm,
+  useRecordPage,
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';

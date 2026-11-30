@@ -10,6 +10,7 @@ import {
   RecordPageProvider,
   type RecordSlotAction,
   type RecordSlotTab,
+  useRecordPage,
 } from '@kn/blocks';
 import { ErrorMessage, useT } from '@kn/ui';
 import { Component, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
@@ -238,7 +239,8 @@ function recordBlock(
 /**
  * A `view` route that asks for slots (R19): the view's top-level record block takes the route's
  * slot items, as the shell's own record pages do, and its page slot (`detail.page`, `form.page`)
- * replaces the view, which stays the fallback. A view with no such block renders as it is.
+ * replaces the view, which stays the fallback. A view with no such block renders as it is, under the
+ * same provider with the outer page's value, so the view never remounts when its tree gains one.
  */
 export function ViewRouteSlots({
   nodes,
@@ -251,8 +253,12 @@ export function ViewRouteSlots({
   const collection = block === null ? null : text(block.props.collection);
   const slots = useRouteSlots(collection !== null, collection);
   const { tab, onTabChange } = useTabParam();
+  const outer = useRecordPage();
   if (block === null) {
-    return children;
+    // The same element either way: a view's tree changes from no record block to one as it
+    // renders, and a changed wrapper would remount the view under it, reopening its session (a
+    // new session starts with no nodes, so it would flip back and loop).
+    return <RecordPageProvider {...outer}>{children}</RecordPageProvider>;
   }
   const pageSlot = RECORD_BLOCKS[block.type] ?? null;
   const view = pageSlot === null ? null : slots.page(pageSlot);
