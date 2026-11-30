@@ -80,6 +80,14 @@ ETag after authorization and returns `304` if the current representation matches
   after sign-in, `core.app` for `INTERNAL`, `core.portal` for `PORTAL`, null when that row is not
   among the caller's routes (disabled, missing, closed) and for any other type. A tenant retargets
   `core.portal` like `core.app`.
+- `attributes.watchViews` (kn-dev spec p8/02 W3, `ui_manifest::watch_view_candidates` and
+  `watch_views`): `{name, title}` of each published, active `ui-views` row of area `app` and
+  `formFactor` `watch` that the render would admit for the caller (the same admission as a
+  route's static view target: `requiredPermission`, the caller's type), by `name`; `title` is the
+  `displayName`. The Apple Watch companion's home. A watch view's nodes are checked against
+  `watch` alone at every write and in `POST /api/ui-view-validations` (`formFactor` in the
+  request), never against `ui.portability.required-renderers`, which never holds `watch`
+  (`core_views::portability::required_for`).
 
 `core_api::ui_manifest` builds the document (unit tests: the filter, the order, the categories,
 the JSON:API shape); `core_authz::api` serves it (`authz_it::the_ui_manifest_lists_what_the_caller_may_open`).

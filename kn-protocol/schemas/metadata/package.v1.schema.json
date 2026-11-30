@@ -1261,7 +1261,7 @@
           "type": "STRING"
         },
         {
-          "description": "The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry.",
+          "description": "The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop`, `watch` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry.",
           "name": "renderers",
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/renderers",
           "type": "JSON"
@@ -2606,7 +2606,8 @@
           },
           "renderers": [
             "web",
-            "apple"
+            "apple",
+            "watch"
           ],
           "slots": [],
           "surface": "runtime",
@@ -2614,7 +2615,7 @@
             "parts": [],
             "root": "action-button"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -13551,7 +13552,8 @@
           },
           "renderers": [
             "web",
-            "apple"
+            "apple",
+            "watch"
           ],
           "slots": [
             {
@@ -13565,7 +13567,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -13706,7 +13708,8 @@
           },
           "renderers": [
             "web",
-            "apple"
+            "apple",
+            "watch"
           ],
           "slots": [],
           "surface": "runtime",
@@ -13731,7 +13734,7 @@
             ],
             "root": "kn-stat"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -30458,6 +30461,17 @@
             "portal"
           ],
           "name": "area",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": "standard",
+          "description": "The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.",
+          "enum": [
+            "standard",
+            "watch"
+          ],
+          "name": "formFactor",
           "required": true,
           "type": "STRING"
         },
@@ -57143,7 +57157,7 @@
           "default": [
             "web"
           ],
-          "description": "The renderers every runtime component an app or portal view, route or slot names must have (kn-dev spec ops/ui-portability R7, R8). A write that names one without them is refused; stored rows and reads are never refused. Always holds web; add a native renderer once it ships.",
+          "description": "The renderers every runtime component an app or portal view, route or slot names must have (kn-dev spec ops/ui-portability R7, R8). A write that names one without them is refused; stored rows and reads are never refused. Always holds web; add a native renderer once it ships. Never holds watch: the watch companion draws only watch views, which are checked against watch alone (kn-dev spec p8/02 W1, W3).",
           "exposure": "client",
           "key": "ui.portability.required-renderers",
           "label": "Required renderers",

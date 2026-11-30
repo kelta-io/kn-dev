@@ -5,6 +5,8 @@
 // `move`, `search`, `preset` and the editor's `setLabel`, `moveUp`, `indent`, `save`, ….
 // `TreeSignpost` marks R43's budget: from the tree's loading state to its first rows on screen.
 import os
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import SwiftUI
 
 /// The signposts `TreePerformanceTests` measures (R43, p2/42 R27): the interval `root` runs
@@ -483,3 +485,4 @@ struct IntervalTreeNode: View {
         .accessibilityLabel(node.props["title"]?.string ?? "")
     }
 }
+#endif

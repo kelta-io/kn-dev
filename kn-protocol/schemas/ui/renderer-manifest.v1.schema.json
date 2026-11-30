@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "renderer": {
-      "enum": ["web", "apple", "android", "desktop"],
+      "enum": ["web", "apple", "android", "desktop", "watch"],
       "description": "The renderer, as `component.v1`'s `renderers` names it."
     },
     "components": {

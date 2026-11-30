@@ -3,6 +3,8 @@
 // the app menus (four tabs at most, the rest under More), each tab its own `NavigationStack`.
 // Medium or expanded: a `NavigationSplitView` with the menus in the sidebar. The home route is the
 // first screen. A core `navigate` opens its route in the current column.
+// Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
+#if !os(watchOS)
 import SwiftUI
 
 /// One destination of the chrome: a route and its params, as the core opens it.
@@ -298,3 +300,4 @@ struct MenuRows: View {
         }
     }
 }
+#endif

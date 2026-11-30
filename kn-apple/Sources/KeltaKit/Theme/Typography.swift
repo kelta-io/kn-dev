@@ -1,7 +1,7 @@
 // The type scale with Dynamic Type (kn-dev spec p8/02 R33): each step grows with its text style.
 // A theme's point size is the style's size at the default content size (`.large`).
 import SwiftUI
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
 #endif
 
@@ -13,9 +13,10 @@ public enum TextRole: Sendable {
 public enum ThemeTypography {
     /// The point size of a `base`-point step at `dynamicTypeSize`. At `.large` it is `base`
     /// exactly; on iOS it scales as the step's text style does (`UIFontMetrics`). macOS has no
-    /// Dynamic Type, so it stays `base` there.
+    /// Dynamic Type, so it stays `base` there; on watchOS the text style passed to
+    /// `Font.custom(_:size:relativeTo:)` scales it.
     public static func scaledSize(_ base: Double, step: TextStep, dynamicTypeSize: DynamicTypeSize) -> CGFloat {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         return UIFontMetrics(forTextStyle: uiStyle(step.textStyle)).scaledValue(for: CGFloat(base), compatibleWith: traits)
         #else
@@ -38,7 +39,7 @@ public enum ThemeTypography {
         }
     }
 
-    #if canImport(UIKit)
+    #if canImport(UIKit) && !os(watchOS)
     static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
         switch style {
         case .largeTitle: .largeTitle

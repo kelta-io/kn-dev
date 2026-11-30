@@ -65,6 +65,18 @@ glob = [
 ]
 jobs = ["protocol", "tooling", "apple"]
 
+# The portability check's other inputs (first match wins, so each keeps its own owner's runs): the
+# native renderers' manifests, which the macOS job also reads, and the required-renderers setting,
+# kn-core's embedded data, which never admits watch (spec p8/02 W1, W5).
+[[path]]
+glob = ["kn-apple/catalog/**"]
+jobs = ["protocol", "tooling", "apple"]
+
+[[path]]
+glob = ["kn-core/metadata/system/platform/setting-definitions.json"]
+rust = ["kn-core"]
+jobs = ["protocol", "tooling"]
+
 # The shared UI core (kn-dev spec p2/46 R7): its crates run their Rust shard through the Cargo
 # graph; any file under kn-ui-core/ also runs the WASM job (the committed build must still match)
 # and the macOS job (the core's native boundary). The render fixtures, the view corpus and the

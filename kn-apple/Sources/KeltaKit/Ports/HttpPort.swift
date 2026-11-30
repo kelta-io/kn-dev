@@ -86,11 +86,24 @@ public struct Origin: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
+/// What loads one request: the port's own `URLSession`, or, in a Debug build's fixture mode on
+/// the watch, the fixture issuer in process (watchOS proxies `URLSession` through the system and
+/// ignores a configuration's `protocolClasses`).
+public protocol HttpLoader: Sendable {
+    func load(_ request: URLRequest) async throws -> (Data, URLResponse)
+}
+
+struct SessionLoader: HttpLoader {
+    let session: URLSession
+    func load(_ request: URLRequest) async throws -> (Data, URLResponse) { try await session.data(for: request) }
+}
+
 /// The apple implementation of the HTTP port for one workspace.
 public final class WorkspaceHttp: HttpPort {
     private let origin: Origin
     private let auth: (any AuthPort)?
     private let session: URLSession
+    private let loader: any HttpLoader
     private let userAgent: String
     private let languages: @Sendable () -> [String]
 
@@ -99,12 +112,14 @@ public final class WorkspaceHttp: HttpPort {
     ///   - auth: the token source; `nil` before sign-in (shell config, R57).
     ///   - app: the app's name and version for `User-Agent` (no device id).
     ///   - configure: a test's hook on the session configuration (a `URLProtocol` stub).
+    ///   - loader: a test's loader in place of the session (the watch's fixture mode).
     public init(
         workspace: WorkspaceURL,
         auth: (any AuthPort)?,
         app: AppIdentity,
         languages: @escaping @Sendable () -> [String] = { Locale.preferredLanguages },
-        configure: (URLSessionConfiguration) -> Void = { _ in }
+        configure: (URLSessionConfiguration) -> Void = { _ in },
+        loader: (any HttpLoader)? = nil
     ) {
         self.origin = workspace.origin
         self.auth = auth
@@ -117,7 +132,9 @@ public final class WorkspaceHttp: HttpPort {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configure(configuration)
-        self.session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration)
+        self.session = session
+        self.loader = loader ?? SessionLoader(session: session)
     }
 
     deinit {
@@ -200,11 +217,11 @@ public final class WorkspaceHttp: HttpPort {
     private func perform(_ urlRequest: URLRequest) async throws(HttpPortError) -> HttpResponse {
         // The deadline is enforced here too, not only by URLSession's idle timeout.
         let deadline = urlRequest.timeoutInterval
-        let session = self.session
+        let loader = self.loader
         let result: Result<(Data, URLResponse), HttpPortError> = await withTaskGroup(of: Result<(Data, URLResponse), HttpPortError>?.self) { group in
             group.addTask {
                 do {
-                    return .success(try await session.data(for: urlRequest))
+                    return .success(try await loader.load(urlRequest))
                 } catch let error as URLError {
                     switch error.code {
                     case .timedOut: return .failure(.timedOut)
@@ -260,6 +277,8 @@ public struct AppIdentity: Sendable, Equatable {
         let system = ProcessInfo.processInfo.operatingSystemVersion
         #if os(macOS)
         let platform = "macOS"
+        #elseif os(watchOS)
+        let platform = "watchOS"
         #else
         let platform = "iOS"
         #endif

@@ -900,8 +900,8 @@ export type ComponentDescriptor = {
   bundle?: "setup" | null;
   /** Who sees the component (kn-dev spec ops/ui-portability R1, C1). `runtime`: an end-user page part, drawn by every renderer in `renderers`. `authoring`: designer or setup code, which runs on web only (and on desktop in the embedded web shell), so `renderers` is exactly `["web"]`; a view of area `app` or `portal`, a route of another area than `setup` and an `app` slot may not name it (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Set exactly when `placements` is not empty (absent or null otherwise); a placed module descriptor may omit it until spec p4/16 removes module components, and reads as `runtime` with `renderers: ["web"]`. */
   surface?: "runtime" | "authoring" | null;
-  /** The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`. Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`). Set exactly when `surface` is. */
-  renderers?: ("web" | "apple" | "android" | "desktop")[] | null;
+  /** The renderers that implement the component (kn-dev spec ops/ui-portability R1, R2): `web` (kn-shell and `@kn/blocks`), `apple` (SwiftUI), `android` (Jetpack Compose), `desktop`, `watch` (the SwiftUI Apple Watch companion, kn-dev spec p8/02 W1). Always holds `web`. Each claim must equal that renderer's manifest (`renderer-manifest.v1`, checked in CI). kn-core refuses, at publish, a runtime key whose `renderers` lacks a renderer of the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`); that setting never holds `watch`, and a view of `formFactor: watch` is checked against `watch` instead (p8/02 W3). Set exactly when `surface` is. */
+  renderers?: ("web" | "apple" | "android" | "desktop" | "watch")[] | null;
   /** (kn-dev spec p2/43 R31) The state initializer of a placed node: a closed enum of pure functions every renderer implements from shared vectors. At admission, before any source starts, the view runtime runs it over the node's literal props and the clock and writes the state entries the props name, validated against their schemas, in one commit. `date-range` resolves `defaultPreset` (`kn-protocol/ui/date-range-presets.json`) with `now`, the view's zone and `calendar.week-start`, and writes `fromState`, `toState` and, when named, `previousFromState`, `previousToState` and `presetState`. Two nodes that initialize the same entry are `VIEW_STATE_ASSIGNMENT` at save. Absent or null: none. A change is a minor version. */
   stateInit?: "date-range" | null;
   /** The system permission an author must hold now to place the component or record action (kn-dev spec p2/41 R16, author limits): on a create, `PATCH`, revert or apply of `ui-views`, `ui-routes` or `ui-slot-assignments` that adds or changes a view node, a view `actions` entry, a route `target` or a slot `target` naming this key, core refuses a caller without it (`403 VIEW_AUTHOR_NOT_PERMITTED`, pointer at the node or target). It grants the viewer nothing. Absent or null: no extra permission. A prop marked `x-kn-writes` adds the named collection's or config type's `writePermission` to the check. */
@@ -4171,6 +4171,18 @@ export type UiManifestModuleRouteEntry = {
   };
 };
 
+/**
+ * One watch view of the manifest's `watchViews` (kn-dev spec p8/02 W3).
+ *
+ * Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/watchViewEntry`.
+ */
+export type UiManifestWatchViewEntry = {
+  /** The `ui-views` name; the watch renders it with `GET /{slug}/api/ui-views/{name}/render`. */
+  name: string;
+  /** The view's `displayName` (its name when that is empty). */
+  title: string;
+};
+
 /** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/links`. */
 export type UiManifestLinks = {
   self: string;
@@ -4199,6 +4211,8 @@ export type UiManifestManifest = {
     managedByGit?: "off" | "warn" | "block";
     /** (kn-dev spec p4/12 C34) The module routes this caller may call: each `required` route of the tenant's `active` installs whose `permission` the caller holds, ordered by `module`, then `key`. No `public` route and no route of a disabled, pending or failed install. Computed from the routes core serves (kn-dev spec p4/06 C8) and the caller's permissions, cached with the manifest. `kn.module-route-button` finds its route here and hides itself when it is absent. Core always sends the member; a reader takes a document without it as `[]`. */
     moduleRoutes?: UiManifestModuleRouteEntry[];
+    /** (kn-dev spec p8/02 W3) The watch views this caller may open, for the Apple Watch companion's home: each published, active `ui-views` row of area `app` and `formFactor` `watch` that the render would admit for the caller (`requiredPermission`, the caller's type), ordered by `name`. Core always sends the member; a reader takes a document without it (safe mode) as `[]`. */
+    watchViews?: UiManifestWatchViewEntry[];
     /** True when the caller may enter safe mode in this tenant: current `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant here (kn-dev spec p2/41 → Recovery, Q3). The shell shows the "Open safe mode" link on not-found, `view-error` and the fallback frame only when it is true. Presentation only: the `/api/ui/safe/**` routes decide eligibility again. */
     safeModeAvailable: boolean;
     [key: string]: unknown;

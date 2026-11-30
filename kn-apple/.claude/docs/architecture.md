@@ -34,9 +34,9 @@ its node and draws it. It never reads view metadata.
 | p8/02 PR 2b (built) | `KeltaKitTesting/FixtureWorkspace` and `FixtureRealtime` (the fixture workspace, Debug only), `WorkspaceManifest.coreTarget` (a route row as the core's `open` target), R62's first five smoke flows (`UITests/SmokeTests.swift`), `TreePerformanceTests` (R43, `TreeSignpost`) |
 | later | R62's other flows, R47's core cache and `OfflineTests`; the shell route pages, `kn.documents`, `kn.file-input` and `core.approvals.*` once the core models them |
 | p8/03 PR 2 (built) | `Auth/`: `WorkspaceAuth` (the `AuthPort`: keychain record, DPoP-bound single-flight refresh, sign-out with revocation), `SignIn` through `WebAuthenticationSession`, `KeltaKitTesting` (`FixtureIssuer`, the doubles), `shell.sign-out` and `shell.switch-workspace` (R17, R57) |
-| p8/03 PR 3 | the watch hand-over through the device grant, with p8/02 PR 4 |
+| p8/03 PR 3 (built) | the watch hand-over through the device grant, with p8/02 PR 4: `DeviceSignIn`, `WatchHandOver`, `WatchSignIn`, the phone's approval sheet (R45–R47) |
 | p8/02 PR 3 (built) | push: kn-notify's APNs channel and device registry; here `Push/PushRegistration` (R54), `Wire/PushPayload` and `App/PushDelegate` (R53), the Notification Service Extension per platform (`NotificationService/`, R2), the entitlements from `$(KN_*)` (R55), `scripts/archive.sh` and `apple-release.yml` (R58), `Workspace/Compatibility` and "Update required" (R59) |
-| p8/02 PR 4 | the watch target and `renderer-watch.json` (W1–W6) |
+| p8/02 PR 4 (built) | the watch target `KeltaWatch` and `renderer-watch.json` (W1–W5; `WatchRegistry`, `WatchApp/`, the watch slices of `build-core.sh`); W6's notification actions and the watch's approvals and notifications lists wait for the core's approvals model and PR 3's push |
 
 ## The accessibility snapshot
 
@@ -109,3 +109,27 @@ The chrome holds routes by name (`ChromeRoute`: a menu link, the home route, a c
 params}` (the row's `params` as props; their `$route` bindings resolve in the core), a `view`
 row `{view, params}`, a `redirect` its target's. p2/46 R37 also names a `{route, params}`
 target, which kn-ui-core does not read yet; when it does, the chrome can hand it the name.
+
+## The watch (spec p8/02 §2.W, p8/03 §2.H)
+
+The watch app `KeltaWatch` links the same KeltaKit and `KnUiCore.xcframework` (its watchOS slices:
+`arm64` and `arm64_32` for devices, `arm64` for the simulator). It is a smaller host, not a second
+renderer of the phone's: `ComponentRegistry.views` is `WatchViews.table` on watchOS, the phone-only
+views are compiled out, and every `WorkspaceSession` it opens passes `renderer: "watch"` to the
+core, so the core marks every key the watch does not claim as unsupported.
+
+- **Home.** The manifest's `watchViews` (each `ui-views` row of `formFactor: watch` the caller may
+  read), each opened as a core view session. kn-core checks such a view against `watch` alone at
+  publish (W3); `ui.portability.required-renderers` never holds `watch` (W1).
+- **Sign-in.** The phone publishes its signed-in workspaces over Watch Connectivity (application
+  context: workspace, issuer, display name). The watch discovers the workspace itself, refuses a
+  listed issuer it did not discover (R43), makes its own key and runs the device grant
+  (`DeviceSignIn`). It shows the user code and sends it to the phone, whose sheet (no code
+  field) approves it with `POST I/device-approvals` behind device owner authentication. The watch
+  polls the token endpoint and keeps its own record: no token or code the issuer mints ever crosses
+  the link (`WatchAuthTests`).
+- **Sessions.** The watch's grant is its own: signing out on the phone does not end it, and the
+  watch signs out with its own revocation (R47).
+- **Fixture mode.** watchOS proxies `URLSession` and ignores `protocolClasses`, so
+  `WatchDebugFixture` passes `FixtureLoader` (an `HttpLoader`) to the HTTP port and the issuer's
+  transport instead.

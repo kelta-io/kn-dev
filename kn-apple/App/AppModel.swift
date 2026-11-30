@@ -26,6 +26,10 @@ struct AuthEnvironment {
     /// Whether the push explanation follows the first sign-in (R54); the fixture mode turns it
     /// off unless a test asks for it, so other flows see the signed-in screen.
     var asksForPush = true
+    /// The paired watch's link (p8/03 R45); `nil` without Watch Connectivity.
+    var watchLink: (any WatchLink)?
+    /// Device owner authentication before a watch's approval (R46).
+    var owner: any OwnerAuthentication = AlwaysRefusingOwner()
 }
 
 @MainActor
@@ -70,6 +74,10 @@ final class AppModel: PushSink {
     @ObservationIgnored private var contexts: [WorkspaceURL: SignInContext] = [:]
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var hasPath = true
+    /// The paired watch's side of its sign-in (p8/03 R45, R46): `AppModel+Watch.swift`.
+    let watch: PhoneWatchBridge
+    /// The workspaces signed in on this phone, as the watch lists them.
+    @ObservationIgnored var signedInContexts: [WorkspaceURL: SignInContext] = [:]
 
     // MARK: Push (p8/02 R53, R54)
 
@@ -89,17 +97,23 @@ final class AppModel: PushSink {
         self.themeMode = device.themeMode
         sessions = AuthSessions(store: auth.store, transport: auth.transport)
         pushes = PushBuild.of().map { PushRegistrations(device: device, build: $0) }
+        watch = PhoneWatchBridge(link: auth.watchLink)
         // R33: before any keychain item is read.
         AuthSessions.firstLaunch(store: auth.store, device: device)
     }
 
     var lastWorkspace: String { device.lastWorkspace?.description ?? "" }
 
+    /// The issuer transport and the owner check, for the watch's approval (`AppModel+Watch.swift`).
+    var authTransport: any IssuerTransport { auth.transport }
+    var authOwner: any OwnerAuthentication { auth.owner }
+
     // MARK: Start (R38)
 
     /// The first screen: the last workspace when it has a record, even with no network.
     func start() async {
         watchNetwork()
+        watch.start()
         await sessions.sendPendingRevocations()
         // The token may change between launches: ask for it again once the user allowed it.
         if device.pushAsked { await PushInbox.registerIfAllowed() }
@@ -171,6 +185,7 @@ final class AppModel: PushSink {
             switch await session.restore() {
             case .signedIn:
                 phase = .signedIn(workspace)
+                watchSignedIn(context)
             case .issuerMoved:
                 problem = .signIn("shell.native.signIn.issuerMoved")
                 phase = .signIn(workspace)
@@ -194,6 +209,7 @@ final class AppModel: PushSink {
             switch await session.restore() {
             case .signedIn:
                 await session.setOnline(hasPath)
+                watchSignedIn(context)
             case .issuerMoved:
                 problem = .signIn("shell.native.signIn.issuerMoved")
                 phase = .signIn(workspace)
@@ -227,7 +243,7 @@ final class AppModel: PushSink {
         }
     }
 
-    private func session(for context: SignInContext) async -> WorkspaceAuth {
+    func session(for context: SignInContext) async -> WorkspaceAuth {
         let environment = auth
         let online = hasPath
         let workspace = context.workspace
@@ -248,6 +264,7 @@ final class AppModel: PushSink {
 
     /// A session ended (R33, R37, R43): every window of the workspace shows sign-in.
     private func ended(_ workspace: WorkspaceURL, _ end: SessionEnd) {
+        watchSignedOut(workspace)
         switch phase {
         case let .signedIn(current) where current == workspace:
             phase = .signIn(workspace)
@@ -270,6 +287,7 @@ final class AppModel: PushSink {
             try await session(for: context).adopt(signedIn)
             phase = .signedIn(workspace)
             if auth.asksForPush, !device.pushAsked { showsPushExplanation = true }
+            watchSignedIn(context)
         } catch {
             if let key = error.messageKey { problem = .signIn(key) }
             phase = .signIn(workspace)
@@ -295,6 +313,7 @@ final class AppModel: PushSink {
             }
             auth.store.deleteRecord(for: workspace.description)
         }
+        watchSignedOut(workspace)
         problem = nil
         phase = .signIn(workspace)
     }

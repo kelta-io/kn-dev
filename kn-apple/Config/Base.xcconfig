@@ -21,14 +21,16 @@ KN_APP_STORE_ID =
 KN_ENTITLEMENTS_IOS =
 KN_ENTITLEMENTS_MACOS = Config/Kelta.entitlements
 
-// R3: iOS, iPadOS and macOS 26, Swift 6 with strict concurrency.
+// R3: iOS, iPadOS and macOS 26 (and the watch, watchOS 26: W4), Swift 6 with strict concurrency.
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 MACOSX_DEPLOYMENT_TARGET = 26.0
+WATCHOS_DEPLOYMENT_TARGET = 26.0
 SWIFT_VERSION = 6.0
 SWIFT_STRICT_CONCURRENCY = complete
 SWIFT_APPROACHABLE_CONCURRENCY = NO
 
-// One multiplatform target: iPhone, iPad and native macOS, no Mac Catalyst (R2).
+// One multiplatform target: iPhone, iPad and native macOS, no Mac Catalyst (R2). The watch
+// target `KeltaWatch` sets its own SDK, platforms and family (W4).
 SDKROOT = auto
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator macosx
 SUPPORTS_MACCATALYST = NO

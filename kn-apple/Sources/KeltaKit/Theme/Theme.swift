@@ -266,6 +266,9 @@ public struct ThemeColor: ShapeStyle {
     private static func platform(background: Bool) -> Color {
         #if os(macOS)
         Color(nsColor: background ? .windowBackgroundColor : .controlBackgroundColor)
+        #elseif os(watchOS)
+        // The watch's own surfaces: a black screen and its grouped-cell grey.
+        background ? Color.black : Color(white: 0.11)
         #else
         Color(uiColor: background ? .systemBackground : .secondarySystemBackground)
         #endif

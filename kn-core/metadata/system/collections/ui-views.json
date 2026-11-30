@@ -87,6 +87,17 @@
       "description": "Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10)."
     },
     {
+      "name": "formFactor",
+      "type": "STRING",
+      "required": true,
+      "default": "standard",
+      "enum": [
+        "standard",
+        "watch"
+      ],
+      "description": "The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews."
+    },
+    {
       "name": "definition",
       "type": "JSON",
       "required": true,

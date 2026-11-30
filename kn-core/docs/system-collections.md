@@ -268,7 +268,7 @@ Immutable: `key`.
 | `slots` | `JSON` | `slots` | required | Where the component renders other components; ordered by `name`. |
 | `bundle` | `STRING` | `bundle` | one of setup | `setup` when the component's code is the setup bundle's, the web loading hint: such an entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent: the shell's own. |
 | `surface` | `STRING` | `surface` | one of runtime, authoring | `runtime` or `authoring` (kn-dev spec ops/ui-portability R1): who sees a placed component. An `authoring` key may not be named by an app or portal view, a route outside setup or an app slot (`VIEW_SETUP_CODE`, `routeSetupCode`, `slotSetupCode`). Absent on a code-only entry. |
-| `renderers` | `JSON` | `renderers` |  | The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry. |
+| `renderers` | `JSON` | `renderers` |  | The renderers that draw the component (kn-dev spec ops/ui-portability R1, R2): a unique list of `web`, `apple`, `android`, `desktop`, `watch` that holds `web`. A write naming a runtime key that lacks a renderer of `ui.portability.required-renderers` is refused. Absent on a code-only entry. |
 | `stateInit` | `STRING` | `state_init` | one of date-range | The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none. |
 | `authorPermission` | `STRING` | `author_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring. |
 | `testIds` | `JSON` | `test_ids` | required | testIds |
@@ -581,6 +581,7 @@ Immutable: `name`.
 | `published` | `BOOLEAN` | `published` | required, default `false` | False keeps it a draft: only validation runs, and render answers 404. |
 | `requiredPermission` | `STRING` | `required_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted. |
 | `area` | `STRING` | `area` | required, default `"app"`, one of app, setup, portal | Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10). |
+| `formFactor` | `STRING` | `form_factor` | required, default `"standard"`, one of standard, watch | The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews. |
 | `definition` | `JSON` | `definition` | required | The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer. |
 
 ## `ui-menus`
