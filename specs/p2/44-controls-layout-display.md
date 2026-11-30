@@ -323,3 +323,16 @@ Design calls made while building, each recorded here so the next reader need not
   add to the first slot with room that takes the key, and a drop or move to a slot that refuses
   the key toasts `core.builder.slotRefuses` and changes nothing.
 
+- **`stageFilter`'s shape** (R26) is `{field: {operator: operand}}`, the example above: the
+  descriptor's schema takes that, with each operand bindable. The first build reused the list
+  views' `{field, op, value}` condition there, which refused R26's own example; the black-box run
+  found it.
+- **Edit rights reach the core from the shell** (R29). The core decides `editable` from
+  `manifest.principal.permissions`, as its fixtures always fed it; the served manifest has no
+  principal, so kn-shell's `coreManifest` adds the caller's `principal-permissions` beside the
+  client settings. Before, every collection read as editable in the web host.
+- **The black-box run** (2026-11-30): `controls-layout.spec.ts` on a local all-in-one stack of
+  this branch's images through `scripts/gate.sh` with `KN_GATE_LOCAL_IMAGES=1` (evidence, not a
+  gate pass). A lookup value in the fixture is a relationship (spec p2/40), so `createRecord`
+  takes `relationships`. The first full run passed 9 of 11; the two stage-path failures are the
+  two fixes above, and the read-only case passed on its own after the first.

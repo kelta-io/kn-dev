@@ -2328,21 +2328,9 @@
         },
         "stageFilter": {
           "additionalProperties": {
-            "additionalProperties": false,
-            "properties": {
-              "field": {
-                "type": "string"
-              },
-              "op": {
-                "type": "string"
-              },
-              "value": {}
+            "additionalProperties": {
+              "x-kn-bindable": true
             },
-            "required": [
-              "field",
-              "op",
-              "value"
-            ],
             "type": "object"
           },
           "type": "object"

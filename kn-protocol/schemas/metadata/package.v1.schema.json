@@ -14182,28 +14182,13 @@
               },
               "stageFilter": {
                 "additionalProperties": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "field": {
-                      "description": "A field name.",
-                      "type": "string"
-                    },
-                    "op": {
-                      "description": "A query operator the field's type accepts.",
-                      "type": "string"
-                    },
-                    "value": {
-                      "description": "A scalar, or a list of strings for a list operator."
-                    }
+                  "additionalProperties": {
+                    "description": "The operand: a scalar, a list of strings for a list operator, or a binding.",
+                    "x-kn-bindable": true
                   },
-                  "required": [
-                    "field",
-                    "op",
-                    "value"
-                  ],
                   "type": "object"
                 },
-                "description": "A lookup's stage rows: the list grammar's fixed filters, by field.",
+                "description": "A lookup's stage rows: the list grammar's fixed filters by field, then operator, such as `{process: {eq: …}}`.",
                 "title": "Stage filter",
                 "type": "object",
                 "x-kn-order": 2

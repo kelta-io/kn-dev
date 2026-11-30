@@ -1,5 +1,4 @@
 import type { ComponentDescriptor } from '@kn/sdk';
-import { CONDITION } from './list-shared.ts';
 
 const FIELD_NAME = { type: 'string', pattern: '^[a-z][A-Za-z0-9]*$', maxLength: 64 } as const;
 
@@ -36,8 +35,15 @@ export const stagePathDescriptor: ComponentDescriptor = {
       stageFilter: {
         type: 'object',
         title: 'Stage filter',
-        description: "A lookup's stage rows: the list grammar's fixed filters, by field.",
-        additionalProperties: CONDITION,
+        description:
+          "A lookup's stage rows: the list grammar's fixed filters by field, then operator, such as `{process: {eq: …}}`.",
+        additionalProperties: {
+          type: 'object',
+          additionalProperties: {
+            description: 'The operand: a scalar, a list of strings for a list operator, or a binding.',
+            'x-kn-bindable': true,
+          },
+        },
         'x-kn-order': 2,
       },
       terminal: {

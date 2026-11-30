@@ -240,7 +240,9 @@ two intersect.
   view reads beside its watch and is re-read every `ui.manifest.recheck-seconds` (default 60,
   ceiling 300) with its tree in place; it keeps the tree through `view.unavailable`, `refresh` and
   `resync` (kn-dev spec p2/41 R28). The provider gives the core the effective `client` settings as
-  the manifest's `settings` (`coreManifest`): the served manifest has none. A root `view-error`
+  the manifest's `settings` and the caller's `principal-permissions` as `principal.permissions`
+  (`coreManifest`, kn-dev spec p2/44 R29: what a block may offer, such as an edit or a stage
+  move): the served manifest has neither. A root `view-error`
   offers Retry, which opens the view again. The page only forwards frames
   (`src/realtime/coreBridge.ts`) and draws the tree. A `404` (`VIEW_NOT_FOUND`) shows not-found;
   any other root error (`VIEW_UNAVAILABLE`: a refused render, no ack in time) shows `view-error`.

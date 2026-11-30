@@ -152,8 +152,9 @@ export async function dropCollection(request: APIRequestContext, collection: Own
   if (collection.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(call, settle, collection.recordAccessGrant);
   await dropRow(request, `/api/collections/${collection.id}?confirmDestructive=true`);
 }
-export function createRecord(request: APIRequestContext, collection: string, attributes: Json): Promise<string> {
-  return createRow(request, `/api/${collection}`, collection, attributes);
+/** A record; a lookup's value is a relationship (`{field: {data: {type, id}}}`), never an attribute. */
+export function createRecord(request: APIRequestContext, collection: string, attributes: Json, relationships?: Json): Promise<string> {
+  return createRow(request, `/api/${collection}`, collection, attributes, relationships);
 }
 
 /** Every same-origin request path the page makes, for a "never loads" assertion. */

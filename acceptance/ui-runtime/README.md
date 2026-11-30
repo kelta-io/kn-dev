@@ -48,14 +48,14 @@ static package view targets and major upgraders additionally require the precise
 integration obligations listed in spec§6. Those missing executable fixtures prevent a Built
 claim; the initial cases do not stand in for them.
 
-## Draft P2/44 cases
+## P2/44 cases
 
-`tests/controls-layout.spec.ts` holds the draft browser cases of [layout and display
-controls](../../specs/p2/44-controls-layout-display.md) (draft, 2026-11-27; not built): `kn.tabs`,
+`tests/controls-layout.spec.ts` holds the browser cases of [layout and display
+controls](../../specs/p2/44-controls-layout-display.md) (built 2026-11-30): `kn.tabs`,
 `kn.accordion`, `kn.card`, `kn.alert`, `kn.stage-path`, `kn.timeline` and `kn.progress` on published
-views, each describe `forSlice('p2/44')`. They were written with the spec and have not run. They read
-the environment above, the member's sign-in included, and make their own collections and views,
-deleted after the describe.
+views, each describe `forSlice('p2/44')`. They ran on a local all-in-one stack of the slice's images
+(2026-11-30; evidence, not a gate pass): the slice's spec, §9, has the result. They read the environment above, the member's
+sign-in included, and make their own collections and views, deleted after the describe.
 ## Draft P2/45 cases
 
 `tests/controls-input.spec.ts` holds the draft browser cases of [input and composite
