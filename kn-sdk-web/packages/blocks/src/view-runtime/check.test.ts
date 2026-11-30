@@ -102,13 +102,19 @@ describe('portability (kn-dev spec ops/ui-portability R6, R8, R9, R12)', () => {
 
   it('renderer missing mirrors the server', () => {
     const required = { area: 'app' as const, requiredRenderers: ['web', 'apple'] };
-    // `kn.stat` is web only; `kn.section` is drawn by apple too (kn-dev spec p8/02 R16).
-    expect(portabilityProblems(view('kn.stat'), contractOf, required)).toEqual([
+    // Every `@kn/blocks` key is drawn by apple too (kn-dev spec p8/02 R16), so a web-only
+    // contract is `kn.stat`'s with `apple` taken away.
+    const webOnly = (key: string) => {
+      const entry = registry.get(key);
+      return entry === undefined || key !== 'kn.stat' ? entry : { ...entry, renderers: ['web'] as const };
+    };
+    expect(portabilityProblems(view('kn.stat'), webOnly, required)).toEqual([
       { code: 'VIEW_RENDERER_MISSING', pointer: '/nodes/0' },
     ]);
     expect(portabilityProblems(view('kn.section'), contractOf, required)).toEqual([]);
-    expect(portabilityProblems(view('kn.stat'), contractOf, { ...required, requiredRenderers: ['web'] })).toEqual([]);
-    expect(portabilityProblems(view('kn.stat'), contractOf, { ...required, area: 'setup' })).toEqual([]);
+    expect(portabilityProblems(view('kn.stat'), contractOf, required)).toEqual([]);
+    expect(portabilityProblems(view('kn.stat'), webOnly, { ...required, requiredRenderers: ['web'] })).toEqual([]);
+    expect(portabilityProblems(view('kn.stat'), webOnly, { ...required, area: 'setup' })).toEqual([]);
   });
 
   it('an authoring contract is setup code, and only that, outside setup', () => {

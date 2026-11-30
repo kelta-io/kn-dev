@@ -143,6 +143,27 @@ public final class CoreRuntime {
         }
     }
 
+    /// A link the user followed in a node (a model's `{route, params}`, R27): the same as the
+    /// core's `navigate`.
+    /// A web path of this workspace (`/{slug}/…`) as a route (R50): the manifest's route table
+    /// through the core, the same matching as kn-shell's router. `nil` when no route matches.
+    public func match(path: String) -> RouteRef? {
+        guard let text = try? core.matchRoute(path: path), let value = try? JSONValue.parse(text),
+              let route = value["route"]?.string
+        else { return nil }
+        let params = (value["params"]?.object ?? [:]).compactMapValues(\.string)
+        return RouteRef(route: route, params: params)
+    }
+
+    public func follow(_ link: JSONValue) {
+        perform(["kind": "navigate", "route": link["route"] ?? .null, "params": link["params"] ?? [:]])
+    }
+
+    /// An `href` the user followed (a phone, an email, a web URL), after R28's checks.
+    public func openHref(_ href: String) {
+        perform(["kind": "openExternal", "url": .string(href)])
+    }
+
     private func perform(_ effect: JSONValue) {
         guard let effects else { return }
         switch effect["kind"]?.string {

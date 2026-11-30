@@ -1,23 +1,53 @@
 {
   "components": {
     "record-action": [],
-    "route": [],
-    "slot": [],
+    "route": [
+      "kn.record-detail",
+      "kn.record-form",
+      "kn.record-list"
+    ],
+    "slot": [
+      "kn.action-button",
+      "kn.module-route-button"
+    ],
     "view": [
+      "kn.action-button",
       "kn.button",
+      "kn.chart",
+      "kn.choice-input",
+      "kn.data-table",
+      "kn.date-range-input",
       "kn.empty-state",
+      "kn.favorite-toggle",
       "kn.grid",
+      "kn.html-document",
+      "kn.interval-tree",
+      "kn.menu-tree",
+      "kn.module-route-button",
       "kn.page",
       "kn.page-header",
       "kn.property-list",
+      "kn.record-control",
+      "kn.record-detail",
+      "kn.record-field",
+      "kn.record-form",
+      "kn.record-header",
+      "kn.record-input",
+      "kn.record-list",
+      "kn.record-section",
+      "kn.related-list",
       "kn.section",
       "kn.stack",
+      "kn.stat",
       "kn.table",
       "kn.table-body",
       "kn.table-cell",
       "kn.table-head",
       "kn.table-header-cell",
-      "kn.table-row"
+      "kn.table-row",
+      "kn.text-input",
+      "kn.tree",
+      "kn.upload-button"
     ]
   },
   "menuActions": [

@@ -10,10 +10,10 @@ export const treeDescriptor: ComponentDescriptor = {
     "A tree a ui-hierarchies row defines. It reads the root level, then each node's children when it is expanded, a page at a time, with child counts; it draws only the rows in view. Search runs on the server and shows each match with its path. Selecting a node writes its id, level and collection to view state entries.",
   category: 'data',
   icon: 'layers',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'Tree',

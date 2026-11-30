@@ -69,6 +69,11 @@ public struct WorkspaceChrome<UserMenu: View>: View {
     @State private var selection: ChromeRoute?
     @State private var paths: [String: [ChromeRoute]] = [:]
     @State private var tab: String = "$home"
+    /// The routes Back left, per column, for Forward (R39).
+    @State private var ahead: [String: [ChromeRoute]] = [:]
+    @State private var detail: [ChromeRoute] = []
+    /// Refresh (⌘R) reopens the screen's session, so its sources are read again.
+    @State private var refreshes = 0
 
     public init(session: WorkspaceSession, homeTitle: String, moreTitle: String, @ViewBuilder userMenu: () -> UserMenu) {
         self.session = session
@@ -90,13 +95,19 @@ public struct WorkspaceChrome<UserMenu: View>: View {
             }
         }
         .onContainerSizeClassChange { size = $0 }
+        .focusedSceneValue(\.chromeCommands, commands)
         .onChange(of: session.navigation?.route) { _, route in
             guard let route else { return }
             let next = ChromeRoute(route: route.route, params: route.params, title: "")
             if size == .compact {
                 paths[tab, default: []].append(next)
-            } else {
+                ahead[tab] = []
+            } else if session.navigation?.replace == true {
                 selection = next
+                detail = []
+            } else {
+                detail.append(next)
+                ahead["$detail"] = []
             }
             session.navigation = nil
         }
@@ -121,7 +132,7 @@ public struct WorkspaceChrome<UserMenu: View>: View {
 
     private func screen(_ route: ChromeRoute, _ runtime: CoreRuntime) -> some View {
         CoreScreen(runtime: runtime, target: route.target, copy: copy)
-            .id(route.id)
+            .id("\(route.id)#\(refreshes)")
             .navigationTitle(route.title)
     }
 
@@ -182,15 +193,70 @@ public struct WorkspaceChrome<UserMenu: View>: View {
             }
             .navigationTitle(session.workspace.slug)
         } detail: {
-            NavigationStack {
-                if let route = selection ?? home {
-                    screen(route, runtime)
-                } else {
-                    ContentUnavailableView(session.workspace.slug, systemImage: "square.grid.2x2")
+            NavigationStack(path: $detail) {
+                Group {
+                    if let route = selection ?? home {
+                        screen(route, runtime)
+                    } else {
+                        ContentUnavailableView(session.workspace.slug, systemImage: "square.grid.2x2")
+                    }
                 }
+                .navigationDestination(for: ChromeRoute.self) { screen($0, runtime) }
             }
             .toolbar { ToolbarItem(placement: .automatic) { userMenu } }
         }
+    }
+
+    // MARK: Commands (R39)
+
+    private var commands: ChromeCommands {
+        let compact = size == .compact
+        let column = compact ? tab : "$detail"
+        let path = compact ? paths[tab] ?? [] : detail
+        let menus = session.manifest?.appMenus ?? []
+        return ChromeCommands(
+            refresh: { refreshes += 1 },
+            home: {
+                if compact {
+                    tab = "$home"
+                    paths["$home"] = []
+                } else {
+                    selection = nil
+                    detail = []
+                }
+            },
+            back: path.isEmpty ? nil : {
+                if compact {
+                    if let last = paths[tab]?.popLast() { ahead[column, default: []].append(last) }
+                } else if let last = detail.popLast() {
+                    ahead[column, default: []].append(last)
+                }
+            },
+            forward: (ahead[column] ?? []).isEmpty ? nil : {
+                guard let next = ahead[column]?.popLast() else { return }
+                if compact { paths[tab, default: []].append(next) } else { detail.append(next) }
+            },
+            menus: menus.map(\.displayName),
+            openMenu: { index in
+                guard index < menus.count else { return }
+                let menu = menus[index]
+                if compact {
+                    let (tabs, _) = ChromeTabs.of(session.manifest!, homeTitle: homeTitle)
+                    tab = tabs.contains { $0.id == menu.name } ? menu.name : "$more"
+                } else if let first = Self.firstLink(menu.items) {
+                    selection = first
+                    detail = []
+                }
+            }
+        )
+    }
+
+    static func firstLink(_ entries: [MenuEntry]) -> ChromeRoute? {
+        for entry in entries {
+            if let route = ChromeRoute(entry) { return route }
+            if case .group(_, _, _, let children) = entry, let route = firstLink(children) { return route }
+        }
+        return nil
     }
 
     private func symbol(_ icon: String?) -> String {

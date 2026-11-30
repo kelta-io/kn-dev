@@ -22,6 +22,7 @@ public struct CoreScreen: View {
     @State private var view: OpenView?
     @State private var failed = false
     @State private var size: ContainerSizeClass = .compact
+    @Environment(\.openRouteWindow) private var openRouteWindow
 
     public init(runtime: CoreRuntime, target: JSONValue, copy: RendererCopy) {
         self.runtime = runtime
@@ -32,7 +33,9 @@ public struct CoreScreen: View {
     public var body: some View {
         Group {
             if let view {
-                RootContent(session: RenderSession(store: view.store, copy: copy) { node, name, payload in
+                RootContent(session: RenderSession(
+                    store: view.store, copy: copy, follow: runtime.follow, openHref: runtime.openHref, openWindow: openRouteWindow
+                ) { node, name, payload in
                     try? view.dispatch(node: node, name: name, payload: payload)
                 })
             } else if failed {

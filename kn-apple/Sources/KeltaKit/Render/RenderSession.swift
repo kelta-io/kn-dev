@@ -16,6 +16,27 @@ public struct RendererCopy: Sendable {
         if let text = server[key]?.string { return text }
         return Bundle.module.localizedString(forKey: key, value: key, table: "Renderer")
     }
+
+    /// A message with its `{name}` arguments put in (the web's plain placeholders).
+    public func format(_ key: String, _ arguments: [String: String]) -> String {
+        arguments.reduce(text(key)) { out, argument in out.replacingOccurrences(of: "{\(argument.key)}", with: argument.value) }
+    }
+
+    /// A plural message (`{one, other, …}` on the web) with `{count}` and its other arguments put
+    /// in: the server's form for the locale's category, else `<key>.<category>` here, else
+    /// `<key>.other`.
+    public func plural(_ key: String, count: String, _ arguments: [String: String] = [:], locale: AppleLocale = AppleLocale()) -> String {
+        let category = locale.plural(n: count)
+        let all = arguments.merging(["count": count]) { mine, _ in mine }
+        let chosen: String
+        if let forms = server[key]?.object {
+            chosen = forms[category]?.string ?? forms["other"]?.string ?? key
+        } else {
+            let own = Bundle.module.localizedString(forKey: "\(key).\(category)", value: "", table: "Renderer")
+            chosen = own.isEmpty ? Bundle.module.localizedString(forKey: "\(key).other", value: key, table: "Renderer") : own
+        }
+        return all.reduce(chosen) { out, argument in out.replacingOccurrences(of: "{\(argument.key)}", with: argument.value) }
+    }
 }
 
 /// One open view, as its node views see it.
@@ -24,10 +45,25 @@ public struct RenderSession {
     public let store: TreeStore
     public let copy: RendererCopy
     let send: @MainActor (_ node: String, _ name: String, _ payload: JSONValue?) -> Void
+    /// Follows a model's link (`{route, params}`) and opens an `href`: the host's navigation.
+    let follow: @MainActor (JSONValue) -> Void
+    let openHref: @MainActor (String) -> Void
+    /// Opens a model's link in a new window (R41), where the device has windows.
+    let openWindow: (@MainActor (JSONValue) -> Void)?
 
-    public init(store: TreeStore, copy: RendererCopy = RendererCopy(), send: @escaping @MainActor (String, String, JSONValue?) -> Void) {
+    public init(
+        store: TreeStore,
+        copy: RendererCopy = RendererCopy(),
+        follow: @escaping @MainActor (JSONValue) -> Void = { _ in },
+        openHref: @escaping @MainActor (String) -> Void = { _ in },
+        openWindow: (@MainActor (JSONValue) -> Void)? = nil,
+        send: @escaping @MainActor (String, String, JSONValue?) -> Void
+    ) {
         self.store = store
         self.copy = copy
+        self.follow = follow
+        self.openHref = openHref
+        self.openWindow = openWindow
         self.send = send
     }
 

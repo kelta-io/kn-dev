@@ -8,10 +8,10 @@ export const uploadButtonDescriptor: ComponentDescriptor = {
     "Uploads one file through a module: the module's route creates the file's row and answers a presigned link, the file goes straight to it, then the complete route is called. Shown only when the user may call both routes.",
   category: 'actions',
   icon: 'upload',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'UploadButton' },
   propsSchema: {
     type: 'object',

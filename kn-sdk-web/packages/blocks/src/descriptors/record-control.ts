@@ -7,10 +7,10 @@ export const recordControlDescriptor: ComponentDescriptor = {
   description: "One field's control in a record form view, with the form's checks and server errors.",
   category: 'data',
   icon: 'pencil',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordControl',

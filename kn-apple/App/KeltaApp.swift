@@ -51,6 +51,12 @@ struct KeltaApp: App {
                 .environment(\.keltaTheme, model.theme)
                 .preferredColorScheme(model.themeMode.colorScheme)
                 .task { await model.start() }
+                // A workspace's web URL opens its route (R50): a universal link, or a URL handed
+                // to the app. Anything not an `https` workspace URL is ignored.
+                .onOpenURL { url in Task { await model.openLink(url) } }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL { Task { await model.openLink(url) } }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.foreground() } }
@@ -59,6 +65,24 @@ struct KeltaApp: App {
             // View → the theme mode (R39), the same choice as `shell.theme-mode`.
             CommandGroup(after: .toolbar) {
                 ThemeModePicker(model: model)
+            }
+            SidebarCommands()
+            ChromeMenuCommands(
+                refresh: String(localized: "shell.native.refresh"),
+                go: String(localized: "shell.native.go"),
+                home: String(localized: "shell.native.home"),
+                back: String(localized: "shell.native.back"),
+                forward: String(localized: "shell.native.forward")
+            )
+        }
+        // A record or a view in its own window (R41), restored at relaunch.
+        WindowGroup(for: RouteWindow.self) { $route in
+            if let route {
+                RouteWindowScreen(route: route)
+                    .environment(model)
+                    .environment(toasts)
+                    .environment(\.keltaTheme, model.theme)
+                    .preferredColorScheme(model.themeMode.colorScheme)
             }
         }
     }

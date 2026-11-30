@@ -11,7 +11,7 @@ final class SnapshotTests: XCTestCase {
     @MainActor
     func testTheWorkspaceScreenSnapshot() throws {
         let app = Flow.launch()
-        XCTAssertTrue(app.textFields["workspace-url"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["workspace-url"].waitForExistence(timeout: Flow.screenTimeout))
         let snapshot = try AccessibilityNode.of(app)
         let field = try XCTUnwrap(snapshot.find("workspace-url"), "\(snapshot)")
         XCTAssertTrue(field.traits.contains(.textField), "\(field)")

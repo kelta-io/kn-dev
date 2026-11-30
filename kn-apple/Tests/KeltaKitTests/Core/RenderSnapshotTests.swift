@@ -43,7 +43,8 @@ import Testing
             out.append(node)
             guard node.status == "ready", node.dialog == nil else { return }
             if node.kind == "component", ComponentRegistry.views[node.key ?? ""] == nil { return }
-            for slot in node.slots.keys.sorted() { node.children(slot).forEach(walk) }
+            // Only what the node's view draws (the shown tab, an open section).
+            ComponentViews.shown(node).forEach(walk)
         }
         store.node("$root")?.children().forEach(walk)
         return out
@@ -65,8 +66,10 @@ import Testing
                         #expect(found?.traits.contains(.button) == true, "\(name): \(node.testId) is not a button\n\(snapshot)")
                         if let label = node.a11y["label"]?.string { #expect(found?.label == label, "\(name): \(node.testId)") }
                     } else if found == nil {
-                        // A container with nothing to read (an empty slot) has no element of its own.
-                        let empty = node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil
+                        // A container with nothing to read (an empty slot) has no element of its
+                        // own, and a node the core hides (`shown: false`) draws nothing.
+                        let empty = (node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil)
+                            || node.model?["shown"]?.bool == false
                         #expect(empty, "\(name): \(node.key ?? "") \(node.testId) is not in the snapshot\n\(snapshot)")
                     }
                 } else {
@@ -114,21 +117,40 @@ import Testing
         #expect(snapshot.find("view-node-b")?.label == "Sibling")
     }
 
-    /// Each claimed key's own fixtures (`render/keys/<key>.json`, and `models/<key>.json` for a key
-    /// with a model) draw that key's node ready, and the snapshot has it.
+    /// How many ready nodes of each key, mounted alone, are in their own snapshot by test id,
+    /// across every render fixture's last tree.
+    static var cached: [String: Int]?
+
+    static func drawnByKey() -> [String: Int] {
+        if let cached { return cached }
+        var counts: [String: Int] = [:]
+        for name in Conformance.renderFixtures() {
+            guard let store = try? lastReadyStore(name) else { continue }
+            let session = RenderSession(store: store) { _, _, _ in }
+            var ids: [String] = []
+            func walk(_ id: String) {
+                guard let node = store.node(id) else { return }
+                if node.kind == "component", node.status == "ready", node.dialog == nil { ids.append(id) }
+                for slot in node.slots.keys.sorted() { node.children(slot).forEach(walk) }
+            }
+            walk("$root")
+            for id in ids {
+                guard let node = store.node(id), let key = node.key, ComponentRegistry.views[key] != nil else { continue }
+                let snapshot = AccessibilitySnapshot.of(NodeView(id: id).environment(\.renderSession, session))
+                if snapshot.find(node.testId) != nil { counts[key, default: 0] += 1 }
+            }
+        }
+        cached = counts
+        return counts
+    }
+
+    /// Each claimed key has its own fixture (`render/keys/<key>.json`), and some fixture draws a
+    /// ready node of it, mounted alone, in the snapshot.
     @Test(arguments: ComponentRegistry.entries.map(\.key))
     func everyClaimedKeyIsDrawnByItsFixture(_ key: String) throws {
-        let names = ["keys/\(key).json", "models/\(key).json"].filter {
-            FileManager.default.fileExists(atPath: Conformance.renderDirectory.appendingPathComponent($0).path)
-        }
-        #expect(names.first == "keys/\(key).json", "\(key) has no render fixture keys/\(key).json")
-        var found = 0
-        for name in names {
-            guard let store = try Self.lastReadyStore(name) else { continue }
-            let snapshot = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: store) { _, _, _ in }))
-            found += Self.drawn(store).filter { $0.key == key && $0.status == "ready" && snapshot.find($0.testId) != nil }.count
-        }
-        #expect(found > 0, "no fixture of \(key) draws it ready in the snapshot")
+        let own = Conformance.renderDirectory.appendingPathComponent("keys/\(key).json")
+        #expect(FileManager.default.fileExists(atPath: own.path), "\(key) has no render fixture keys/\(key).json")
+        #expect((Self.drawnByKey()[key] ?? 0) > 0, "no fixture draws \(key) ready in the snapshot")
     }
 }
 #endif

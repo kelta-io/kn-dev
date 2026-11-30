@@ -308,6 +308,10 @@ pub enum Handler {
     /// `robots.txt`: disallow everything.
     #[serde(rename = "robots")]
     Robots,
+    /// `apple-app-site-association` (kn-dev spec p8/02 R51): the platform's Apple app ids as
+    /// universal links and web credentials; `404` with none.
+    #[serde(rename = "apple-app-site-association")]
+    AppleAppSiteAssociation,
     /// `404 NOT_FOUND`: reserves a segment.
     #[serde(rename = "not-found")]
     NotFound,

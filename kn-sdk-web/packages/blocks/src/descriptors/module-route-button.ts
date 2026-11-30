@@ -8,10 +8,10 @@ export const moduleRouteButtonDescriptor: ComponentDescriptor = {
     'A button that calls a module route and opens the page it answers with, such as a hosted checkout. It shows only when the user may call the route, and it opens only an https page on a host the route declares.',
   category: 'actions',
   icon: 'external-link',
-  version: '1.0.1',
+  version: '1.1.0',
   placements: ['view', 'slot'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'ModuleRouteButton',

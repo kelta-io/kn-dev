@@ -8,10 +8,10 @@ export const htmlDocumentDescriptor: ComponentDescriptor = {
     'Server-sanitized HTML, such as a mail body or an imported page, in a frame that runs no script and makes no request. Remote images stay blocked until the reader loads them. On a native host it is a content-only web view with scripts and network off.',
   category: 'display',
   icon: 'file-text',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'HtmlDocument' },
   propsSchema: {
     type: 'object',

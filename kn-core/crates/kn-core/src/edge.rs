@@ -1070,12 +1070,15 @@ mod tests {
         assert_eq!(socket.permission.as_deref(), Some("API_ACCESS"));
     }
 
-    /// Spec p1/06 C6: the edge's segments, `api` and `robots.txt` included; spec p1/11: the
+    /// Spec p1/06 C6: the edge's segments, `api`, `robots.txt` and `.well-known` (kn-dev spec p8/02
+    /// R51) included; spec p1/11: the
     /// shell's `ui` (`/ui/shell/**`); spec p1/10 Q7: the issuer base path's first segment; kn-dev
     /// spec p5/19 C25: the CLI's `cli` (`/cli/**`).
     #[test]
     fn top_level_segments_are_the_edge_routes() {
-        let routes = BTreeSet::from(["actuator", "api", "cli", "internal", "robots.txt", "ui"].map(str::to_owned));
+        let routes = BTreeSet::from(
+            [".well-known", "actuator", "api", "cli", "internal", "robots.txt", "ui"].map(str::to_owned),
+        );
         assert_eq!(top_level_segments(None), routes);
         let mut with_issuer = routes.clone();
         with_issuer.insert("login-base".to_owned());

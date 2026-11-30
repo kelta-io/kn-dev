@@ -30,7 +30,8 @@ its node and draws it. It never reads view metadata.
 | Slice | Adds here |
 |---|---|
 | p8/02 PR 1b (built) | `KeltaCore` and the `KnUiCore.xcframework` binary target, `scripts/build-core.sh` (R4); `CoreHost`, `CoreRuntime` and `TreeStore` (R9–R12); `AppleLocale` (R11); the first claim set's views and fixtures (R14, R16, R18); the render fixtures through the binding (R60); the chrome from the manifest's menus (R38); realtime (R48); the manifest read (R49); `shell.density` and `shell.api-tokens` (R17) |
-| p8/02 PR 2 | `kn.stat`, records, inputs, trees, charts, rich text, files and html-document (R40–R46), the Mac commands (R39), windows (R41), deep links (R50), offline (R47), the route pages `shell.view` and `shell.app-home` |
+| p8/02 PR 2 (built) | `kn.stat`, records, inputs, lists and views, trees, charts, rich text, the action buttons and html-document (R40–R46; `Render/*Views.swift`, `Views/HtmlDocumentView.swift`), the Mac commands (R39, `ChromeCommands`), route windows (R41, `RouteWindow`), universal links (R50, `CoreRuntime.match`, `WorkspaceSession.open(link:)`), kn-edge's association file (R51) |
+| p8/02 PR 2b | the fixture workspace, the smoke flows (R62) and the performance tests; R47's core cache, `OfflineTests`; the shell route pages, `kn.documents`, `kn.file-input` and `core.approvals.*` once the core models them |
 | p8/03 PR 2 (built) | `Auth/`: `WorkspaceAuth` (the `AuthPort`: keychain record, DPoP-bound single-flight refresh, sign-out with revocation), `SignIn` through `WebAuthenticationSession`, `KeltaKitTesting` (`FixtureIssuer`, the doubles), `shell.sign-out` and `shell.switch-workspace` (R17, R57) |
 | p8/03 PR 3 | the watch hand-over through the device grant, with p8/02 PR 4 |
 | p8/02 PR 3 | push: kn-notify's APNs channel, the device registry, registration and the Notification Service Extension per platform (R52–R54), `apple-release.yml` (R58), `native.apple.min-version` (R59) |

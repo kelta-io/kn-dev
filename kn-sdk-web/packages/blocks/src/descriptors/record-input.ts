@@ -8,10 +8,10 @@ export const recordInputDescriptor: ComponentDescriptor = {
     "A labelled search over a collection, as the signed-in user, that writes the chosen record's id to one view state entry.",
   category: 'data',
   icon: 'search',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordInput',

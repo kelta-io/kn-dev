@@ -18,10 +18,10 @@ export const dataTableDescriptor: ComponentDescriptor = {
     "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
   category: 'data',
   icon: 'table',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'DataTable' },
   propsSchema: {
     type: 'object',

@@ -250,6 +250,10 @@ validation and the same edge parser, without requiring DB/encryption credentials
 commands pass this declaration next to identity's. There is no split_vars/unknown-name copy.
 
 robots.txt reads `edge.robots-txt` on every request (HEAD retains the stored byte length).
+`/.well-known/apple-app-site-association` (handler `apple-app-site-association`, spec p8/02 R51)
+reads `native.apple.app-ids` the same way (the `native.apple.` prefix is in `settings::PREFIXES`):
+`404` while it is empty, else the ids as `applinks` on `/*` and as `webcredentials`, cached for
+an hour.
 Upstream resolution reads `edge.upstream.dns-ttl-seconds` per connection; zero bypasses cached
 answers. The settings client's timeout follows `edge.internal-call.timeout-ms` through a weak
 live platform view. NATS drain receives only the remaining process shutdown budget. Route

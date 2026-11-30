@@ -9,10 +9,10 @@ export const chartDescriptor: ComponentDescriptor = {
     "A bar, line or area chart of one view source's result, by paths: the rows, each row's x value and up to eight measures, or one series per key. It always has a data table, and a chosen bar or point can narrow another block through view state.",
   category: 'data',
   icon: 'chart-column',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'Chart' },
   propsSchema: {
     type: 'object',

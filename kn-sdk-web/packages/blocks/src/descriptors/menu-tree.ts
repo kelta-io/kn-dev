@@ -7,10 +7,10 @@ export const menuTreeDescriptor: ComponentDescriptor = {
   description: "Edits one menu's item tree by keyboard, with a visible error at each item.",
   category: 'data',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'MenuTree',

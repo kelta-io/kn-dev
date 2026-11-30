@@ -8,10 +8,10 @@ export const recordFieldDescriptor: ComponentDescriptor = {
     "One field of the page's record, with its formatter and inline edit. A field the caller may not read renders nothing.",
   category: 'data',
   icon: 'file',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordField',

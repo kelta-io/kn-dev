@@ -147,10 +147,11 @@
                 "handler": {
                   "enum": [
                     "robots",
+                    "apple-app-site-association",
                     "not-found",
                     "module-routes"
                   ],
-                  "description": "An edge-local handler. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
                 }
               }
             }
@@ -362,10 +363,11 @@
                 "handler": {
                   "enum": [
                     "robots",
+                    "apple-app-site-association",
                     "not-found",
                     "module-routes"
                   ],
-                  "description": "An edge-local handler. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
                 }
               }
             }

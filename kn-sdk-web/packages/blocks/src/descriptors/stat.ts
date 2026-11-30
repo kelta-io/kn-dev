@@ -11,10 +11,10 @@ export const statDescriptor: ComponentDescriptor = {
     'A KPI tile: a label, a value and its change against a comparison, as a percent or an amount, with an arrow and text, never colour alone.',
   category: 'data',
   icon: 'gauge',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'Stat' },
   propsSchema: {
     type: 'object',
