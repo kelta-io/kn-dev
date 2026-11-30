@@ -23,6 +23,7 @@
 //! credential its install's consent lists ([`module_read`], `modules.credential`).
 
 pub mod api_operation;
+pub mod apns;
 pub mod capability;
 pub mod config_git;
 pub mod credential_test;

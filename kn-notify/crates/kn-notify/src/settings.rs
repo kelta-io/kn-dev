@@ -13,7 +13,7 @@ pub fn definitions_json() -> &'static str {
 /// Definition provenance installed by Core.
 pub const OWNER: &str = "module:kn-notify";
 /// The layers actually read by the service, HTTP query renderer, relay and config subscription.
-pub const PREFIXES: [&str; 15] = [
+pub const PREFIXES: [&str; 16] = [
     "notify.",
     // A tenant relay is reached through kn-egress's TCP connector (kn-dev spec p5/12 C5, C6).
     "net.egress.",
@@ -32,6 +32,8 @@ pub const PREFIXES: [&str; 15] = [
     PUBLIC_BASE_URL,
     // `tenant.appUrl` in every render (kn-dev spec p6/07 C16).
     UI_BASE_URL,
+    // The platform's Apple apps, `native.apple.app-ids` (kn-dev spec p8/02 R52).
+    "native.",
 ];
 /// The web UI's base URL, the root of `tenant.appUrl` (kn-dev spec p6/07 C16).
 pub const UI_BASE_URL: &str = "platform.ui-base-url";
@@ -260,6 +262,37 @@ impl Values {
         let base: String = self.view.get(PUBLIC_BASE_URL).ok()?;
         let base = base.trim().trim_end_matches('/');
         (!base.is_empty()).then(|| base.to_owned())
+    }
+    /// Push to native apps is on for the tenant (kn-dev spec p8/02 R52; default true).
+    pub fn push_enabled(&self) -> bool {
+        self.view
+            .get::<bool>(crate::push::ENABLED)
+            .ok()
+            .or_else(|| {
+                self.compiled
+                    .definition(crate::push::ENABLED)
+                    .and_then(|definition| definition.default.as_bool())
+            })
+            .unwrap_or(true)
+    }
+    /// The platform's Apple app ids (kn-edge's `native.apple.app-ids`).
+    pub fn apple_app_ids(&self) -> Vec<String> {
+        self.get::<Vec<String>>(crate::push::APPLE_APP_IDS)
+    }
+    /// The APNs base URL of `environment`; `None` when the value is not an `https` URL.
+    pub fn apns_base(&self, environment: crate::push::apns::Environment) -> Option<url::Url> {
+        let key = match environment {
+            crate::push::apns::Environment::Production => "notify.push.apns.production-url",
+            crate::push::apns::Environment::Sandbox => "notify.push.apns.sandbox-url",
+        };
+        let value = self.get::<String>(key);
+        let url = url::Url::parse(value.trim_end_matches('/')).ok()?;
+        (url.scheme() == "https" && url.host_str().is_some() && url.query().is_none())
+            .then_some(url)
+    }
+    /// One APNs request's deadline.
+    pub fn apns_timeout(&self) -> Duration {
+        Duration::from_millis(self.number("notify.push.apns.timeout-ms").max(1000))
     }
     /// `tenant.appUrl` of the tenant `slug` (kn-dev spec p6/07 C16):
     /// `{platform.ui-base-url, else platform.public-base-url}/{slug}`, empty when both are blank.
@@ -525,8 +558,9 @@ mod tests {
     #[test]
     fn compiled_package_has_all_reviewed_defaults() {
         let definitions = definitions();
-        // 22, kn-dev spec p5/12 Annex A's six relay settings and p5/13's seven feedback ones.
-        assert_eq!(definitions.len(), 35);
+        // 22, kn-dev spec p5/12 Annex A's six relay settings, p5/13's seven feedback ones and
+        // p8/02 R52's four push ones.
+        assert_eq!(definitions.len(), 39);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")

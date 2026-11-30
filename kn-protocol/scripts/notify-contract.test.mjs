@@ -24,7 +24,7 @@ test('notify templates use the shared collection definition and separate permiss
   assert.deepEqual(definition.readPermission, ['VIEW_SETUP'])
   assert.deepEqual(definition.writePermission, ['CUSTOMIZE_APPLICATION'])
   const permissions = read(`${root}/records/permissions.json`)
-  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY'])
+  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY', 'SEND_PUSH'])
   assert.ok(permissions.records.every(record => !record.platformOnly && record.dataActions.length === 0))
   assert.deepEqual(read(`${root}/records/profile-system-permissions.json`).records, permissions.records.map(record => ({ profileId: 'System Administrator', permissionName: record.name })))
   for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
@@ -232,4 +232,37 @@ test('the two public routes are bounded and take no credential (kn-dev spec p5/1
   assert.equal(feedback.maxBodyBytes, 524288)
   assert.deepEqual(feedback.methods, ['POST'])
   for (const route of [unsubscribe, feedback]) assert.ok(!route.forwardCredentials)
+})
+
+test('push: the apns credential is platform-only and bound to its app id (kn-dev spec p8/02 R52)', () => {
+  const apns = read(`${root}/records/credential-types.json`).records.find(record => record.key === 'apns')
+  assert.deepEqual(apns.scopes, ['platform'])
+  assert.equal(apns.testable, false)
+  assert.equal(apns.propertiesSchema.properties.appId['x-kn-secret-binding'], true)
+  assert.deepEqual(Object.keys(apns.secretSchema.properties), ['authKey'])
+  assert.equal(apns.secretSchema.properties.authKey.writeOnly, true)
+  const settings = Object.fromEntries(read(`${root}/platform/setting-definitions.json`).records.map(record => [record.key, record]))
+  assert.equal(settings['notify.push.enabled'].default, true)
+  assert.ok(settings['notify.push.enabled'].allowedScopes.includes('tenant'))
+  for (const key of ['notify.push.apns.production-url', 'notify.push.apns.sandbox-url']) {
+    assert.equal(settings[key].guard, true)
+    assert.match(settings[key].default, /^https:\/\//)
+  }
+  const routes = read(`${root}/routes.json`).routes
+  assert.equal(routes.find(route => route.id === 'notify.push-messages.send').permission, 'SEND_PUSH')
+})
+
+test('push: a device registration and the APNs payload match their schemas (kn-dev spec p8/02 R52, R53)', () => {
+  const push = new Ajv({ strict: false })
+  addFormats(push)
+  for (const path of ['schemas/jsonapi/document.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/notify/push-device.v1.schema.json', 'schemas/notify/push-message.v1.schema.json']) push.addSchema(read(path))
+  const create = push.getSchema('https://schemas.kelta.io/kn-protocol/schemas/notify/push-device.v1.schema.json#/$defs/create')
+  const body = { data: { type: 'push-devices', attributes: { platform: 'apple', token: 'a'.repeat(64), environment: 'sandbox', appId: 'ABCDE12345.io.example.app', locale: 'en-US' } } }
+  assert.equal(create(body), true, JSON.stringify(create.errors))
+  assert.equal(create({ data: { ...body.data, attributes: { ...body.data.attributes, platform: 'android' } } }), false)
+  assert.equal(create({ data: { ...body.data, attributes: { ...body.data.attributes, token: 'XYZ' } } }), false)
+  const payload = push.getSchema('https://schemas.kelta.io/kn-protocol/schemas/notify/push-message.v1.schema.json#/$defs/apnsPayload')
+  const sent = { aps: { alert: { title: 'Case assigned', body: 'C-1001 is yours' }, 'thread-id': 'case.assigned', 'mutable-content': 1, sound: 'default' }, kn: { workspace: 'https://app.example.com/acme', notificationId: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f01', route: 'app.case', params: { id: 'x' } } }
+  assert.equal(payload(sent), true, JSON.stringify(payload.errors))
+  assert.equal(payload({ ...sent, record: {} }), false, 'nothing beyond aps and kn')
 })

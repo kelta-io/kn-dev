@@ -777,6 +777,25 @@ codes:
     detail: "This tenant has sent <n> mails through the API in the last hour"
     since: p2/07
     description: "kn-notify's public send: the tenant's API sends in the rolling hour reached `notify.api.max-sends-per-hour` (kn-dev spec p2/07 C14). `Retry-After` is the seconds until the oldest counted send leaves the hour. Mail sent through the port `kn-notify.send` (kn-dev spec p4/07 C22) is never counted or refused here."
+  - code: PUSH_APP_UNKNOWN
+    status: 422
+    title: Unprocessable Entity
+    detail: "The app id is not one of this platform's native apps"
+    source: pointer
+    since: p8/02
+    description: "kn-notify's device registration (`openapi/notify/push.yaml`): `appId` is not in the platform setting `native.apple.app-ids` (kn-dev spec p8/02 R52). Pointer `/data/attributes/appId`. Nothing is stored."
+  - code: PUSH_DISABLED
+    status: 409
+    title: Conflict
+    detail: Push notifications are turned off for this workspace
+    since: p8/02
+    description: "kn-notify's push send (`openapi/notify/push.yaml`): the tenant setting `notify.push.enabled` is false (kn-dev spec p8/02 R53). Nothing is stored or sent; the in-app jobs are unaffected."
+  - code: PUSH_DEVICE_LIMIT
+    status: 409
+    title: Conflict
+    detail: The user has the most devices allowed
+    since: p8/02
+    description: "kn-notify's device registration (`openapi/notify/push.yaml`): the caller already has 20 other devices in the tenant (kn-dev spec p8/02 R52). Re-registering a token the caller has is never refused. Nothing is stored; the app unregisters a device it no longer uses."
   - code: NOT_ACCEPTABLE
     status: 406
     title: Not Acceptable

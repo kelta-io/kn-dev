@@ -198,7 +198,11 @@ mod wiring_tests {
             );
             assert_eq!(
                 service.background_task_names(),
-                ["notify outbox relay", "notify email delivery"]
+                [
+                    "notify outbox relay",
+                    "notify email delivery",
+                    "notify push delivery"
+                ]
             );
             assert_eq!(
                 service.startup_task_names(),

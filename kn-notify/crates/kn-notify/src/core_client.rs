@@ -17,6 +17,8 @@ const VAULT_RESPONSE_MAX: usize = 64 * 1024;
 pub const SMTP_CAPABILITY: &str = "notify.smtp";
 /// Core's `notify.relay` read capability: a tenant's own relay login (kn-dev spec p5/12 C7).
 pub const RELAY_CAPABILITY: &str = "notify.relay";
+/// Core's capability for an APNs key (kn-dev spec p8/02 R52).
+pub const APNS_CAPABILITY: &str = "notify.apns";
 
 /// Why the vault did not hand over the relay credential. Holds no body, name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +81,29 @@ struct LoginSecret {
 }
 fn secret<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Secret<String>, D::Error> {
     String::deserialize(value).map(Secret::new)
+}
+/// The `notify.apns` answer (kn-dev spec p8/02 R52). The key deserializes into a [`Secret`].
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApnsAnswer {
+    #[serde(rename = "credential")]
+    _credential: String,
+    credential_type: String,
+    properties: ApnsProperties,
+    secret: ApnsSecret,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApnsProperties {
+    app_id: String,
+    team_id: String,
+    key_id: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApnsSecret {
+    #[serde(deserialize_with = "secret")]
+    auth_key: Secret<String>,
 }
 #[derive(Deserialize)]
 struct Refused {
@@ -424,6 +449,53 @@ impl Client {
         body: String,
         timeout: Duration,
     ) -> Result<crate::smtp::Login, VaultError> {
+        let bytes = self.capability_read(capability, body, timeout).await?;
+        let answer: CapabilityAnswer =
+            serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+        let login = crate::smtp::Login {
+            host: answer.properties.host,
+            username: answer.properties.username,
+            password: answer.secret.password,
+        };
+        if answer.credential_type != crate::credential_types::SMTP_LOGIN
+            || !crate::credential_types::valid(&login)
+        {
+            return Err(VaultError::Refused(Refusal::Unavailable));
+        }
+        Ok(login)
+    }
+    /// Opens the APNs key of `app_id` through core's `notify.apns` capability (kn-dev spec p8/02
+    /// R52): the request names the app only; core chooses the one active `apns` platform
+    /// credential bound to it. The key lives for the caller's provider token only; the answer is
+    /// never logged or kept.
+    pub async fn apns_key(
+        &self,
+        app_id: &str,
+        timeout: Duration,
+    ) -> Result<crate::push::apns::Key, VaultError> {
+        let body = serde_json::json!({ "appId": app_id }).to_string();
+        let bytes = self.capability_read(APNS_CAPABILITY, body, timeout).await?;
+        let answer: ApnsAnswer =
+            serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+        if answer.credential_type != crate::credential_types::APNS
+            || answer.properties.app_id != app_id
+        {
+            return Err(VaultError::Refused(Refusal::Unavailable));
+        }
+        crate::push::apns::Key::new(
+            answer.properties.team_id,
+            answer.properties.key_id,
+            &answer.secret.auth_key,
+        )
+        .ok_or(VaultError::Refused(Refusal::Unavailable))
+    }
+    /// One capability read: the bounded `200` body, a `422`'s refusal code, else unavailable.
+    async fn capability_read(
+        &self,
+        capability: &str,
+        body: String,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, VaultError> {
         if timeout.is_zero() {
             return Err(VaultError::Unavailable);
         }
@@ -455,22 +527,9 @@ impl Client {
             if status != reqwest::StatusCode::OK {
                 return Err(VaultError::Unavailable);
             }
-            let bytes = Self::body(response, VAULT_RESPONSE_MAX)
+            Self::body(response, VAULT_RESPONSE_MAX)
                 .await
-                .map_err(|_| VaultError::Unavailable)?;
-            let answer: CapabilityAnswer =
-                serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
-            let login = crate::smtp::Login {
-                host: answer.properties.host,
-                username: answer.properties.username,
-                password: answer.secret.password,
-            };
-            if answer.credential_type != crate::credential_types::SMTP_LOGIN
-                || !crate::credential_types::valid(&login)
-            {
-                return Err(VaultError::Refused(Refusal::Unavailable));
-            }
-            Ok(login)
+                .map_err(|_| VaultError::Unavailable)
         })
         .await
         .map_err(|_| VaultError::Unavailable)?
