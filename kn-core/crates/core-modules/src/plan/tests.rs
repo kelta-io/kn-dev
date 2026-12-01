@@ -833,6 +833,13 @@ fn route_widening_table() {
             json!({"path": "/plans/*"}),
         ),
         (
+            "a route that acts and becomes an OAuth protected resource (kn-dev spec p8/07 C1)",
+            json!([with(json!({"actsFor": "caller", "oauthResource": true}))]),
+            "/routes/0",
+            json!({"actsFor": null, "oauthResource": null}),
+            json!({"actsFor": "caller", "oauthResource": true}),
+        ),
+        (
             "a newly listed request header (kn-dev spec p5/14 C4)",
             json!([with(json!({"requestHeaders": ["MCP-Protocol-Version"]}))]),
             "/routes/0",
@@ -924,6 +931,39 @@ fn route_widening_table() {
     assert_eq!(
         both[0]["after"],
         json!({"auth": "public", "permission": null, "methods": ["GET", "POST"]})
+    );
+}
+
+/// Kn-dev spec p8/07 C1: an acting route that gains `oauthResource` widens (`before.oauthResource`
+/// null, `after.oauthResource` true); one that keeps or drops it does not; a new resource route
+/// shows the flag.
+#[test]
+fn oauth_resource_widens() {
+    let route = |flag: bool| {
+        let mut route = json!({"key": "mcp", "path": "/", "methods": ["POST"], "auth": "required",
+            "permission": "API_ACCESS", "kind": "sse", "actsFor": "caller"});
+        if flag {
+            route["oauthResource"] = json!(true);
+        }
+        routes_file(json!([route]))
+    };
+    assert_eq!(
+        route_widening(Some(&route(false)), Some(&route(true))),
+        vec![
+            json!({"kind": "capability", "file": "module-routes.json", "pointer": "/routes/0",
+            "before": {"oauthResource": null}, "after": {"oauthResource": true}})
+        ]
+    );
+    assert!(route_widening(Some(&route(true)), Some(&route(true))).is_empty());
+    assert!(route_widening(Some(&route(true)), Some(&route(false))).is_empty());
+    let added = route_widening(None, Some(&route(true)));
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0]["after"]["oauthResource"], true);
+    assert_eq!(added[0]["after"]["actsFor"], "caller");
+    assert!(
+        route_widening(None, Some(&route(false)))[0]["after"]
+            .get("oauthResource")
+            .is_none()
     );
 }
 

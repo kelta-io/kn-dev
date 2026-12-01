@@ -65,6 +65,14 @@ impl AppsState {
     }
 }
 
+impl AppsState {
+    /// The database, the tenant registry and the internal token, for the other internal reads
+    /// kn-identity makes (kn-dev spec p8/07 C11's `oauth_resources`).
+    pub(crate) fn parts(&self) -> (Db, TenantRegistry, Secret<String>) {
+        (self.db.clone(), self.tenants.clone(), self.token.clone())
+    }
+}
+
 /// Adds both routes.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where

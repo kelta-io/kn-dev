@@ -171,6 +171,11 @@ pub struct DelegationClaims {
     pub exp: i64,
     /// A random UUIDv4.
     pub jti: String,
+    /// The resource URI the source token is bound to (kn-dev spec p8/07 C6, C21; kn-protocol
+    /// `delegation-grant.v1` `claims.resource`): present exactly when the source is a resource
+    /// token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
 }
 
 /// The parts of a delegation grant request core fills in.
@@ -190,6 +195,8 @@ pub struct DelegationRequest<'a> {
     pub source: GrantSource,
     /// Seconds.
     pub min_lifetime: i64,
+    /// The source's resource URI, when the source is a resource token (kn-dev spec p8/07 C6).
+    pub resource: Option<&'a str>,
 }
 
 impl DelegationClaims {
@@ -209,6 +216,7 @@ impl DelegationClaims {
             iat,
             exp: iat + GRANT_LIFETIME_SECONDS,
             jti,
+            resource: request.resource.map(str::to_owned),
         }
     }
 
@@ -444,6 +452,18 @@ mod tests {
         );
     }
 
+    /// kn-dev spec p8/07 C6: `resource` is serialized only when the source is a resource token.
+    #[test]
+    fn delegation_resource_only_when_present() {
+        let plain = serde_json::to_value(delegation()).unwrap();
+        assert!(plain.get("resource").is_none());
+        let mut bound = delegation();
+        bound.resource = Some("https://app.example.test/acme/modules/kn-mcp".to_owned());
+        let value = serde_json::to_value(&bound).unwrap();
+        assert_eq!(value["resource"], "https://app.example.test/acme/modules/kn-mcp");
+        assert_eq!(serde_json::from_value::<DelegationClaims>(value).unwrap(), bound);
+    }
+
     fn delegation() -> DelegationClaims {
         DelegationClaims::new(
             DelegationRequest {
@@ -457,6 +477,7 @@ mod tests {
                     exp: 4_600,
                 },
                 min_lifetime: 35,
+                resource: None,
             },
             1_000,
             "8d1f2e3a-4b5c-4d6e-8f70-91a2b3c4d5e7".to_owned(),

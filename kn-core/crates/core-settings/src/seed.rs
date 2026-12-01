@@ -1208,6 +1208,184 @@ mod tests {
         }
     }
 
+    /// kn-identity's setting definitions, read in place from kn-protocol (`kn-core/modules`).
+    fn identity_definitions() -> Vec<Definition> {
+        let document: Value =
+            serde_json::from_str(include_str!("../../../modules/kn-identity/kn-package.json")).unwrap();
+        let file = document["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["path"] == "platform/setting-definitions.json")
+            .and_then(|file| file["content"].as_str())
+            .unwrap();
+        let file: Value = serde_json::from_str(file).unwrap();
+        file["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| crate::definitions::parse(record.as_object().unwrap(), "module:kn-identity").unwrap())
+            .collect()
+    }
+
+    /// [`violations`] at the tenant scope over core's and kn-identity's definitions, with
+    /// `platform` set at the platform scope when given.
+    fn identity_violations(d: &Definition, platform: Option<Value>, value: Value) -> Vec<&'static str> {
+        let mut definitions = embedded();
+        definitions.extend(identity_definitions());
+        let values = platform
+            .map(|platform| {
+                vec![kn_settings::PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: d.key.clone(),
+                    value: platform,
+                }]
+            })
+            .unwrap_or_default();
+        let registry = kn_settings::Registry::from_layers(kn_settings::Layers {
+            definitions,
+            tiers: Vec::new(),
+            values,
+            tenant: None,
+        });
+        let view = kn_settings::View::new(std::sync::Arc::new(registry), None);
+        let limits = crate::value::Limits {
+            max_bytes: 65_536,
+            backtrack_limit: DEFAULT_REGEX_BACKTRACK_LIMIT,
+        };
+        crate::value::check(d, &value, Scope::Tenant, &view, limits)
+            .into_iter()
+            .map(|v| v.code)
+            .collect()
+    }
+
+    /// Kn-dev spec p8/07 C17: every `identity.client-metadata-documents.*` and
+    /// `identity.oauth-resources.*` setting is a guard setting (a PAT cannot open URL clients or
+    /// widen the fetch), with its scopes, range and default; the fetch bounds are platform-only.
+    #[test]
+    fn client_metadata_settings_are_guards() {
+        let defs = identity_definitions();
+        const PREFIX: &str = "identity.client-metadata-documents.";
+        for (key, letters, range, default) in [
+            ("enabled", "P T N", None, json!(true)),
+            ("allowed-hosts", "P T N", None, json!([])),
+            ("private-hosts", "P", None, json!([])),
+            ("fetch-timeout-ms", "P", Some((500, 10_000)), json!(3000)),
+            ("max-bytes", "P", Some((1024, 16_384)), json!(5120)),
+            ("cache-max-seconds", "P", Some((60, 86_400)), json!(3600)),
+            ("negative-cache-seconds", "P", Some((0, 600)), json!(30)),
+            ("cache-entries", "P", Some((100, 100_000)), json!(10_000)),
+            ("max-concurrent-fetches", "P", Some((1, 1000)), json!(50)),
+            ("max-concurrent-per-host", "P", Some((1, 100)), json!(4)),
+            ("per-host-fetches-per-minute", "P", Some((1, 6000)), json!(60)),
+        ] {
+            let key = format!("{PREFIX}{key}");
+            let d = find(&defs, &key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(sorted(d), scopes(letters), "{key} scopes");
+            assert_eq!(d.default, default, "{key} default");
+            if let Some((low, high)) = range {
+                assert_eq!(
+                    (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                    (Some(low), Some(high)),
+                    "{key}"
+                );
+            }
+        }
+        for key in [
+            "identity.oauth-resources.access-token-ttl-seconds",
+            "identity.oauth-resources.max-live-grants-per-client",
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+        }
+        let all: Vec<&Definition> = defs
+            .iter()
+            .filter(|d| d.key.starts_with(PREFIX) || d.key.starts_with("identity.oauth-resources."))
+            .collect();
+        assert_eq!(all.len(), 13, "the thirteen settings of C17");
+        assert!(all.iter().all(|d| d.guard));
+        // The private-host exception is never a tenant's (C8).
+        let private = find(&defs, "identity.client-metadata-documents.private-hosts").unwrap();
+        assert_eq!(private.exposure, Exposure::Platform);
+    }
+
+    /// Kn-dev spec p8/07 C7, C17: `allowed-hosts` takes 0–100 host patterns (`example.com` or
+    /// `*.example.com`) at the platform, tier and tenant scopes, and nothing else; a tenant's
+    /// list only narrows the platform's (kn-identity requires a host to pass both lists), so a
+    /// tenant value is never checked against the inherited one.
+    #[test]
+    fn tenant_allowed_hosts_narrow() {
+        let defs = identity_definitions();
+        let d = find(&defs, "identity.client-metadata-documents.allowed-hosts").unwrap();
+        assert_eq!(sorted(d), scopes("P T N"));
+        assert_eq!(d.default, json!([]));
+        assert!(d.schema.get("x-kn-check").is_none(), "{}", d.schema);
+        let platform = Some(json!(["example.com"]));
+        for good in [
+            json!([]),
+            json!(["example.com"]),
+            json!(["*.example.com", "agents.example.test"]),
+        ] {
+            assert!(
+                identity_violations(d, platform.clone(), good.clone()).is_empty(),
+                "{good}"
+            );
+        }
+        let many: Vec<String> = (0..101).map(|n| format!("h{n}.example.com")).collect();
+        for bad in [
+            json!(["Example.com"]),
+            json!(["*example.com"]),
+            json!(["example"]),
+            json!(["https://example.com"]),
+            json!(["example.com", "example.com"]),
+            json!("example.com"),
+            json!(many),
+        ] {
+            assert!(
+                !identity_violations(d, platform.clone(), bad.clone()).is_empty(),
+                "{bad}"
+            );
+        }
+    }
+
+    /// Kn-dev spec p8/07 C17: a tenant value of the resource token's lifetime and of the grant
+    /// cap may only lower the inherited one (`at-most-inherited`), within the schema's range.
+    #[test]
+    fn oauth_resource_tenant_values_only_lower() {
+        let defs = identity_definitions();
+        for (key, low, high, default) in [
+            ("identity.oauth-resources.access-token-ttl-seconds", 300, 3600, 900),
+            ("identity.oauth-resources.max-live-grants-per-client", 1, 100, 10),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert_eq!(sorted(d), scopes("P T N"), "{key}");
+            assert_eq!(d.default, json!(default), "{key}");
+            assert_eq!(d.schema["x-kn-check"], json!("at-most-inherited"), "{key}");
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            // Against the default: lower passes, higher is refused.
+            assert!(identity_violations(d, None, json!(default)).is_empty(), "{key}");
+            assert!(identity_violations(d, None, json!(low)).is_empty(), "{key}");
+            assert_eq!(identity_violations(d, None, json!(default + 1)), ["maxValue"], "{key}");
+            // Against a platform value: the platform's value is the bound.
+            assert!(
+                identity_violations(d, Some(json!(high)), json!(high)).is_empty(),
+                "{key}"
+            );
+            assert_eq!(
+                identity_violations(d, Some(json!(low)), json!(low + 1)),
+                ["maxValue"],
+                "{key}"
+            );
+            assert!(!identity_violations(d, None, json!(low - 1)).is_empty(), "{key} below");
+        }
+    }
+
     /// Spec p3/04 C10, C12, C16: a personal access token can neither shorten nor arm the audit
     /// and token sweeps; every retention setting is in the `retention` category.
     #[test]

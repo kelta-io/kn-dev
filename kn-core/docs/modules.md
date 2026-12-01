@@ -656,6 +656,48 @@ place of the principal token, and the claim's `route.actsFor`. A failed mint ans
 **What a delegated token reaches** is the caller's grants intersected with the delegation
 profile's, decided at the edge and in core; see [authorization](authorization.md).
 
+### OAuth resources (kn-dev spec p8/07)
+
+**Declaring.** An acting route whose path holds no `*` or `**` may declare `oauthResource: true`
+(`kn_routes::module::check`). Its consent capability says `oauthResource: true` and its disclosure
+adds `contributors::routes::OAUTH_RESOURCE_DISCLOSURE` (people can connect agents by signing in
+with OAuth, and anyone can see that the workspace offers it). A route that gains the flag widens
+(`plan::route_widening`: `before.oauthResource` null, `after.oauthResource` true). The flag is
+stored with the derived route in `tenant_module_route.definition`, so the tenant document's
+`moduleRoutes` carries it (`edge-route.v1` `oauthResource`, serialized only when `true`).
+
+**The resource URI** of such a route is `{platform.public-base-url}/{slug}/modules/{moduleId}{route
+path}` (`kn_routes::module::route_resource_uri`, the one builder the edge, core and kn-identity
+share; an inbound value loses one trailing `/`, `normalize_resource`, and is then compared as a
+string).
+
+**A call with a resource token.** The edge admits an `app` token whose `aud` is exactly that URI
+on that route only and signs the URI as the assertion's `rsrc`. On an acting route
+`ModuleRoutes::admit` takes an `amr` `app` caller only when its credential is an access token
+(`cjti`), its `rsrc` equals the URI built from core's own route row, and that row carries
+`oauthResource: true`, read at the moment of the call; any other `app` caller is
+`403 FORBIDDEN`. The source is then `Source::AccessToken` as for an `oidc` token (same cache key,
+marker and `min_lifetime`), and the delegation grant request carries the URI as
+`claims.resource` (kn-protocol `delegation-grant.v1`; `token::DelegatedFor.resource`), which
+kn-identity checks. **Core's own `401`** on a resource route (a revoked source, a source too
+short-lived to mint, no credential claims) carries `WWW-Authenticate: Bearer
+resource_metadata="{base}/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route
+path}", error="invalid_token"` (`module_routes::metadata_url`); kn-edge serves that metadata
+document itself (route `edge.oauth-protected-resource`).
+
+**kn-identity's read.** `GET /internal/oauth-resources/{tenantId}?resource=<uri>[&caller=<userId>]`
+(`crate::oauth_resources`, kn-protocol `openapi/internal/modules.yaml`,
+`schemas/internal/oauth-resource.v1`; behind `KN_INTERNAL_TOKEN`, `no-store`) answers the resource
+route the URI names (`core_modules::routes::oauth_resource`: an `active` install's served route
+with the flag) as `{resource, moduleId, installId, principalId, title, permission, callerHolds}`,
+one `TenantTx`, nothing written. `title` is the installed version's name; `callerHolds` (with
+`caller`) is whether that `ACTIVE` user holds `API_ACCESS` and the route's permission, else
+`null`. A disabled install, an unflagged route, a URI written otherwise, an unknown tenant or
+caller is `404`; a malformed tenant or query `400`; no body but on the `200`. kn-identity reads it
+at authorize, at every refresh and when it checks a delegation source. DB tests:
+`modules_it::route_calls::{an_app_source_*, rsrc_of_another_route_is_403,
+the_grant_request_carries_the_resource}`, `internal_it::oauth_resources`.
+
 ## Module events (kn-dev spec p4/05)
 
 A module subscribes to events in its manifest's `subscriptions` (`key`, `eventTypes`, optional

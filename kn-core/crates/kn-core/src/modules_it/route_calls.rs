@@ -215,3 +215,33 @@ async fn the_delegated_token_is_redacted(pool: PgPoolOptions, connect: PgConnect
 async fn a_pat_sse_stream_ends_on_its_pid_marker(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::a_pat_sse_stream_ends_on_its_pid_marker(pool, connect).await;
 }
+
+/// Kn-dev spec p8/07 C6.
+#[sqlx::test(migrations = false)]
+async fn an_app_source_with_rsrc_mints_a_delegated_token(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::an_app_source_with_rsrc_mints_a_delegated_token(pool, connect).await;
+}
+
+/// Kn-dev spec p8/07 C6.
+#[sqlx::test(migrations = false)]
+async fn an_app_source_without_rsrc_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::an_app_source_without_rsrc_is_403(pool, connect).await;
+}
+
+/// Kn-dev spec p8/07 C6.
+#[sqlx::test(migrations = false)]
+async fn rsrc_of_another_route_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::rsrc_of_another_route_is_403(pool, connect).await;
+}
+
+/// Kn-dev spec p8/07 C6.
+#[sqlx::test(migrations = false)]
+async fn an_app_source_on_an_unflagged_route_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::an_app_source_on_an_unflagged_route_is_403(pool, connect).await;
+}
+
+/// Kn-dev spec p8/07 C6.
+#[sqlx::test(migrations = false)]
+async fn the_grant_request_carries_the_resource(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::the_grant_request_carries_the_resource(pool, connect).await;
+}

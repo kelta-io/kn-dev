@@ -250,3 +250,66 @@ fn config_types_opened_by_kn_mcps_grants() {
 fn grant_name<'a>(grants: &[&'a str], grant: &str) -> &'a str {
     grants.iter().copied().find(|name| *name == grant).unwrap()
 }
+
+/// Kn-dev spec p8/07 C15: the `event_types` seed check of the three `consent.*` rows: a URL
+/// client's details (`appId` null, its `clientName`, `clientHost` and `resource`) and a connected
+/// app's (a UUID `appId`, no resource) both fit; an `appId` that is neither, an over-long name and
+/// a `resource` that is not a URL are refused.
+#[test]
+fn consent_event_types_take_a_url_client() {
+    use serde_json::{Value, json};
+    let schemas = crate::audit::DetailsSchemas::load().unwrap();
+    let url_client = json!({
+        "appId": null,
+        "clientId": "https://agent.example.test/client.json",
+        "scope": [],
+        "resource": "https://kelta.example.test/acme/modules/kn-mcp",
+        "clientName": "Example agent",
+        "clientHost": "agent.example.test",
+    });
+    let app = json!({
+        "appId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
+        "clientId": "kca_0123456789abcdefghjkmnpqrs",
+        "scope": ["openid", "api"],
+    });
+    let with = |base: &Value, extra: Value| {
+        let mut out = base.clone();
+        for (k, v) in extra.as_object().unwrap() {
+            out[k] = v.clone();
+        }
+        out
+    };
+    for (event, extra) in [
+        ("consent.granted", json!({"added": [], "prompted": false})),
+        ("consent.denied", json!({})),
+        ("consent.withdrawn", json!({"grantsRevoked": 1})),
+    ] {
+        assert!(
+            schemas.accepts(event, &with(&url_client, extra.clone())),
+            "{event} URL client"
+        );
+        assert!(
+            schemas.accepts(event, &with(&app, extra.clone())),
+            "{event} connected app"
+        );
+        // A dev stack's resource URI may be http (the base URL's scheme).
+        let http = with(
+            &url_client,
+            json!({"resource": "http://localhost:8080/acme/modules/kn-mcp"}),
+        );
+        assert!(
+            schemas.accepts(event, &with(&http, extra.clone())),
+            "{event} http resource"
+        );
+        for bad in [
+            json!({"appId": "not-a-uuid"}),
+            json!({"clientName": "x".repeat(101)}),
+            json!({"clientName": ""}),
+            json!({"resource": "kn-mcp"}),
+            json!({"clientId": "http://agent.example.test/client.json"}),
+        ] {
+            let details = with(&with(&url_client, extra.clone()), bad.clone());
+            assert!(!schemas.accepts(event, &details), "{event} {bad}");
+        }
+    }
+}

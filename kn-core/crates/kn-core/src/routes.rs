@@ -129,6 +129,13 @@ impl FromRef<CoreState> for crate::federation::Federation {
     }
 }
 
+impl FromRef<CoreState> for crate::oauth_resources::OauthResources {
+    fn from_ref(state: &CoreState) -> Self {
+        let (db, tenants, token) = state.connected_apps.parts();
+        Self::new(db, tenants, state.module_routes.settings().clone(), token)
+    }
+}
+
 impl FromRef<CoreState> for crate::connected_apps::AppsState {
     fn from_ref(state: &CoreState) -> Self {
         state.connected_apps.clone()
@@ -278,6 +285,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::internal::add(routes);
     // Kn-dev spec p5/08 C4: kn-identity's read of connected apps.
     let routes = crate::connected_apps::add(routes);
+    // Kn-dev spec p8/07 C11: kn-identity's read of a tenant's OAuth resource routes.
+    let routes = crate::oauth_resources::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);

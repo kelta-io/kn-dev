@@ -154,6 +154,9 @@ pub struct DelegatedFor<'a> {
     pub source: &'a Source,
     /// The route's `timeoutMs`: the token must outlive it (C9's `min_lifetime`).
     pub timeout: Duration,
+    /// The resource URI of a resource-token source (kn-dev spec p8/07 C6): the grant request's
+    /// `claims.resource`, present exactly when the source is a resource token.
+    pub resource: Option<&'a str>,
 }
 
 /// Why no token: the module call fails with [`TokenError::code`] and is never sent.
@@ -606,11 +609,16 @@ impl TokenClient {
                 audience: &aud,
                 source: who.source.grant(),
                 min_lifetime: min_lifetime(who.timeout),
+                resource: who.resource,
             },
             jiff::Timestamp::now().as_second(),
             Uuid::new_v4().to_string(),
         );
-        let assertion = Secret::new(claims.sign(ring.current()).map_err(|_| TokenError::Signing)?);
+        let assertion = Secret::new(
+            ring.current()
+                .sign(kn_jose::grant::DELEGATION_TYP, &claims)
+                .map_err(|_| TokenError::Signing)?,
+        );
         self.inner.metrics.signed(Purpose::PrincipalGrant);
         self.exchange(assertion, who.install.install, who.install.principal, "delegated")
             .await
