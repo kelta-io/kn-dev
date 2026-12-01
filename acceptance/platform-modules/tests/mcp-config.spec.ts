@@ -22,6 +22,7 @@ import {
   type Tool,
   type ToolResult,
 } from '../support/mcp';
+import { dropParent, grant, parentRecord } from '../support/files';
 import { forSlice } from '../support/slices';
 
 const CONFIG_TOOLS = [
@@ -185,9 +186,22 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   test.describe('as a Standard User', () => {
     test('a member without VIEW_SETUP lists no config tool', async ({ request }) => {
       const reader = need(member, 'MEMBER_TOKEN is required');
-      const names = (await toolsOf(request, reader)).map((tool) => tool.name);
-      for (const name of CONFIG_TOOLS) expect(names, name).not.toContain(name);
-      expect(names).toContain('list_records');
+      // list_records is listed only while the caller reads a user collection (spec p5/14 C12): the
+      // case grants its own, so it does not lean on what another suite left behind.
+      const parent = await parentRecord(request);
+      try {
+        await grant(request, parent, reader, { canRead: true });
+        let names: string[] = [];
+        await expect
+          .poll(async () => {
+            names = (await toolsOf(request, reader)).map((tool) => tool.name);
+            return names;
+          }, { message: "the member's data tools" })
+          .toContain('list_records');
+        for (const name of CONFIG_TOOLS) expect(names, name).not.toContain(name);
+      } finally {
+        await dropParent(request, parent);
+      }
     });
   });
 
