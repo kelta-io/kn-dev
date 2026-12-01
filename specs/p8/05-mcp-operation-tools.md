@@ -1,9 +1,10 @@
 # P8.05 — kn-mcp: generated operation tools
 
-> **Status:** ⚪ Draft, §5 answered (extractor, 2026-12-01; revised the same day for the reviewer
+> **Status:** 🟡 Built except C9 (implementer, 2026-12-01: every §6 rule outside C9 has a test; C9, the
+> `files` toolset, waits for p8/06 R7, see §10). §5 answered (extractor, 2026-12-01; revised the same day for the reviewer
 > bot's findings on #908, §9; Craig answered Q1–Q4 as recommended, 2026-12-01). **Security slice:** kn-mcp's crates are a security path whole (spec p5/14 C24), and
 > C9 and C10 amend kn-core's module-host and authz paths and kn-sdk-rust's platform client, so Craig
-> reviews this spec and its code PRs never auto-merge (CLAUDE.md rule 10).
+reviews this spec and its code PRs never auto-merge (CLAUDE.md rule 10).
 > **Depends on:** [p8/04](04-agent-parity-guard.md) (the tags) and [p8/06](06-mcp-admin-read-plan.md)
 > (its `agentRead` module-route opt-in R7, its permission rules R1–R4, its plan tools R18 and its Q5).
 > **Repos:** kn-dev (`kn-mcp/`, `kn-protocol/`, `kn-core/`, `kn-sdk-rust/`, `kn-files/`,
@@ -113,7 +114,7 @@ The jobs today's Kelta's tool classes do for an agent, and p8/04's audit found k
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C9 | **kn-files attachments, read only, through `agentRead` routes** (builds on p8/06 R7, and amends it; §5 Q2).<br>• **Per method.** p8/06 R7 allows `agentRead: true` only on a `GET`-only route. Amended: it is allowed on any `auth: required` route with no `actsFor`, and admits a delegated token for the route's `GET` only. Every other method of the route stays `403 FORBIDDEN` to a delegated token at the edge and in core. So kn-files' `attachments` key (`GET`, `POST`) admits a delegated list but refuses a delegated `POST` (an upload, whose answer is a presigned link) at the platform, not only in kn-mcp.<br>• **No token is forwarded.** As p8/06 R7 says, core makes the platform native route call without the delegated token. Two changes for a delegated call: the assertion carries the caller (`caller.sub`, as today) plus `caller.amr: "delegated"` and `caller.act` (kn-mcp's install principal) (kn-protocol `module-call-assertion.v1`). kn-files passes `act` with the caller in its record-access request, `POST /internal/modules/record-access` (`openapi/internal/modules.yaml`, a new optional `act` member). Core then decides the parent check two-sided: the caller's side and kn-mcp's delegation side, as any delegated record read (p5/01 C11). A record the caller reads but kn-mcp's consent does not cover is `404`, as for any unreadable parent.<br>• **Audit.** kn-files' audit events of a delegated call carry `via` (the install principal), so R9 holds for files.<br>• kn-files declares `agentRead` on `attachments`, `attachment` and `content` (a new kn-files minor version). Its tools are `list_attachments`, `get_attachment` and `get_attachment_content` (a blob, C5).<br>• Out: `createAttachment`, `completeAttachment` and `createAttachmentDownloadLink` answer presigned links, bearer capabilities (kn-files.yaml → Access), which D-A keeps human-only; p8/04's tags for those three become `never` `secret`. `deleteAttachment` stays `tool` `write` with no toolset until §5 Q2 is answered. | yes (module routes; consent) | The job is "see a record's files" (R8). Reusing p8/06's opt-in keeps one mechanism. Deciding the parent check on both sides, and never forwarding the token, keeps p5/01 C10's "one token per call" and C12's guarantee: kn-files never holds kn-mcp's grants |
+| C9 | **Deferred (§10 N1).** **kn-files attachments, read only, through `agentRead` routes** (builds on p8/06 R7, and amends it; §5 Q2).<br>• **Per method.** p8/06 R7 allows `agentRead: true` only on a `GET`-only route. Amended: it is allowed on any `auth: required` route with no `actsFor`, and admits a delegated token for the route's `GET` only. Every other method of the route stays `403 FORBIDDEN` to a delegated token at the edge and in core. So kn-files' `attachments` key (`GET`, `POST`) admits a delegated list but refuses a delegated `POST` (an upload, whose answer is a presigned link) at the platform, not only in kn-mcp.<br>• **No token is forwarded.** As p8/06 R7 says, core makes the platform native route call without the delegated token. Two changes for a delegated call: the assertion carries the caller (`caller.sub`, as today) plus `caller.amr: "delegated"` and `caller.act` (kn-mcp's install principal) (kn-protocol `module-call-assertion.v1`). kn-files passes `act` with the caller in its record-access request, `POST /internal/modules/record-access` (`openapi/internal/modules.yaml`, a new optional `act` member). Core then decides the parent check two-sided: the caller's side and kn-mcp's delegation side, as any delegated record read (p5/01 C11). A record the caller reads but kn-mcp's consent does not cover is `404`, as for any unreadable parent.<br>• **Audit.** kn-files' audit events of a delegated call carry `via` (the install principal), so R9 holds for files.<br>• kn-files declares `agentRead` on `attachments`, `attachment` and `content` (a new kn-files minor version). Its tools are `list_attachments`, `get_attachment` and `get_attachment_content` (a blob, C5).<br>• Out: `createAttachment`, `completeAttachment` and `createAttachmentDownloadLink` answer presigned links, bearer capabilities (kn-files.yaml → Access), which D-A keeps human-only; p8/04's tags for those three become `never` `secret`. `deleteAttachment` stays `tool` `write` with no toolset until §5 Q2 is answered. | yes (module routes; consent) | The job is "see a record's files" (R8). Reusing p8/06's opt-in keeps one mechanism. Deciding the parent check on both sides, and never forwarding the token, keeps p5/01 C10's "one token per call" and C12's guarantee: kn-files never holds kn-mcp's grants |
 | C10 | **kn-mcp's grant and consent** (a new version after p8/06's and p8/07's; amends p5/16 C8). If p8/06 R2's grant generator has landed, this slice adds these entries through it; otherwise by hand, and p8/06's generator must reproduce them.<br>• `permissions.delegated.system` gains `GENERATE_DOCUMENTS` (delegation-grantable) for `generate_document` and `list_document_template_options`.<br>• It gains `KN_FILES__USE` for the files tools. The kn-files package's `records/permissions.json` marks it `delegationGrantable: true`. Naming another module's permission in a manifest is p8/06 Q5's mechanism, so this depends on that answer.<br>• The consent disclosure for approvals changes from "submit, read and answer approvals" to "This module can submit, read, recall and decide approvals assigned to each caller, as that caller."<br>• The manifest `description`'s "setting-values, which an agent can never write" becomes "setting values other than the caller's own, which an agent can never write".<br>`DELETE_DOCUMENTS` and `BULK_RECORD_JOBS` are not delegation-grantable (spec p6/12 C34, p6/09 C4), so the meet never holds them, and bulk jobs get no toolset (§5 Q1). A build that finds a further grant, or a refusal, amends this list in its PR, never the code alone (spec p5/14 C6's rule). | yes (consent at upgrade) | Every grant named with its reason. The upgrade shows the widening to the admin (spec p4/03 C25) |
 | C11 | **The tools, by toolset** (gate in brackets):<br>• `records` [`{collection: "{collection}", action: read}`]: `aggregate_records`, `list_collection_versions`, `list_record_versions`, `get_record_version`, `diff_record_versions`; `revert_record` [`… action: edit`, `destructive: true`].<br>• `config` [`VIEW_SETUP`]: `get_config_graph`, `list_config_item_dependants`, `list_config_item_dependencies`, `get_packaged_config_item`, `get_config_state`, `list_config_applies`, `get_config_apply`, `list_config_audit_entries`, `get_config_audit_entry`, `list_config_git_pushes`, `get_config_git_push`.<br>• `approvals` [none: participants scope, p3/11 C13]: `get_approval_request`, `get_approval_assignment`, `decide_approval_assignment`, `update_approval_request`.<br>• `flows`: `aggregate_flow_runs` [none: the generic aggregate's read scope decides]; `cancel_flow_run`, `get_flow_run_step`, `list_flow_run_signals`, `list_flow_signals`, `get_flow_signal`, `create_flow_signal` [`MANAGE_WORKFLOWS`; `create_flow_signal` `destructive: true`, since it resumes a run].<br>• `documents`: `list_documents`, `get_document`, `get_document_page` [none: the record's read decides]; `list_document_template_options`, `generate_document` [`GENERATE_DOCUMENTS`].<br>• `checks` [`CUSTOMIZE_APPLICATION`]: `create_formula_check`, `preview_document`.<br>• `me` [none]: `get_me`, `get_my_permissions`, `list_my_settings`, `get_my_setting`, and the five list-view, five menu and five setting-value tools (`list_own_list_views` … `delete_own_setting_value`).<br>• `files` [`KN_FILES__USE`]: C9's three.<br>**Not generated, because the platform refuses them to a delegated caller (or to everyone)**: `renderUiView` and `createUiViewValidation` (a view admission proves the caller's own profile, `core-authz/src/records.rs:524-527`; p5/01 C11), `updateDocument` ("Always refused", `documents.yaml:166`), `deleteDocument` (`DELETE_DOCUMENTS`), and the bulk-job operations. Their tags change per §5 Q4. The `me` setting-value tools are generated only if the build's delegated test passes (`setting-values` is in `REFUSED_TYPES` on the record routes, `core-authz/src/delegated.rs:47`). Otherwise they get Q4's tag too.<br>The gates are written into the tags by this slice's PR, read from each operation's description and checked by C4's lint. A tag that does not fit is raised in the PR. | yes | The p8/05 rows of p8/04's table. Retrying a flow run stays closed to a delegated request (p5/16 C8 `delegatedRetry`). p8/04's table says "PATCH (cancel, retry)", but a retry is a `POST` with `retryOf`, served by `run_flow`'s operation and refused there. This PR fixes p8/04's row |
 | C12 | **Docs, instructions, telemetry, security paths.**<br>• `docs/agents/` gains the topic `operations`. It covers how generated tools are named, their arguments (path parameters, families, `attributes` and `relationships`), bytes as blobs and their bound, toolsets, the cut list, and that a decision on an approval is the caller's own (C10).<br>• `instructions.md` gains one sentence: tools named after API operations act exactly as that operation does for you.<br>• Metrics: `tool` in `kn_mcp_tool_calls_total` and `kn_mcp_tool_call_duration_seconds` is a hand-written name, `module_action`, or the toolset name prefixed `operation:` (`operation:records`). That keeps the label set closed, as spec p5/16 C19 does. A span records the `operationId`.<br>• **Rule 10.** The tags decide what an agent reaches, so `.github/security-paths.yaml` gains entries (spec p8/05, reason "decides which operations an agent may call, and how") for `/kn-protocol/generated/agent-operations.json`, `/kn-protocol/generated/agent-tools.json`, `/kn-protocol/schemas/agent/` and `/kn-protocol/modules/kn-mcp/`. Every tag change moves a generated file (its `--check`), so a retag cannot merge without Craig, while other contract edits stay unreviewed. `scripts/codeowners.py` regenerates CODEOWNERS. | yes (docs); no (metrics) | Bounded labels. Docs are package data (spec p5/14 C15). A retag from `plan` to `write` is a security change |
@@ -191,11 +192,11 @@ Black-box cases are `acceptance/platform-modules/tests/mcp-operations.spec.ts`
 | C2 | `agent-surface › two operations with one snake_case name fail`; `kn_mcp::operations::tests::generated_names_never_collide` | kn-protocol; kn-mcp |
 | C4 | `jsonapi-lint › agent › a generated operation without gate fails; an unknown permission in a gate fails; destructive on a read fails` | `kn-protocol/scripts/jsonapi-lint.test.mjs` |
 | C7 | `jsonapi-lint › agent › an unlisted toolset fails; a toolset on never fails` | same |
-| C2, C3 | `kn_mcp::operations::tests::{names_are_snake_case_operation_ids, annotations_follow_tier_method_and_destructive, schemas_have_no_ref, path_params_required, families_from_family_parameters, templated_families_reuse_p5_14_filter, body_as_attributes_and_relationships, body_through_all_of, non_const_type_is_an_argument}` | kn-mcp |
+| C2, C3 | `kn_mcp::operations::tests::{names_are_snake_case_operation_ids, annotations_follow_tier_method_and_destructive, schemas_have_no_ref, path_params_required, families_from_family_parameters, templated_families_reuse_p5_14_filter, body_as_attributes_and_relationships, body_through_all_of, non_const_type_is_an_argument, reference_attributes_are_relationships}` | kn-mcp |
 | C3 | `kn_mcp::schema_deref::tests::{config_schemas_unchanged, operation_schemas_inline}` (the moved inliner gives the config tools the same schemas as before) | kn-mcp |
 | C4 | `kn_mcp::operations::tests::{gate_none, gate_system, gate_collection_action, collection_template_gate_is_an_enum, read_gate_counts_the_read_only_set, empty_enum_drops_the_tool}` | kn-mcp |
-| C5 | `kn_mcp::operations::tests::{request_from_arguments, no_content_is_done, binary_is_a_blob_with_the_answers_content_type, blob_uri_reads_32002, sized_counts_the_blob, redirect_not_followed}` | kn-mcp |
-| C5 | `kn_module::client::tests::{module_route_needs_agent_read_get, module_route_refuses_other_methods, bytes_refuses_a_long_content_length, bytes_stops_at_the_bound, bytes_keeps_content_type}` | kn-sdk-rust |
+| C5 | `kn_mcp::operations::tests::{request_from_arguments, no_content_is_done, redirect_not_followed}` (and, deferred with C9, §10 N1: `binary_is_a_blob_with_the_answers_content_type, blob_uri_reads_32002, sized_counts_the_blob`) | kn-mcp |
+| C5 | (deferred, §10 N1) `kn_module::client::tests::{module_route_needs_agent_read_get, module_route_refuses_other_methods, bytes_refuses_a_long_content_length, bytes_stops_at_the_bound, bytes_keeps_content_type}` | kn-sdk-rust |
 | C6 | `kn_mcp::operations::tests::{every_tagged_operation_has_one_tool, module_action_operations_are_claimed}` | kn-mcp |
 | C7 | `kn_mcp::operations::tests::{only_toolset_operations_are_generated, no_p8_06_operation_is_generated, toolsets_setting_filters, max_operation_tools_cuts_in_order, zero_lists_none, admin_catalog_fits_the_budget}`; `kn_mcp::tests::module_settings_parse` | kn-mcp |
 | C8 | `kn_mcp::operations::tests::{plan_tier_is_never_called, security_area_writes_are_never_generated}` | kn-mcp |
@@ -211,10 +212,10 @@ Black-box cases are `acceptance/platform-modules/tests/mcp-operations.spec.ts`
 | R5 | `› cancel_flow_run cancels a waiting run and create_flow_signal resumes another` | acceptance |
 | R6 | `› generate_document then get_document_page reads the page; create_formula_check reports an invalid formula` | acceptance |
 | R7 | `› as a Standard User › create_own_list_view, update_own_menu and create_own_setting_value change only the member's rows` (or, if the build finds setting values refused, `› the setting-value tools are not listed`) | acceptance (member) |
-| R8, C9 | `› list_attachments and get_attachment_content read a record's file, its mimeType the answer's Content-Type; a record the caller cannot read is not found` | acceptance |
-| C9 | `› a delegated POST /attachments and DELETE /attachments/{id} are 403 at the platform` | acceptance |
-| C9 | `kn_routes::module::tests::agent_read_admits_get_only`; `kn_core::module_routes::tests::{delegated_get_on_agent_read_carries_act_not_the_token, delegated_post_on_agent_read_is_403}`; `kn_edge_core::…::agent_read_admits_delegated_get_only`; `kn_core::authz_it::delegated::module_record_access_is_two_sided` (a kn-mcp install whose grant is narrower than the caller's: the parent is `404`); `kn_files::…::delegated_call_audits_via` | kn-sdk-rust, kn-core, kn-edge, kn-files |
-| C10 | `kn_mcp::tests::version_files`; `› the install's consent shows GENERATE_DOCUMENTS and KN_FILES__USE, and the decide disclosure` | kn-mcp; acceptance |
+| R8, C9 | (deferred, §10 N1) `› list_attachments and get_attachment_content read a record's file, its mimeType the answer's Content-Type; a record the caller cannot read is not found` | acceptance |
+| C9 | (deferred, §10 N1) `› a delegated POST /attachments and DELETE /attachments/{id} are 403 at the platform` | acceptance |
+| C9 | (deferred, §10 N1) `kn_routes::module::tests::agent_read_admits_get_only`; `kn_core::module_routes::tests::{delegated_get_on_agent_read_carries_act_not_the_token, delegated_post_on_agent_read_is_403}`; `kn_edge_core::…::agent_read_admits_delegated_get_only`; `kn_core::authz_it::delegated::module_record_access_is_two_sided` (a kn-mcp install whose grant is narrower than the caller's: the parent is `404`); `kn_files::…::delegated_call_audits_via` | kn-sdk-rust, kn-core, kn-edge, kn-files |
+| C10 | `kn_mcp::tests::version_files`; `› the install's consent shows GENERATE_DOCUMENTS and the decide disclosure` (`KN_FILES__USE` deferred, §10 N1) | kn-mcp; acceptance |
 | C7 | `› operation-toolsets [] lists only the hand-written and action tools` (settings restored) | acceptance |
 | C12 | `kn_mcp::resources::tests::index_equals_the_files`; `kn_mcp::metrics::tests::labels_are_bounded` (an operation tool is `operation:<toolset>`); `scripts/codeowners.py --check` (the new security paths) | kn-mcp; kn-dev |
 
@@ -271,3 +272,61 @@ non-blocking. Each finding was checked against the code at `8456197f` before it 
 | N10 the blob's media type | Accepted. `mimeType` is the answer's `Content-Type` only. kn-files' audit of a read that kn-mcp then cuts at the bound is the platform's record of a read, which is correct | C5 |
 | N11 citations | Accepted. Lines are `tools.rs:164` and `:189`; the checked commit is stated; p8/04 has merged, so its fixes land in this slice's PR | header, §0, §8 |
 | N12 the blob's `uri` is not readable | Accepted. It is a label, and `resources/read` of it is `-32002` | C5, §6 |
+
+## 10. Implementation notes
+
+Where the build and this spec differed (implementer, 2026-12-01). Each is a design call inside the
+spec's rules, or a deferral; none is a product decision.
+
+- **N1. C9 and the `files` toolset are deferred: C9 and p8/06 R7 disagree.** C9 builds on p8/06
+  R7's `agentRead` opt-in: no delegated token is forwarded, and the module-call assertion carries
+  `caller.act` for a two-sided record-access check. p8/06 R7 as merged (#913, #916) drops
+  `agentRead` and builds on "p8/05 C9's `delegatedCallers`": a per-route opt-in consented through
+  `permissions.delegated.moduleRoutes`, with core forwarding the delegated token. Each spec names the
+  other's mechanism, neither is built, and they differ on whether a delegated token leaves core,
+  so this is one security design call for Craig, made once for both slices. Until then this slice
+  ships without C9:
+  - kn-files' read operations keep their `gate` (`KN_FILES__USE`) and get no `toolset`, so none is
+    generated (C7). The `files` toolset stays in `toolsets.json` with no operation.
+  - kn-module gains neither `module_route` nor `bytes`, and kn-mcp's results have no blob branch.
+  - `KN_FILES__USE` is not in the grant (C10).
+
+  kn-files' three presigned-link operations (`createAttachment`, `completeAttachment`,
+  `createAttachmentDownloadLink`) are already `never` `secret`, as C9 says, so a later slice cannot
+  expose them by mistake. The slice that builds the chosen mechanism (p8/06's, or a follow-up of
+  this one) builds C9 with it, and its tests are the C9 rows of §6.
+- **N2. `fields` on a tool that is not about records.** A templated `fields[{type}]` is p5/14 C12's
+  array of field names only on a records-family operation, where the type is the collection. On
+  any other operation it is an object `{type: [field, …]}` by resource type, since such an
+  operation may include several types. `kn-mcp/docs/agents/operations.md` says so.
+- **N3. Header parameters are not arguments.** An `If-Match` or other header parameter of an
+  operation is not part of the tool's input; kn-mcp sends none. An operation that requires one
+  still works only if the platform does not insist.
+- **N4. The own setting-value tools are generated.** C11 asked for a delegated test because
+  `setting-values` is in `REFUSED_TYPES`. That list is the record routes' (`core-authz`
+  `records.rs`); `/api/me/setting-values` is core-settings' own route, which refuses a delegated
+  request only when the install, principal or delegation profile fails (`core-settings`
+  `api.rs` `Refusal::Forbidden`). So the five tools stay in `me`, and the R7 acceptance case
+  checks them.
+- **N5. The manifest description.** Its limit is 1000 characters, so C10's wording is shortened:
+  "search, module-action and API-operation tools", "GENERATE_DOCUMENTS: generating documents.
+  Approval decisions are the caller's own.", and "(tenant CUSTOM_ field types)" dropped. The
+  setting-values clause stays as it was (it already names the one type an agent never writes).
+- **N6. The version.** kn-mcp's manifest and crate are 1.5.0. p8/07 (kelta-io/kn-dev#919) also
+  takes 1.5.0; whichever merges second takes the next minor.
+- **N7. The dereferencer's depth.** `schema_deref::MAX_DEPTH` (32) counts nested references, not
+  object nesting: kn-protocol's document-template schema nests deeper than 32 objects.
+- **N8. A reference attribute is a relationship argument.** A generated `*-attributes` schema (for
+  example `list-views-attributes.v1`) lists a reference field such as `collectionId` as a required
+  attribute, though the wire sends it as a relationship. When a body declares a relationship of
+  the same name, kn-mcp leaves it out of the `attributes` argument and out of the checked body's
+  `attributes`, so the agent passes it once, as a relationship
+  (`kn_mcp::operations::tests::reference_attributes_are_relationships`).
+- **N9. The view render and validation routes refused a delegated caller only on record pages.**
+  C11 cites `core-authz/src/records.rs:524-527`, the record routes' view decision. The routes
+  `GET /api/ui-views/{name}/render` and `POST /api/ui-view-validations` built their subject
+  without the delegation, so a delegated call was admitted on the caller's own profile alone.
+  kn-mcp generates neither tool, so no agent reached them through it, but the platform must refuse
+  them anyway: both handlers now refuse a delegated caller before the admission, a render as the
+  admission's `404 VIEW_NOT_FOUND` and a validation as `403 FORBIDDEN`
+  (`kn_core::authz_it::delegated::{a_delegated_view_render_is_denied, a_delegated_view_validation_is_denied}`).

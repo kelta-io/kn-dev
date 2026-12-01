@@ -150,6 +150,8 @@ Decided as recommended (Craig, 2026-11-19: "continue the plan and approve everyt
   slice can add `decide_approval` behind its own permission if tenants ask. The alternative adds it
   now, gated by the approver rule only. **Decided:** as recommended. Craig may overrule; it is a
   product call.
+  **Superseded by p8/05 (§5 Q3, Craig, 2026-12-01):** `decide_approval_assignment` decides an
+  assignment as the caller, recorded via kn-mcp, and the consent names it.
 - **Q2. May a module's consent pass on every direct action?** (C6) *Recommendation:* yes, through
   `permissions.delegated.directActions`, shown as data-wide, and only for direct actions; each call
   stays bounded by the caller's own permission. The alternative lists each action permission in
