@@ -33,11 +33,13 @@ pub const OWNER: &str = "module:kn-edge";
 /// The prefixes the edge reads from core's layers: its own keys, the budgets kn-core owns
 /// (`quota.`, kn-dev spec p2/25, p2/18), the login budget kn-identity owns, the tier a tenant
 /// falls back to (spec p2/18), plus the lifecycle, cache, telemetry and config-subscription knobs
-/// every process reads (spec p1/04), and the native app ids the association file lists (kn-dev
-/// spec p8/02 R51).
-pub const PREFIXES: [&str; 10] = [
+/// every process reads (spec p1/04), the native app ids the association file lists (kn-dev
+/// spec p8/02 R51), and the public base URL every resource URI is built from (kn-dev spec p8/07
+/// C2).
+pub const PREFIXES: [&str; 11] = [
     "edge.",
     "native.apple.",
+    "platform.public-base-url",
     "quota.",
     "identity.rate-limit.",
     "tenancy.default-tier",
@@ -50,6 +52,9 @@ pub const PREFIXES: [&str; 10] = [
 
 /// `edge.robots-txt`.
 pub const ROBOTS_TXT: &str = "edge.robots-txt";
+/// `platform.public-base-url` (kn-core's definition): the base of every resource URI (kn-dev spec
+/// p8/07 C2). Blank: no route is an OAuth protected resource at this edge.
+pub const PUBLIC_BASE_URL: &str = "platform.public-base-url";
 /// `native.apple.app-ids` (kn-dev spec p8/02 R51).
 pub const APPLE_APP_IDS: &str = "native.apple.app-ids";
 /// `edge.upstream.dns-ttl-seconds`.

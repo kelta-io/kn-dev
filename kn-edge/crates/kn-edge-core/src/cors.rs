@@ -280,6 +280,28 @@ pub fn preflight_headers(origin: &str, lists: &CorsLists) -> HeaderMap {
     headers
 }
 
+/// The headers of every answer on a `cors: public` route (kn-dev spec p8/07 C3):
+/// `Access-Control-Allow-Origin: *`, never `Access-Control-Allow-Credentials`, whatever the
+/// request's `Origin`. Public metadata, so no origin is refused.
+pub fn public_response_headers() -> (HeaderMap, HeaderMap) {
+    let mut set = HeaderMap::new();
+    set.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    (set, HeaderMap::new())
+}
+
+/// The `204` preflight answer of a `cors: public` route (kn-dev spec p8/07 C3): any origin, `GET`
+/// (the route's one method), the headers the preflight asked for (the answer carries no
+/// credential, so echoing them grants nothing) and the platform's max age.
+pub fn public_preflight_headers(request: &HeaderMap, lists: &CorsLists) -> HeaderMap {
+    let (mut headers, _) = public_response_headers();
+    headers.insert(ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET"));
+    if let Some(asked) = request.get(ACCESS_CONTROL_REQUEST_HEADERS) {
+        headers.insert(ACCESS_CONTROL_ALLOW_HEADERS, asked.clone());
+    }
+    headers.insert(ACCESS_CONTROL_MAX_AGE, HeaderValue::from(lists.max_age));
+    headers
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

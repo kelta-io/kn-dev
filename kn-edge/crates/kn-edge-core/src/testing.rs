@@ -190,9 +190,15 @@ fn served_definitions() -> Vec<Definition> {
         "allowedScopes": ["platform"], "exposure": "platform", "owner": "core"
     }))
     .unwrap();
+    let public_base_url: Definition = serde_json::from_value(json!({
+        "key": settings::PUBLIC_BASE_URL, "label": "base", "category": "platform",
+        "schema": {"type": "string", "maxLength": 2048, "pattern": "^$|^https?://[^\\s/?#@]+(/[^\\s?#]*)?$"},
+        "default": "", "allowedScopes": ["platform"], "exposure": "platform", "guard": true, "owner": "core"
+    }))
+    .unwrap();
     settings::definitions()
         .into_iter()
-        .chain([login, per_day, default_tier])
+        .chain([login, per_day, default_tier, public_base_url])
         .collect()
 }
 
@@ -391,6 +397,62 @@ pub fn acting_module_routes() -> Value {
     }))
     .unwrap();
     serde_json::to_value(kn_routes::module::compile("acc-x", &file)).unwrap()
+}
+
+/// The public base URL of the resource tests (kn-dev spec p8/07 C2).
+pub const PUBLIC_BASE: &str = "https://app.example.test";
+
+/// The resource URI of [`resource_module_routes`]' `kn-mcp` route in `acme`.
+pub const MCP_RESOURCE: &str = "https://app.example.test/acme/modules/kn-mcp";
+
+/// [`acting_module_routes`] (module `acc-x`, whose acting routes are not resources) and module
+/// `kn-mcp`'s one route as its package declares it (kn-dev spec p8/07 C18): `mcp`, `/`, `GET` and
+/// `POST`, `sse`, acting for its caller, `KN_MCP__USE`, `oauthResource`.
+pub fn resource_module_routes() -> Value {
+    let file = kn_routes::module::check_value(&json!({
+        "formatVersion": 1,
+        "routes": [
+            {"key": "mcp", "path": "/", "methods": ["GET", "POST"], "auth": "required",
+             "permission": "KN_MCP__USE", "kind": "sse", "actsFor": "caller", "oauthResource": true,
+             "requestHeaders": ["MCP-Protocol-Version"], "timeoutMs": 120_000, "maxBodyBytes": 1_048_576},
+        ]
+    }))
+    .unwrap();
+    let mut routes = acting_module_routes();
+    let mcp = serde_json::to_value(kn_routes::module::compile("kn-mcp", &file)).unwrap();
+    routes
+        .as_array_mut()
+        .unwrap()
+        .extend(mcp.as_array().unwrap().iter().cloned());
+    routes
+}
+
+/// An edge whose `acme` document holds [`resource_module_routes`], with
+/// `platform.public-base-url` [`PUBLIC_BASE`] and the builder's user holding `KN_MCP__USE` too.
+pub async fn resource_edge(builder: &EdgeBuilder) -> Edge {
+    builder
+        .core
+        .set_module_routes(builder.tenant, Some(resource_module_routes()));
+    builder
+        .core
+        .set_principal_permissions(builder.user, &["API_ACCESS", "KN_MCP__USE"]);
+    builder
+        .layers
+        .set_platform_value(settings::PUBLIC_BASE_URL, json!(PUBLIC_BASE));
+    builder.build_loaded().await
+}
+
+/// A connected app's resource token (kn-dev spec p8/07 C13) of the builder's user for
+/// `resource`: `auth_method` `app`, `aud` `[resource]`, `scope` `[]`, a URL `client_id`;
+/// `change` applies last.
+pub fn resource_token_with(builder: &EdgeBuilder, resource: &str, change: impl FnOnce(&mut Value)) -> String {
+    builder.token_with(|claims| {
+        claims["auth_method"] = json!("app");
+        claims["aud"] = json!([resource]);
+        claims["scope"] = json!([]);
+        claims["client_id"] = json!("https://client.example.test/agent.json");
+        change(claims);
+    })
 }
 
 /// Puts a live marker under `key` (`j.<jti>`, `pat.<sha256>` or `pid.<id>`) in `edge`'s

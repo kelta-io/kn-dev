@@ -538,6 +538,7 @@ impl RateAdmission {
                 client_ip: facts.client_ip.clone(),
                 login_get: facts.login_get,
                 pat_lookup: facts.pat_lookup,
+                url_client: facts.url_client,
             })
         })
         .await
@@ -619,6 +620,8 @@ pub struct PreauthRequest {
     pub login_get: bool,
     /// The request would reach a real PAT lookup.
     pub pat_lookup: bool,
+    /// A URL client's authorization request (kn-dev spec p8/07 C8, `kn_rate::url_client_request`).
+    pub url_client: bool,
 }
 
 /// A request in a tenant's realm.

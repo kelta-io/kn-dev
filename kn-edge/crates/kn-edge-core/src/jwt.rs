@@ -175,6 +175,15 @@ pub struct Expected<'a> {
     pub issuer: &'a str,
     /// `{issuer base}/{slug}/api`.
     pub audience: &'a str,
+    /// The resource URI of the request's route when it is a resource route (kn-dev spec p8/07
+    /// C2, C5): a token whose `aud` is exactly `[<this URI>]` and whose `auth_method` is `app`
+    /// passes check 6a here, and only here.
+    pub resource: Option<&'a str>,
+    /// `{public base}/{slug}/modules/`, the prefix every resource URI of the tenant starts with
+    /// (kn-dev spec p8/07 C5): an `aud` value under it names a resource, so a token that holds
+    /// one passes 6a only as [`Expected::resource`]'s token. `None` while
+    /// `platform.public-base-url` is unset (no resource URI exists).
+    pub resource_prefix: Option<&'a str>,
     /// The resolved tenant.
     pub tenant: Uuid,
     /// Now, Unix seconds.
@@ -203,6 +212,9 @@ pub struct AccessToken {
     /// `client_id`, when the token names one: [`MODULE_HOST_CLIENT`] on a module's principal
     /// token (kn-dev spec p4/02 C21), a connected app's id on its machine token (spec p5/08 C12).
     pub client_id: Option<String>,
+    /// The resource URI a resource token was admitted for (kn-dev spec p8/07 C5): its `aud` is
+    /// exactly this [`Expected::resource`] and its method `app`. `None` for every API token.
+    pub resource: Option<String>,
 }
 
 /// The reserved `client_id` of a module's principal token (kn-dev spec p4/02 C21).
@@ -369,14 +381,30 @@ pub async fn verify(
     if claims.get("iss").and_then(Value::as_str) != Some(expected.issuer) {
         return Err(Refusal::Issuer);
     }
-    let audience_ok = match claims.get("aud") {
-        Some(Value::String(aud)) => aud == expected.audience,
-        Some(Value::Array(list)) => list.iter().any(|a| a.as_str() == Some(expected.audience)),
-        _ => false,
+    // Kn-dev spec p8/07 C5: an `aud` that names a resource URI passes only as exactly that one
+    // URI, on its own resource route (`app` is checked with `auth_method` below); an API token's
+    // rule is unchanged.
+    let audiences: Vec<Option<&str>> = match claims.get("aud") {
+        Some(Value::String(aud)) => vec![Some(aud.as_str())],
+        Some(Value::Array(list)) => list.iter().map(Value::as_str).collect(),
+        _ => Vec::new(),
     };
-    if !audience_ok {
+    let names_resource = expected
+        .resource_prefix
+        .is_some_and(|prefix| audiences.iter().flatten().any(|aud| aud.starts_with(prefix)))
+        || expected
+            .resource
+            .is_some_and(|resource| audiences.contains(&Some(resource)));
+    let resource = if names_resource {
+        match (expected.resource, audiences.as_slice()) {
+            (Some(resource), [Some(aud)]) if *aud == resource => Some(resource),
+            _ => return Err(Refusal::Audience),
+        }
+    } else if audiences.contains(&Some(expected.audience)) {
+        None
+    } else {
         return Err(Refusal::Audience);
-    }
+    };
 
     // 7. tenant_id.
     let tenant = claims
@@ -419,6 +447,10 @@ pub async fn verify(
         .and_then(Value::as_str)
         .and_then(AuthMethod::parse)
         .ok_or(Refusal::AuthMethod)?;
+    // 6a, continued (kn-dev spec p8/07 C5): a resource token is an `app` token, nothing else.
+    if resource.is_some() && auth_method != AuthMethod::App {
+        return Err(Refusal::Audience);
+    }
 
     // 11. jti, not revoked. A jti that cannot be a marker key could never be revoked.
     let jti = claims
@@ -446,6 +478,7 @@ pub async fn verify(
         auth_method,
         delegation,
         client_id: claims.get("client_id").and_then(Value::as_str).map(str::to_owned),
+        resource: resource.map(str::to_owned),
     })
 }
 
@@ -490,6 +523,8 @@ mod tests {
         Expected {
             issuer: ISSUER,
             audience: AUDIENCE,
+            resource: None,
+            resource_prefix: None,
             tenant,
             now: NOW,
             skew: 30,
@@ -1300,5 +1335,189 @@ mod tests {
             assert_eq!(status(&decide_bearer(&edge, &old).await), 401, "{side}");
             assert_eq!(status(&decide_bearer(&edge, &same).await), 200, "{side}");
         }
+    }
+
+    // Resource tokens (kn-dev spec p8/07 C5).
+
+    const RESOURCE: &str = "https://app.example.test/acme/modules/kn-mcp";
+    const PREFIX: &str = "https://app.example.test/acme/modules/";
+
+    /// [`expected`] on the resource route of [`RESOURCE`] (`on_route`), or on any other route of
+    /// the same tenant.
+    fn on(tenant: Uuid, on_route: bool) -> Expected<'static> {
+        Expected {
+            resource: on_route.then_some(RESOURCE),
+            resource_prefix: Some(PREFIX),
+            ..expected(tenant)
+        }
+    }
+
+    async fn resource_check(
+        s: &Setup,
+        on_route: bool,
+        change: impl FnOnce(&mut Value),
+    ) -> Result<AccessToken, Refusal> {
+        let mut c = claims(s.tenant);
+        c["auth_method"] = json!("app");
+        c["aud"] = json!([RESOURCE]);
+        change(&mut c);
+        let token = s.issuer.sign(&s.issuer.header(), &c);
+        verify(&token, &s.jwks, &on(s.tenant, on_route), |_| false).await
+    }
+
+    /// The decoded claims of a forwarded request's `Kn-Assertion`.
+    fn assertion_of(decision: Decision) -> Value {
+        let Decision::Forward(plan) = decision else {
+            panic!("not forwarded: {decision:?}");
+        };
+        let payload = plan.assertion().unwrap().split('.').nth(1).unwrap();
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+    }
+
+    /// Kn-dev spec p8/07 C5: a resource token passes 6a on its resource route, and the
+    /// assertion carries `amr` `app`, `cjti` and `rsrc`; on the API, another module route (an
+    /// acting one included) and the realtime socket it is `401 invalid_token`.
+    #[tokio::test]
+    async fn resource_audience_passes_only_on_its_route() {
+        let s = setup().await;
+        let token = resource_check(&s, true, |_| {}).await.unwrap();
+        assert_eq!(token.resource.as_deref(), Some(RESOURCE));
+        assert_eq!(token.auth_method, AuthMethod::App);
+        assert_eq!(resource_check(&s, false, |_| {}).await, Err(Refusal::Audience));
+        // Without a usable public base nothing is a resource, and the token names no API.
+        let token = {
+            let mut c = claims(s.tenant);
+            c["auth_method"] = json!("app");
+            c["aud"] = json!([RESOURCE]);
+            s.issuer.sign(&s.issuer.header(), &c)
+        };
+        assert_eq!(
+            verify(&token, &s.jwks, &expected(s.tenant), |_| false).await,
+            Err(Refusal::Audience)
+        );
+
+        let builder = testing::EdgeBuilder::new();
+        let edge = testing::resource_edge(&builder).await;
+        let resource = testing::resource_token_with(&builder, testing::MCP_RESOURCE, |_| {});
+        let bearer = format!("Bearer {resource}");
+        let head = |method: &str, path: &str| testing::head(method, path, &[("authorization", bearer.as_str())]);
+        let claims = assertion_of(edge.decide(&head("POST", "/acme/modules/kn-mcp"), Phase::Ready).await);
+        assert_eq!(claims["amr"], "app");
+        assert_eq!(claims["rsrc"], testing::MCP_RESOURCE);
+        assert_eq!(claims["sub"], builder.user.to_string());
+        assert!(claims["cjti"].is_string() && claims["cexp"].is_i64(), "{claims}");
+        for (method, path) in [
+            ("GET", "/acme/api/users"),
+            ("GET", "/acme/modules/acc-x/plans"),
+            ("POST", "/acme/modules/acc-x/act"),
+            ("GET", "/acme/modules/acc-x/stream"),
+        ] {
+            let Decision::Reply(reply) = edge.decide(&head(method, path), Phase::Ready).await else {
+                panic!("{path} forwarded");
+            };
+            assert_eq!(reply.status, 401, "{path}");
+            assert!(
+                reply.headers[http::header::WWW_AUTHENTICATE]
+                    .to_str()
+                    .unwrap()
+                    .contains("invalid_token"),
+                "{path}"
+            );
+        }
+        let socket = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[
+                ("upgrade", "websocket"),
+                ("connection", "Upgrade"),
+                ("sec-websocket-version", "13"),
+                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+                ("authorization", bearer.as_str()),
+            ],
+        );
+        assert_eq!(status(&edge.decide(&socket, Phase::Ready).await), 401);
+    }
+
+    /// Kn-dev spec p8/07 C5: the shape fails closed. On its route a token naming the resource
+    /// passes only with `auth_method` `app` and `aud` exactly the one URI; anywhere, an `aud`
+    /// that names a resource of the tenant beside another value is refused, the API audience
+    /// included.
+    #[tokio::test]
+    async fn resource_audience_needs_app_and_exact_aud() {
+        let s = setup().await;
+        // A single string is the one value.
+        assert!(resource_check(&s, true, |c| c["aud"] = json!(RESOURCE)).await.is_ok());
+        for method in ["internal", "service", "delegated"] {
+            assert_eq!(
+                resource_check(&s, true, |c| c["auth_method"] = json!(method)).await,
+                Err(Refusal::Audience),
+                "{method}"
+            );
+        }
+        for aud in [
+            json!([RESOURCE, AUDIENCE]),
+            json!([AUDIENCE, RESOURCE]),
+            json!([RESOURCE, "https://other.example.test"]),
+            json!([RESOURCE, RESOURCE]),
+            json!([format!("{RESOURCE}/")]),
+            json!(["https://app.example.test/acme/modules/acc-x/act"]),
+            json!([]),
+        ] {
+            assert_eq!(
+                resource_check(&s, true, |c| c["aud"] = aud.clone()).await,
+                Err(Refusal::Audience),
+                "{aud}"
+            );
+        }
+        // Off the route: the API audience beside a resource URI of the tenant is refused, an
+        // `internal` token included; the API audience alone is unchanged.
+        for method in ["app", "internal"] {
+            assert_eq!(
+                resource_check(&s, false, |c| {
+                    c["auth_method"] = json!(method);
+                    c["aud"] = json!([AUDIENCE, RESOURCE]);
+                })
+                .await,
+                Err(Refusal::Audience),
+                "{method}"
+            );
+            let api = resource_check(&s, false, |c| {
+                c["auth_method"] = json!(method);
+                c["aud"] = json!([AUDIENCE]);
+            })
+            .await
+            .unwrap();
+            assert_eq!(api.resource, None);
+        }
+    }
+
+    /// Kn-dev spec p8/07 C5, p5/08 C17: a connected app's API token is `403` on a resource route,
+    /// and still reaches a `required` module route that does not act for its caller.
+    #[tokio::test]
+    async fn app_token_with_api_audience_is_403_on_resource_routes_only() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = testing::resource_edge(&builder).await;
+        let app = builder.token_with(|c| c["auth_method"] = json!("app"));
+        let bearer = format!("Bearer {app}");
+        let head = |method: &str, path: &str| testing::head(method, path, &[("authorization", bearer.as_str())]);
+        assert_eq!(
+            status(&edge.decide(&head("POST", "/acme/modules/kn-mcp"), Phase::Ready).await),
+            403
+        );
+        let claims = assertion_of(
+            edge.decide(&head("GET", "/acme/modules/acc-x/plans"), Phase::Ready)
+                .await,
+        );
+        assert_eq!(claims["amr"], "app");
+        assert!(claims.get("rsrc").is_none() && claims.get("cjti").is_none(), "{claims}");
+        // An acting route without the flag refuses it as before.
+        assert_eq!(
+            status(
+                &edge
+                    .decide(&head("POST", "/acme/modules/acc-x/act"), Phase::Ready)
+                    .await
+            ),
+            403
+        );
     }
 }

@@ -408,6 +408,7 @@ fn recomputed(edge: &Edge, body: &kn_rate::wire::Preauth) -> Vec<kn_rate::Key> {
             client: body.client_ip.parse().unwrap(),
             login_get: body.login_get,
             pat_lookup: body.pat_lookup,
+            url_client: body.url_client,
         },
     )
 }
@@ -896,4 +897,62 @@ async fn edge_and_core_resolve_one_effective_limit() {
         .unwrap()
         .revision();
     assert_eq!(admits[0].policy_revision(), expected);
+}
+
+/// Kn-dev spec p8/07 C8, C17: the seeded `ip-path-budgets` rule (`urlClient`) spends a budget
+/// keyed by the client's address on a URL client's authorization request only: a registered
+/// client's authorize and the sign-in page spend nothing, a `POST` always counts, and two addresses
+/// are two keys whatever the URL.
+#[tokio::test]
+async fn authorize_url_client_budget_keys_by_address() {
+    let builder = EdgeBuilder::new();
+    // The compiled default of the rule list, as the package seeds it.
+    installed(&builder);
+    let edge = ready(&builder).await;
+    let authorize = |method: &str, query: &str| {
+        issuer_head(
+            method,
+            "auth.example.test",
+            &format!("/acme/oauth2/authorize?response_type=code&{query}"),
+            &[],
+        )
+    };
+    edge.decide(
+        &authorize("GET", "client_id=kca_0123456789ABCDEFGHJKMNPQRS"),
+        Phase::Ready,
+    )
+    .await;
+    edge.decide(
+        &issuer_head("GET", "auth.example.test", "/acme/login", &[]),
+        Phase::Ready,
+    )
+    .await;
+    assert!(preauths(&builder).is_empty(), "a registered client spends nothing");
+    let url = "client_id=https%3A%2F%2Fclient.example.test%2Fa.json";
+    edge.decide(&from("192.0.2.1:4000", authorize("GET", url)), Phase::Ready)
+        .await;
+    let other = "client_id=https%3A%2F%2Fclient.example.test%2Fb.json";
+    edge.decide(&from("192.0.2.1:4001", authorize("GET", other)), Phase::Ready)
+        .await;
+    edge.decide(&from("198.51.100.7:4000", authorize("GET", url)), Phase::Ready)
+        .await;
+    edge.decide(&from("192.0.2.1:4002", authorize("POST", "")), Phase::Ready)
+        .await;
+    let sent = preauths(&builder);
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    assert!(
+        sent.iter()
+            .all(|body| body.url_client && body.surface == kn_rate::Surface::Issuer)
+    );
+    assert_eq!(sent[0].path, "/oauth2/authorize");
+    let keys: Vec<Vec<kn_rate::Key>> = sent.iter().map(|body| recomputed(&edge, body)).collect();
+    for set in &keys {
+        assert_eq!(set.len(), 1, "{set:?}");
+        assert_eq!(set[0].kind, kn_rate::KeyKind::GenericIp);
+        assert_eq!(set[0].rate.burst, 30);
+    }
+    // One address is one key, whichever document URL it names; another address is another.
+    assert_eq!(keys[0][0].hash, keys[1][0].hash);
+    assert_eq!(keys[0][0].hash, keys[3][0].hash);
+    assert_ne!(keys[0][0].hash, keys[2][0].hash);
 }

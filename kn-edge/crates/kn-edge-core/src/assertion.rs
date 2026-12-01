@@ -96,6 +96,10 @@ pub struct Claims<'a> {
     /// `cexp` with `cjti` or `cpid`, with `subject`: the stream's credential on a `ws` or `sse`
     /// route, the source credential on an acting route.
     pub credential: Option<Credential<'a>>,
+    /// `rsrc` with `subject`, `amr` `app` and an access-token credential: the resource URI the
+    /// edge checked a resource token's audience against (kn-dev spec p8/07 C5), on that resource
+    /// route only.
+    pub resource: Option<&'a str>,
 }
 
 /// The edge's signer.
@@ -195,6 +199,9 @@ impl Signer {
                 }
                 None => {}
             }
+            if let (Some(resource), Some(Credential::AccessToken { .. })) = (claims.resource, claims.credential) {
+                body["rsrc"] = json!(resource);
+            }
         }
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&body).ok()?);
         let signing_input = format!("{}.{payload}", self.header);
@@ -260,6 +267,7 @@ mod tests {
             credential: None,
             amr: AMR_OIDC,
             actor: None,
+            resource: None,
         }
     }
 
@@ -394,6 +402,7 @@ mod tests {
             credential: None,
             amr: AMR_OIDC,
             actor: None,
+            resource: None,
         };
         let token = signer.sign(&claims).unwrap();
         assert!(token.len() < CAP, "{} bytes", token.len());
@@ -782,5 +791,41 @@ mod tests {
         ));
         let (_, body) = decode(&signer.sign(&claims(tenant, Some(user))).unwrap());
         assert!(body.get("act").is_none());
+    }
+
+    /// Kn-dev spec p8/07 C5: a resource token's assertion signs `rsrc` beside `cexp` and `cjti`,
+    /// which kn-service's verifier reads back; without an access-token credential nothing is
+    /// signed.
+    #[test]
+    fn a_resource_token_signs_rsrc() {
+        let signer = signer();
+        let uri = "https://app.example.test/acme/modules/kn-mcp";
+        let resource = Claims {
+            amr: AMR_APP,
+            credential: Some(Credential::AccessToken {
+                expires_at: NOW + 600,
+                jti: "0190a0b0-0000-7000-8000-000000000001",
+            }),
+            resource: Some(uri),
+            ..claims(Uuid::now_v7(), Some(Uuid::now_v7()))
+        };
+        let token = signer.sign(&resource).unwrap();
+        let (_, body) = decode(&token);
+        assert_eq!(body["rsrc"], uri);
+        assert_eq!(body["amr"], "app");
+        assert!(verify(
+            &signer,
+            "kn-core",
+            &token,
+            "GET",
+            "/acme/api/users?sort=-id",
+            NOW + 1
+        ));
+        let bare = Claims {
+            credential: None,
+            ..resource
+        };
+        let (_, body) = decode(&signer.sign(&bare).unwrap());
+        assert!(body.get("rsrc").is_none());
     }
 }

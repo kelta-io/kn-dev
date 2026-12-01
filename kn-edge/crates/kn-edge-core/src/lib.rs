@@ -64,6 +64,7 @@ pub mod pat;
 pub mod pipeline;
 pub mod principal;
 pub mod registry;
+pub mod resource;
 pub mod revocation;
 pub mod routing;
 pub mod settings;
