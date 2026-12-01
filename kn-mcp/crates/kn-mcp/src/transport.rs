@@ -23,6 +23,7 @@ use crate::automation::{self, AUTOMATION_TOOL_NAMES, Automation};
 use crate::automation_tools;
 use crate::catalog::{Catalog, Limits, TOOL_NAMES};
 use crate::metrics::{Metrics, RequestOutcome, method_label};
+use crate::operations::{self, Operations};
 use crate::platform::{Api, ApiError, Platform};
 use crate::resources::{self, ReadError};
 use crate::tools;
@@ -59,6 +60,9 @@ const EVENT_STREAM: &str = "text/event-stream";
 /// The packaged instructions (C17), used when the install's `instructions` is null.
 pub const INSTRUCTIONS: &str = include_str!("../../../instructions.md");
 
+/// What the instructions add when the operation tools may be cut (spec p8/05 C7).
+pub const CUT_NOTE: &str = "\n\nThis install lists at most max-operation-tools operation tools: the list of tools named after API operations may be cut, in toolset order, then by name.";
+
 /// The install's settings (C17), from the call's signed `route.settings`; a missing or
 /// out-of-range value is its default.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +81,8 @@ pub struct Settings {
     pub max_action_tools: usize,
     /// `max-wait-seconds` (spec p5/16 C9).
     pub max_wait_seconds: u64,
+    /// `operation-toolsets` and `max-operation-tools` (spec p8/05 C7).
+    pub operations: operations::Limits,
 }
 
 impl Default for Settings {
@@ -89,6 +95,7 @@ impl Default for Settings {
             max_flows: 500,
             max_action_tools: 50,
             max_wait_seconds: 30,
+            operations: operations::Limits::default(),
         }
     }
 }
@@ -116,6 +123,30 @@ impl Settings {
                 .and_then(Value::as_u64)
                 .filter(|value| *value <= 60)
                 .unwrap_or(d.max_wait_seconds),
+            operations: operations::Limits {
+                toolsets: values
+                    .get("operation-toolsets")
+                    .and_then(Value::as_array)
+                    .and_then(|names| {
+                        names
+                            .iter()
+                            .map(|name| {
+                                name.as_str()
+                                    .filter(|name| {
+                                        operations::TOOLSET_NAMES.iter().any(|t| t == name)
+                                    })
+                                    .map(str::to_owned)
+                            })
+                            .collect::<Option<Vec<String>>>()
+                    })
+                    .unwrap_or(d.operations.toolsets),
+                max_operation_tools: bounded(
+                    "max-operation-tools",
+                    0,
+                    200,
+                    d.operations.max_operation_tools,
+                ),
+            },
             instructions: values
                 .get("instructions")
                 .and_then(Value::as_str)
@@ -141,11 +172,18 @@ impl Settings {
         }
     }
 
-    /// The instructions `initialize` answers.
-    pub fn instructions(&self) -> &str {
-        self.instructions
+    /// The instructions `initialize` answers; when the enabled toolsets hold more operation tools
+    /// than `max-operation-tools`, they say a caller's list may be cut (spec p8/05 C7).
+    pub fn instructions(&self) -> String {
+        let mut text = self
+            .instructions
             .as_deref()
             .unwrap_or_else(|| INSTRUCTIONS.trim())
+            .to_owned();
+        if self.operations.may_cut() {
+            text.push_str(CUT_NOTE);
+        }
+        text
     }
 }
 
@@ -410,7 +448,8 @@ impl Mcp {
         let span = tracing::info_span!(
             "mcp.request",
             mcp.method = label,
-            mcp.tool = tracing::field::Empty
+            mcp.tool = tracing::field::Empty,
+            mcp.operation = tracing::field::Empty
         );
         Ok(futures::stream::once(
             async move {
@@ -473,15 +512,17 @@ fn headers_of(call: &RouteCall) -> (Option<String>, Option<String>, Option<Strin
     }
 }
 
-/// The caller's whole catalog: the record tools' and spec p5/16's.
+/// The caller's whole catalog: the record tools', spec p5/16's and spec p8/05's operation tools
+/// (which need no read of their own: the gates read the permissions the record catalog read).
 async fn catalogs(
     api: &dyn Api,
     settings: &Settings,
     metrics: &Metrics,
-) -> Result<(Catalog, Automation), ApiError> {
+) -> Result<(Catalog, Automation, Operations), ApiError> {
     let catalog = Catalog::read(api, settings.limits(), metrics).await?;
     let automation = Automation::read(api, &catalog, settings.automation_limits()).await?;
-    Ok((catalog, automation))
+    let operations = Operations::of(&catalog, &settings.operations);
+    Ok((catalog, automation, operations))
 }
 
 /// The JSON-RPC response of `rpc`, as the caller. `deadline` is the route call's (spec p5/14
@@ -499,9 +540,12 @@ pub async fn answer(
         "initialize" => Ok(initialize(&rpc.params, settings, version)),
         "ping" => Ok(json!({})),
         "tools/list" => match catalogs(api, settings, metrics).await {
-            Ok((catalog, automation)) => {
+            // The hand-written tools, then the action tools, then the operation tools by toolset
+            // and name (spec p8/05 C7).
+            Ok((catalog, automation, operations)) => {
                 let mut tools = catalog.tools();
                 tools.extend(automation.tools());
+                tools.extend(operations.tools());
                 Ok(json!({"tools": tools}))
             }
             Err(error) => Err(platform(&error)),
@@ -600,13 +644,18 @@ async fn tools_call(
         .chain(AUTOMATION_TOOL_NAMES.iter())
         .copied()
         .find(|t| *t == name)
-        .or_else(|| automation::is_action_name(name).then_some(automation::MODULE_ACTION));
+        .or_else(|| automation::is_action_name(name).then_some(automation::MODULE_ACTION))
+        // Spec p8/05 C12: an operation tool labels with its toolset, `operation:<toolset>`.
+        .or_else(|| {
+            operations::generated(name)
+                .map(|op| operations::label_of(op.toolset.as_deref().unwrap_or_default()))
+        });
     let Some(label) = label else {
         return Err(unknown());
     };
     tracing::Span::current().record("mcp.tool", label);
     // Spec p5/16 C10: the catalog is rebuilt first, so a lost tool is unknown.
-    let (catalog, automation) = catalogs(api, settings, metrics)
+    let (catalog, automation, operations) = catalogs(api, settings, metrics)
         .await
         .map_err(|error| platform(&error))?;
     let result = if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {
@@ -614,6 +663,16 @@ async fn tools_call(
             &catalog,
             api,
             tool,
+            &arguments,
+            settings.max_result_bytes,
+            metrics,
+        )
+        .await
+    } else if operations::generated(name).is_some() {
+        operations::call(
+            &operations,
+            api,
+            name,
             &arguments,
             settings.max_result_bytes,
             metrics,
@@ -885,6 +944,21 @@ mod tests {
         let own: Map<String, Value> =
             serde_json::from_value(json!({"instructions": "Be brief."})).unwrap();
         assert_eq!(Settings::of(&own).instructions(), "Be brief.");
+        // Spec p8/05 C7: the toolsets and the bound; an unknown toolset keeps the default; a cut
+        // list is said in the instructions.
+        let tight: Map<String, Value> =
+            serde_json::from_value(json!({"operation-toolsets": ["me"], "max-operation-tools": 2}))
+                .unwrap();
+        let tight = Settings::of(&tight);
+        assert_eq!(tight.operations.toolsets, ["me"]);
+        assert_eq!(tight.operations.max_operation_tools, 2);
+        assert!(tight.instructions().ends_with(CUT_NOTE));
+        let unknown: Map<String, Value> =
+            serde_json::from_value(json!({"operation-toolsets": ["me", "nope"]})).unwrap();
+        assert_eq!(
+            Settings::of(&unknown).operations,
+            operations::Limits::default()
+        );
     }
 
     #[tokio::test]

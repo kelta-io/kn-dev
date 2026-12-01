@@ -6720,7 +6720,7 @@ export type TenantModulePlanConsent = {
   widened: TenantModulePlanWidening[];
   /** (kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`, and `directActions` (kn-dev spec p5/16 C6) only when it declares `permissions.delegated.directActions: true`. `disclosure` (kn-dev spec p5/16 C8) is on every delegated consent: `approval-requests` and `approval-assignments` declare no permission list, so every install with a delegated grant passes them. */
   delegated?: {
-    disclosure?: "This module can submit, read and answer approvals as each caller.";
+    disclosure?: "This module can submit, read, recall and decide approvals assigned to each caller, as that caller.";
     system: TenantModulePlanSystemGrant[];
     objects: TenantModulePlanObjectGrant[];
     fields: TenantModulePlanFieldGrant[];

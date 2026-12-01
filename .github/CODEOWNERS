@@ -177,6 +177,14 @@
 /kn-protocol/modules/kn-files/ @cklinker
 # spec p5/14: kn-mcp acts as every caller through their delegated token: a mistake leaks one caller's data to another or widens what an agent may do
 /kn-mcp/crates/ @cklinker
+# spec p8/05: kn-mcp's manifest and package: its delegated grants, the consent's description and the settings that pick which operation tools an agent gets (kn-dev spec p8/05 C10, C14).
+/kn-protocol/modules/kn-mcp/ @cklinker
+# spec p8/05: the x-kn-agent schema and the toolset list: they decide which API operations kn-mcp generates as agent tools, and the gate each is listed behind (kn-dev spec p8/05 C1, C4).
+/kn-protocol/schemas/agent/ @cklinker
+# spec p8/05: every operation's x-kn-agent tag, generated: kn-mcp's generated set and gates come from it (kn-dev spec p8/05 C1).
+/kn-protocol/generated/agent-operations.json @cklinker
+# spec p8/05: the operations kn-mcp embeds and calls as the caller: method, path, parameters and body schemas (kn-dev spec p8/05 C1, C3).
+/kn-protocol/generated/agent-tools.json @cklinker
 # spec p5/13: the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list
 /kn-notify/crates/kn-notify/src/unsubscribe/ @cklinker
 # spec p5/13: the SNS feedback route, which uses kn-sns: the only authenticator of a public route that writes a tenant's suppression list

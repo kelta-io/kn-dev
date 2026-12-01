@@ -13,9 +13,11 @@ pub mod config_schema;
 pub mod config_tools;
 pub mod metrics;
 pub mod migrate;
+pub mod operations;
 pub mod package;
 pub mod platform;
 pub mod resources;
+pub mod schema_deref;
 pub mod settings;
 pub mod tools;
 pub mod transport;
@@ -128,12 +130,18 @@ mod tests {
         let keys: Vec<&str> = routes.routes.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(keys, ["mcp"]);
         assert_eq!(crate::package::file("module-routes.json"), ROUTES);
-        // Spec p5/15 C1 and p5/16 C8: the delegated grants the tools need, each with its reason in
-        // the spec; nothing else is added. p5/15's MANAGE_WORKFLOWS also covers p5/16's flow tools.
+        // Spec p5/15 C1, p5/16 C8 and p8/05 C10: the delegated grants the tools need, each with its
+        // reason in the spec; nothing else is added. p5/15's MANAGE_WORKFLOWS also covers p5/16's
+        // flow tools; GENERATE_DOCUMENTS is p8/05's documents toolset.
         let delegated = &registered["permissions"]["delegated"];
         assert_eq!(
             delegated["system"],
-            serde_json::json!(["VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_WORKFLOWS"])
+            serde_json::json!([
+                "VIEW_SETUP",
+                "CUSTOMIZE_APPLICATION",
+                "MANAGE_WORKFLOWS",
+                "GENERATE_DOCUMENTS"
+            ])
         );
         assert_eq!(delegated["directActions"], serde_json::json!(true));
         let mut members: Vec<&str> = delegated
@@ -174,8 +182,8 @@ mod tests {
         }
     }
 
-    /// Spec p5/14 C17, p5/15 C13, p5/16 C9: the package's `module-settings.json` passes core's
-    /// checks (module-settings.v1), with its seven settings. The keys are kebab-case: module-settings.v1's key pattern has no
+    /// Spec p5/14 C17, p5/15 C13, p5/16 C9, p8/05 C7: the package's `module-settings.json` passes
+    /// core's checks (module-settings.v1), with its nine settings. The keys are kebab-case: module-settings.v1's key pattern has no
     /// upper case.
     #[test]
     fn module_settings_parse() {
@@ -191,7 +199,9 @@ mod tests {
                 "max-action-tools",
                 "max-wait-seconds",
                 "instructions",
-                "max-seed-records"
+                "max-seed-records",
+                "operation-toolsets",
+                "max-operation-tools"
             ]
         );
         let defaults = core_modules::module_settings::defaults(&definitions);
@@ -214,6 +224,34 @@ mod tests {
         assert_eq!(defaults["max-flows"], 500);
         assert_eq!(defaults["max-action-tools"], 50);
         assert_eq!(defaults["max-wait-seconds"], 30);
+        // Spec p8/05 C7: every toolset by default, in kn-protocol's order; `[]` is valid and lists
+        // none; an unknown toolset is refused.
+        assert_eq!(
+            defaults["operation-toolsets"],
+            serde_json::json!(*crate::operations::TOOLSET_NAMES)
+        );
+        assert_eq!(defaults["max-operation-tools"], 100);
+        let toolsets = definitions
+            .iter()
+            .find(|d| d.key == "operation-toolsets")
+            .unwrap();
+        let toolsets_valid = |value: Value| {
+            let mut values = serde_json::Map::new();
+            values.insert("operation-toolsets".to_owned(), value);
+            core_modules::module_settings::check_values(std::slice::from_ref(toolsets), &values)
+                .is_empty()
+        };
+        assert!(toolsets_valid(serde_json::json!([])));
+        assert!(toolsets_valid(serde_json::json!(["me", "records"])));
+        assert!(!toolsets_valid(serde_json::json!(["elsewhere"])));
+        let mut none = defaults.clone();
+        none.insert("operation-toolsets".to_owned(), serde_json::json!([]));
+        assert!(
+            crate::transport::Settings::of(&none)
+                .operations
+                .toolsets
+                .is_empty()
+        );
         let read = crate::transport::Settings::of(&defaults);
         assert_eq!(read, crate::transport::Settings::default());
     }
@@ -232,6 +270,8 @@ mod tests {
             "max-flows": 2000,
             "max-action-tools": 200,
             "max-wait-seconds": 60,
+            "operation-toolsets": *crate::operations::TOOLSET_NAMES,
+            "max-operation-tools": 200,
             "instructions": "\u{1}".repeat(1000),
         });
         let values = largest.as_object().unwrap().clone();

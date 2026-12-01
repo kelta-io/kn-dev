@@ -1,0 +1,1373 @@
+//! The operation tools (kn-dev spec p8/05 C1–C8): one MCP tool for each operation of
+//! kn-protocol's `generated/agent-tools.json` that is tagged with a toolset, is tier `read` or
+//! `write`, is served under `/{tenantSlug}/api/`, and that no hand-written tool claims ([`CLAIMS`]).
+//!
+//! The file is embedded through the link `crates/kn-mcp/agent` (kn-protocol `generated/`) and
+//! parsed once per process: each tool's name is the snake_case `operationId`, its input schema is
+//! built from the operation's parameters and JSON:API body and dereferenced by
+//! [`crate::schema_deref`], and its hints come from the tier, the method and the tag's
+//! `destructive`. Per request the catalog keeps the tools whose `gate` the caller's meet
+//! (`/api/me/permissions`) holds, in the install's enabled toolsets, up to `max-operation-tools`.
+//! A call is one request as the caller; the platform decides it, and its answer is the result.
+//!
+//! Two checks are compiled in and hold whatever the tags say (C8): a `plan`-tier operation is never
+//! called directly, and an operation in a security area (kn-protocol
+//! `schemas/agent/security-areas.json`, through the link `crates/kn-mcp/agent-schemas`) is never a
+//! direct-call tool unless it is tier `read`.
+
+use std::sync::LazyLock;
+use std::time::Instant;
+
+use http::Method;
+use serde_json::{Map, Value, json};
+
+use crate::catalog::Catalog;
+use crate::metrics::Metrics;
+use crate::platform::{Api, ApiCall};
+use crate::schema_deref::{self, Components, Options};
+use crate::tools::{ToolResult, filter_pairs, invalid, platform_error, problems, sized};
+
+/// kn-protocol `generated/agent-tools.json`.
+pub const AGENT_TOOLS: &str = include_str!("../agent/agent-tools.json");
+/// kn-protocol `schemas/agent/security-areas.json` (spec p8/04 R11).
+pub const SECURITY_AREAS: &str = include_str!("../agent-schemas/security-areas.json");
+/// kn-protocol `schemas/agent/toolsets.json` (C7).
+pub const TOOLSETS: &str = include_str!("../agent-schemas/toolsets.json");
+
+/// The default of the module setting `max-operation-tools` (C7).
+pub const DEFAULT_MAX_OPERATION_TOOLS: usize = 100;
+/// The most characters of a tool's title (C2).
+pub const MAX_TITLE_CHARS: usize = 200;
+/// The only server this build generates operations of (C1): the tenant's `/api/**`.
+pub const TENANT_SERVER: &str = "/{tenantSlug}";
+/// The JSON:API media type.
+pub const JSON_API: &str = "application/vnd.api+json";
+
+/// What a result over `max-result-bytes` asks for (C5).
+const HINT: &str = "Ask for fewer fields or a smaller page.size.";
+
+/// Every hand-written tool and the operations it serves (C6). A claimed operation gets no
+/// operation tool: the hand-written one adds an enum from the catalog read, a wait, a pairing
+/// check, the plan digest or one tool per action. The module-action tools (`<module>.<key>`,
+/// spec p5/16 C17) claim the three module-action operations, so no generic action call can bypass
+/// `max-action-tools`. `seed_records` and `describe_flow` claim nothing: they compose record calls.
+pub const CLAIMS: &[(&str, &[&str])] = &[
+    ("list_collections", &["listCollectionDefinitions"]),
+    ("describe_collection", &["getCollectionDefinition"]),
+    ("list_records", &["listRecords"]),
+    ("get_record", &["getRecord"]),
+    ("create_record", &["createRecord"]),
+    ("update_record", &["patchRecord"]),
+    ("delete_record", &["deleteRecord"]),
+    ("list_config_types", &["listConfigTypes"]),
+    ("describe_config_type", &["getConfigType"]),
+    ("list_config_items", &["listConfigItems"]),
+    ("get_config_item", &["listConfigItems"]),
+    ("plan_config", &["planConfigTree"]),
+    ("apply_config", &["applyConfigTree"]),
+    ("export_config", &["exportConfigTree"]),
+    ("run_flow", &["createFlowRun"]),
+    ("get_flow_run", &["getFlowRun", "listFlowRunSteps"]),
+    ("list_flow_runs", &["listFlowRuns"]),
+    ("submit_for_approval", &["createApprovalRequest"]),
+    (
+        "list_approvals",
+        &["listApprovalRequests", "listApprovalAssignments"],
+    ),
+    ("search", &["search"]),
+    (
+        crate::automation::MODULE_ACTION,
+        &[
+            "listModuleActions",
+            "getModuleAction",
+            "createModuleActionCall",
+        ],
+    ),
+];
+
+/// Whether a hand-written tool serves `operation_id` (C6).
+pub fn claimed(operation_id: &str) -> bool {
+    CLAIMS
+        .iter()
+        .any(|(_, operations)| operations.contains(&operation_id))
+}
+
+/// An operation's tier (spec p8/04 R2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    /// Reads only.
+    Read,
+    /// Changes data, done directly as the caller.
+    Write,
+    /// Drafted by the agent and applied by a person's approval (never called directly, C8).
+    Plan,
+}
+
+/// A record action of a collection gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// `canRead`.
+    Read,
+    /// `canCreate`.
+    Create,
+    /// `canEdit`.
+    Edit,
+    /// `canDelete`.
+    Delete,
+}
+
+impl Action {
+    fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "read" => Self::Read,
+            "create" => Self::Create,
+            "edit" => Self::Edit,
+            "delete" => Self::Delete,
+            _ => return None,
+        })
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Read => "canRead",
+            Self::Create => "canCreate",
+            Self::Edit => "canEdit",
+            Self::Delete => "canDelete",
+        }
+    }
+
+    fn held(self, actions: crate::catalog::Actions) -> bool {
+        match self {
+            Self::Read => actions.read,
+            Self::Create => actions.create,
+            Self::Edit => actions.edit,
+            Self::Delete => actions.delete,
+        }
+    }
+}
+
+/// The collection a collection gate names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GateCollection {
+    /// A collection by name.
+    Named(String),
+    /// `{collection}`: the operation's own `{collection}` path parameter (an enum per caller).
+    PathParameter,
+}
+
+/// The permission a caller's meet must hold for the tool to be listed (C4).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Gate {
+    /// A system permission.
+    pub system: Option<String>,
+    /// A record action on a collection.
+    pub collection: Option<(GateCollection, Action)>,
+}
+
+impl Gate {
+    fn of(tag: &Value) -> Option<Self> {
+        match tag {
+            Value::String(none) if none == "none" => Some(Self::default()),
+            Value::Object(members) => {
+                let system = members
+                    .get("system")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let collection = match (members.get("collection"), members.get("action")) {
+                    (None, None) => None,
+                    (Some(Value::String(name)), Some(Value::String(action))) => Some((
+                        if name == "{collection}" {
+                            GateCollection::PathParameter
+                        } else {
+                            GateCollection::Named(name.clone())
+                        },
+                        Action::of(action)?,
+                    )),
+                    _ => return None,
+                };
+                (system.is_some() || collection.is_some()).then_some(Self { system, collection })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The JSON:API families an operation admits (spec p2/40), as tool arguments (C3).
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Families {
+    /// `filter`: the listed `filter[…]` names; open when one is templated.
+    filter: Option<FilterFamily>,
+    sort: bool,
+    fields: Option<FieldsFamily>,
+    include: bool,
+    /// The `page[…]` members, by name (`number`, `size`, `after`).
+    page: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum FilterFamily {
+    /// `filter[{field}]` or `filter[{field}][{op}]`: spec p5/14 C12's open object.
+    Open,
+    /// Listed names: each `[field]` or `[field][op]`, with its schema and whether it is required.
+    Listed(Vec<(Vec<String>, Value, bool)>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum FieldsFamily {
+    /// `fields[{type}]` of an operation with a `{collection}` path parameter: an array, sent as
+    /// `fields[<collection>]` (spec p5/14 C12's member).
+    Collection,
+    /// `fields[{type}]` elsewhere: `{type: [field, …]}`.
+    ByType,
+    /// One literal `fields[<type>]`.
+    Literal(String),
+}
+
+/// One relationship of a JSON:API body.
+#[derive(Clone, Debug, PartialEq)]
+struct Relationship {
+    name: String,
+    /// The linkage's `type` (the schema's `const`).
+    target: Option<String>,
+    many: bool,
+}
+
+/// A JSON:API request body (C3).
+#[derive(Clone, Debug, PartialEq)]
+struct Body {
+    /// `data.type`'s `const`; `None` when the type is an argument.
+    type_const: Option<String>,
+    /// `data.id` is part of the body: the path's `id`.
+    id: bool,
+    relationships: Vec<Relationship>,
+    /// The whole body schema, dereferenced: a built body is checked against it, which checks
+    /// every combinator the published arguments leave out.
+    schema: Value,
+}
+
+/// A path or plain query parameter.
+#[derive(Clone, Debug, PartialEq)]
+struct Parameter {
+    name: String,
+    path: bool,
+}
+
+/// One tagged operation of `agent-tools.json`, ready to list and call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Operation {
+    /// The tool's name: the snake_case `operationId` (C2).
+    pub name: String,
+    /// The `operationId`.
+    pub operation_id: String,
+    /// The tag's `toolset` (C7).
+    pub toolset: Option<String>,
+    /// The tag's tier.
+    pub tier: Tier,
+    /// The tag's `gate` (C4).
+    pub gate: Gate,
+    /// The tag's `destructive`.
+    pub destructive: Option<bool>,
+    /// The operation's server (`/{tenantSlug}`, a module route's, `{issuer}`).
+    pub server: String,
+    /// The method.
+    pub method: Method,
+    /// The path template.
+    pub path: String,
+    /// The OpenAPI file it is in.
+    pub file: String,
+    /// The security area it is in (spec p8/04 R11), by name.
+    pub security_area: Option<String>,
+    /// `title`.
+    pub title: String,
+    /// `description`.
+    pub description: String,
+    parameters: Vec<Parameter>,
+    families: Families,
+    body: Option<Body>,
+    /// The published input schema (the collection enum is written per request).
+    input: Value,
+}
+
+/// Why an operation of `agent-tools.json` gets no tool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exclusion {
+    /// It has no toolset (C7).
+    NoToolset,
+    /// Its tier is `plan` (C8; p8/06 R17 adds its draft tool).
+    Plan,
+    /// Its server is not the tenant's `/api/**` (C1).
+    Server,
+    /// A hand-written tool serves it (C6).
+    Claimed,
+    /// A write in a security area (C8).
+    SecurityArea,
+}
+
+impl Operation {
+    /// Why it gets no tool, `None` when it is generated.
+    pub fn exclusion(&self) -> Option<Exclusion> {
+        if self.tier == Tier::Plan {
+            return Some(Exclusion::Plan);
+        }
+        if self.security_area.is_some() && self.tier != Tier::Read {
+            return Some(Exclusion::SecurityArea);
+        }
+        if self.server != TENANT_SERVER || !self.path.starts_with("/api/") {
+            return Some(Exclusion::Server);
+        }
+        if claimed(&self.operation_id) {
+            return Some(Exclusion::Claimed);
+        }
+        if self.toolset.is_none() {
+            return Some(Exclusion::NoToolset);
+        }
+        None
+    }
+
+    /// The tool's annotations (C2).
+    pub fn annotations(&self) -> Value {
+        if self.tier == Tier::Read {
+            return json!({"readOnlyHint": true, "idempotentHint": true, "openWorldHint": false});
+        }
+        let destructive = self
+            .destructive
+            .unwrap_or(self.method == Method::PATCH || self.method == Method::DELETE);
+        json!({
+            "readOnlyHint": false,
+            "destructiveHint": destructive,
+            "idempotentHint": self.method == Method::PATCH,
+            "openWorldHint": false,
+        })
+    }
+
+    /// The published input schema, before the caller's collection enum.
+    pub fn input(&self) -> &Value {
+        &self.input
+    }
+
+    fn collection_parameter(&self) -> bool {
+        self.parameters
+            .iter()
+            .any(|p| p.path && p.name == "collection")
+    }
+
+    /// The parsed entry of `agent-tools.json`.
+    ///
+    /// # Errors
+    /// What the entry lacks, for the generator's tests.
+    pub fn of(entry: &Value, components: &Map<String, Value>) -> Result<Self, String> {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
+        let operation_id = text("operationId").to_owned();
+        let tag = entry.get("tag").ok_or("no tag")?;
+        let tier = match tag.get("tier").and_then(Value::as_str) {
+            Some("read") => Tier::Read,
+            Some("write") => Tier::Write,
+            Some("plan") => Tier::Plan,
+            _ => return Err(format!("{operation_id}: no tier")),
+        };
+        let gate = tag
+            .get("gate")
+            .and_then(Gate::of)
+            .ok_or_else(|| format!("{operation_id}: no gate"))?;
+        let method = Method::from_bytes(text("method").as_bytes())
+            .map_err(|_| format!("{operation_id}: method"))?;
+        let path = text("path").to_owned();
+        let file = text("file").to_owned();
+        let deref = |schema: &Value| {
+            schema_deref::inline(
+                schema,
+                "components",
+                &Components(components),
+                Options {
+                    open_cycles: true,
+                    drop_identifiers: true,
+                },
+            )
+            .ok_or_else(|| format!("{operation_id}: a $ref does not resolve"))
+        };
+        let mut properties = Map::new();
+        let mut required: Vec<String> = Vec::new();
+        let mut parameters = Vec::new();
+        let mut families = Families::default();
+        let mut filters = Vec::new();
+        let mut open_filter = false;
+        let empty = Vec::new();
+        for parameter in entry
+            .get("parameters")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty)
+        {
+            let name = parameter
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let location = parameter
+                .get("in")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let is_required = parameter.get("required").and_then(Value::as_bool) == Some(true);
+            let mut schema = deref(parameter.get("schema").unwrap_or(&json!({})))?;
+            if let (Some(description), Value::Object(members)) = (
+                parameter.get("description").and_then(Value::as_str),
+                &mut schema,
+            ) {
+                members.insert("description".into(), json!(description.trim()));
+            }
+            match (location, parameter.get("family").and_then(Value::as_str)) {
+                ("path", _) => {
+                    let mut property = json!({"type": "string", "minLength": 1, "maxLength": 512});
+                    if let Some(description) = parameter.get("description").and_then(Value::as_str)
+                    {
+                        property["description"] = json!(description.trim());
+                    }
+                    properties.insert(name.to_owned(), property);
+                    required.push(name.to_owned());
+                    parameters.push(Parameter {
+                        name: name.to_owned(),
+                        path: true,
+                    });
+                }
+                ("query", None) => {
+                    properties.insert(name.to_owned(), schema);
+                    if is_required {
+                        required.push(name.to_owned());
+                    }
+                    parameters.push(Parameter {
+                        name: name.to_owned(),
+                        path: false,
+                    });
+                }
+                ("query", Some("filter")) => {
+                    if name.contains('{') {
+                        open_filter = true;
+                    } else {
+                        filters.push((brackets(name), schema, is_required));
+                    }
+                }
+                ("query", Some("sort")) => families.sort = true,
+                ("query", Some("include")) => families.include = true,
+                ("query", Some("page")) => {
+                    families.page.extend(brackets(name));
+                }
+                ("query", Some("fields")) => {
+                    families.fields = Some(if name.contains('{') {
+                        FieldsFamily::ByType
+                    } else {
+                        FieldsFamily::Literal(brackets(name).join(""))
+                    });
+                }
+                // A header or a cookie is not an argument (an `If-Match`: kn-mcp sends none).
+                _ => {}
+            }
+        }
+        families.filter = if open_filter {
+            Some(FilterFamily::Open)
+        } else if filters.is_empty() {
+            None
+        } else {
+            Some(FilterFamily::Listed(filters))
+        };
+        let collection_parameter = parameters.iter().any(|p| p.path && p.name == "collection");
+        if collection_parameter && families.fields == Some(FieldsFamily::ByType) {
+            families.fields = Some(FieldsFamily::Collection);
+        }
+        family_properties(&families, &mut properties, &mut required);
+        let body = match entry.get("body") {
+            Some(Value::Object(body)) => {
+                let media = body
+                    .get("mediaType")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if media != JSON_API {
+                    return Err(format!("{operation_id}: a {media} body is not generated"));
+                }
+                let schema = deref(body.get("schema").unwrap_or(&json!({})))?;
+                Some(body_arguments(
+                    &operation_id,
+                    schema,
+                    &mut properties,
+                    &mut required,
+                )?)
+            }
+            _ => None,
+        };
+        let mut input = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": properties,
+        });
+        if !required.is_empty() {
+            input["required"] = json!(required);
+        }
+        let summary = text("summary").trim();
+        let tier_line = match tier {
+            Tier::Read => "Reads only.",
+            Tier::Write | Tier::Plan => "Changes data as you.",
+        };
+        let mut description = summary.to_owned();
+        let detail = text("description").trim();
+        if !detail.is_empty() {
+            description.push_str("\n\n");
+            description.push_str(detail);
+        }
+        description.push_str("\n\n");
+        description.push_str(tier_line);
+        let security_area = security_area_of(&file, &path);
+        Ok(Self {
+            name: text("name").to_owned(),
+            toolset: tag
+                .get("toolset")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            tier,
+            gate,
+            destructive: tag.get("destructive").and_then(Value::as_bool),
+            server: text("server").to_owned(),
+            method,
+            title: summary.chars().take(MAX_TITLE_CHARS).collect(),
+            description,
+            parameters,
+            families,
+            body,
+            input,
+            security_area,
+            path,
+            file,
+            operation_id,
+        })
+    }
+}
+
+/// The bracket contents of a family parameter: `filter[recordId][eq]` → `[recordId, eq]`.
+fn brackets(name: &str) -> Vec<String> {
+    name.split('[')
+        .skip(1)
+        .map(|part| part.trim_end_matches(']').to_owned())
+        .collect()
+}
+
+/// Spec p5/14 C12's `filter` member (and its description), for a templated filter.
+fn open_filter() -> Value {
+    json!({
+        "type": "object",
+        "description": "Conditions by field: {field: value} for equality, {field: {operator: value}} for another operator of the record API (eq, neq, gt, gte, lt, lte, in, isnull, contains, starts, ends, icontains, ...). An array value is joined with commas (for in)."
+    })
+}
+
+fn strings(description: &str) -> Value {
+    json!({"type": "array", "items": {"type": "string", "minLength": 1}, "description": description})
+}
+
+/// The family members of the input schema (C3).
+fn family_properties(
+    families: &Families,
+    properties: &mut Map<String, Value>,
+    required: &mut Vec<String>,
+) {
+    match &families.filter {
+        Some(FilterFamily::Open) => {
+            properties.insert("filter".into(), open_filter());
+        }
+        Some(FilterFamily::Listed(listed)) => {
+            let mut fields = Map::new();
+            let mut needed: Vec<String> = Vec::new();
+            for (path, schema, is_required) in listed {
+                let Some(field) = path.first() else { continue };
+                if *is_required && !needed.contains(field) {
+                    needed.push(field.clone());
+                }
+                match path.get(1) {
+                    None if !fields.contains_key(field) => {
+                        fields.insert(field.clone(), schema.clone());
+                    }
+                    Some(operator) => {
+                        let entry = fields.entry(field.clone()).or_insert_with(
+                            || json!({"type": "object", "additionalProperties": false, "properties": {}}),
+                        );
+                        match entry.get_mut("properties").and_then(Value::as_object_mut) {
+                            Some(operators) => {
+                                operators.insert(operator.clone(), schema.clone());
+                            }
+                            // `filter[x]` and `filter[x][op]` both: a value or an operator object.
+                            None => *entry = json!({}),
+                        }
+                    }
+                    // `filter[x]` after `filter[x][op]`: a value or an operator object.
+                    None => {
+                        fields.insert(field.clone(), json!({}));
+                    }
+                }
+            }
+            let mut filter = json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": fields,
+                "description": "Conditions by field: {field: value}, or {field: {operator: value}} for a listed operator.",
+            });
+            if !needed.is_empty() {
+                filter["required"] = json!(needed);
+                required.push("filter".into());
+            }
+            properties.insert("filter".into(), filter);
+        }
+        None => {}
+    }
+    if families.sort {
+        properties.insert(
+            "sort".into(),
+            strings("Field names to sort by; a leading - sorts descending."),
+        );
+    }
+    match &families.fields {
+        Some(FieldsFamily::Collection) => {
+            properties.insert(
+                "fields".into(),
+                strings("Field names to return (a sparse fieldset of the collection)."),
+            );
+        }
+        Some(FieldsFamily::Literal(_)) => {
+            properties.insert(
+                "fields".into(),
+                strings("Field names to return (a sparse fieldset)."),
+            );
+        }
+        Some(FieldsFamily::ByType) => {
+            properties.insert(
+                "fields".into(),
+                json!({
+                    "type": "object",
+                    "additionalProperties": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                    "description": "Sparse fieldsets by resource type: {type: [field, ...]}."
+                }),
+            );
+        }
+        None => {}
+    }
+    if families.include {
+        properties.insert(
+            "include".into(),
+            strings("Relationship paths to include, e.g. createdBy."),
+        );
+    }
+    if !families.page.is_empty() {
+        let mut page = Map::new();
+        for member in &families.page {
+            page.insert(
+                member.clone(),
+                if member == "after" {
+                    json!({"type": "string", "minLength": 1, "description": "The cursor of the next page (links.next)."})
+                } else {
+                    json!({"type": "integer", "minimum": 1})
+                },
+            );
+        }
+        properties.insert(
+            "page".into(),
+            json!({"type": "object", "additionalProperties": false, "properties": page}),
+        );
+    }
+}
+
+/// The members of `schema`'s object `properties`, merged through `allOf` (required joined) and
+/// `oneOf`/`anyOf` (every branch's properties optional): `(properties, required)`.
+fn merged(schema: &Value) -> (Map<String, Value>, Vec<String>) {
+    let mut properties = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut required: Vec<String> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|r| {
+            r.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    for member in schema
+        .get("allOf")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let (p, r) = merged(member);
+        for (k, v) in p {
+            properties.entry(k).or_insert(v);
+        }
+        for name in r {
+            if !required.contains(&name) {
+                required.push(name);
+            }
+        }
+    }
+    for keyword in ["oneOf", "anyOf"] {
+        for member in schema
+            .get(keyword)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let (p, _) = merged(member);
+            for (k, v) in p {
+                properties.entry(k).or_insert(v);
+            }
+        }
+    }
+    (properties, required)
+}
+
+/// The linkage type and to-many-ness of a relationship's schema (`{data: …}`).
+fn linkage(schema: &Value) -> (Option<String>, bool) {
+    let (properties, _) = merged(schema);
+    let Some(data) = properties.get("data") else {
+        return (None, false);
+    };
+    let type_const = |node: &Value| {
+        let (p, _) = merged(node);
+        p.get("type")
+            .and_then(|t| t.get("const"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let is_array = |node: &Value| match node.get("type") {
+        Some(Value::String(t)) => t == "array",
+        Some(Value::Array(types)) => types.iter().any(|t| t == "array"),
+        _ => node.get("items").is_some(),
+    };
+    if is_array(data) {
+        return (data.get("items").and_then(type_const), true);
+    }
+    if let Some(found) = type_const(data) {
+        return (Some(found), false);
+    }
+    for keyword in ["oneOf", "anyOf"] {
+        for branch in data
+            .get(keyword)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(found) = type_const(branch) {
+                return (Some(found), is_array(branch));
+            }
+        }
+    }
+    (None, false)
+}
+
+/// Adds a JSON:API body's arguments (`attributes`, `relationships`, `type`) to the input schema.
+fn body_arguments(
+    operation_id: &str,
+    schema: Value,
+    properties: &mut Map<String, Value>,
+    required: &mut Vec<String>,
+) -> Result<Body, String> {
+    let (top, _) = merged(&schema);
+    let data = top
+        .get("data")
+        .ok_or_else(|| format!("{operation_id}: the body has no data"))?;
+    let (members, data_required) = merged(data);
+    let clash = |name: &str, properties: &Map<String, Value>| {
+        if properties.contains_key(name) {
+            Err(format!(
+                "{operation_id}: the body member {name} clashes with a parameter"
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    let type_schema = members.get("type").cloned().unwrap_or(json!({}));
+    let type_const = type_schema
+        .get("const")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if type_const.is_none() {
+        clash("type", properties)?;
+        let mut argument = json!({"type": "string", "minLength": 1, "description": "The resource type of the body."});
+        if let Some(choices) = type_schema.get("enum") {
+            argument["enum"] = choices.clone();
+        }
+        properties.insert("type".into(), argument);
+        required.push("type".into());
+    }
+    if let Some(attributes) = members.get("attributes") {
+        clash("attributes", properties)?;
+        let mut attributes = attributes.clone();
+        if let Value::Object(object) = &mut attributes {
+            object
+                .entry("description")
+                .or_insert(json!("The resource's attributes."));
+        }
+        properties.insert("attributes".into(), attributes);
+        if data_required.iter().any(|r| r == "attributes") {
+            required.push("attributes".into());
+        }
+    }
+    let mut relationships = Vec::new();
+    if let Some(schema) = members.get("relationships") {
+        clash("relationships", properties)?;
+        let (rels, rels_required) = merged(schema);
+        let mut arguments = Map::new();
+        for (name, rel) in &rels {
+            let (target, many) = linkage(rel);
+            let id = json!({"type": "string", "pattern": crate::automation::UUID_PATTERN});
+            arguments.insert(
+                name.clone(),
+                if many {
+                    json!({"type": "array", "items": id, "description": format!("The ids of the related {}.", target.as_deref().unwrap_or("resources"))})
+                } else {
+                    json!({"type": ["string", "null"], "pattern": crate::automation::UUID_PATTERN, "description": format!("The id of the related {}, or null to clear it.", target.as_deref().unwrap_or("resource"))})
+                },
+            );
+            relationships.push(Relationship {
+                name: name.clone(),
+                target,
+                many,
+            });
+        }
+        let mut argument = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": arguments,
+            "description": "Relationships by name: the related resource's id (an array of ids for a to-many), or null.",
+        });
+        if !rels_required.is_empty() {
+            argument["required"] = json!(rels_required);
+        }
+        properties.insert("relationships".into(), argument);
+        if data_required.iter().any(|r| r == "relationships") {
+            required.push("relationships".into());
+        }
+    }
+    // A reference field is a relationship on the wire, but a generated `*-attributes` schema may
+    // also list it as a (required) attribute: it is only a relationship argument, so the published
+    // attributes and the checked body leave it out (spec p8/05 §10 N8).
+    let names: Vec<String> = relationships.iter().map(|r| r.name.clone()).collect();
+    let mut schema = schema;
+    if !names.is_empty() {
+        if let Some(attributes) = properties.get_mut("attributes") {
+            strip(attributes, &names);
+        }
+        under(&mut schema, "data", &mut |data| {
+            under(data, "attributes", &mut |attributes| {
+                strip(attributes, &names)
+            });
+        });
+    }
+    Ok(Body {
+        type_const,
+        id: members.contains_key("id"),
+        relationships,
+        schema,
+    })
+}
+
+/// Calls `f` on every `properties.<member>` of `node`, through `allOf`, `oneOf` and `anyOf`.
+fn under(node: &mut Value, member: &str, f: &mut dyn FnMut(&mut Value)) {
+    if let Some(found) = node.get_mut("properties").and_then(|p| p.get_mut(member)) {
+        f(found);
+    }
+    for keyword in ["allOf", "oneOf", "anyOf"] {
+        if let Some(Value::Array(branches)) = node.get_mut(keyword) {
+            for branch in branches {
+                under(branch, member, f);
+            }
+        }
+    }
+}
+
+/// Removes `names` from `schema`'s `properties` and `required`, through its combinators.
+fn strip(schema: &mut Value, names: &[String]) {
+    if let Some(Value::Object(properties)) = schema.get_mut("properties") {
+        for name in names {
+            properties.remove(name);
+        }
+    }
+    if let Some(Value::Array(required)) = schema.get_mut("required") {
+        required.retain(|r| !names.iter().any(|name| r == name));
+    }
+    for keyword in ["allOf", "oneOf", "anyOf"] {
+        if let Some(Value::Array(branches)) = schema.get_mut(keyword) {
+            for branch in branches {
+                strip(branch, names);
+            }
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Area {
+    name: String,
+    #[serde(default)]
+    files: Vec<String>,
+    #[serde(default)]
+    paths: Vec<String>,
+}
+
+static AREAS: LazyLock<Vec<Area>> = LazyLock::new(|| {
+    serde_json::from_str::<Value>(SECURITY_AREAS)
+        .ok()
+        .and_then(|doc| serde_json::from_value(doc.get("areas")?.clone()).ok())
+        .unwrap_or_default()
+});
+
+/// The security area an operation of `file` at `path` is in (spec p8/04 R11: the file, or a path
+/// prefix on whole segments), by name.
+pub fn security_area_of(file: &str, path: &str) -> Option<String> {
+    AREAS
+        .iter()
+        .find(|area| {
+            area.files.iter().any(|f| f == file)
+                || area
+                    .paths
+                    .iter()
+                    .any(|p| path == p || path.starts_with(&format!("{p}/")))
+        })
+        .map(|area| area.name.clone())
+}
+
+/// The toolset names of kn-protocol's `toolsets.json`, in order (C7).
+pub static TOOLSET_NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+    serde_json::from_str::<Value>(TOOLSETS)
+        .ok()
+        .and_then(|doc| {
+            Some(
+                doc.get("toolsets")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|t| t.get("name").and_then(Value::as_str).map(str::to_owned))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+});
+
+/// Each toolset's metric label, `operation:<toolset>` (C12): a closed set, built once.
+static LABELS: LazyLock<Vec<(String, &'static str)>> = LazyLock::new(|| {
+    TOOLSET_NAMES
+        .iter()
+        .map(|name| {
+            let label: &'static str = Box::leak(format!("operation:{name}").into_boxed_str());
+            (name.clone(), label)
+        })
+        .collect()
+});
+
+/// The metric label of an operation tool of `toolset` (C12); `operation` for an unknown one.
+pub fn label_of(toolset: &str) -> &'static str {
+    LABELS
+        .iter()
+        .find(|(name, _)| name == toolset)
+        .map_or("operation", |(_, label)| label)
+}
+
+/// Every operation of `agent-tools.json`, parsed (an entry that does not parse is an `Err`, which
+/// the tests refuse).
+pub static ALL: LazyLock<Vec<Result<Operation, String>>> = LazyLock::new(|| {
+    let Ok(doc) = serde_json::from_str::<Value>(AGENT_TOOLS) else {
+        return vec![Err("agent-tools.json does not parse".into())];
+    };
+    let empty = Map::new();
+    let components = doc
+        .get("components")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    doc.get("operations")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|entry| Operation::of(entry, components))
+        .collect()
+});
+
+/// The generated operations, in toolset order, then by name (C7).
+pub static GENERATED: LazyLock<Vec<&'static Operation>> = LazyLock::new(|| {
+    let mut generated: Vec<&'static Operation> = ALL
+        .iter()
+        .filter_map(|op| op.as_ref().ok())
+        .filter(|op| op.exclusion().is_none())
+        .collect();
+    generated.sort_by_key(|op| (toolset_rank(op.toolset.as_deref()), op.name.clone()));
+    generated
+});
+
+fn toolset_rank(toolset: Option<&str>) -> usize {
+    toolset
+        .and_then(|t| TOOLSET_NAMES.iter().position(|name| name == t))
+        .unwrap_or(usize::MAX)
+}
+
+/// The generated operation tool `name`.
+pub fn generated(name: &str) -> Option<&'static Operation> {
+    GENERATED.iter().copied().find(|op| op.name == name)
+}
+
+/// The install's operation-tool settings (C7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// `operation-toolsets`: the enabled toolsets.
+    pub toolsets: Vec<String>,
+    /// `max-operation-tools`.
+    pub max_operation_tools: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            toolsets: TOOLSET_NAMES.clone(),
+            max_operation_tools: DEFAULT_MAX_OPERATION_TOOLS,
+        }
+    }
+}
+
+impl Limits {
+    /// Whether the generated tools of the enabled toolsets are more than `max-operation-tools`,
+    /// so some caller's list may be cut (the instructions say so, C7).
+    pub fn may_cut(&self) -> bool {
+        GENERATED
+            .iter()
+            .filter(|op| {
+                op.toolset
+                    .as_ref()
+                    .is_some_and(|t| self.toolsets.contains(t))
+            })
+            .count()
+            > self.max_operation_tools
+    }
+}
+
+/// One listed operation tool with the caller's schema.
+#[derive(Clone, Debug, PartialEq)]
+struct Listed {
+    op: &'static Operation,
+    input: Value,
+}
+
+/// The caller's operation tools.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Operations {
+    listed: Vec<Listed>,
+    truncated: bool,
+}
+
+/// Whether the meet holds system permission `name`; for a `read` operation the read-only set
+/// counts too (spec p8/06 R4, R17).
+fn holds_system(permissions: &Value, name: &str, tier: Tier) -> bool {
+    let held = |member: &str| {
+        permissions
+            .get(member)
+            .and_then(|set| set.get(name))
+            .and_then(Value::as_bool)
+            == Some(true)
+    };
+    held("systemPermissions") || (tier == Tier::Read && held("readOnlySystemPermissions"))
+}
+
+/// Whether the meet holds `action` on collection `name`; a missing entry reads as allowed (spec
+/// p5/14 design call 10).
+fn holds_action(permissions: &Value, name: &str, action: Action) -> bool {
+    match permissions
+        .get("objectPermissions")
+        .and_then(|o| o.get(name))
+    {
+        None => true,
+        Some(entry) => entry.get(action.key()).and_then(Value::as_bool) == Some(true),
+    }
+}
+
+impl Operations {
+    /// The operation tools of `catalog`'s caller (its meet and its collections), within `limits`.
+    pub fn of(catalog: &Catalog, limits: &Limits) -> Self {
+        let permissions = catalog.permissions();
+        let mut listed = Vec::new();
+        for op in GENERATED.iter().copied() {
+            if !op
+                .toolset
+                .as_ref()
+                .is_some_and(|t| limits.toolsets.contains(t))
+            {
+                continue;
+            }
+            if let Some(system) = &op.gate.system
+                && !holds_system(permissions, system, op.tier)
+            {
+                continue;
+            }
+            let mut input = op.input.clone();
+            match &op.gate.collection {
+                None => {}
+                Some((GateCollection::Named(name), action)) => {
+                    if !holds_action(permissions, name, *action) {
+                        continue;
+                    }
+                }
+                Some((GateCollection::PathParameter, action)) => {
+                    let names: Vec<&str> = catalog
+                        .collections()
+                        .iter()
+                        .filter(|c| !c.system && action.held(c.actions))
+                        .map(|c| c.name.as_str())
+                        .collect();
+                    if names.is_empty() || !op.collection_parameter() {
+                        continue;
+                    }
+                    if let Some(property) = input.pointer_mut("/properties/collection") {
+                        property["enum"] = json!(names);
+                        property["description"] = json!("The collection's name.");
+                    }
+                }
+            }
+            listed.push(Listed { op, input });
+        }
+        let truncated = listed.len() > limits.max_operation_tools;
+        listed.truncate(limits.max_operation_tools);
+        Self { listed, truncated }
+    }
+
+    /// Whether `max-operation-tools` cut this caller's list.
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// The listed tool names, in order.
+    pub fn names(&self) -> Vec<&'static str> {
+        self.listed.iter().map(|l| l.op.name.as_str()).collect()
+    }
+
+    /// `tools/list`'s operation tools, in toolset order, then by name.
+    pub fn tools(&self) -> Vec<Value> {
+        self.listed.iter().map(tool).collect()
+    }
+
+    /// The listed operation tool `name`.
+    pub fn tool(&self, name: &str) -> Option<Value> {
+        self.listed.iter().find(|l| l.op.name == name).map(tool)
+    }
+
+    fn listed(&self, name: &str) -> Option<&Listed> {
+        self.listed.iter().find(|l| l.op.name == name)
+    }
+}
+
+fn tool(listed: &Listed) -> Value {
+    json!({
+        "name": listed.op.name,
+        "title": listed.op.title,
+        "description": listed.op.description,
+        "inputSchema": listed.input,
+        "annotations": listed.op.annotations(),
+    })
+}
+
+/// The request of `op` with `arguments` (checked against its schema already, C5).
+///
+/// # Errors
+/// The tool error of an argument the schema cannot say is wrong (a filter value, a body the
+/// contract's combinators refuse).
+pub fn request_of(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResult> {
+    if op.tier == Tier::Plan {
+        return Err(invalid(
+            "",
+            "a plan-tier operation is never called directly",
+        ));
+    }
+    let value = |name: &str| arguments.get(name);
+    let mut segments = Vec::new();
+    for segment in op.path.trim_start_matches("/api/").split('/') {
+        match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+            Some(name) => segments.push(scalar(value(name)).unwrap_or_default()),
+            None => segments.push(segment.to_owned()),
+        }
+    }
+    let collection = value("collection")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut query = Vec::new();
+    for parameter in op.parameters.iter().filter(|p| !p.path) {
+        if let Some(text) = scalar(value(&parameter.name)) {
+            query.push((parameter.name.clone(), text));
+        }
+    }
+    if let Some(filter) = value("filter").and_then(Value::as_object) {
+        query.extend(filter_pairs(filter)?);
+    }
+    if let Some(sort) = joined(value("sort")) {
+        query.push(("sort".into(), sort));
+    }
+    match (&op.families.fields, value("fields")) {
+        (Some(FieldsFamily::Collection), Some(fields)) => {
+            if let Some(names) = joined(Some(fields)) {
+                query.push((format!("fields[{collection}]"), names));
+            }
+        }
+        (Some(FieldsFamily::Literal(kind)), Some(fields)) => {
+            if let Some(names) = joined(Some(fields)) {
+                query.push((format!("fields[{kind}]"), names));
+            }
+        }
+        (Some(FieldsFamily::ByType), Some(Value::Object(by_type))) => {
+            for (kind, fields) in by_type {
+                if let Some(names) = joined(Some(fields)) {
+                    query.push((format!("fields[{kind}]"), names));
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(include) = joined(value("include")) {
+        query.push(("include".into(), include));
+    }
+    if let Some(page) = value("page").and_then(Value::as_object) {
+        for member in &op.families.page {
+            if let Some(text) = scalar(page.get(member)) {
+                query.push((format!("page[{member}]"), text));
+            }
+        }
+    }
+    let body = match &op.body {
+        None => None,
+        Some(body) => Some(body_of(op, body, arguments)?),
+    };
+    Ok(ApiCall {
+        method: op.method.clone(),
+        segments,
+        query,
+        body,
+    })
+}
+
+/// A JSON:API body: `{data: {type, id?, attributes?, relationships?}}`, checked against the
+/// contract's body schema (C3: the combinators the published arguments leave out).
+fn body_of(op: &Operation, body: &Body, arguments: &Value) -> Result<Value, ToolResult> {
+    let mut data = Map::new();
+    let kind = body
+        .type_const
+        .clone()
+        .or_else(|| {
+            arguments
+                .get("type")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    data.insert("type".into(), json!(kind));
+    if body.id
+        && let Some(id) = arguments.get("id").and_then(Value::as_str)
+    {
+        data.insert("id".into(), json!(id));
+    }
+    if let Some(attributes) = arguments.get("attributes") {
+        data.insert("attributes".into(), attributes.clone());
+    }
+    if let Some(given) = arguments.get("relationships").and_then(Value::as_object) {
+        let mut out = Map::new();
+        for relationship in &body.relationships {
+            let Some(value) = given.get(&relationship.name) else {
+                continue;
+            };
+            let target = relationship.target.as_deref().unwrap_or_default();
+            let linkage = match value {
+                Value::Null => Value::Null,
+                Value::Array(ids) if relationship.many => Value::Array(
+                    ids.iter()
+                        .map(|id| json!({"type": target, "id": id}))
+                        .collect(),
+                ),
+                id => json!({"type": target, "id": id}),
+            };
+            out.insert(relationship.name.clone(), json!({"data": linkage}));
+        }
+        data.insert("relationships".into(), Value::Object(out));
+    }
+    let document = json!({"data": data});
+    if let Some((pointer, detail)) = problems(&body.schema, &document).into_iter().next() {
+        return Err(invalid(
+            &argument_pointer(&pointer),
+            format!("{}: {detail}", op.name),
+        ));
+    }
+    Ok(document)
+}
+
+/// The argument pointer of a body pointer: `/data/attributes/x` → `/attributes/x`,
+/// `/data/relationships/r/data…` → `/relationships/r`, `/data/type` → `/type`.
+fn argument_pointer(pointer: &str) -> String {
+    let rest = pointer.strip_prefix("/data").unwrap_or(pointer);
+    if let Some(relationship) = rest.strip_prefix("/relationships/") {
+        let name = relationship.split('/').next().unwrap_or_default();
+        return format!("/relationships/{name}");
+    }
+    rest.to_owned()
+}
+
+/// A query or path value: a string as it is, a number or a boolean as its text.
+fn scalar(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
+}
+
+/// An array of strings joined with commas.
+fn joined(value: Option<&Value>) -> Option<String> {
+    let items: Vec<&str> = value?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    (!items.is_empty()).then(|| items.join(","))
+}
+
+/// One `tools/call` of an operation tool (C5): `None` when `name` is no operation tool of this
+/// caller's catalog (JSON-RPC `-32602`), else the result.
+pub async fn call(
+    operations: &Operations,
+    api: &dyn Api,
+    name: &str,
+    arguments: &Value,
+    max_bytes: usize,
+    metrics: &Metrics,
+) -> Option<ToolResult> {
+    let listed = operations.listed(name)?;
+    let started = Instant::now();
+    let result = run(listed, api, arguments, max_bytes).await;
+    metrics.tool_call(
+        label_of(listed.op.toolset.as_deref().unwrap_or_default()),
+        result.outcome,
+        started.elapsed(),
+    );
+    Some(result)
+}
+
+async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize) -> ToolResult {
+    let op = listed.op;
+    tracing::Span::current().record("mcp.operation", op.operation_id.as_str());
+    if let Some((pointer, detail)) = problems(&listed.input, arguments).into_iter().next() {
+        return invalid(&pointer, detail);
+    }
+    let request = match request_of(op, arguments) {
+        Ok(request) => request,
+        Err(result) => return result,
+    };
+    match api.send(request).await {
+        // `204`: the platform answered no document.
+        Ok(Value::Null) => {
+            let mut done = Map::new();
+            done.insert("operation".into(), json!(op.operation_id));
+            if let Some(id) = arguments.get("id").and_then(Value::as_str) {
+                done.insert("id".into(), json!(id));
+            }
+            ToolResult::ok(json!({"done": done}))
+        }
+        Ok(document) => sized(ToolResult::ok(document), max_bytes, HINT),
+        Err(error) => platform_error(error, max_bytes, HINT),
+    }
+}
+
+#[cfg(test)]
+#[path = "operations_tests.rs"]
+mod tests;

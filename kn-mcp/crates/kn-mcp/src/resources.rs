@@ -18,7 +18,7 @@ use crate::platform::{Api, ApiCall, ApiError};
 pub const INDEX: &str = include_str!("../../../docs/agents/index.json");
 
 /// Each doc file of [`INDEX`], embedded, by file name.
-pub const FILES: [(&str, &str); 10] = [
+pub const FILES: [(&str, &str); 11] = [
     ("api.md", include_str!("../../../docs/agents/api.md")),
     (
         "records.md",
@@ -46,6 +46,10 @@ pub const FILES: [(&str, &str); 10] = [
     (
         "automation.md",
         include_str!("../../../docs/agents/automation.md"),
+    ),
+    (
+        "operations.md",
+        include_str!("../../../docs/agents/operations.md"),
     ),
 ];
 
@@ -260,10 +264,11 @@ mod tests {
                 "menus",
                 "flows",
                 "packages",
-                "automation"
+                "automation",
+                "operations"
             ]
         );
-        assert_eq!(docs().len(), 10);
+        assert_eq!(docs().len(), 11);
         // Spec p5/15 C15: each configuration doc names the config types it covers and points to
         // describe_config_type for the schema.
         for topic in [
@@ -303,7 +308,8 @@ mod tests {
                 "kn://docs/menus",
                 "kn://docs/flows",
                 "kn://docs/packages",
-                "kn://docs/automation"
+                "kn://docs/automation",
+                "kn://docs/operations"
             ]
         );
         assert_eq!(templates()[0]["uriTemplate"], COLLECTION_TEMPLATE);
