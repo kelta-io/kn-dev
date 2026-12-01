@@ -195,6 +195,9 @@ impl InternalClient {
             .base
             .join(path)
             .map_err(|_| CallError::Unavailable(format!("{path}: not a valid path")))?;
+        let timeout = self.timeout.get();
+        let deadline = tokio::time::Instant::now() + timeout;
+        let out_of_time = || CallError::Unavailable(format!("{path}: no answer within {} ms", timeout.as_millis()));
         let call = async {
             loop {
                 let response = self
@@ -209,6 +212,11 @@ impl InternalClient {
                     && let Some(delay) = retry_delay
                 {
                     drop(response);
+                    // An attempt that cannot finish inside the budget is never started: the
+                    // sequence ends on an answer, so no request outlives the call.
+                    if tokio::time::Instant::now() + delay >= deadline {
+                        return Err(out_of_time());
+                    }
                     tokio::time::sleep(delay).await;
                     continue;
                 }
@@ -225,13 +233,9 @@ impl InternalClient {
                 return serde_json::from_slice(&body).map_err(|e| CallError::Unavailable(format!("{path}: {e}")));
             }
         };
-        let timeout = self.timeout.get();
-        tokio::time::timeout(timeout, call).await.unwrap_or_else(|_| {
-            Err(CallError::Unavailable(format!(
-                "{path}: no answer within {} ms",
-                timeout.as_millis()
-            )))
-        })
+        tokio::time::timeout_at(deadline, call)
+            .await
+            .unwrap_or_else(|_| Err(out_of_time()))
     }
 }
 
