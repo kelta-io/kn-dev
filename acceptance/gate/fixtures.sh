@@ -73,7 +73,10 @@
 # `observability.metrics.query-url` at the telemetry backends (compose/lgtm.yaml, spec p5/17 C32,
 # p5/18 C19). Phase 6 (spec p6/10 C20): `api.stand-in.test:443` in apis.call.private-hosts (not in
 # net.egress.allowed-hosts), so a tenant's API calls reach the GitHub stand-in's echo API
-# (compose.p6.test.yaml); its second name `api-private.stand-in.test` is in neither list.
+# (compose.p6.test.yaml); its second name `api-private.stand-in.test` is in neither list. From
+# phase 5, when kn-identity defines it (spec p8/07 C8): `client-docs.test:443` in
+# identity.client-metadata-documents.private-hosts, so kn-identity fetches the URL clients'
+# documents from the client document host (compose.p8.test.yaml).
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
@@ -156,6 +159,9 @@ SNS_FIXTURE_NAME=sns-fixture
 SNS_FIXTURE_HOST=sns-fixture:8444
 # Phase 5 (spec p5/06): the test IdP's HTTPS as core and kn-identity reach it (compose/keycloak.yaml).
 KEYCLOAK_HOST=keycloak:8443
+# Spec p8/07 §6: the client document host as kn-identity fetches a URL client's document
+# (compose/client-docs.yaml, which compose.p8.test.yaml runs).
+CLIENT_DOCS_HOST=client-docs.test:443
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -599,6 +605,19 @@ fi
 if ((KN_PHASE >= 6)); then
   # Spec p6/10 C20: API calls take apis.call.private-hosts only, never net.egress.allowed-hosts.
   add_to_list apis.call.private-hosts "$API_STAND_IN_HOST"
+fi
+# Spec p8/07 C8, §6: kn-identity fetches a URL client's document from public addresses only, except
+# the platform's identity.client-metadata-documents.private-hosts (never net.egress.allowed-hosts).
+# A kn-identity before p8/07 does not define the setting (404): nothing is written then.
+if ((KN_PHASE >= 5)); then
+  status="$(api platform "$WORK/client-docs" GET "$PLATFORM_BASE" /api/admin/settings/identity.client-metadata-documents.private-hosts)"
+  if [[ "$status" == 200 ]]; then
+    add_to_list identity.client-metadata-documents.private-hosts "$CLIENT_DOCS_HOST"
+  elif [[ "$status" == 404 ]]; then
+    step "identity.client-metadata-documents.private-hosts is not defined (kn-identity before p8/07): skipped"
+  else
+    die "GET identity.client-metadata-documents.private-hosts answered $status $(errors_of "$WORK/client-docs")"
+  fi
 fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"

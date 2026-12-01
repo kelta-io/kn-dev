@@ -20,7 +20,14 @@ earlier gate list names them. `tenant-modules` (Phase 6, one folder per tenant m
 `kn-tenant-modules`, spec p6/11). `platform-modules`' kn-files cases (`tests/files.spec.ts`,
 `forSlice('p6/04')`) run on a Phase 6 test stack, whose store is MinIO, after
 `acceptance/gate/fixtures.sh` with `KN_PHASE=6` (`stacks.md` → Phase 6 overlays); they change
-platform settings, so run that file alone (`--workers=1`).
+platform settings, so run that file alone (`--workers=1`). The p8/07 cases (`auth`'s
+`tests/mcp-oauth.spec.ts` and `platform-modules`' `tests/mcp.spec.ts › OAuth`, `forSlice('p8/07')`)
+sign in with URL clients whose metadata documents the client document host `client-docs.test`
+serves (`compose.p8.test.yaml`, layered last on a Phase 5 or 6 test stack; `stacks.md` → Phase 8
+test overlay); run them with `KN_PHASE=8 KN_SLICES=p8/07`. They are of a later phase than any gate
+list, so each list's gate cases do not move, but `p5.yaml`'s `cases:` for `kn-auth` and
+`kn-platform-modules` counts them (`cases:` is everything `--list` names, later-phase cases
+included).
 
 - A slice's black-box tests land in the slice's PR (or one right before it), with the suite
   README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs

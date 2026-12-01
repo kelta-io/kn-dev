@@ -56,6 +56,10 @@
 #                    6: `api.stand-in.test:443` in apis.call.private-hosts (not in
 #                    net.egress.allowed-hosts), so a tenant's API calls reach the echo API of the
 #                    GitHub stand-in (compose.p6.test.yaml, spec p6/10 C20).
+#                    From 5, when kn-identity defines it (spec p8/07 C8):
+#                    `client-docs.test:443` in identity.client-metadata-documents.private-hosts
+#                    (not in net.egress.allowed-hosts), so kn-identity fetches the URL clients'
+#                    documents from the client document host (compose.p8.test.yaml).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -337,6 +341,20 @@ fi
 # net.egress.allowed-hosts never opens an API call.
 if ((KN_PHASE >= 6)); then
   add_to_list apis.call.private-hosts api.stand-in.test:443
+fi
+
+# The client document host (spec p8/07 C8, §6): a URL client's document is fetched from public
+# addresses only, except the platform's identity.client-metadata-documents.private-hosts. A
+# kn-identity before p8/07 does not define the setting (404): nothing is written then.
+if ((KN_PHASE >= 5)); then
+  status="$(http "$WORK/client-docs" GET "$api_base/api/admin/settings/identity.client-metadata-documents.private-hosts" "${api[@]}")"
+  if [[ "$status" == 200 ]]; then
+    add_to_list identity.client-metadata-documents.private-hosts client-docs.test:443
+  elif [[ "$status" == 404 ]]; then
+    say "identity.client-metadata-documents.private-hosts is not defined (kn-identity before p8/07): skipped"
+  else
+    die "GET identity.client-metadata-documents.private-hosts answered $status"
+  fi
 fi
 
 # The telemetry backends of the Phase 5 test stacks (compose/lgtm.yaml, spec p5/17 C32, p5/18

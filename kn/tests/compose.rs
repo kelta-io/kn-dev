@@ -64,6 +64,13 @@ const TEST_CA_BUNDLE: &str = "compose/test-ca-bundle.test-only.pem";
 const KEYCLOAK_FILE: &str = "compose/keycloak.yaml";
 const KEYCLOAK_CA: &str = "compose/keycloak/certs/ca.test-only.pem";
 const KEYCLOAK: &str = "keycloak";
+/// Spec p8/07 §6: the client document host, its test-only CA, its one name and the one overlay
+/// that runs it.
+const CLIENT_DOCS_FILE: &str = "compose/client-docs.yaml";
+const CLIENT_DOCS_CA: &str = "compose/client-docs/certs/ca.test-only.pem";
+const CLIENT_DOCS: &str = "client-docs";
+const CLIENT_DOCS_HOST: &str = "client-docs.test";
+const CLIENT_DOCS_OVERLAY: &str = "compose.p8.test.yaml";
 /// The Phase 5 test overlays that run Keycloak, with the services each gives the bundle (the split
 /// stack's kn-core replicas have it from compose.split.p4.test.yaml).
 const PHASE_FIVE_TEST_OVERLAYS: [(&str, &[&str]); 2] = [
@@ -1661,15 +1668,16 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     let relay = std::fs::read_to_string(root().join(RELAY_CA)).unwrap();
     let sns = std::fs::read_to_string(root().join(SNS_CA)).unwrap();
     let keycloak = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
+    let client_docs = std::fs::read_to_string(root().join(CLIENT_DOCS_CA)).unwrap();
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     assert_eq!(
         bundle,
-        format!("{stand_in}{fixture}{relay}{sns}{keycloak}"),
-        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, then {KEYCLOAK_CA} (compose.p4.test.yaml says how to rebuild it)"
+        format!("{stand_in}{fixture}{relay}{sns}{keycloak}{client_docs}"),
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, {KEYCLOAK_CA}, then {CLIENT_DOCS_CA} (compose.p4.test.yaml says how to rebuild it)"
     );
     assert_eq!(
         bundle.matches("-----BEGIN CERTIFICATE-----").count(),
-        5,
+        6,
         "{TEST_CA_BUNDLE}"
     );
     assert!(
@@ -1950,7 +1958,11 @@ fn phase_five_test_overlays_trust_the_bundle_and_include_keycloak() {
 
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     let ca = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
-    assert!(bundle.ends_with(&ca), "{TEST_CA_BUNDLE}: Keycloak's CA is the last");
+    let client_docs = std::fs::read_to_string(root().join(CLIENT_DOCS_CA)).unwrap();
+    assert!(
+        bundle.ends_with(&format!("{ca}{client_docs}")),
+        "{TEST_CA_BUNDLE}: Keycloak's CA is the fifth, before the client document host's"
+    );
     assert!(!ca.contains("PRIVATE KEY"), "{KEYCLOAK_CA}: no CA key is committed");
     let dir = root().join("compose/keycloak/certs");
     let mut files: Vec<String> = std::fs::read_dir(&dir)
@@ -1995,6 +2007,64 @@ fn no_install_includes_keycloak() {
         let named = mentions_of(&file, "keycloak/");
         assert!(named.is_empty(), "{name} names Keycloak's files: {named:?}");
     }
+}
+
+/// Spec p8/07 §6: the client document host is one definition, `x-kn-phase: 8`, that only
+/// compose.p8.test.yaml includes: the suite-pinned nginx of the OpenID conformance suite
+/// (scripts/distribution.py SHARED_IMAGES), HTTPS on 443 as `client-docs.test` on the stack's
+/// network, no published port, no build. Its CA permits that one name, is the bundle's sixth and
+/// has no committed key; no other file defines the service or names its files.
+#[test]
+fn only_the_phase_eight_test_overlay_runs_the_client_document_host() {
+    let shared = load(CLIENT_DOCS_FILE);
+    assert_eq!(shared["x-kn-phase"], serde_json::json!(8), "{CLIENT_DOCS_FILE}");
+    let service = &shared["services"][CLIENT_DOCS];
+    let oidf = load("compose/oidf.yaml");
+    assert_eq!(
+        service["image"], oidf["services"]["oidf-nginx"]["image"],
+        "{CLIENT_DOCS_FILE}: the conformance suite's pinned nginx"
+    );
+    assert!(service.get("build").is_none(), "{CLIENT_DOCS_FILE} builds nothing");
+    assert!(service.get("ports").is_none(), "{CLIENT_DOCS_FILE} publishes no port");
+    assert_eq!(
+        service["networks"]["default"]["aliases"],
+        serde_json::json!([CLIENT_DOCS_HOST]),
+        "{CLIENT_DOCS_FILE}: reached as {CLIENT_DOCS_HOST}"
+    );
+    let overlay = load(CLIENT_DOCS_OVERLAY);
+    assert_eq!(overlay["x-kn-phase"], serde_json::json!(8), "{CLIENT_DOCS_OVERLAY}");
+    assert_eq!(includes(&overlay), [CLIENT_DOCS_FILE], "{CLIENT_DOCS_OVERLAY}");
+    for name in compose_files() {
+        if name == CLIENT_DOCS_FILE {
+            continue;
+        }
+        let file = load(&name);
+        assert_eq!(
+            includes(&file).contains(&CLIENT_DOCS_FILE.to_owned()),
+            name == CLIENT_DOCS_OVERLAY,
+            "{name}: only {CLIENT_DOCS_OVERLAY} includes {CLIENT_DOCS_FILE}"
+        );
+        assert!(
+            file["services"].get(CLIENT_DOCS).is_none(),
+            "{name} defines {CLIENT_DOCS}: {CLIENT_DOCS_FILE} is its one definition"
+        );
+    }
+    let ca = std::fs::read_to_string(root().join(CLIENT_DOCS_CA)).unwrap();
+    assert!(!ca.contains("PRIVATE KEY"), "{CLIENT_DOCS_CA}: no CA key is committed");
+    let mut files: Vec<String> = std::fs::read_dir(root().join("compose/client-docs/certs"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "ca.test-only.pem",
+            "client-docs.test-key.test-only.pem",
+            "client-docs.test.test-only.pem"
+        ],
+        "the CA's key is never written there (gen-certs.sh)"
+    );
 }
 
 /// Spec p4/01 C24: no install resolves the module fixture or trusts the bundle. Only the Phase 4

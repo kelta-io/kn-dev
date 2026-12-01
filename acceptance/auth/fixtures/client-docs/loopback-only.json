@@ -1,0 +1,17 @@
+{
+  "client_id": "https://client-docs.test/loopback-only.json",
+  "client_name": "Acme Desktop Agent",
+  "redirect_uris": [
+    "http://127.0.0.1:53690/p807/callback",
+    "http://localhost:53690/p807/callback",
+    "http://[::1]:53690/p807/callback"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}

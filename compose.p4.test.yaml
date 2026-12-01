@@ -12,15 +12,17 @@
 #   spec p5/12, the tenant relay stand-in's (compose/mailpit-relay.yaml, which only Phase 5 test
 #   stacks run) and, from spec p5/13, the SNS fixture's (acceptance/platform-modules/support/
 #   sns-fixture.ts) and, from spec p5/06, the test IdP's (compose/keycloak.yaml, which only Phase 5
-#   test stacks run). Each CA's name constraint permits its stand-in's names only (`github-stand-in`
+#   test stacks run) and, from spec p8/07, the client document host's (compose/client-docs.yaml, which
+#   only compose.p8.test.yaml runs). Each CA's name constraint permits its stand-in's names only (`github-stand-in`
 #   with, from spec p6/10 C20, `api.stand-in.test` and `api-private.stand-in.test`; `module-fixture`,
-#   `mailpit-relay`, `sns-fixture`, `keycloak`), so none vouches for any other host. compose/test-ca-bundle.test-only.pem is the five files, concatenated in that order
+#   `mailpit-relay`, `sns-fixture`, `keycloak`, `client-docs.test`), so none vouches for any other host. compose/test-ca-bundle.test-only.pem is the six files, concatenated in that order
 #   (kn/tests/compose.rs checks it):
 #
 #     cat github-stand-in/certs/ca.test-only.pem acceptance/modules/support/certs/ca.test-only.pem \
 #       compose/mailpit-relay/certs/ca.test-only.pem \
 #       acceptance/platform-modules/support/certs/ca.test-only.pem \
-#       compose/keycloak/certs/ca.test-only.pem > compose/test-ca-bundle.test-only.pem
+#       compose/keycloak/certs/ca.test-only.pem compose/client-docs/certs/ca.test-only.pem \
+#       > compose/test-ca-bundle.test-only.pem
 #
 # - Name: `module-fixture` resolves to this machine, where the fixture listens. The gate overlay
 #   compose.p4.gate.yaml resets it: in the gate the runner container is `module-fixture` on the

@@ -1,7 +1,10 @@
 // Spec p5/14: kn-mcp, the MCP server (Streamable HTTP, stateless), its record and schema tools and
 // its resources. Kelta Next only; every case skips until the stack has built p5/14
 // (support/slices.ts). The cases run in order: one disables and enables the install, another
-// changes its settings and restores them.
+// changes its settings and restores them. `OAuth` (spec p8/07 §6, `forSlice('p8/07')`) is the
+// endpoint as an OAuth protected resource: its challenge, its protected-resource metadata and a
+// URL client's resource token (support/mcp-oauth.ts); its `beforeAll` upgrades an install older
+// than 1.5.0, and it needs the client document host (compose.p8.test.yaml).
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, isRecord, member, need, resourceOf, resourcesOf, show, tenantB, uniqueName, until, type Client } from '../support/api';
@@ -10,6 +13,7 @@ import {
   collectionEnum,
   documentOf,
   dropScratch,
+  endpoint,
   ensureInstalled,
   expectToolError,
   grant,
@@ -30,6 +34,17 @@ import {
   toolsOf,
   type Scratch,
 } from '../support/mcp';
+import {
+  challengeOf,
+  ensureFlagged,
+  fetchAnonymous,
+  issuerOf,
+  metadataUrl,
+  resourceToken,
+  settle,
+  slugOf,
+  withdrawConsent,
+} from '../support/mcp-oauth';
 import { forSlice } from '../support/slices';
 
 const TOOLS = [
@@ -441,5 +456,124 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
     expect(String(contents.text)).toContain('"secret"');
     expect(rpcErrorOf(await rpc(request, admin, 'resources/read', { uri: 'kn://collections/no_such_collection_here' })).code).toBe(-32002);
     expect(rpcErrorOf(await rpc(request, admin, 'resources/read', { uri: 'kn://docs/no-such-topic' })).code).toBe(-32002);
+  });
+
+  // -------------------------------------------------------------------------------------------
+  // OAuth discovery (spec p8/07 C3–C6, C18)
+  // -------------------------------------------------------------------------------------------
+
+  test.describe('OAuth', forSlice('p8/07'), () => {
+    const ping = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    const clients: string[] = [];
+
+    test.beforeAll(async ({ request }) => {
+      installId = await ensureFlagged(request, admin);
+    });
+
+    test.afterAll(async ({ request }) => {
+      for (const clientId of clients) await withdrawConsent(request, admin, clientId);
+    });
+
+    test('a request without a token is 401 with resource_metadata', async ({ request }) => {
+      const answer = await send(request, admin, ping, { token: null });
+      expect(answer.status, answer.text).toBe(401);
+      const challenge = challengeOf(answer.headers['www-authenticate']);
+      expect(challenge.scheme).toBe('Bearer');
+      expect(challenge.resourceMetadata).toBe(metadataUrl(admin, 'kn-mcp'));
+      expect(challenge.error, 'no token, no error').toBeNull();
+    });
+
+    test("a bad or expired token's 401 carries invalid_token and resource_metadata", async ({ request }) => {
+      const bad = await send(request, admin, ping, { token: 'kn-acceptance-not-a-token' });
+      expect(bad.status, bad.text).toBe(401);
+      expect(challengeOf(bad.headers['www-authenticate'])).toEqual({ scheme: 'Bearer', resourceMetadata: metadataUrl(admin, 'kn-mcp'), error: 'invalid_token' });
+      const pat = await mintPat(request, admin, new Date(Date.now() + 3_000));
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 4_500));
+        const expired = await send(request, admin, ping, { token: pat.token });
+        expect(expired.status, expired.text).toBe(401);
+        expect(challengeOf(expired.headers['www-authenticate'])).toEqual({ scheme: 'Bearer', resourceMetadata: metadataUrl(admin, 'kn-mcp'), error: 'invalid_token' });
+      } finally {
+        await call(request, admin, 'DELETE', `/api/me/tokens/${pat.id}`);
+      }
+    });
+
+    test('the protected resource metadata names the resource and the tenant issuer', async ({ request }) => {
+      const url = metadataUrl(admin, 'kn-mcp');
+      const read = await fetchAnonymous(request, url, { Origin: 'https://agent.example.test' });
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      expect(read.headers['content-type'] ?? '').toMatch(/^application\/json/);
+      expect(read.headers['cache-control']).toBe('public, max-age=300');
+      expect(read.headers['access-control-allow-origin']).toBe('*');
+      expect(read.headers['access-control-allow-credentials']).toBeUndefined();
+      expect(read.body).toEqual({ resource: endpoint(admin), authorization_servers: [issuerOf(admin)], bearer_methods_supported: ['header'] });
+      expect(isRecord(read.body) && 'scopes_supported' in read.body, 'no scopes_supported').toBe(false);
+      const preflight = await fetchAnonymous(request, url, {
+        Origin: 'https://agent.example.test',
+        'Access-Control-Request-Method': 'GET',
+      }, 'OPTIONS');
+      expect([200, 204], `preflight ${preflight.status}`).toContain(preflight.status);
+      expect(preflight.headers['access-control-allow-origin']).toBe('*');
+      const slash = await fetchAnonymous(request, `${url}/`);
+      expect(slash.status, 'one trailing slash is the same document').toBe(200);
+      expect(slash.body).toEqual(read.body);
+      const issuer = await fetchAnonymous(request, `${issuerOf(admin)}/.well-known/openid-configuration`);
+      expect(issuer.status).toBe(200);
+      expect(isRecord(issuer.body) && issuer.body.issuer).toBe(issuerOf(admin));
+    });
+
+    test('an unknown module, an unflagged route, another slug and the root are 404', async ({ request }) => {
+      const origin = new URL(admin.base).origin;
+      for (const [what, url] of [
+        ['an unknown module', metadataUrl(admin, 'no-such-module')],
+        ['an unknown route of kn-mcp', metadataUrl(admin, 'kn-mcp/other')],
+        ["kn-observability's request log, a route without oauthResource", metadataUrl(admin, 'kn-observability/requests')],
+        ['another slug', metadataUrl(admin, 'kn-mcp', `no-such-tenant-${uniqueName('p807').slice(-8)}`)],
+        ['the origin root', `${origin}/.well-known/oauth-protected-resource`],
+      ] as const) {
+        const read = await fetchAnonymous(request, url);
+        expect(read.status, `${what}: ${JSON.stringify(read.body)}`).toBe(404);
+      }
+      expect(slugOf(admin)).not.toBe('');
+    });
+
+    test("a disabled install's metadata is 404", async ({ request }) => {
+      const url = metadataUrl(admin, 'kn-mcp');
+      await setEnabled(request, admin, installId, false);
+      try {
+        const gone = await settle(() => fetchAnonymous(request, url), (read) => read.status === 404);
+        expect(gone.status, 'a disabled install has no resource').toBe(404);
+      } finally {
+        await setEnabled(request, admin, installId, true);
+      }
+      const back = await settle(() => fetchAnonymous(request, url), (read) => read.status === 200);
+      expect(back.status, 'enabled again').toBe(200);
+    });
+
+    test('a resource token calls tools as the user', async ({ request, playwright }) => {
+      const tokens = await resourceToken(playwright, request, admin, endpoint(admin));
+      clients.push(tokens.clientId);
+      const agent: Client = { label: 'tenant A admin through a URL client', base: admin.base, token: tokens.access };
+      const tools = await toolsOf(request, agent);
+      expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(TOOLS));
+      expect(collectionEnum(tools, 'create_record')).toContain(sc().name);
+      const id = await createThrough(request, agent, 'mcp-oauth');
+      const me = await call(request, admin, 'GET', '/api/me');
+      expect(me.status, show(me)).toBe(200);
+      const userId = resourceOf(me).id;
+      const record = await call(request, admin, 'GET', `/api/${sc().name}/${id}`);
+      expect(resourceOf(record).relationships?.createdBy?.data).toEqual({ type: 'users', id: userId });
+      const history = await call(request, admin, 'GET', `/api/${sc().name}/${id}/_history`);
+      expect(history.status, show(history)).toBe(200);
+      const versions = resourcesOf(history);
+      expect(versions.length).toBeGreaterThan(0);
+      expect(versions[0].relationships?.changedBy?.data).toEqual({ type: 'users', id: userId });
+      const via = versions[0].relationships?.changedVia?.data;
+      expect(isRecord(via) && via.type, 'changed via kn-mcp').toBe('users');
+      expect(isRecord(via) && via.id, "kn-mcp's principal, not the user").not.toBe(userId);
+      const same = await createThrough(request, admin, 'mcp-oauth-pat-path');
+      const viaSession = resourcesOf(await call(request, admin, 'GET', `/api/${sc().name}/${same}/_history`))[0]?.relationships?.changedVia?.data;
+      expect(viaSession, 'the same principal as a session token reaches kn-mcp through').toEqual(via);
+    });
   });
 });
